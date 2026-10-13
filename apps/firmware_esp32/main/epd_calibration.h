@@ -20,6 +20,8 @@
 //      log line per case with min, max and mean;
 //   2a. optionally, a residue test: does what partial refreshes leave behind
 //      survive ordinary full refreshes, and does a deeper clean remove it;
+//   2b. optionally, regional clears and full refreshes, timed and watched for
+//      their edges (docs/adr/0010-regional-full-refresh.md);
 //   3. a closing grey ramp, left on the panel for a visual check of the
 //      waveform's greys on this unit and of the residue this run added.
 //
@@ -58,6 +60,13 @@ typedef struct {
 
     // Pause after each probe step, for the observer.
     uint32_t ghost_pause_ms;
+
+    // Close the probe with a full refresh of only the rectangles it touched,
+    // as core/app/update_policy.c would, instead of the whole panel.
+    bool ghost_close_regional;
+
+    // Iterations of the regional-refresh timing (docs/adr/0010); 0 skips it.
+    uint32_t regional_iterations;
 
     // Residue test (epd_calibration.c): ordinary full refreshes, each shown
     // on a ramp, then deep events of `residue_extra_clears` REFRESH_CLEARs

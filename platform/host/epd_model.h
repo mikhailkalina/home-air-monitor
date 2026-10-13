@@ -39,6 +39,12 @@ typedef struct {
     uint32_t flush_count;
     uint32_t forced_full_count;  // how often the panel had to rescue the policy
     uint64_t simulated_ms_total;
+
+    // Every partial refresh since the last full one, as one rectangle, so
+    // that a full refresh of part of the panel can be checked for covering
+    // them all (docs/adr/0010-regional-full-refresh.md).
+    rect_t partial_area;
+    uint32_t uncovered_full_count;  // full refreshes that left partial history behind
 } epd_model_t;
 
 typedef struct {
@@ -48,6 +54,8 @@ typedef struct {
     bool forced_full;
     uint32_t changed_rows;  // rows holding a pixel the refresh changes
     uint32_t written_rows;  // rows each pass writes out (epd_model.c, written_rows())
+    uint32_t clear_ms;      // the clear's share of duration_ms: the flashing part
+    bool left_history;      // a full refresh that did not cover every earlier partial
     uint32_t duration_ms;
     uint32_t area_percent;         // of the whole panel, rounded
     uint32_t partials_since_full;  // after this flush
@@ -77,6 +85,13 @@ rect_t epd_model_clip(const epd_model_t *m, const rect_t *area);
 // one GRAY4 level per pixel, row-major, width x height. Either one NULL counts
 // every row of the area -- the worst case, which is also what a rectangle whose
 // every row changed costs.
+//
+// A full refresh or a clear covers `area`, like any other mode; only a full
+// refresh the panel forces on a caller that overran the budget covers the
+// whole panel. A full refresh resets the budget only if it covers every
+// partial refresh since the last one; otherwise it is reported
+// (out->left_history) and the budget stays spent, which is what the pixels
+// left out still need.
 void epd_model_flush(epd_model_t *m, const rect_t *area, refresh_mode_t mode,
                      const framebuffer_t *next, const uint8_t *glass, epd_flush_t *out);
 

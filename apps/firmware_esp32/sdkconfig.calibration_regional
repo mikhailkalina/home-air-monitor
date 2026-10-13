@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Second overlay on top of sdkconfig.calibration: regional full refreshes
+# (docs/adr/0010-regional-full-refresh.md). A shift-pattern ghosting probe of
+# twenty partial refreshes -- enough for the outlines to show close up --
+# closed by a full refresh of only the rectangles it touched; then two
+# iterations of regional clear and full-refresh timing. Timing of the whole
+# panel and the residue test are skipped. About 13 minutes.
+#
+#   idf.py -B build-calibration-regional -D SDKCONFIG=build-calibration-regional/sdkconfig \
+#       -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.calibration;sdkconfig.calibration_regional" build
+
+CONFIG_HAC_EPD_CALIBRATION_ITERATIONS=0
+CONFIG_HAC_EPD_CALIBRATION_GHOST_SHIFT=y
+CONFIG_HAC_EPD_CALIBRATION_GHOST_PARTIALS=20
+CONFIG_HAC_EPD_CALIBRATION_GHOST_CLOSE_REGIONAL=y
+CONFIG_HAC_EPD_CALIBRATION_REGIONAL_ITERATIONS=2

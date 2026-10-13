@@ -231,6 +231,12 @@ void app_main(void)
 #endif
         .ghost_partials = (uint32_t)CONFIG_HAC_EPD_CALIBRATION_GHOST_PARTIALS,
         .ghost_pause_ms = (uint32_t)CONFIG_HAC_EPD_CALIBRATION_GHOST_PAUSE_MS,
+#if CONFIG_HAC_EPD_CALIBRATION_GHOST_CLOSE_REGIONAL
+        .ghost_close_regional = true,
+#else
+        .ghost_close_regional = false,
+#endif
+        .regional_iterations = (uint32_t)CONFIG_HAC_EPD_CALIBRATION_REGIONAL_ITERATIONS,
         .residue_normal_fulls = (uint32_t)CONFIG_HAC_EPD_CALIBRATION_RESIDUE_NORMAL_FULLS,
         .residue_deep_events = (uint32_t)CONFIG_HAC_EPD_CALIBRATION_RESIDUE_DEEP_EVENTS,
         .residue_extra_clears = (uint32_t)CONFIG_HAC_EPD_CALIBRATION_RESIDUE_EXTRA_CLEARS,

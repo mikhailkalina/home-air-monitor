@@ -63,6 +63,17 @@ typedef struct {
     rect_t dirty_rect;
 } framebuffer_t;
 
+// A rectangle with no pixels: zero width or zero height.
+bool rect_is_empty(const rect_t *r);
+
+// The smallest rectangle covering both `a` and `b`. An empty rectangle covers
+// nothing and contributes nothing: the union with it is the other operand.
+rect_t rect_union(const rect_t *a, const rect_t *b);
+
+// Whether every pixel of `inner` lies inside `outer`. An empty `inner` is
+// covered by anything, an empty `outer` covers only an empty `inner`.
+bool rect_contains(const rect_t *outer, const rect_t *inner);
+
 // Bytes needed for `width` x `height` pixels in `format`. Callers size their
 // storage with this before calling framebuffer_init().
 size_t framebuffer_required_size(uint16_t width, uint16_t height, pixel_format_t format);

@@ -270,25 +270,32 @@ static void redraw(sim_t *sim, const update_decision_t *d)
     const bool full = (d->action == UPDATE_FULL);
     const refresh_mode_t mode = full ? REFRESH_FULL : REFRESH_PARTIAL;
 
-    // NULL still means "whole panel" (the port contract), and is still the
-    // right thing for a full refresh: there is no previous image a partial
-    // diff could even be measured against on the first frame, and a forced
-    // full repaints everything regardless.
+    // The same area rules as apps/firmware_esp32/main/event_loop.c's
+    // redraw(), which explains them: a partial refresh covers what changed; a
+    // full one covers what the policy names -- the whole panel, or every
+    // partial refresh since the last full one plus what changed now.
+    update_decision_t decision = *d;
     rect_t dirty_rect;
+    const bool changed = framebuffer_diff_dirty_rect(fb, &sim->previous_fb, &dirty_rect);
     const rect_t *area = NULL;
     if (!full) {
-        if (!framebuffer_diff_dirty_rect(fb, &sim->previous_fb, &dirty_rect)) {
-            // See apps/firmware_esp32/main/event_loop.c's redraw() for why
-            // this skips update_policy_commit() too, not just the flush.
+        if (!changed) {
             printf("[policy] partial refresh skipped: framebuffer diff was empty (no visible "
                    "change)\n");
             return;
         }
         area = &dirty_rect;
+    } else if (!decision.full_whole_panel) {
+        update_policy_add_to_full_area(&decision, changed ? &dirty_rect : NULL);
+        if (!decision.have_full_area) {
+            printf("[policy] full refresh skipped: no partial history and no visible change\n");
+            return;
+        }
+        area = &decision.full_area;
     }
 
     if (sim->display->flush(sim->display, area, mode) == HAL_OK) {
-        update_policy_commit(&sim->policy, &sim->reading, d);
+        update_policy_commit(&sim->policy, &sim->reading, &decision, area);
         memcpy(sim->previous_fb.pixels, fb->pixels, fb->pixels_size);
     }
 }

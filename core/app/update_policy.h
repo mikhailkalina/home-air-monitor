@@ -28,6 +28,7 @@
 #include "domain/measurement.h"
 #include "port_clock.h"
 #include "port_display.h"
+#include "ui/framebuffer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -101,6 +102,26 @@ typedef struct {
     // periodic deadline otherwise, UPDATE_POLICY_NO_DEADLINE when no timer is
     // pending.
     uint64_t next_deadline_ms;
+
+    // For UPDATE_FULL, which part of the panel to refresh fully
+    // (docs/adr/0010-regional-full-refresh.md). The budget's promise is that
+    // no pixel goes through more than max_partial_refreshes_before_full
+    // partial refreshes without a full one. Every pixel a partial refresh
+    // touched since the last full one lies inside the union of their
+    // rectangles, so a full refresh of that union -- plus whatever this
+    // redraw changes -- keeps the promise for every pixel, and the rest of
+    // the panel neither flashes nor waits.
+    //
+    // full_whole_panel: refresh everything -- the first frame, or a partial
+    //   history that was committed without a rectangle.
+    // Otherwise full_area, when have_full_area, is the union of every partial
+    //   refresh committed since the last full one. The caller adds the
+    //   rectangle this redraw changes (update_policy_add_to_full_area()) and
+    //   flushes at least the result. A full decision with no area at all --
+    //   no history, nothing changed -- has nothing to refresh.
+    bool full_whole_panel;
+    bool have_full_area;
+    rect_t full_area;
 } update_decision_t;
 
 typedef struct {
@@ -115,6 +136,11 @@ typedef struct {
     uint64_t last_full_refresh_ms;
     bool have_full_refresh;
     uint32_t partials_since_full;
+
+    // Union of every partial refresh committed since the last full one, or
+    // the whole panel when one was committed without a rectangle.
+    rect_t partial_area;
+    bool partial_area_whole;
 } update_policy_t;
 
 // The thresholds of docs/requirements.md 9.1.
@@ -138,9 +164,21 @@ void update_policy_evaluate(const update_policy_t *p, const air_reading_t *readi
 
 // Records a redraw that actually reached the panel: `rendered` becomes the
 // baseline the next deltas are measured against, and the partial-refresh
-// budget moves. A decision with action UPDATE_NONE is ignored.
+// budget moves. `flushed` is the area the flush covered; NULL means the whole
+// panel. A decision with action UPDATE_NONE is ignored.
+//
+// A full refresh resets the budget only if `flushed` covers every partial
+// refresh since the last full one -- which it does whenever the caller
+// flushed what the decision named. If it did not, the uncovered pixels still
+// carry their history: the budget stays spent and the next full refresh is
+// made whole-panel, so a caller's mistake costs a refresh, not the panel.
 void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
-                          const update_decision_t *decision);
+                          const update_decision_t *decision, const rect_t *flushed);
+
+// Grows a full decision's area to cover `changed` as well -- the rectangle
+// this redraw alters, which partial history alone does not include. Does
+// nothing to a whole-panel decision.
+void update_policy_add_to_full_area(update_decision_t *d, const rect_t *changed);
 
 // Partial refreshes performed since the last full one, for logging.
 uint32_t update_policy_partials_since_full(const update_policy_t *p);

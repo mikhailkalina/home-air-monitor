@@ -170,6 +170,12 @@ void update_policy_evaluate(const update_policy_t *p, const air_reading_t *readi
     }
 
     if (want_full) {
+        out->full_whole_panel = (reason == UPDATE_REASON_FIRST_FRAME) || p->partial_area_whole;
+        out->have_full_area = !out->full_whole_panel && !rect_is_empty(&p->partial_area);
+        if (out->have_full_area) {
+            out->full_area = p->partial_area;
+        }
+
         const uint64_t allowed_at = full_allowed_at(p, now_ms);
         if (now_ms < allowed_at) {
             // Deferred, not downgraded. Continuing to refresh partially past
@@ -188,8 +194,21 @@ void update_policy_evaluate(const update_policy_t *p, const air_reading_t *readi
     out->next_deadline_ms = now_ms;  // due now
 }
 
+// Whether a full refresh of `flushed` (NULL: the whole panel) reached every
+// pixel that partial refreshes have touched since the last full one.
+static bool covers_partial_history(const update_policy_t *p, const rect_t *flushed)
+{
+    if (flushed == NULL) {
+        return true;
+    }
+    if (p->partial_area_whole) {
+        return false;
+    }
+    return rect_contains(flushed, &p->partial_area);
+}
+
 void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
-                          const update_decision_t *decision)
+                          const update_decision_t *decision, const rect_t *flushed)
 {
     if (decision->action == UPDATE_NONE) {
         return;
@@ -204,10 +223,33 @@ void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
     if (decision->action == UPDATE_FULL) {
         p->last_full_refresh_ms = now_ms;
         p->have_full_refresh = true;
-        p->partials_since_full = 0u;
-    } else {
-        p->partials_since_full++;
+        if (covers_partial_history(p, flushed)) {
+            p->partials_since_full = 0u;
+            memset(&p->partial_area, 0, sizeof(p->partial_area));
+            p->partial_area_whole = false;
+        } else {
+            // Pixels outside `flushed` keep their history. The budget stays
+            // spent, and the next full refresh covers everything.
+            p->partial_area_whole = true;
+        }
+        return;
     }
+
+    p->partials_since_full++;
+    if (flushed == NULL) {
+        p->partial_area_whole = true;
+    } else {
+        p->partial_area = rect_union(&p->partial_area, flushed);
+    }
+}
+
+void update_policy_add_to_full_area(update_decision_t *d, const rect_t *changed)
+{
+    if (d->full_whole_panel || changed == NULL || rect_is_empty(changed)) {
+        return;
+    }
+    d->full_area = d->have_full_area ? rect_union(&d->full_area, changed) : *changed;
+    d->have_full_area = true;
 }
 
 uint32_t update_policy_partials_since_full(const update_policy_t *p)

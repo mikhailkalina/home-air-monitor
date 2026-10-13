@@ -62,7 +62,7 @@ static adp_display_sdl_t *self_of(port_display_t *port)
 
 // --- rendering -------------------------------------------------------------
 
-static bool rect_contains(const rect_t *r, uint16_t x, uint16_t y)
+static bool rect_holds_pixel(const rect_t *r, uint16_t x, uint16_t y)
 {
     return x >= r->x && y >= r->y && (uint32_t)x < (uint32_t)r->x + r->w &&
            (uint32_t)y < (uint32_t)r->y + r->h;
@@ -95,7 +95,7 @@ static void render(adp_display_sdl_t *d, const rect_t *solid, uint8_t solid_leve
             const size_t i = (size_t)y * (size_t)d->width + (size_t)x;
 
             int32_t level = displayed_level(d, i);
-            if (solid != NULL && rect_contains(solid, x, y)) {
+            if (solid != NULL && rect_holds_pixel(solid, x, y)) {
                 level = (int32_t)solid_level;
             }
 
@@ -146,15 +146,15 @@ static void wait_panel(const adp_display_sdl_t *d, uint32_t simulated_ms)
 }
 
 // The clear as the glass shows it: EPD_SIM_CLEAR_CYCLES rounds of the area
-// going black, then white, sharing EPD_SIM_CLEAR_REFRESH_MS out over the
-// pushes in proportion. Waited out like any other panel time, so it scales
-// with --time-scale.
-static void flash_clear(adp_display_sdl_t *d, const rect_t *area)
+// going black, then white, sharing the clear's `clear_ms` out over the pushes
+// in proportion. Waited out like any other panel time, so it scales with
+// --time-scale.
+static void flash_clear(adp_display_sdl_t *d, const rect_t *area, uint32_t clear_ms)
 {
     const uint32_t pushes_per_cycle = EPD_SIM_CLEAR_DARK_PUSHES + EPD_SIM_CLEAR_WHITE_PUSHES;
     const uint32_t pushes = EPD_SIM_CLEAR_CYCLES * pushes_per_cycle;
-    const uint32_t dark_ms = EPD_SIM_CLEAR_REFRESH_MS * EPD_SIM_CLEAR_DARK_PUSHES / pushes;
-    const uint32_t white_ms = EPD_SIM_CLEAR_REFRESH_MS * EPD_SIM_CLEAR_WHITE_PUSHES / pushes;
+    const uint32_t dark_ms = clear_ms * EPD_SIM_CLEAR_DARK_PUSHES / pushes;
+    const uint32_t white_ms = clear_ms * EPD_SIM_CLEAR_WHITE_PUSHES / pushes;
 
     for (uint32_t c = 0u; c < EPD_SIM_CLEAR_CYCLES; ++c) {
         render(d, area, 0u, NULL);
@@ -220,10 +220,8 @@ static hal_status_t sdl_flush(port_display_t *port, const rect_t *area, refresh_
         // The clear's black and white flashing. It is the most recognizable
         // thing a full refresh does, and seeing it too often on a PC is the
         // cheapest possible warning that a refresh strategy is wrong.
-        flash_clear(d, &f.area);
-        remaining_ms = (remaining_ms > EPD_SIM_CLEAR_REFRESH_MS)
-                           ? remaining_ms - EPD_SIM_CLEAR_REFRESH_MS
-                           : 0u;
+        flash_clear(d, &f.area, f.clear_ms);
+        remaining_ms = (remaining_ms > f.clear_ms) ? remaining_ms - f.clear_ms : 0u;
     }
 
     transfer(d, &f.area, f.performed);

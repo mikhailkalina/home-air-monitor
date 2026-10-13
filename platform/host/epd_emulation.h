@@ -72,22 +72,43 @@
 // Content plays no part; five samples spanned 32 us.
 #define EPD_SIM_CLEAR_REFRESH_MS 2456u
 
-// REFRESH_FULL -> epd_clear() and then MODE_GC16 over the whole panel. GC16
+// A clear -- alone, or the first half of a full refresh -- of part of the
+// panel (docs/adr/0010-regional-full-refresh.md). epd_clear_area() makes the
+// same 66 pushes, and each push walks every panel row the way a waveform pass
+// does (output_i2s/render_i2s.c, epd_push_pixels_i2s()): the rectangle's rows
+// written, two rows either side of it written as no-ops, the rest clocked
+// past, one more row latched at the end -- 541 rows written for the whole
+// panel. Its time is therefore a base plus a per-written-row rate, and only
+// the whole-panel total is measured.
+//
+// ESTIMATE: EPD_SIM_CLEAR_BASE_US -- the part of each push that does not
+// depend on the rectangle (the frame start's 1 ms gate pulse, about 5 us for
+// each row clocked past), times 66 -- is reasoned from the source, not
+// measured. The per-row rate is derived from it so that the whole panel still
+// comes out at the measured 2,456 ms. The calibration run of branch
+// experiment/regional-full-refresh (sdkconfig.calibration_regional) times
+// clears of partial bands and replaces both.
+#define EPD_SIM_CLEAR_BASE_US 257000u
+#define EPD_SIM_CLEAR_WHOLE_PANEL_ROWS 541u
+#define EPD_SIM_CLEAR_PER_ROW_US \
+    ((EPD_SIM_CLEAR_REFRESH_MS * 1000u - EPD_SIM_CLEAR_BASE_US) / EPD_SIM_CLEAR_WHOLE_PANEL_ROWS)
+
+// REFRESH_FULL -> epd_clear_area() and then MODE_GC16 over the same area. GC16
 // has the same 30 passes as GL16 and costs the same (1,204.7 ms after the
 // clear for 540 rows, against GL16's 1,206.1), and it writes only rows that
 // are not white once the clear has made EPDiy's model white. So a full
-// refresh is EPD_SIM_CLEAR_REFRESH_MS plus the partial formula over the whole
-// panel's difference pass and the frame's written rows, which the model counts
-// from the frame itself: 3,661 ms for a solid fill, 3,325 ms for screen_home.
+// refresh is the clear plus the partial formula over the area's difference
+// pass and the frame's written rows, which the model counts from the frame
+// itself -- for the whole panel, 3,661 ms for a solid fill and 3,325 ms for
+// screen_home.
 
 // What the clear looks like, and so what the window shows during it: EPDiy's
 // epd_clear() is epd_clear_area_cycles(area, 3, ...) (render.c), and each of
 // the three cycles pushes the area towards black 10 times, then towards white
 // 10 times, then 2 neutral pushes. Taken from the source, not measured; the
-// measured part is the total, EPD_SIM_CLEAR_REFRESH_MS, which the window
-// shares out over the pushes -- about 37 ms each, so roughly 0.37 s black and
-// 0.45 s white, three times. The remainder of a full refresh is the image
-// drawing in.
+// measured part is the total, which the window shares out over the pushes --
+// for the whole panel about 37 ms each, so roughly 0.37 s black and 0.45 s
+// white, three times. The remainder of a full refresh is the image drawing in.
 #define EPD_SIM_CLEAR_CYCLES 3u
 #define EPD_SIM_CLEAR_DARK_PUSHES 10u
 #define EPD_SIM_CLEAR_WHITE_PUSHES 12u  // 10 towards white + 2 neutral

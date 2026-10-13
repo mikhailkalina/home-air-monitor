@@ -101,21 +101,59 @@ static void a_partial_refresh_costs_by_rows_not_by_area(void)
     HAC_CHECK(mono.duration_ms < narrow.duration_ms);
 }
 
-static void whole_panel_modes_ignore_the_area_asked_for(void)
+// A full refresh and a clear cover the area asked for, like any other mode
+// (docs/adr/0010); NULL is the whole panel, whose clear is the measured one.
+static void full_and_clear_cover_the_area_asked_for(void)
 {
     epd_model_t m;
     epd_flush_t f;
 
     epd_model_init(&m, PANEL_W, PANEL_H, TEST_BUDGET);
 
-    const rect_t tenth = make_rect(0u, 0u, PANEL_W, PANEL_H / 10u);
-    epd_model_flush(&m, &tenth, REFRESH_CLEAR, NULL, NULL, &f);
+    epd_model_flush(&m, NULL, REFRESH_CLEAR, NULL, NULL, &f);
     HAC_CHECK_EQ_U64(f.duration_ms, EPD_SIM_CLEAR_REFRESH_MS);
-
-    epd_model_flush(&m, &tenth, REFRESH_FULL, NULL, NULL, &f);
+    HAC_CHECK_EQ_U64(f.clear_ms, EPD_SIM_CLEAR_REFRESH_MS);
     HAC_CHECK_EQ_INT(f.area_percent, 100);
-    HAC_CHECK_EQ_INT(f.area.h, PANEL_H);
-    HAC_CHECK_EQ_U64(f.changed_rows, PANEL_H);
+
+    const rect_t band = make_rect(0u, 110u, PANEL_W, 76u);
+    epd_model_flush(&m, &band, REFRESH_CLEAR, NULL, NULL, &f);
+    HAC_CHECK_EQ_INT(f.area.y, 110);
+    HAC_CHECK_EQ_INT(f.area.h, 76);
+    HAC_CHECK(f.clear_ms < EPD_SIM_CLEAR_REFRESH_MS / 2u);
+
+    epd_model_flush(&m, &band, REFRESH_FULL, NULL, NULL, &f);
+    HAC_CHECK_EQ_INT(f.area.h, 76);
+    HAC_CHECK_EQ_U64(f.changed_rows, 76u);
+    HAC_CHECK(f.duration_ms > f.clear_ms);
+    HAC_CHECK(f.duration_ms < 2000u);  // well under the whole panel's 3.3-3.7 s
+}
+
+// The model checks the policy's arithmetic: a full refresh of part of the
+// panel resets the budget only if it covers every partial refresh since the
+// last full one.
+static void a_regional_full_refresh_resets_the_budget_only_if_it_covers_the_partials(void)
+{
+    epd_model_t m;
+    epd_flush_t f;
+    epd_model_init(&m, PANEL_W, PANEL_H, TEST_BUDGET);
+
+    const rect_t headline = make_rect(28u, 132u, 262u, 49u);
+    const rect_t grid = make_rect(250u, 330u, 120u, 30u);
+    epd_model_flush(&m, &headline, REFRESH_PARTIAL, NULL, NULL, &f);
+    epd_model_flush(&m, &grid, REFRESH_PARTIAL, NULL, NULL, &f);
+    HAC_CHECK_EQ_U64(m.partials_since_full, 2u);
+
+    // Only the headline: the grid's history is left behind.
+    epd_model_flush(&m, &headline, REFRESH_FULL, NULL, NULL, &f);
+    HAC_CHECK(f.left_history);
+    HAC_CHECK_EQ_U64(m.partials_since_full, 2u);
+    HAC_CHECK_EQ_U64(m.uncovered_full_count, 1u);
+
+    // The union of both: every pixel with history is refreshed.
+    const rect_t both = rect_union(&headline, &grid);
+    epd_model_flush(&m, &both, REFRESH_FULL, NULL, NULL, &f);
+    HAC_CHECK(!f.left_history);
+    HAC_CHECK_EQ_U64(m.partials_since_full, 0u);
 }
 
 // --- rows the drive touches ------------------------------------------------
@@ -338,7 +376,8 @@ int main(void)
     HAC_RUN(a_null_area_means_the_whole_panel);
     HAC_RUN(an_oversized_area_is_clipped_and_an_offscreen_one_is_empty);
     HAC_RUN(a_partial_refresh_costs_by_rows_not_by_area);
-    HAC_RUN(whole_panel_modes_ignore_the_area_asked_for);
+    HAC_RUN(full_and_clear_cover_the_area_asked_for);
+    HAC_RUN(a_regional_full_refresh_resets_the_budget_only_if_it_covers_the_partials);
     HAC_RUN(a_partial_refresh_counts_only_the_rows_that_changed);
     HAC_RUN(a_full_refresh_costs_the_clear_plus_its_non_white_rows);
     HAC_RUN(the_model_is_within_one_percent_of_every_measured_case);

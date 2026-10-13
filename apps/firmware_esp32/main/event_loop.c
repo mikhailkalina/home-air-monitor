@@ -116,15 +116,37 @@ static bool redraw(event_loop_state_t *s, const update_decision_t *d)
     const bool full = (d->action == UPDATE_FULL);
     const refresh_mode_t mode = full ? REFRESH_FULL : REFRESH_PARTIAL;
 
-    // NULL still means "whole panel" (the port contract), and is still the
-    // right thing for a full refresh: there is no previous image a partial
-    // diff could even be measured against on the first frame, and a forced
-    // full repaints everything regardless. Only a partial redraw benefits
-    // from shrinking to what actually changed.
+    // Which part of the panel the flush covers (docs/adr/0010):
+    //
+    //   * a partial refresh covers what changed since the last flush;
+    //   * a full refresh covers what the policy names -- the whole panel
+    //     (NULL, the port's "whole panel") on the first frame, when there is
+    //     no previous image to diff against; otherwise every partial refresh
+    //     since the last full one, which update_policy has kept as one
+    //     rectangle, plus what changed now. That is every pixel with partial
+    //     history, so the budget's guarantee holds, and the rest of the panel
+    //     does not flash.
+    //
+    // The decision is copied because the area grows here, where the diff is
+    // known; update_policy_commit() is told the area that was flushed.
+    update_decision_t decision = *d;
     rect_t dirty_rect;
+    const bool changed = framebuffer_diff_dirty_rect(fb, &s->previous_fb, &dirty_rect);
     const rect_t *area = NULL;
+    if (full && !decision.full_whole_panel) {
+        update_policy_add_to_full_area(&decision, changed ? &dirty_rect : NULL);
+        if (!decision.have_full_area) {
+            // No partial history and nothing visible changed: there is
+            // nothing a full refresh could fix. Skipped like an empty partial
+            // below, for the same reason.
+            port_log_write(s->deps.log, LOG_LEVEL_INFO, EVENT_LOOP_TAG,
+                           "redraw skipped: full refresh had no area", NULL, 0u);
+            return false;
+        }
+        area = &decision.full_area;
+    }
     if (!full) {
-        if (!framebuffer_diff_dirty_rect(fb, &s->previous_fb, &dirty_rect)) {
+        if (!changed) {
             // update_policy decided a redraw was due, but nothing that
             // actually reaches the glass moved. This is expected, not a
             // bug: statuses_differ() also fires on `charging` and
@@ -153,7 +175,7 @@ static bool redraw(event_loop_state_t *s, const update_decision_t *d)
         return false;
     }
 
-    update_policy_commit(s->deps.policy, &s->reading, d);
+    update_policy_commit(s->deps.policy, &s->reading, &decision, area);
     memcpy(s->previous_fb.pixels, fb->pixels, fb->pixels_size);
     s->deferral_logged = false;
     return true;

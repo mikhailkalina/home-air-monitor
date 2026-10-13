@@ -50,7 +50,7 @@ static air_reading_t prime(fixture_t *f, float co2, float temperature, float hum
     update_decision_t d;
 
     update_policy_evaluate(&f->policy, &r, &d);
-    update_policy_commit(&f->policy, &r, &d);
+    update_policy_commit(&f->policy, &r, &d, NULL);
     return r;
 }
 
@@ -180,7 +180,7 @@ static void the_partial_budget_forces_a_full_refresh(void)
         update_decision_t d;
         update_policy_evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
-        update_policy_commit(&f.policy, &r, &d);
+        update_policy_commit(&f.policy, &r, &d, NULL);
     }
     HAC_CHECK_EQ_INT(update_policy_partials_since_full(&f.policy), (int)TEST_MAX_PARTIALS);
 
@@ -196,7 +196,7 @@ static void the_partial_budget_forces_a_full_refresh(void)
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
     HAC_CHECK(d.full_forced_by_budget);
 
-    update_policy_commit(&f.policy, &r, &d);
+    update_policy_commit(&f.policy, &r, &d, NULL);
     HAC_CHECK_EQ_INT(update_policy_partials_since_full(&f.policy), 0);
 }
 
@@ -217,7 +217,7 @@ static void the_minimum_interval_defers_a_due_full_refresh(void)
         update_decision_t d;
         update_policy_evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
-        update_policy_commit(&f.policy, &r, &d);
+        update_policy_commit(&f.policy, &r, &d, NULL);
     }
 
     // The budget is spent, so this redraw must be full -- but only five
@@ -236,7 +236,7 @@ static void the_minimum_interval_defers_a_due_full_refresh(void)
 
     // Committing a deferred decision must not consume the budget or move the
     // baseline: nothing reached the panel.
-    update_policy_commit(&f.policy, &r, &d);
+    update_policy_commit(&f.policy, &r, &d, NULL);
     HAC_CHECK_EQ_INT(update_policy_partials_since_full(&f.policy), (int)TEST_MAX_PARTIALS);
 
     // Once the panel's minimum interval has elapsed, the same reading goes out.
@@ -303,6 +303,186 @@ static void the_defaults_are_the_thresholds_from_the_requirements(void)
     HAC_CHECK_EQ_U64(cfg.max_interval_ms, 120000u);
 }
 
+// --- regional full refreshes (docs/adr/0010-regional-full-refresh.md) ------
+
+static rect_t rect_of(uint16_t x, uint16_t y, uint16_t w, uint16_t h)
+{
+    rect_t r;
+    r.x = x;
+    r.y = y;
+    r.w = w;
+    r.h = h;
+    return r;
+}
+
+// One CO2-triggered partial refresh that reached the panel over `area`.
+static void partial_over(fixture_t *f, float co2, const rect_t *area)
+{
+    fake_clock_advance(&f->clock, 5000u);
+    const air_reading_t r = reading_at(f, co2, 22.0f, 45.0f);
+    update_decision_t d;
+    update_policy_evaluate(&f->policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
+    update_policy_commit(&f->policy, &r, &d, area);
+}
+
+static void the_first_frame_refreshes_the_whole_panel(void)
+{
+    fixture_t f;
+    fixture_init(&f, 0u, TEST_MAX_PARTIALS);
+    const air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK(d.full_whole_panel);
+}
+
+// The headline and the grid value below it change on different redraws; the
+// full refresh the budget forces covers both rectangles' union and nothing
+// else.
+static void a_forced_full_refresh_covers_exactly_the_partial_history(void)
+{
+    fixture_t f;
+    fixture_init(&f, 0u, TEST_MAX_PARTIALS);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
+
+    const rect_t headline = rect_of(28u, 132u, 262u, 49u);
+    const rect_t grid = rect_of(250u, 330u, 120u, 30u);
+    float co2 = 620.0f;
+    for (uint32_t i = 0u; i < TEST_MAX_PARTIALS; ++i) {
+        co2 += 100.0f;
+        partial_over(&f, co2, (i % 2u == 0u) ? &headline : &grid);
+    }
+
+    fake_clock_advance(&f.clock, 5000u);
+    const air_reading_t r = reading_at(&f, co2 + 100.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK(d.full_forced_by_budget);
+    HAC_CHECK(!d.full_whole_panel);
+    HAC_CHECK(d.have_full_area);
+    HAC_CHECK_EQ_INT(d.full_area.x, 28);
+    HAC_CHECK_EQ_INT(d.full_area.y, 132);
+    HAC_CHECK_EQ_INT(d.full_area.w, 342);  // to x 370, the grid's right edge
+    HAC_CHECK_EQ_INT(d.full_area.h, 228);  // to y 360, the grid's bottom
+
+    // What this redraw changes is added on top of the history.
+    const rect_t banner = rect_of(616u, 110u, 320u, 76u);
+    update_policy_add_to_full_area(&d, &banner);
+    HAC_CHECK_EQ_INT(d.full_area.x, 28);
+    HAC_CHECK_EQ_INT(d.full_area.y, 110);
+    HAC_CHECK_EQ_INT(d.full_area.w, 908);
+    HAC_CHECK_EQ_INT(d.full_area.h, 250);
+
+    // Flushing that area resets the budget and starts a fresh history.
+    update_policy_commit(&f.policy, &r, &d, &d.full_area);
+    HAC_CHECK_EQ_INT(update_policy_partials_since_full(&f.policy), 0);
+
+    partial_over(&f, co2 + 200.0f, &grid);
+    for (uint32_t i = 1u; i < TEST_MAX_PARTIALS; ++i) {
+        partial_over(&f, co2 + 200.0f + 100.0f * (float)i, &grid);
+    }
+    fake_clock_advance(&f.clock, 5000u);
+    const air_reading_t r2 = reading_at(&f, co2 + 2000.0f, 22.0f, 45.0f);
+    update_policy_evaluate(&f.policy, &r2, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK(!d.full_whole_panel);
+    HAC_CHECK_EQ_INT(d.full_area.x, grid.x);
+    HAC_CHECK_EQ_INT(d.full_area.y, grid.y);
+    HAC_CHECK_EQ_INT(d.full_area.w, grid.w);
+    HAC_CHECK_EQ_INT(d.full_area.h, grid.h);
+}
+
+// A partial refresh committed without its rectangle could have touched any
+// pixel, so the next full refresh has to cover them all.
+static void a_partial_without_a_rectangle_makes_the_next_full_refresh_whole(void)
+{
+    fixture_t f;
+    fixture_init(&f, 0u, TEST_MAX_PARTIALS);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
+
+    const rect_t headline = rect_of(28u, 132u, 262u, 49u);
+    float co2 = 620.0f;
+    for (uint32_t i = 0u; i < TEST_MAX_PARTIALS; ++i) {
+        co2 += 100.0f;
+        partial_over(&f, co2, (i == 2u) ? NULL : &headline);
+    }
+
+    fake_clock_advance(&f.clock, 5000u);
+    const air_reading_t r = reading_at(&f, co2 + 100.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK(d.full_whole_panel);
+
+    // Growing a whole-panel decision is a no-op, not a shrink.
+    update_policy_add_to_full_area(&d, &headline);
+    HAC_CHECK(d.full_whole_panel);
+}
+
+// A caller that refreshes less than the decision named leaves pixels with
+// their partial history: the budget stays spent and the next full refresh
+// covers everything.
+static void a_full_refresh_that_misses_history_keeps_the_budget_spent(void)
+{
+    fixture_t f;
+    fixture_init(&f, 0u, TEST_MAX_PARTIALS);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
+
+    const rect_t headline = rect_of(28u, 132u, 262u, 49u);
+    const rect_t grid = rect_of(250u, 330u, 120u, 30u);
+    float co2 = 620.0f;
+    for (uint32_t i = 0u; i < TEST_MAX_PARTIALS; ++i) {
+        co2 += 100.0f;
+        partial_over(&f, co2, (i % 2u == 0u) ? &headline : &grid);
+    }
+
+    fake_clock_advance(&f.clock, 5000u);
+    co2 += 100.0f;
+    const air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+
+    update_policy_commit(&f.policy, &r, &d, &headline);  // the grid is missed
+    HAC_CHECK_EQ_INT(update_policy_partials_since_full(&f.policy), (int)TEST_MAX_PARTIALS);
+
+    fake_clock_advance(&f.clock, 5000u);
+    const air_reading_t r2 = reading_at(&f, co2 + 100.0f, 22.0f, 45.0f);
+    update_policy_evaluate(&f.policy, &r2, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK(d.full_whole_panel);
+
+    update_policy_commit(&f.policy, &r2, &d, NULL);
+    HAC_CHECK_EQ_INT(update_policy_partials_since_full(&f.policy), 0);
+}
+
+// A panel with no partial mode refreshes fully every time, and with no
+// partial history only what changed needs it.
+static void without_partial_history_a_full_refresh_covers_only_what_changed(void)
+{
+    fixture_t f;
+    fixture_init(&f, 0u, /*max_partials=*/0u);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
+
+    fake_clock_advance(&f.clock, 5000u);
+    const air_reading_t r = reading_at(&f, 720.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK(!d.full_whole_panel);
+    HAC_CHECK(!d.have_full_area);
+
+    const rect_t headline = rect_of(28u, 132u, 262u, 49u);
+    update_policy_add_to_full_area(&d, &headline);
+    HAC_CHECK(d.have_full_area);
+    HAC_CHECK_EQ_INT(d.full_area.w, headline.w);
+    HAC_CHECK_EQ_INT(d.full_area.h, headline.h);
+}
+
 int main(void)
 {
     HAC_RUN(first_frame_is_a_full_refresh);
@@ -317,5 +497,10 @@ int main(void)
     HAC_RUN(the_periodic_redraw_can_be_switched_off);
     HAC_RUN(limits_come_from_the_display_port);
     HAC_RUN(the_defaults_are_the_thresholds_from_the_requirements);
+    HAC_RUN(the_first_frame_refreshes_the_whole_panel);
+    HAC_RUN(a_forced_full_refresh_covers_exactly_the_partial_history);
+    HAC_RUN(a_partial_without_a_rectangle_makes_the_next_full_refresh_whole);
+    HAC_RUN(a_full_refresh_that_misses_history_keeps_the_budget_spent);
+    HAC_RUN(without_partial_history_a_full_refresh_covers_only_what_changed);
     return hac_test_summary();
 }

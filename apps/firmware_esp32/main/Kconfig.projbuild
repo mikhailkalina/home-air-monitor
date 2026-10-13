@@ -130,6 +130,25 @@ menu "Home Air Monitor"
                 overstates ghosting, which errs towards a smaller budget --
                 the safe direction. The probe does not separate the two.
 
+        config HAC_EPD_CALIBRATION_GHOST_CLOSE_REGIONAL
+            bool "Close the ghosting probe with a regional full refresh"
+            default n
+            help
+                Refresh only the rectangles the probe touched, as
+                core/app/update_policy.c does since docs/adr/0010, instead
+                of the whole panel -- to see whether that removes the
+                outlines as well, and whether the rectangle's edge shows.
+
+        config HAC_EPD_CALIBRATION_REGIONAL_ITERATIONS
+            int "Iterations of regional clear and full-refresh timing (0 skips)"
+            range 0 10
+            default 0
+            help
+                Each iteration clears two top bands and the CO2 headline's
+                band, then fully refreshes that band over screen_home: four
+                drives, each spaced by the panel's minimum full-refresh
+                interval. sdkconfig.calibration_regional runs two.
+
         config HAC_EPD_CALIBRATION_RESIDUE_NORMAL_FULLS
             int "Residue test: ordinary full refreshes, each shown on a ramp"
             range 0 10

@@ -102,6 +102,18 @@
 #define CAL_COUNTER_X 440
 #define CAL_COUNTER_BASELINE 180
 
+// --- regional full refreshes (docs/adr/0010) -------------------------------
+//
+// Two bands at the top of the panel, of the timing shapes' heights, and the
+// band the product's regional full refreshes cover most often: the CO2
+// headline with its level banner (the simulator's log, x 28-935, y 110-186).
+// epd_clear_area() walks every row per push, so the clear's cost is fitted
+// in written rows -- 63, 231 and 82 here, against 541 for the whole panel.
+#define CAL_BAND_X 28u
+#define CAL_BAND_Y 110u
+#define CAL_BAND_W 908u
+#define CAL_BAND_H 77u
+
 // --- grey ramp -------------------------------------------------------------
 #define CAL_RAMP_LEVELS 16u
 #define CAL_RAMP_LABEL_INSET 24  // label baseline above the bottom edge
@@ -127,6 +139,11 @@ typedef enum {
     CAL_MONO_HEADLINE,
     CAL_MONO_SHORT,
     CAL_GHOST_PARTIAL,
+    CAL_REGION_CLEAR_TOP_SHORT,
+    CAL_REGION_CLEAR_TOP_HEADLINE,
+    CAL_REGION_CLEAR_BAND,
+    CAL_REGION_FULL_BAND,
+    CAL_REGION_FULL_PROBE,
     CAL_CASE_COUNT,
 } cal_case_id_t;
 
@@ -139,6 +156,10 @@ typedef struct {
     char name[CAL_NAME_MAX];
     refresh_mode_t mode;
     bool whole_panel;
+    // A full refresh or a clear of part of the panel (docs/adr/0010): spaced
+    // by the panel's minimum full-refresh interval like a whole-panel one,
+    // because core/app/update_policy.c spaces them so too.
+    bool regional;
     rect_t rect;  // meaningful only when !whole_panel; 0x0 for the probe's varying rects
     duration_stats_t stats;
     uint32_t failures;
@@ -193,6 +214,7 @@ static void define_case(cal_t *c, cal_case_id_t id, const char *name, refresh_mo
     (void)snprintf(k->name, sizeof(k->name), "%s", name);
     k->mode = mode;
     k->whole_panel = whole_panel;
+    k->regional = !whole_panel && (mode == REFRESH_FULL || mode == REFRESH_CLEAR);
     k->rect = rect;
     duration_stats_init(&k->stats);
 }
@@ -220,6 +242,15 @@ static void define_cases(cal_t *c)
     define_case(c, CAL_MONO_SHORT, "fast_mono_short", REFRESH_FAST_MONO, false,
                 make_rect(CAL_NARROW_W, CAL_SHORT_H));
     define_case(c, CAL_GHOST_PARTIAL, "ghost_probe_partial", REFRESH_PARTIAL, false, none);
+
+    const rect_t band = {CAL_BAND_X, CAL_BAND_Y, CAL_BAND_W, CAL_BAND_H};
+    define_case(c, CAL_REGION_CLEAR_TOP_SHORT, "region_clear_top_short", REFRESH_CLEAR, false,
+                make_rect(w, CAL_SHORT_H));
+    define_case(c, CAL_REGION_CLEAR_TOP_HEADLINE, "region_clear_top_headline", REFRESH_CLEAR, false,
+                make_rect(w, CAL_HEADLINE_H));
+    define_case(c, CAL_REGION_CLEAR_BAND, "region_clear_band", REFRESH_CLEAR, false, band);
+    define_case(c, CAL_REGION_FULL_BAND, "region_full_band", REFRESH_FULL, false, band);
+    define_case(c, CAL_REGION_FULL_PROBE, "region_full_probe", REFRESH_FULL, false, none);
 }
 
 // --- drives ----------------------------------------------------------------
@@ -241,7 +272,7 @@ static hal_status_t timed_flush(cal_t *c, cal_case_id_t id, const rect_t *area)
         k->failures++;
     }
 
-    if (k->whole_panel) {
+    if (k->whole_panel || k->regional) {
         c->have_whole = true;
         c->last_whole_ms = c->clock->now_ms(c->clock);
         c->partials_since_whole = 0u;
@@ -420,7 +451,7 @@ static float next_co2(epd_calibration_ghost_pattern_t pattern, uint32_t k, float
 }
 
 static void run_ghost_probe(cal_t *c, epd_calibration_ghost_pattern_t pattern, uint32_t partials,
-                            uint32_t pause_ms)
+                            uint32_t pause_ms, bool close_regional)
 {
     if (partials == 0u) {
         port_log_write(c->log, LOG_LEVEL_INFO, CAL_TAG, "ghost probe skipped (0 partials)", NULL,
@@ -464,6 +495,10 @@ static void run_ghost_probe(cal_t *c, epd_calibration_ghost_pattern_t pattern, u
     whole_panel_flush(c, CAL_FULL_HOME);
     memcpy(previous.pixels, c->fb->pixels, c->fb->pixels_size);
 
+    // Every rectangle the probe refreshed partially, as core/app/
+    // update_policy.c keeps it, for a regional closing refresh.
+    rect_t history = make_rect(0u, 0u);
+
     for (uint32_t k = 1u; k <= partials; ++k) {
         c->clock->delay_ms(c->clock, pause_ms);
 
@@ -489,6 +524,7 @@ static void run_ghost_probe(cal_t *c, epd_calibration_ghost_pattern_t pattern, u
                        sizeof(step_fields) / sizeof(step_fields[0]));
 
         (void)timed_flush(c, CAL_GHOST_PARTIAL, &dirty);
+        history = rect_union(&history, &dirty);
         memcpy(previous.pixels, c->fb->pixels, c->fb->pixels_size);
     }
 
@@ -496,10 +532,29 @@ static void run_ghost_probe(cal_t *c, epd_calibration_ghost_pattern_t pattern, u
     render_home(c, co2);
     draw_counter(c, "full");
     wait_for_whole_panel_slot(c);
-    port_log_write(c->log, LOG_LEVEL_WARN, CAL_TAG,
-                   "GHOST PROBE: closing full refresh now -- check that the remnants are gone",
-                   NULL, 0u);
-    (void)timed_flush(c, CAL_FULL_HOME, NULL);
+    if (close_regional) {
+        // What the policy would refresh: the history plus what changed now.
+        rect_t changed;
+        if (framebuffer_diff_dirty_rect(c->fb, &previous, &changed)) {
+            history = rect_union(&history, &changed);
+        }
+        const log_field_t fields[] = {
+            log_u64("x", history.x),
+            log_u64("y", history.y),
+            log_u64("w", history.w),
+            log_u64("h", history.h),
+        };
+        port_log_write(c->log, LOG_LEVEL_WARN, CAL_TAG,
+                       "GHOST PROBE: closing REGIONAL full refresh -- are the remnants gone, and "
+                       "does the rectangle's edge show?",
+                       fields, sizeof(fields) / sizeof(fields[0]));
+        (void)timed_flush(c, CAL_REGION_FULL_PROBE, &history);
+    } else {
+        port_log_write(c->log, LOG_LEVEL_WARN, CAL_TAG,
+                       "GHOST PROBE: closing full refresh now -- check that the remnants are gone",
+                       NULL, 0u);
+        (void)timed_flush(c, CAL_FULL_HOME, NULL);
+    }
 
     heap_caps_free(previous_pixels);
 }
@@ -568,6 +623,38 @@ static void run_timing(cal_t *c, uint32_t iterations)
     }
 }
 
+// --- 2b. regional full refreshes and clears --------------------------------
+
+static void regional_flush(cal_t *c, cal_case_id_t id)
+{
+    wait_for_whole_panel_slot(c);
+    (void)timed_flush(c, id, &c->cases[id].rect);
+}
+
+// Times clears of two top bands and of the headline band -- enough to fit a
+// regional clear's base and per-row cost against the whole panel's -- and a
+// regional full refresh of the headline band over screen_home, the product's
+// own case. Watch the panel for the band's edge after each one.
+static void run_regional(cal_t *c, uint32_t iterations)
+{
+    for (uint32_t i = 0u; i < iterations; ++i) {
+        const log_field_t fields[] = {
+            log_u64("iteration", i + 1u),
+            log_u64("of", iterations),
+        };
+        port_log_write(c->log, LOG_LEVEL_WARN, CAL_TAG,
+                       "REGIONAL: only the named band should flash each time; watch its edges",
+                       fields, sizeof(fields) / sizeof(fields[0]));
+
+        regional_flush(c, CAL_REGION_CLEAR_TOP_SHORT);
+        regional_flush(c, CAL_REGION_CLEAR_TOP_HEADLINE);
+        regional_flush(c, CAL_REGION_CLEAR_BAND);
+
+        render_home(c, CAL_GHOST_CO2_START_PPM + 60.0f * (float)i);
+        regional_flush(c, CAL_REGION_FULL_BAND);
+    }
+}
+
 // --- reporting -------------------------------------------------------------
 
 static void log_results(const cal_t *c)
@@ -583,6 +670,7 @@ static void log_results(const cal_t *c)
         const log_field_t fields[] = {
             log_str("case", k->name),
             log_str("mode", mode_name(k->mode)),
+            log_u64("y", k->whole_panel ? 0u : k->rect.y),
             log_u64("w", w),
             log_u64("h", h),
             log_u64("n", k->stats.count),
@@ -619,8 +707,9 @@ void epd_calibration_run(port_display_t *display, const port_clock_t *clock, con
     // for the baseline and closing ramps and one per residue-test step, each
     // preceded by up to one minimum interval.
     const uint64_t interval_ms = display->min_full_refresh_interval_ms;
-    const uint64_t whole_events =
-        (uint64_t)cfg->iterations * 3u + 4u + cfg->residue_normal_fulls + cfg->residue_deep_events;
+    const uint64_t whole_events = (uint64_t)cfg->iterations * 3u + 4u + cfg->residue_normal_fulls +
+                                  cfg->residue_deep_events +
+                                  (uint64_t)cfg->regional_iterations * 4u;
     const uint64_t estimate_s =
         ((uint64_t)cfg->ghost_partials * cfg->ghost_pause_ms + whole_events * interval_ms) / 1000u;
 
@@ -644,8 +733,10 @@ void epd_calibration_run(port_display_t *display, const port_clock_t *clock, con
     // shows what earlier runs left and what this one adds.
     show_ramp(c, "baseline");
 
-    run_ghost_probe(c, cfg->ghost_pattern, cfg->ghost_partials, cfg->ghost_pause_ms);
+    run_ghost_probe(c, cfg->ghost_pattern, cfg->ghost_partials, cfg->ghost_pause_ms,
+                    cfg->ghost_close_regional);
     run_timing(c, cfg->iterations);
+    run_regional(c, cfg->regional_iterations);
     run_residue_test(c, cfg->residue_normal_fulls, cfg->residue_deep_events,
                      cfg->residue_extra_clears);
 

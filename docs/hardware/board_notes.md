@@ -513,7 +513,12 @@ layout settles, not before.
       `epd_calibration_run()` on a task pinned like the event loop's, then
       update `EPD_SIM_CLEAR_REFRESH_MS`.
 - [ ] **A full refresh of part of the screen.** Asked 2026-10-13, not
-      pursued in phase 2c. EPDiy supports it -- `epd_clear_area()` masks
+      pursued in phase 2c. **In progress on branch
+      `experiment/regional-full-refresh`** (`docs/adr/0010-regional-full-
+      refresh.md`): the budget problem below is solved by refreshing the
+      union of every partial refresh since the last full one; what remains
+      is the device run of `sdkconfig.calibration_regional` for the clear's
+      per-row cost and the edge question. EPDiy supports it -- `epd_clear_area()` masks
       columns and skips rows outside the rectangle, and GC16 can follow over
       the same rectangle -- and costs by rows, so the CO2 headline's band
       would flash for well under a second instead of the whole panel for

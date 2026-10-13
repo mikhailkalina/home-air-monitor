@@ -64,6 +64,13 @@ struct port_display_s {
     // call blocks for as long as the refresh takes -- hundreds of
     // milliseconds on real e-paper, and the simulator emulates that rather
     // than returning instantly, so a chatty refresh strategy is felt on a PC.
+    //
+    // Every mode honours `area`, REFRESH_FULL and REFRESH_CLEAR included: a
+    // full refresh of a rectangle clears and redraws that rectangle and
+    // leaves the rest of the panel alone (docs/adr/0010). An adapter may
+    // widen the area -- to its own alignment, or to the whole panel if it
+    // cannot do better -- but never narrow it: core/app/update_policy.c
+    // relies on every pixel it asked for being refreshed.
     hal_status_t (*flush)(port_display_t *self, const rect_t *area, refresh_mode_t mode);
 
     hal_status_t (*power)(port_display_t *self, bool on);

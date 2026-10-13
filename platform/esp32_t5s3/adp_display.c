@@ -106,17 +106,50 @@ static hal_status_t hal_status_of(enum EpdDrawError err)
     return HAL_ERR_IO;
 }
 
-// Tells EPDiy's model that the whole glass is white. Only ever called
-// immediately after epd_clear() has made that true; anywhere else it would
-// make the model lie, and EPDiy would then skip driving pixels it believed
-// were already white.
+// The rectangle a full refresh or a clear drives for `r`: clipped to the
+// panel and widened outwards to whole bytes. EPDiy's model packs two pixels
+// per byte, and marking half a byte white would make it lie about the other
+// pixel; widening is what port_display allows, narrowing is not. An `r` that
+// lies wholly off the panel comes back with no width or height.
+static EpdRect whole_bytes(const adp_display_t *d, const rect_t *r)
+{
+    const uint32_t w = d->port.width;
+    const uint32_t h = d->port.height;
+
+    uint32_t x0 = (r->x < w) ? r->x : w;
+    uint32_t y0 = (r->y < h) ? r->y : h;
+    uint32_t x1 = (uint32_t)r->x + r->w;
+    uint32_t y1 = (uint32_t)r->y + r->h;
+    x1 = (x1 < w) ? x1 : w;
+    y1 = (y1 < h) ? y1 : h;
+
+    x0 &= ~1u;
+    x1 = (x1 + 1u) & ~1u;
+    x1 = (x1 < w) ? x1 : w;
+
+    const EpdRect out = {
+        .x = (int)x0,
+        .y = (int)y0,
+        .width = (x1 > x0) ? (int)(x1 - x0) : 0,
+        .height = (y1 > y0) ? (int)(y1 - y0) : 0,
+    };
+    return out;
+}
+
+// Tells EPDiy's model that `r` of the glass is white. Only ever called
+// immediately after epd_clear_area() has made that true; anywhere else it
+// would make the model lie, and EPDiy would then skip driving pixels it
+// believed were already white. `r` must come from whole_bytes().
 //
 // The back buffer is a public field of EpdiyHighlevelState
 // (epd_highlevel.h), and there is no API that resets it: epd_hl_set_all_white()
 // touches the *front* buffer, which is the one core/ draws into.
-static void model_glass_as_white(const adp_display_t *d)
+static void model_area_as_white(const adp_display_t *d, EpdRect r)
 {
-    memset(s_hl.back_fb, 0xFF, d->fb.pixels_size);
+    for (int y = r.y; y < r.y + r.height; ++y) {
+        uint8_t *row = s_hl.back_fb + (size_t)y * d->fb.stride;
+        memset(row + r.x / 2, 0xFF, (size_t)r.width / 2u);
+    }
 }
 
 // The one call that drives the panel, with its result logged and mapped.
@@ -149,8 +182,10 @@ static hal_status_t update_and_log(const adp_display_t *d, enum EpdDrawMode draw
 // Everything that should drive *unchanged* pixels too has to arrange that
 // explicitly.
 //
-//   REFRESH_FULL      -> epd_clear(), mark the model white, then MODE_GC16
-//                        over the whole panel. port_display.h defines a full
+//   REFRESH_FULL      -> epd_clear_area(), mark the model white there, then
+//                        MODE_GC16 over the same rectangle -- `area` widened
+//                        to whole bytes, or the whole panel when `area` is
+//                        NULL (docs/adr/0010). port_display.h defines a full
 //                        refresh as the one that clears accumulated
 //                        ghosting, and update_policy forces one for exactly
 //                        that reason once the partial budget is spent. A
@@ -159,9 +194,11 @@ static hal_status_t update_and_log(const adp_display_t *d, enum EpdDrawMode draw
 //                        whatever residue they carry would stay. Clearing
 //                        first makes every non-white pixel a difference
 //                        against a white model, so the redraw reaches all of
-//                        them. Always the whole panel, whatever `area` says
-//                        -- a partial-area full refresh is not a thing this
-//                        port describes. This is also what synchronises
+//                        them. Outside `area` nothing is driven at all: the
+//                        clear skips those rows and masks those columns
+//                        (output_i2s/render_i2s.c, epd_push_pixels_i2s()),
+//                        and GC16 only diffs inside it. This is also what
+//                        synchronises
 //                        EPDiy's model with the glass on the first frame:
 //                        epd_hl_init() assumes white, which a bistable panel
 //                        has no obligation to be at boot. Two limits measured
@@ -180,8 +217,10 @@ static hal_status_t update_and_log(const adp_display_t *d, enum EpdDrawMode draw
 //                        far edge of `area` to the panel itself
 //                        (epd_difference_image_base()), and rect_t's unsigned
 //                        fields cannot produce a negative near edge.
-//   REFRESH_CLEAR     -> epd_clear() and mark the model white. The glass ends
-//                        white; the front buffer, which is core/'s rendered
+//   REFRESH_CLEAR     -> epd_clear_area() over `area` (whole bytes; NULL is
+//                        the whole panel) and mark the model white there.
+//                        The glass ends white; the front buffer, which is
+//                        core/'s rendered
 //                        screen, is deliberately left alone. Nothing issues
 //                        REFRESH_CLEAR today (update_action_t has no clear
 //                        action, and the bring-up test pattern uses
@@ -235,13 +274,18 @@ static hal_status_t adp_flush(port_display_t *port, const rect_t *area, refresh_
 
     hal_status_t status;
     switch (mode) {
-        case REFRESH_FULL:
+        case REFRESH_FULL: {
+            const EpdRect r = whole_bytes(d, &resolved);
+            if (r.width == 0 || r.height == 0) {
+                return HAL_OK;  // nothing on the panel to refresh
+            }
             epd_poweron();
-            epd_clear();
-            model_glass_as_white(d);
-            status = update_and_log(d, MODE_GC16, epd_full_screen());
+            epd_clear_area(r);
+            model_area_as_white(d, r);
+            status = update_and_log(d, MODE_GC16, r);
             epd_poweroff();
             return status;
+        }
 
         case REFRESH_PARTIAL:
         case REFRESH_FAST_MONO: {
@@ -257,13 +301,18 @@ static hal_status_t adp_flush(port_display_t *port, const rect_t *area, refresh_
             return status;
         }
 
-        case REFRESH_CLEAR:
+        case REFRESH_CLEAR: {
+            const EpdRect r = whole_bytes(d, &resolved);
+            if (r.width == 0 || r.height == 0) {
+                return HAL_OK;
+            }
             epd_poweron();
-            epd_clear();
+            epd_clear_area(r);
             epd_poweroff();
-            model_glass_as_white(d);
+            model_area_as_white(d, r);
             port_log_write(d->log, LOG_LEVEL_INFO, "adp_display", "clear done", NULL, 0u);
             return HAL_OK;
+        }
 
         default:
             return HAL_ERR_UNSUPPORTED;

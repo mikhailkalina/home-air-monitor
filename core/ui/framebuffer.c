@@ -12,6 +12,50 @@ static size_t stride_for(uint16_t width, pixel_format_t format)
     return ((size_t)width + 7u) / 8u;
 }
 
+bool rect_is_empty(const rect_t *r)
+{
+    return r->w == 0u || r->h == 0u;
+}
+
+rect_t rect_union(const rect_t *a, const rect_t *b)
+{
+    if (rect_is_empty(a)) {
+        return *b;
+    }
+    if (rect_is_empty(b)) {
+        return *a;
+    }
+
+    const uint32_t x0 = (a->x < b->x) ? a->x : b->x;
+    const uint32_t y0 = (a->y < b->y) ? a->y : b->y;
+    const uint32_t ax1 = (uint32_t)a->x + a->w;
+    const uint32_t bx1 = (uint32_t)b->x + b->w;
+    const uint32_t ay1 = (uint32_t)a->y + a->h;
+    const uint32_t by1 = (uint32_t)b->y + b->h;
+    const uint32_t x1 = (ax1 > bx1) ? ax1 : bx1;
+    const uint32_t y1 = (ay1 > by1) ? ay1 : by1;
+
+    rect_t u;
+    u.x = (uint16_t)x0;
+    u.y = (uint16_t)y0;
+    u.w = (uint16_t)(x1 - x0);
+    u.h = (uint16_t)(y1 - y0);
+    return u;
+}
+
+bool rect_contains(const rect_t *outer, const rect_t *inner)
+{
+    if (rect_is_empty(inner)) {
+        return true;
+    }
+    if (rect_is_empty(outer)) {
+        return false;
+    }
+    return inner->x >= outer->x && inner->y >= outer->y &&
+           (uint32_t)inner->x + inner->w <= (uint32_t)outer->x + outer->w &&
+           (uint32_t)inner->y + inner->h <= (uint32_t)outer->y + outer->h;
+}
+
 size_t framebuffer_required_size(uint16_t width, uint16_t height, pixel_format_t format)
 {
     return stride_for(width, format) * (size_t)height;

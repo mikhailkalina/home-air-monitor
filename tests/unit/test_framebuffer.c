@@ -376,6 +376,90 @@ static void diff_spans_two_distant_changes(void)
     HAC_CHECK_EQ_INT(rect.h, 4);
 }
 
+// --- rectangles --------------------------------------------------------------
+
+static rect_t rect_of(uint16_t x, uint16_t y, uint16_t w, uint16_t h)
+{
+    rect_t r;
+    r.x = x;
+    r.y = y;
+    r.w = w;
+    r.h = h;
+    return r;
+}
+
+static void a_rectangle_without_width_or_height_is_empty(void)
+{
+    const rect_t no_width = rect_of(5u, 5u, 0u, 10u);
+    const rect_t no_height = rect_of(5u, 5u, 10u, 0u);
+    const rect_t one_pixel = rect_of(5u, 5u, 1u, 1u);
+    HAC_CHECK(rect_is_empty(&no_width));
+    HAC_CHECK(rect_is_empty(&no_height));
+    HAC_CHECK(!rect_is_empty(&one_pixel));
+}
+
+static void the_union_spans_both_and_ignores_an_empty_operand(void)
+{
+    const rect_t a = rect_of(10u, 20u, 30u, 40u);  // x 10-39, y 20-59
+    const rect_t b = rect_of(100u, 5u, 10u, 10u);  // x 100-109, y 5-14
+    const rect_t u = rect_union(&a, &b);
+    HAC_CHECK_EQ_INT(u.x, 10);
+    HAC_CHECK_EQ_INT(u.y, 5);
+    HAC_CHECK_EQ_INT(u.w, 100);
+    HAC_CHECK_EQ_INT(u.h, 55);
+
+    // An empty rectangle at a far corner must not stretch the union to it.
+    const rect_t empty_far = rect_of(900u, 500u, 0u, 0u);
+    const rect_t with_empty = rect_union(&a, &empty_far);
+    HAC_CHECK_EQ_INT(with_empty.x, a.x);
+    HAC_CHECK_EQ_INT(with_empty.w, a.w);
+    const rect_t empty_first = rect_union(&empty_far, &b);
+    HAC_CHECK_EQ_INT(empty_first.x, b.x);
+    HAC_CHECK_EQ_INT(empty_first.h, b.h);
+}
+
+static void the_union_of_nested_rectangles_is_the_outer_one(void)
+{
+    const rect_t outer = rect_of(0u, 0u, 960u, 540u);
+    const rect_t inner = rect_of(28u, 132u, 824u, 228u);
+    const rect_t u = rect_union(&inner, &outer);
+    HAC_CHECK_EQ_INT(u.x, 0);
+    HAC_CHECK_EQ_INT(u.y, 0);
+    HAC_CHECK_EQ_INT(u.w, 960);
+    HAC_CHECK_EQ_INT(u.h, 540);
+}
+
+static void containment_holds_up_to_the_edges_and_not_one_pixel_past(void)
+{
+    const rect_t outer = rect_of(10u, 10u, 100u, 50u);  // x 10-109, y 10-59
+    const rect_t same = outer;
+    const rect_t touching = rect_of(10u, 10u, 100u, 50u);
+    const rect_t one_past_right = rect_of(10u, 10u, 101u, 50u);
+    const rect_t one_past_bottom = rect_of(10u, 10u, 100u, 51u);
+    const rect_t one_before_left = rect_of(9u, 10u, 10u, 10u);
+    const rect_t empty = rect_of(500u, 500u, 0u, 0u);
+    const rect_t empty_outer = rect_of(10u, 10u, 0u, 50u);
+
+    HAC_CHECK(rect_contains(&outer, &same));
+    HAC_CHECK(rect_contains(&outer, &touching));
+    HAC_CHECK(!rect_contains(&outer, &one_past_right));
+    HAC_CHECK(!rect_contains(&outer, &one_past_bottom));
+    HAC_CHECK(!rect_contains(&outer, &one_before_left));
+    HAC_CHECK(rect_contains(&outer, &empty));
+    HAC_CHECK(!rect_contains(&empty_outer, &touching));
+    HAC_CHECK(rect_contains(&empty_outer, &empty));
+}
+
+// Coordinates near the top of uint16_t must not wrap while adding.
+static void the_union_does_not_wrap_near_the_top_of_the_coordinate_range(void)
+{
+    const rect_t a = rect_of(65000u, 0u, 500u, 1u);
+    const rect_t b = rect_of(0u, 0u, 1u, 1u);
+    const rect_t u = rect_union(&a, &b);
+    HAC_CHECK_EQ_INT(u.x, 0);
+    HAC_CHECK_EQ_INT(u.w, 65500);
+}
+
 int main(void)
 {
     HAC_RUN(required_size_packs_two_gray4_pixels_per_byte);
@@ -408,6 +492,12 @@ int main(void)
     HAC_RUN(diff_at_an_odd_x_rounds_outward_to_the_even_byte_boundary);
     HAC_RUN(diff_at_every_corner_spans_the_whole_buffer);
     HAC_RUN(diff_spans_two_distant_changes);
+
+    HAC_RUN(a_rectangle_without_width_or_height_is_empty);
+    HAC_RUN(the_union_spans_both_and_ignores_an_empty_operand);
+    HAC_RUN(the_union_of_nested_rectangles_is_the_outer_one);
+    HAC_RUN(containment_holds_up_to_the_edges_and_not_one_pixel_past);
+    HAC_RUN(the_union_does_not_wrap_near_the_top_of_the_coordinate_range);
 
     return hac_test_summary();
 }

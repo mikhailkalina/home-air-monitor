@@ -61,7 +61,7 @@ static uint32_t us_to_ms(uint64_t us)
 // measured for 540 rows against 1,206.1). Every constant is measured
 // (epd_emulation.h).
 static uint32_t duration_for(refresh_mode_t mode, uint32_t area_rows, uint32_t written,
-                             uint32_t changed)
+                             uint32_t changed, uint32_t clear_ms)
 {
     const uint64_t diff_us = (uint64_t)area_rows * EPD_SIM_DIFF_PER_ROW_US;
 
@@ -73,7 +73,7 @@ static uint32_t duration_for(refresh_mode_t mode, uint32_t area_rows, uint32_t w
                 us += EPD_SIM_PARTIAL_BASE_US + (uint64_t)written * EPD_SIM_PARTIAL_PER_ROW_US;
             }
             const uint32_t ms = us_to_ms(us);
-            return (mode == REFRESH_FULL) ? EPD_SIM_CLEAR_REFRESH_MS + ms : ms;
+            return (mode == REFRESH_FULL) ? clear_ms + ms : ms;
         }
         case REFRESH_FAST_MONO: {
             uint64_t us = diff_us;
@@ -84,8 +84,26 @@ static uint32_t duration_for(refresh_mode_t mode, uint32_t area_rows, uint32_t w
         }
         case REFRESH_CLEAR:
         default:
-            return EPD_SIM_CLEAR_REFRESH_MS;
+            return clear_ms;
     }
+}
+
+// How long epd_clear_area() takes over `area`: its pushes write the area's
+// rows, up to two no-op rows either side, and one latch row at the end
+// (epd_emulation.h; the base is an estimate). The whole panel is the measured
+// EPD_SIM_CLEAR_REFRESH_MS.
+static uint32_t clear_ms_for(const epd_model_t *m, const rect_t *area)
+{
+    if (rect_is_empty(area)) {
+        return 0u;
+    }
+    const uint32_t above = area->y;
+    const uint32_t below = (uint32_t)m->height - ((uint32_t)area->y + area->h);
+    const uint32_t rows = (above < 2u ? above : 2u) + area->h + (below < 2u ? below : 2u) + 1u;
+    if (rows >= EPD_SIM_CLEAR_WHOLE_PANEL_ROWS) {
+        return EPD_SIM_CLEAR_REFRESH_MS;
+    }
+    return us_to_ms(EPD_SIM_CLEAR_BASE_US + (uint64_t)rows * EPD_SIM_CLEAR_PER_ROW_US);
 }
 
 // Whether row `y` holds a pixel the drive changes, by the rule
@@ -126,7 +144,7 @@ static uint32_t written_rows(const epd_model_t *m, refresh_mode_t performed, con
     }
 
     const bool full = (performed == REFRESH_FULL);
-    const rect_t r = full ? epd_model_clip(m, NULL) : *area;
+    const rect_t r = *area;
 
     uint32_t written = 0u;
     uint32_t changed = 0u;
@@ -162,37 +180,46 @@ void epd_model_flush(epd_model_t *m, const rect_t *area, refresh_mode_t mode,
     out->performed = mode;
 
     const uint32_t panel_px = (uint32_t)m->width * (uint32_t)m->height;
-    const uint32_t area_px = (uint32_t)out->area.w * (uint32_t)out->area.h;
-    out->area_percent =
-        (panel_px == 0u) ? 0u : (uint32_t)(((uint64_t)area_px * 100u + panel_px / 2u) / panel_px);
 
     // The panel protects itself. A caller that keeps asking for partial
-    // refreshes past the budget gets a full one anyway -- which is what the
-    // hardware would need, and what a correct update_policy would have asked
-    // for on its own. Reaching this branch is a finding, not a feature.
+    // refreshes past the budget gets a full one anyway, of the whole panel --
+    // which is what the hardware would need, and what a correct update_policy
+    // would have asked for on its own. Reaching this branch is a finding, not
+    // a feature.
     const bool partial_mode = (mode == REFRESH_PARTIAL || mode == REFRESH_FAST_MONO);
     if (partial_mode && m->partials_since_full >= m->max_partial_refreshes_before_full) {
         out->performed = REFRESH_FULL;
         out->forced_full = true;
+        out->area = epd_model_clip(m, NULL);
         m->forced_full_count++;
     }
 
-    if (out->performed == REFRESH_FULL || out->performed == REFRESH_CLEAR) {
-        m->partials_since_full = 0u;
+    const bool whole_kind = (out->performed == REFRESH_FULL || out->performed == REFRESH_CLEAR);
+    if (whole_kind) {
+        // Resets the budget only if every partial refresh since the last
+        // full one lies inside it; the pixels it leaves out still carry
+        // their history.
+        if (rect_contains(&out->area, &m->partial_area)) {
+            m->partials_since_full = 0u;
+            memset(&m->partial_area, 0, sizeof(m->partial_area));
+        } else {
+            out->left_history = true;
+            m->uncovered_full_count++;
+        }
+        out->clear_ms = clear_ms_for(m, &out->area);
     } else {
         m->partials_since_full++;
+        m->partial_area = rect_union(&m->partial_area, &out->area);
     }
 
-    if (out->performed == REFRESH_FULL || out->performed == REFRESH_CLEAR) {
-        // The device drives the whole panel for both, whatever was asked for
-        // (platform/esp32_t5s3/adp_display.c).
-        out->area = epd_model_clip(m, NULL);
-        out->area_percent = 100u;
-    }
+    out->area_percent =
+        (panel_px == 0u)
+            ? 0u
+            : (uint32_t)(((uint64_t)out->area.w * out->area.h * 100u + panel_px / 2u) / panel_px);
     out->written_rows =
         written_rows(m, out->performed, &out->area, next, glass, &out->changed_rows);
-    out->duration_ms =
-        duration_for(out->performed, out->area.h, out->written_rows, out->changed_rows);
+    out->duration_ms = duration_for(out->performed, out->area.h, out->written_rows,
+                                    out->changed_rows, out->clear_ms);
     out->partials_since_full = m->partials_since_full;
 
     m->flush_count++;
@@ -230,6 +257,14 @@ void epd_model_log(const epd_model_t *m, const epd_flush_t *f)
            f->changed_rows, f->written_rows, f->duration_ms, f->partials_since_full,
            m->max_partial_refreshes_before_full, (double)m->simulated_ms_total / 1000.0);
 
+    if (f->left_history) {
+        printf("[epd] FULL REFRESH LEFT PARTIAL HISTORY BEHIND: rect=%u,%u %ux%u does not cover "
+               "every partial refresh since the last full one, so the pixels outside it keep "
+               "their history and the budget stays spent (docs/adr/0010). Occurrences so far: "
+               "%u.\n",
+               f->area.x, f->area.y, f->area.w, f->area.h, m->uncovered_full_count);
+    }
+
     if (f->forced_full) {
         printf("[epd] FORCED FULL REFRESH: the partial-refresh budget of %u was exhausted, so the "
                "panel refreshed fully on its own.\n",
@@ -259,5 +294,11 @@ void epd_model_log_summary(const epd_model_t *m)
             "[epd]          mode the vendor warns about: the refresh strategy must respect\n"
             "[epd]          max_partial_refreshes_before_full instead of relying on the panel.\n",
             m->forced_full_count);
+    }
+
+    if (m->uncovered_full_count > 0u) {
+        printf("[epd] summary: %u full refresh(es) left partial history behind -- see the "
+               "FULL REFRESH LEFT PARTIAL HISTORY BEHIND lines above.\n",
+               m->uncovered_full_count);
     }
 }
