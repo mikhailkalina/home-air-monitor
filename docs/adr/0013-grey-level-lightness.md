@@ -8,8 +8,13 @@ Accepted. Levels 1-10 are measured by eye; levels 11-14 are estimates.
 Confirmed on the panel 2026-10-14: photographs dithered in light towards the
 table, at gamma 1.0 -- the photograph's own tones -- were judged clearly best,
 over the old pipeline at its chosen 0.6 and the new one at 0.6, and kept
-over 1.15, the gamma that comes closest to the old 0.6 on average. The
-photo frame's pictures are prepared so.
+over 1.15, the gamma that comes closest to the old 0.6 on average.
+Revisited 2026-10-15, when the same pictures looked dark on the panel for
+part of a day: the level-match chart read as before, and 1.15 was briefly
+preferred -- a difference within the chart's resolution. Once the panel
+looked normal again, 1.0 was restored (`docs/hardware/board_notes.md`, "How
+light each grey level really is"). The photo frame's pictures are prepared
+at 1.0.
 
 ## Context
 

@@ -641,6 +641,37 @@ layout settles, not before.
       same shot (local normalisation, no flat field, no second shot), with
       the levels spread so each one sits at several distances from the
       centre.
+      **The photographs looked dark for part of a day, 2026-10-15.** After
+      something on the board was reconnected -- the panel's flex, or
+      something else; not established -- the photo frame's pictures looked
+      dark, where the day before they had been judged right, and the grey
+      ramp showed all sixteen levels distinct, **levels 0 and 1 included**,
+      which until then had looked identical (the waveform item above).
+      Nothing in software had changed: the image on the board was the
+      2026-10-14 photo frame build, and its pictures are pixel for pixel
+      what `prepare` makes today. A comparison image the same day (the
+      level-match chart, then two photographs prepared old and new, gamma
+      0.6 to 1.15) read the chart as before and preferred the new pipeline
+      at 1.15. Both can be true: the chart steps by 5 % of white, and 1.15
+      against 1.0 lightens a photograph's middle tones by 3-5 points of
+      that, inside one step. Later that day the panel looked normal again
+      and the frame went back to gamma 1.0. So the table stands, and
+      whatever moved -- the glass by less than the chart resolves, or only
+      the light it was judged in -- came and went within the day.
+      Suspected afterwards: **the battery's charge**. Not measured -- the
+      firmware does not read the GPIO14 divider yet -- and no mechanism is
+      traced: on the v2.4 schematic the panel's high-voltage rails come
+      from an LT1945 boost that regulates from a switched 3.3 V rail, so a
+      low battery should not move them while it regulates, and where the
+      panel's VCOM comes from on this board is not recorded. The other
+      candidates stay open: the panel's temperature (the ED047TC1 waveform
+      has a single temperature range, so nothing compensates --
+      `BOARD_EPD_ASSUMED_TEMPERATURE_C`), the flex connector's seating, and
+      a charge the panel held while its high-voltage rails stayed up for
+      days ("Panel power" below) and lost when power was cut. If the
+      darkening returns, note whether the board runs from the battery or
+      from USB, and how warm the room is, and look at the grey ramp's levels
+      0 and 1: the one change that showed at the chart's scale.
 - [ ] **Vertical stripes in white after a full refresh.** Found 2026-10-13,
       phase 2c. In `REFRESH_FULL`, GC16 after `epd_clear()` flashes
       white-to-white pixels (15 passes dark, 15 light -- GL16 does nothing
