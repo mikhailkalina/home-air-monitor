@@ -258,10 +258,12 @@
 // ESTIMATES: what a single lithium cell's voltage can read here, outside which
 // the node is not a cell (core/app/battery_gauge.h). The charger floats at 4.22 V
 // (HX6610S datasheet, VPROG open), and 180 mV more leave room for the ADC and the
-// divider's 1 %; USB alone should read above it, VBUS less D8 through Q3, read off
-// the schematic, not measured. A running board cannot hold a cell under the low
-// one: VDD3V3 is at the 2.44 V brownout level long before. To replace: `vbat`
-// with USB alone and with a cell (docs/hardware/phase-5-bench-plan.md).
+// divider's 1 %. USB alone was read off the schematic as VBUS less D8 through Q3,
+// above it; measured 2026-11-22 it is 4,226 mV, the charger's float with nothing
+// to charge, so the high limit never tells USB alone from a full cell on USB
+// (docs/hardware/board_notes.md, "The battery gauge on the board"). A running
+// board cannot hold a cell under the low one: VDD3V3 is at the 2.44 V brownout
+// level long before.
 #define BOARD_BATTERY_HIGHEST_CELL_MV 4400u
 #define BOARD_BATTERY_LOWEST_CELL_MV 2500u
 
@@ -301,6 +303,33 @@
 #define BOARD_FREE_GPIO_2 10  // analog input only, per README.MD
 #define BOARD_FREE_GPIO_3 48
 #define BOARD_FREE_GPIO_4 39
+
+// --- bench markers: the power probe (docs/adr/0042) ------------------------
+// Four lines a Power Profiler Kit II's logic port samples beside the current
+// (docs/hardware/phase-5-bench-plan.md), all on the 40-pin header. IO48
+// reaches P8 pin 21 through R23, fitted on this unit (continuity, 2026-11-22;
+// board_notes.md, "Connectors"). Not IO10, which the USB sense below takes,
+// and never IO45 (pin 23): it straps the flash voltage at reset, and the
+// PPK2's inputs pass through a translator whose hold on an undriven line is
+// not known. IO43 and IO44 are UART0's TX and RX, which nothing here uses --
+// the console is USB-Serial-JTAG -- except the ROM, which prints on IO43 at
+// every boot: a burst on D3 there marks a boot.
+#define BOARD_MARKER_D0_GPIO 39  // P8 pin 24, printed CS
+#define BOARD_MARKER_D1_GPIO 48  // P8 pin 21, printed MSIO
+#define BOARD_MARKER_D2_GPIO 44  // P8 pin 8, printed RX
+#define BOARD_MARKER_D3_GPIO 43  // P8 pin 10, printed TX
+
+// --- USB sense: G1 of the bench plan, once soldered ------------------------
+// VBUS (P8 pin 2) - 10 kOhm - IO10 (P8 pin 19) - 12 kOhm - GND (P8 pin 20),
+// or any pair of about 0.545 (82k/100k, 47k/56k, ...): 2.73 V with USB at
+// 5.0 V, 0 without. The ratio serves both readings: a digital high (0.75 x
+// VDD, 2.475 V) from 4.54 V, so across USB's 4.75-5.25 V; and ADC1 channel 9
+// at 12 dB within its calibrated 2.9 V up to 5.3 V of VBUS -- the 100k/150k
+// first proposed put 3.0 V on the pin at 5 V, past it. IO10 is an RTC GPIO,
+// so USB arriving can wake the chip from deep sleep. The divider draws only
+// from VBUS, nothing on a battery. Read by nothing yet but the power probe's
+// boot line; without the resistors it floats.
+#define BOARD_USB_SENSE_GPIO 10
 
 // --- e-paper: EPDiy integration (docs/adr/0007-epaper-backend.md) ----------
 //

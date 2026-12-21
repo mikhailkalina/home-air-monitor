@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Overlay for the power probe (docs/adr/0042-the-power-probe.md; see
+# main/Kconfig.projbuild, HAC_POWER_PROBE). Layered after sdkconfig.defaults
+# and sdkconfig.bsec into a build directory and sdkconfig of its own; the
+# network's credentials are layered last over it, as over every build
+# (cmake/credentials_idf.cmake):
+#
+#   idf.py -B build-probe -D SDKCONFIG=build-probe/sdkconfig \
+#       -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec;sdkconfig.power_probe" build
+#
+# Then confirm the mode reached the image (CLAUDE.md: a symbol that never
+# reached sdkconfig compiles out silently):
+#
+#   grep -E "CONFIG_HAC_POWER_PROBE|CONFIG_PM_ENABLE" build-probe/sdkconfig
+#   strings build-probe/home_air_monitor.bin | grep "power probe"
+
+CONFIG_HAC_POWER_PROBE=y
+
+# The program (main/Kconfig.projbuild): 3, the rises -- the third run's; 2 rebuilds the
+# floors of the second, 1 the survey of the first (ADR 0042 and its amendments).
+CONFIG_HAC_POWER_PROBE_PROGRAM=3
+
+# Power management, for the program's automatic light sleep: dynamic
+# frequency between 80 MHz and the default, and FreeRTOS's tickless idle,
+# which lets the idle task sleep the chip. Configured, not used, until a step
+# asks for it (esp_pm_configure()): the usual firmware's step 0 runs as it
+# does without it.
+CONFIG_PM_ENABLE=y
+CONFIG_FREERTOS_USE_TICKLESS_IDLE=y

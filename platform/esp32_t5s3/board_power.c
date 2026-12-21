@@ -13,7 +13,8 @@
 // The register's eight bits in the order they are shifted in: the first one
 // pushed ends in QP7 (docs/hardware/board_notes.md, "The 74HCT4094", which
 // matched the outputs against the order EPDiy's epd_board_set_ctrl() pushes
-// them). The values are those epd_poweroff() leaves.
+// them). The values are those epd_poweroff() leaves; PWR_EN is the caller's.
+#define PWR_EN_INDEX 2u
 static const bool REGISTER_PUSH_ORDER[] = {
     false,  // QP7  EP_OE       output enable: off
     false,  // QP6  EP_MODE
@@ -36,7 +37,11 @@ static void set(int gpio, bool high)
     esp_rom_delay_us(EDGE_US);
 }
 
-void board_power_switched_3v3_on(const port_log_t *log)
+// Shifts the register out with PWR_EN as asked and latches it. `strobe_high`:
+// the strobe left high afterwards, as EPDiy leaves it -- the storage register
+// transparent, which holds as long as the clock stays still, and no current
+// through the strobe's pull-up (R46) -- or low, holding what was latched.
+static esp_err_t shift_out(bool pwr_en, bool strobe_high)
 {
     const gpio_config_t outputs = {
         .pin_bit_mask = (1ull << BOARD_EPD_CFG_DATA_GPIO) | (1ull << BOARD_EPD_CFG_CLK_GPIO) |
@@ -53,17 +58,40 @@ void board_power_switched_3v3_on(const port_log_t *log)
     set(BOARD_EPD_CFG_STR_GPIO, false);  // hold the outputs while shifting
     for (size_t i = 0u; i < sizeof(REGISTER_PUSH_ORDER) / sizeof(REGISTER_PUSH_ORDER[0]); ++i) {
         set(BOARD_EPD_CFG_CLK_GPIO, false);
-        set(BOARD_EPD_CFG_DATA_GPIO, REGISTER_PUSH_ORDER[i]);
+        set(BOARD_EPD_CFG_DATA_GPIO, (i == PWR_EN_INDEX) ? pwr_en : REGISTER_PUSH_ORDER[i]);
         set(BOARD_EPD_CFG_CLK_GPIO, true);  // shifted in on the rising edge
     }
-    // Latch, then close the latch again. EPDiy leaves the strobe high, which
-    // keeps the storage register transparent to whatever the clock and data
-    // lines do next; low, it holds what was latched until the next strobe.
+    // Latch; then either close the latch again, or leave it open as EPDiy
+    // does. Low, it holds what was latched until the next strobe.
     set(BOARD_EPD_CFG_STR_GPIO, true);
-    set(BOARD_EPD_CFG_STR_GPIO, false);
+    if (!strobe_high) {
+        set(BOARD_EPD_CFG_STR_GPIO, false);
+    }
+    return err;
+}
 
+void board_power_switched_3v3_on(const port_log_t *log)
+{
+    const esp_err_t err = shift_out(true, false);
     const log_field_t fields[] = {log_i64("gpio_config", (int64_t)err)};
     port_log_write(log, err == ESP_OK ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, "board_power",
                    "switched 3V3 on: PWR_EN latched through the 74HCT4094, without EPDiy", fields,
                    1u);
+}
+
+void board_power_switched_3v3(bool on)
+{
+    (void)shift_out(on, true);
+}
+
+void board_power_hold(bool hold)
+{
+    static const int pins[] = {
+        BOARD_EPD_CFG_DATA_GPIO,
+        BOARD_EPD_CFG_CLK_GPIO,
+        BOARD_EPD_CFG_STR_GPIO,
+    };
+    for (size_t i = 0u; i < sizeof(pins) / sizeof(pins[0]); ++i) {
+        (void)(hold ? gpio_hold_en((gpio_num_t)pins[i]) : gpio_hold_dis((gpio_num_t)pins[i]));
+    }
 }

@@ -116,6 +116,15 @@ target_link_libraries(test_fw_image PRIVATE hac_test_support)
 hac_apply_warnings(test_fw_image)
 add_test(NAME test_fw_image COMMAND test_fw_image)
 
+add_executable(test_power_probe_plan
+    unit/test_power_probe_plan.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/power_probe_plan.c
+)
+target_include_directories(test_power_probe_plan PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_link_libraries(test_power_probe_plan PRIVATE hac_test_support)
+hac_apply_warnings(test_power_probe_plan)
+add_test(NAME test_power_probe_plan COMMAND test_power_probe_plan)
+
 # The firmware's I2C bus scan, against the host's fake bus.
 add_executable(test_i2c_scan
     unit/test_i2c_scan.c

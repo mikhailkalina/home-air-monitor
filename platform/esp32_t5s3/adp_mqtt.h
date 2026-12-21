@@ -162,6 +162,8 @@ typedef struct {
     const char *post_max_call;
     uint32_t task_stack_free_min;
     uint32_t mqtt_stack_free_min;
+    bool mark_connecting;    // the power probe's radio marker: a session being set up
+    uint32_t mark_inflight;  // ... and QoS 1 messages awaiting their PUBACK
 
     // esp-mqtt's task's alone: the generation of the client it runs, written
     // by the adapter's task before it starts that client.

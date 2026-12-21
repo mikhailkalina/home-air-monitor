@@ -165,6 +165,13 @@ hal_status_t pcf8563_alarm_at_minute(port_i2c_t *bus, uint8_t address, uint8_t m
 // -- then the minute alarm off.
 hal_status_t pcf8563_alarm_off(port_i2c_t *bus, uint8_t address);
 
+// CLKOUT_control (0Dh): its square wave at 32.768 kHz, or off (FE clear,
+// the open-drain pin let go). Its power-on value is on (datasheet Rev. 11.1,
+// Table 27): the pin sinks its pull-up's current half of every cycle for as
+// long as nothing writes this. Nothing on this board uses the wave
+// (docs/hardware/board_notes.md, "The RTC").
+hal_status_t pcf8563_clkout(port_i2c_t *bus, uint8_t address, bool on);
+
 // The judgement pcf8563_read() makes of what it read, without a bus.
 // out->bus is set to HAL_OK.
 void pcf8563_decode(const uint8_t regs[PCF8563_READ_LEN], pcf8563_reading_t *out);

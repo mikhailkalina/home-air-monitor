@@ -10,6 +10,9 @@
 #define REG_CONTROL_STATUS_2 0x01u
 #define REG_VL_SECONDS 0x02u
 #define REG_MINUTE_ALARM 0x09u
+#define REG_CLKOUT_CONTROL 0x0Du
+#define CLKOUT_32768_HZ 0x80u  // FE set, FD 00
+#define CLKOUT_OFF 0x00u
 
 // Control_status_2: AIE alone -- AF and TF written 0, which clears them.
 #define CONTROL_STATUS_2_AIE 0x02u
@@ -221,6 +224,12 @@ hal_status_t pcf8563_alarm_off(port_i2c_t *bus, uint8_t address)
     }
     const uint8_t alarm[2] = {REG_MINUTE_ALARM, ALARM_OFF};
     return bus->write(bus, address, alarm, sizeof(alarm), PCF8563_TRANSFER_TIMEOUT_MS);
+}
+
+hal_status_t pcf8563_clkout(port_i2c_t *bus, uint8_t address, bool on)
+{
+    const uint8_t control[2] = {REG_CLKOUT_CONTROL, on ? CLKOUT_32768_HZ : CLKOUT_OFF};
+    return bus->write(bus, address, control, sizeof(control), PCF8563_TRANSFER_TIMEOUT_MS);
 }
 
 hal_status_t pcf8563_set(port_i2c_t *bus, uint8_t address, const pcf8563_time_t *utc)

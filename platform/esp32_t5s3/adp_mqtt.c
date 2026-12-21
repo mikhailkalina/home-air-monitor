@@ -16,6 +16,8 @@
 #include "esp_timer.h"
 #include "mqtt_client.h"
 
+#include "board_markers.h"
+
 #define TAG "adp_mqtt"
 
 // TLS is left out (docs/adr/0033-mqtt-on-the-board.md): the URI's scheme is
@@ -128,6 +130,17 @@ static void wake_loop(adp_mqtt_t *m)
     }
 }
 
+// The power probe's radio line (board_markers.h): high while a session is
+// being set up and while any QoS 1 message waits for its PUBACK. Nothing in
+// every other image.
+static void mark_radio(adp_mqtt_t *m)
+{
+    portENTER_CRITICAL(&s_lock);
+    const bool busy = m->mark_connecting || m->mark_inflight > 0u;
+    portEXIT_CRITICAL(&s_lock);
+    board_marker(BOARD_MARKER_RADIO, BOARD_MARKER_BY_MQTT, busy);
+}
+
 // The longest a port call kept its caller -- the event loop's longest post.
 static void note_call(adp_mqtt_t *m, const char *call, int64_t started_us)
 {
@@ -217,6 +230,7 @@ static hal_status_t mq_connect(port_telemetry_t *port, const telemetry_session_t
     if (st == HAL_OK) {
         copy_params(&mem_of(m)->asked, &mem_of(m)->given);
         m->stats.attempts++;
+        m->mark_connecting = true;
         // What esp-mqtt says next is about this session.
         m->last_connack = -1;
         m->last_errno = 0;
@@ -226,6 +240,7 @@ static hal_status_t mq_connect(port_telemetry_t *port, const telemetry_session_t
     if (st == HAL_OK) {
         wake_task(m);
     }
+    mark_radio(m);
     note_call(m, "connect", t0);
     return st;
 }
@@ -236,7 +251,10 @@ static hal_status_t mq_disconnect(port_telemetry_t *port)
     adp_mqtt_t *m = impl_of(port);
     portENTER_CRITICAL(&s_lock);
     adp_mqtt_session_disconnect(&m->session);
+    m->mark_connecting = false;
+    m->mark_inflight = 0u;
     portEXIT_CRITICAL(&s_lock);
+    mark_radio(m);
     wake_task(m);
     note_call(m, "disconnect", t0);
     return HAL_OK;
@@ -461,6 +479,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             loop = adp_mqtt_session_accepted(&m->session, gen);
             if (loop) {
                 m->stats.sessions++;
+                m->mark_connecting = false;
             }
             portEXIT_CRITICAL(&s_lock);
             wake = true;
@@ -469,6 +488,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             portENTER_CRITICAL(&s_lock);
             loop = adp_mqtt_session_ended(&m->session, gen, m->refused_gen == gen);
             if (loop) {
+                m->mark_connecting = false;
+                m->mark_inflight = 0u;
                 switch (m->session.end) {
                     case ADP_MQTT_END_LOST:
                         m->stats.lost++;
@@ -500,6 +521,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         case MQTT_EVENT_PUBLISHED:
             portENTER_CRITICAL(&s_lock);
             m->stats.acknowledged++;
+            if (m->mark_inflight > 0u) {
+                m->mark_inflight--;
+            }
             portEXIT_CRITICAL(&s_lock);
             wake = true;  // room in esp-mqtt's outbox, for what waits
             break;
@@ -509,6 +533,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         default:
             break;
     }
+    mark_radio(m);
     if (loop) {
         wake_loop(m);
     }
@@ -662,15 +687,20 @@ static void forward(adp_mqtt_t *m)
             }
             sent = rc >= 0;  // -1: the client's session is ending -- dropped with it
         }
+        const bool awaits_ack = sent && o->kind != ADP_MQTT_OUT_SUBSCRIBE && o->qos > 0u;
         portENTER_CRITICAL(&s_lock);
         adp_mqtt_ring_release(&m->out_ring);
         m->queued_bytes -= (bytes <= m->queued_bytes) ? (uint32_t)bytes : m->queued_bytes;
         if (sent) {
             m->stats.forwarded++;
+            if (awaits_ack) {
+                m->mark_inflight++;
+            }
         } else {
             m->stats.discarded++;
         }
         portEXIT_CRITICAL(&s_lock);
+        mark_radio(m);
     }
 }
 

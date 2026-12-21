@@ -1,141 +1,254 @@
-# Phase 5: what to do at the bench before the plan is rewritten
+# Phase 5: what to measure before the power work
 
-Started 2026-11-07. The steps to take on the board, in order, before phase 5's plan
-is written down for good: what to measure, what to solder, and which decision each
-result settles. Fill the results in here; the plan is rewritten from this file.
+Started 2026-11-07, rewritten 2026-11-29 at the owner's request: the goal is not to
+learn every detail of the board but to know enough to make the firmware draw less.
+So the plan is one recording -- a probe image that runs every state and action the
+firmware could use, each labelled, while a Power Profiler Kit II records the current
+-- and a short list of other checks, each with the decision it serves. The earlier
+step-by-step version is in this file's history (2026-11-22).
 
-Everything marked *read* comes from the v2.4 schematic (`board_notes.md`, "The
-battery path") and has not been measured. Nothing on this board has had its current
-measured yet.
+## Known already (2026-11-29)
 
-## Rules for the whole bench
+- **The cells**: bare 18650s, SINC ISR18650, about 2,500 mAh each (the owner's
+  measure), reused, **no protection circuit** -- and the board has none either.
+- **`Q3` does not bypass the charger**: with USB and no cell, `PY2` reads 4.23 V with
+  the firmware running and with RST held alike -- the charger's float, not `VBUS`
+  less `D8` (2026-11-22). Weeks with USB and a cell at 4.22 V agree.
+- **The gauge reads what a meter does**: 4,226 mV against 4.23 V (2026-11-22). **On
+  USB it cannot tell a full cell from no cell**: the charger holds the node at 4.22 V
+  either way, so the bar shows a battery that may not be there until G1.
+- **The RTC's backup cell holds** (an MS412FE, 2026-11-22 to 29): 2.98 V right after
+  USB was removed, 2.83 V two hours later, 2.57 V after four days unpowered -- far
+  above what the RTC needs. The 23 minutes lost across the cut of 2026-10-28 were not
+  a flat cell.
+- **The RTC's CLKOUT runs**: the driver never writes `CLKOUT_control`, so it puts out
+  32.768 kHz from power-on into its pull-up (`board_notes.md`, "The RTC"). If that
+  pull-up is on `VDD3V3`, it costs current whenever the board is powered, deep sleep
+  included: a firmware change of one register, if the recording says it is worth it.
+- **Parts**: the RTC is a BM8563; `P4` is fitted with `R23` and `R26`, so IO48 and
+  IO45 reach `P8` pins 21 and 23 (continuity, 2026-11-22).
+- **Today's firmware on a cell**: 4,230 to 3,940 mV in its first 54 minutes, ADC2
+  never refused beside Wi-Fi (2026-11-08). Nothing on the board has had its current
+  measured.
 
-- **USB changes what is being measured.** With `VBUS` present `Q5` is off and the
-  board runs from USB, so every figure "on battery" is taken with USB unplugged, and
-  so with no console: read the panel and the card's `log/`.
-- **The battery tap**: a short JST lead with one wire brought out to two test leads,
-  so that a meter sits in series with the cell and nothing is cut on the board.
-- **A meter's µA range drops volts**: put a jumper across it for boot and wake, and
-  open the jumper only once the board is asleep. On the mA range the drop is smaller
-  but not nothing: note the range used.
-- **No protection on the board**: below about 3.3 V nothing disconnects a cell. Stop
-  by hand unless the cell has a protection circuit of its own.
-- **Do not leave USB and a cell together unattended until step B is done.**
+## The recording (one session, about 40 minutes)
 
-## A. Before a cell goes on (minutes, a voltmeter)
+**What the owner does**:
 
-| # | Do | Expect | Result |
+1. Copy the probe image (`build-probe/home_air_monitor.bin`) to the card's root (the
+   USB disk, as any update) **with no cell connected**. It installs and the board runs
+   as usual: nothing is measured until a power-on.
+2. Unplug USB. Wire once: the PPK2 in **ampere mode** between the cell and `PY2` --
+   cell `+` through a **1-2 A fuse** to `VIN`, `VOUT` to `PY2`'s `+`, the cell's `-`
+   to `PY2`'s `-` and a PPK2 `GND`; the logic port as below.
+3. In the Power Profiler app (v4.4), **before anything reaches `VIN` or `VOUT`**:
+   "Ampere meter", not "Source meter" -- the blue dot on it, no "Set supply voltage"
+   slider, which only Source meter shows: in Source meter the PPK2 drives `VOUT`
+   itself. "Enable power output" on (Ampere meter turns it on; off, `VOUT` is dead).
+   100,000 samples per second; "Sample for": the unit "minutes", then 60 -- it stops
+   by itself. The digital inputs are recorded with every sample; "Display options",
+   "Digital channels" only shows them. Start. Connect the cell, and a few seconds
+   later `PY2` to the board: those seconds are the logic port's own draw from `VOUT`,
+   which the rest of the trace includes. The board runs the usual firmware for 5
+   minutes (step 0), restarts into the program and runs it alone, about 30 minutes;
+   the panel names each step, asks for the card at the optional last one (skipped
+   after 2 minutes without the button), and says "Done" at the end. The next power-on
+   boots the usual firmware; to run the program again, hold the button while powering
+   on.
+4. Once it stops, "Save / Export", `.ppk2` (about 2.2 GB for the hour; while it runs
+   the app writes to the "Temp disk" folder, and offers the session back if it
+   crashes). Unplug `PY2` and the cell -- only then USB -- and copy the card's `log/`
+   off (a card reader, or the button held 2 s for the USB disk) and the usual image on.
+5. Send the `.ppk2` file and `log/`. I read them: each step's current and each
+   action's charge, from the trace's marker windows matched to the log's lines.
+
+**The logic port** (six wires, nothing soldered): its `VCC` is the inputs' reference,
+not a supply -- an input reads high above 0.65 x `VCC` and low below 0.35 x `VCC`, and
+`VCC` must hold 1.6-5.5 V through the whole recording. `P8` has no 3.3 V pin, and the
+switched `3V3` on `P5` goes down in the probe's rail-off steps, so it goes to the PPK2's
+own `VOUT` by a short jumper, or to `PY2`'s `+`, the same node: the cell's voltage,
+which puts the high threshold at 2.7 V at most, below the S3's 3.3 V. Its `GND` to `P8`
+pin 6, and
+
+| Input | `P8` pin | GPIO | High while |
 |---|---|---|---|
-| A1 | Read the markings: `U13` (ME6217 or RT9080), `U8` (PCF8563 or a look-alike); see whether `Q3` is fitted, and `R23`, `R26` | One of each named | |
-| A2 | Flash the gauge's image. USB alone, no cell: `vbat`, the bar, a meter on `PY2` | *read:* about 4.6 V, the bar `Battery n/a`, the log `state=not-a-cell` | |
-| A3 | The same, RST held down (`PWR_EN` low): a meter on `PY2` | What the charger's output does with no cell. A big difference from A2 means `Q3` conducts | |
-| A4 | The cell: its capacity, a protection board (under the tape at the leads), its polarity by meter against the silkscreen's `BAT+`, whether the connector fits (`PY2`: 1.27 mm on the schematic, PH 2.0 on LilyGO's pinmap) | 500 mAh or more: the charger pushes 0.5 A (`R19`, *read*) | |
+| D0 | 24 (`CS`) | IO39 | a step's measured window |
+| D1 | 21 (`MSIO`) | IO48 | pulses at a step's start: its number plus one, 2 ms each; one pulse as each wake from deep sleep starts |
+| D2 | 8 (`RX`) | IO44 | the panel is driven |
+| D3 | 10 (`TX`) | IO43 | the radio is busy on purpose: starting, joining, a session's start, a publish to its PUBACK. The ROM also prints on it at every boot: a burst there marks a boot |
 
-A2 and A3 settle `BOARD_BATTERY_HIGHEST_CELL_MV` too.
+Not IO10 (`P8` pin 19): G1 takes it. **Never IO45** (pin 23, printed `SCL`): it
+straps the flash voltage at reset, and the PPK2's inputs pass through an
+auto-direction translator whose hold on an undriven line is not known.
 
-## B. A cell and USB: does `Q3` bypass the charger? (attended)
+**Rules**: USB stays out while the PPK2 is wired in -- with `VBUS` the charger drives
+current back into the PPK2's output, which it cannot measure and may not survive.
+The fuse stays in: a bare 18650 shorted across the tap's ends delivers tens of amps.
 
-The battery tap, a meter on a range that takes 1 A, USB in.
+**The program**, in its order (each state 60 s, each action five times):
 
-| # | Do | Expect | Result |
-|---|---|---|---|
-| B1 | RST held: current into the cell, voltage at `PY2`, the LEDs | The charger alone: up to 0.5 A, red; falling, then green at 4.22 V | |
-| B2 | Firmware running: the same | The same if `Q3` does nothing. More current, or a cell above 4.25 V, or current into a cell the green LED calls full: the charger is bypassed. **Take the cell off at once if so** | |
-
-Settles decision 1. On a charged cell, A4 is enough for C.
-
-## C. The discharge run: how long does a cell last? (hours; attended at the end)
-
-The image as usual, Wi-Fi, MQTT, sensors, the card in. Full cell, USB out, note the
-time. `battery: sample` lines go to `log/<day>.log` once a minute.
-
-| # | Do | Expect | Result |
-|---|---|---|---|
-| C1 | Take a meter reading at `PY2` beside the log's `burst_mv` at the start, the middle and the end | Within some tens of mV; the difference is the ADC and divider's error | |
-| C2 | Run until the bar says 0 % (about 3.27 V). Take the cell off, unless it has its own protection and the point is to see it act | | |
-| C3 | Copy the card. From the log: hours, voltage against time, `refused=`, `took_us=`, any `previous reset reason=BROWNOUT` | Average current = capacity / hours, since the current is steady | |
-
-Gives this cell's table in place of `board_battery_curve[]` (charge left is time
-left), the step and the limits their first figures, and today's firmware its autonomy.
-
-## D. Where the current goes, awake (tap, mA range, USB out)
-
-Each against D1, a minute or two each, min and max if the meter keeps them.
-
-| # | State | Answers | mA |
-|---|---|---|---|
-| D1 | The usual image, a quiet moment | The baseline | |
-| D2 | The sensors' whole cable off (power and bus) | The sensors | |
-| D3 | The card out | The card, idle and mounted | |
-| D4 | An image without `sdkconfig.credentials` | Wi-Fi and MQTT, idle | |
-| D5 | Wi-Fi joining (the 7 s after boot), a full refresh, a partial one | The peaks; a scope across a shunt if there is one | |
-
-## E. The floor, asleep (tap, µA range, jumper, USB out)
-
-**Needs a probe image, not written yet: ask for it at this point.** On a battery there
-is no console, so its button (IO21) steps through the states and the panel says which
-state it is in. Nothing else about it is decided by this file.
-
-| # | State | Answers | Result |
-|---|---|---|---|
-| E1 | Awake, radio off, `PWR_EN` high | | |
-| E2 | Awake, radio off, `PWR_EN` low, bus released | E1 - E2: the HV rails, the 78L/79L regulators, LM358 (*read:* some mA) | |
-| E3 | Light sleep, `PWR_EN` low | Against E5: is deep sleep worth a reboot? | |
-| E4 | Deep sleep, `PWR_EN` high (IO12, IO13 held) | | |
-| E5 | Deep sleep, `PWR_EN` low, touch asleep | The floor. *Read:* 63 uA of resistors, the chip, the LDO | |
-| E6 | E5 with the sensors' bus unplugged | *Read:* about 0.27 mA less: the pull-ups into unpowered sensors | |
-| E7 | E5 with the card out | The card, idle, on a rail nothing switches | |
-| E8 | E5 with the touch awake | The GT911 | |
-
-## F. Brownouts at `PWR_EN`'s rise (no meter)
-
-Ten cold boots each, the terminal closed, the card's log read after: lines `previous
-reset reason=BROWNOUT` per ten boots.
-
-| # | Supply | Result |
+| # | Step | What it settles |
 |---|---|---|
-| F1 | USB alone | |
-| F2 | USB and a cell | |
-| F3 | A cell alone, full | |
-| F4 | A cell alone, near empty | |
+| 0 | The usual firmware as it runs every day, 5 minutes, then a restart into the steps | The "before" figure: today's average on a cell |
+| 1 | Awake, radio off, `PWR_EN` high, sensors idle | The awake floor |
+| 2 | 1 with the sensors measuring as today (SCD41 periodic, BSEC every 3 s) | What continuous measuring costs |
+| 3 | 1 with automatic light sleep (`esp_pm`, 80-160 MHz) | Whether the awake floor can drop to a few mA |
+| 4 | Wi-Fi associated, idle: modem sleep as today, then max modem sleep with automatic light sleep | Staying associated against joining for each report |
+| 5 | 4 with an MQTT session, a state a minute | The same, with the broker |
+| 6 | Awake, radio off, `PWR_EN` low, the bus released | The panel's HV rails and the sensors' rail: step 1 minus this |
+| 7 | Actions: a full refresh; a partial one; an SCD41 single shot; a BME68x forced measurement (this driver's heater profile); a card write from cold -- mounted, the log written, unmounted | Each action's charge: the energy model's terms |
+| 8 | A report from cold: radio started, joined, an MQTT session as the reporter makes one, closed, radio stopped | A battery wake's Wi-Fi window: decision 7 |
+| 9 | `PWR_EN` raised and dropped, ten times | The inrush a wake that redraws pays, and whether a cell's supply sags into a brownout |
+| 10 | Light sleep, `PWR_EN` high, then low | Against 12 and 13: what deep sleep saves |
+| 11 | Deep sleep, `PWR_EN` high (IO12, IO13 held) | Deep sleep keeping the sensors powered |
+| 12 | Deep sleep, `PWR_EN` low, touch asleep, RTC CLKOUT on | The floor as the firmware would leave it today |
+| 13 | 12 with CLKOUT off | What one register write saves |
+| 14 | 13 with the touch awake | What sleeping the GT911 is worth |
+| 15 | *Optional, last*: the panel asks for the card to be taken out and the button pressed, then 13 again | The card's idle current, on a rail nothing switches: decision 6 |
 
-Every wake with a redraw raises that rail in phase 5, hundreds of times a day. A scope
-on `VDD3V3` at the rise, if there is one, is worth more than the counts.
+And at each wake from a deep sleep, from the current's rise to D1's pulse: what a
+reboot costs (decision 5).
 
-## G. What to solder, once the numbers say so
+## The second recording (about 12 minutes)
 
-| # | Change | When | Check after |
+Built 2026-12-19 after the first (ADR 0042, amendment): program 2, the floors.
+The wiring and the app's settings are the first's; what changes for the owner:
+
+1. Copy the image to the card's root on USB as any update. It installs and runs as
+   the usual firmware: **on USB it never starts a run** (G1).
+2. Unplug USB. In the app: Ampere meter, "Enable power output" **off**, Start. Then
+   "Enable power output" on: that power-on starts the run, no button needed.
+3. The panel names each step. At the last it asks for the card: **take it out and
+   press the button** this time -- the card's idle current is the step's point. The
+   board sleeps a minute, wakes and says "Done".
+4. Pull `PY2`, 5 s, Stop, Save `.ppk2`. Cell off, the card back in, USB, `log/` off.
+
+| # | Step | What it settles |
+|---|---|---|
+| 1 | Awake, rail down, four windows of 30 s: as left; the panel's data bus low; its clocks low too; the markers low | Who feeds the rail's domain with the rail down -- the first run's 37 mA |
+| 2 | Idle 30 s, then the SCD41 every 5 s alone, 60 s | The SCD41's periodic cost, which the first run lost |
+| 3 | A battery wake's measurement, three times: rail up, both sensors from power-on, a single shot and a forced measurement, rail down; automatic light sleep | What one measurement costs with the sensors on the rail -- and without it, by subtracting the rail |
+| 4 | Light sleep, rail down, the panel's pins low: CLKOUT on, then off, 60 s each | The light-sleep floor, and CLKOUT on a floor that can show it |
+| 5 | Deep sleep, rail down, the panel's pins low and held, CLKOUT on, 60 s | The deep-sleep floor: decision 5 |
+| 6 | 5 with CLKOUT off | The same, for decision 12 |
+| 7 | 6 with the card taken out | The card's idle current: decision 6 |
+
+**Recorded 2026-12-21** (`board_notes.md`, the probe's open item, second run): all
+but step 4's second window and step 6, each cut by a reset at a rail rise -- the
+run's main finding, with the floors.
+
+## The third recording (about 25 minutes)
+
+Built 2026-12-22 (ADR 0042, third amendment): program 3, the rises. Before it, if
+the owner does them: the 100 uF on `VDD3V3` and the sensors' `V` moved there (other
+check 4); the probe finds whether the sensors moved and skips what needs them. The
+wiring and the app's settings are the second's; nothing to do during the run:
+
+1. Copy the image to the card's root on USB as any update. On USB it never runs.
+2. Unplug USB. In the app: Ampere meter, "Enable power output" off, "Sample for" 40
+   minutes, Start; then "Enable power output" on: the power-on starts the run.
+3. The panel names each step; a reset during the rises redraws step 1 and the run
+   carries on by itself. "Done" at the end.
+4. Pull `PY2`, 5 s, Stop, Save `.ppk2`. Cell off, USB, `log/` off the card.
+
+| # | Step | What it settles |
+|---|---|---|
+| 1 | 30 rises of the rail, each after 30 s down with the panel's pins low: plain, and pre-charged through CKV/STH/CKH for 20 and 300 ms, interleaved; each reset counted by its reason | Whether the capacitor is enough, and whether firmware's pre-charge makes it so: decision 3 |
+| 2 | A battery wake's measurement with the rail down, the sensors on `VDD3V3`, three times | Against 464 mC with the rail: the energy model's measurement term |
+| 3 | Deep sleep, rail down, pins low and held, CLKOUT off, the SCD41 idle | The floor with the sensors on `VDD3V3` |
+| 4 | 3 with the SCD41 powered down | The SCD41's idle current: whether the battery mode powers it down |
+
+**Recorded 2026-12-22** (`board_notes.md`, the probe's open item, third run): every
+step, no fault; 30 rises, not one reset.
+
+## Other checks, and why
+
+1. **G1, USB sense** (two resistors, `board_notes.md`, "The battery path"):
+   `P8` pin 2 (`VBUS`) - 10 kOhm - pin 19 (IO10) - 12 kOhm - pin 20 (GND), the 12 kOhm
+   standing between the two neighbouring holes; pin 6 is the logic port's. Any pair of
+   about 0.545 does (82k/100k, 47k/56k): read digitally from 4.54 V of `VBUS`, and by
+   ADC1 within its calibrated 2.9 V up to 5.3 V (`board_config.h`). *Why*: the
+   firmware must know it is on a battery to switch to the battery mode by itself, and
+   the bar must stop showing a full battery on USB. Without it the mode is a setting.
+   Any time; after it, pin 19 reads 2.6-2.85 V with USB (0.545 of `VBUS`) and 0 without.
+2. **Nothing to do for the RTC's lost minutes**: every boot after a power cut logs
+   `net_time: rtc against sntp rtc_minus_sntp_ms=`, and the card keeps it. *Why*: it
+   decides whether a cold boot on a battery, before Wi-Fi, may show the RTC's time as
+   true (decision 10). Deep sleep never cuts the RTC's supply, so it does not touch
+   the battery mode itself.
+3. **The discharge run moves to the end of phase 5**: a full cell to the cut-off with
+   the optimised firmware, the log's millivolts once a minute and the PPK2 counting.
+   *Why*: it checks the autonomy against the energy model and gives the gauge its
+   table. Run now, it would measure a firmware about to change.
+4. **Solder only if the recording asks**: the sensors' power to `VDD3V3` if step 1
+   minus 6 is milliamps and the battery mode keeps the sensors powered between wakes;
+   bulk capacitance on `VDD3V3` if step 9 shows a brownout or a deep sag. **Both
+   asked for since 2026-12-21** (the second recording: 11 resets in 12 rises).
+   Where, proposed to the owner the same day: a 470 uF 6.3 V aluminium polymer
+   capacitor across `C2` (4.7 uF, `U3`'s decoupling beside its pin 16) -- `+` on
+   its `VDD3V3` pad, `-` on its ground pad or into `P8` pin 39 (`GND`), the body
+   glued down; `VDD3V3` holds about 59 uF today, the switched rail about 32
+   (`board_notes.md`, "Capacitance on the 3.3 V rails"). The owner has 100 uF at
+   most: one makes the step about 0.55 V (to about 2.75 V, 0.3 V above the
+   detector), two in parallel 0.36 V, three 0.27 V -- ESTIMATES from nominal
+   values, worse for a ceramic under bias; an ordinary electrolytic's ESR slows
+   it, so it helps from tens of microseconds on, not in the first few. A
+   rise test in the next probe settles whether it is enough; the sensors' `V` wire moved from `P5` pin 1 to the
+   same `+`, their `G` unchanged. Checked with a meter first: 3.3 V there with RST
+   held, while `P5` pin 1 reads 0. Why polymer: low ESR, no tantalum's surge
+   failure on a stiff rail. Why 470 uF: the rise's first 0.1 ms takes about 75 uC
+   beyond what flowed before, so 470 uF holds the sag to about 0.16 V even if the
+   LDO supplies none of it (an ESTIMATE); larger slows `VDD3V3`'s rise at power-on
+   against `EN`'s RC. What follows for the firmware: the sensors keep their power
+   through RST and with the rail down (the drivers already stop or reset them at
+   init); the SCD41 idles between single shots unless sent `power_down`; the bus
+   is no longer clamped by unpowered sensors while the rail is down.
+
+**Dropped, and why**: the charge-current test (the readings without a cell settled
+`Q3`); the supply sweep (the cut-off is set by the cell's own limit, about 3.3 V,
+above anything the board needs, and the gauge already agrees with a meter); brownout
+counts on USB (they do not bear on a battery, and step 9 covers the cell); every
+hand-taken current reading (all in the recording).
+
+## Decisions the firmware needs (the owner's)
+
+| # | Decision | Settled by | Recommendation now |
 |---|---|---|---|
-| G1 | **USB sense**: `P8` pin 2 (`VBUS`) - 100 kOhm - `P8` pin 19 (IO10) - 150 kOhm - `P8` pin 6 (GND), 100 nF across the 150 kOhm if wanted | For automatic modes; decision 2 | Pin 19: 2.85-3.15 V with USB, 0 without. Never on pin 23: IO45 straps the flash voltage |
-| G2 | **Remove `Q3`** | If B says bypass. `Q5` still feeds the board on a cell | B, F1, a full refresh on a cell |
-| G3 | **The sensors' V to `VDD3V3`**, from `P5` pin 1 to a pad found by continuity to the module's 3V3 (`C27`/`C28` are near it; `P2` is the touch flex's) | If E says `PWR_EN` up is costly and down is costly too; decision 3 | The boot scan; E5 again, with the modules' own LEDs and regulators in sight: remove a power LED if a module has one |
-| G4 | **`CHRG` and `STDBY` to GPIOs**: a Schottky, cathode at the LED's cathode, anode at the GPIO with a pull-up. IO39 (pin 24) for one; the other needs IO48 or IO45 of `P4` | Only if the screen is to say "charging" and "full"; decision 4 | Levels through a charge |
-| G5 | **Bulk capacitance on `VDD3V3`**, or a slower rise of `Q4` | If F is bad | F again |
+| 1 | `Q3`: leave it or remove it | the readings without a cell | Leave it |
+| 2 | How the board knows it is on a battery | -- | G1, **soldered and read** (`usb_sense` 0 on the cell, 1 on USB, 2026-12-19) |
+| 3 | Whether a wake that only measures raises `PWR_EN` | both recordings | **The rail costs 58-64 mA**; down, CKV, STH and CKH must be driven low or 32.5 mA back-feeds it (2026-12-21). A measurement with the sensors on it costs 464 mC, about 370 of it the rail. A rise after it had really been down reset the chip 11 times in 12 on the bench -- **none in 30, and none at three boots, since the owner's rework** (2026-12-22: 100 uF on `VDD3V3`, the sensors moved there). **Up for redraws alone**: a measurement with the rail down costs 93 mC against 464 with it. No pre-charge: it gained nothing |
+| 4 | "Charging" on the screen | -- | A plug mark from G1; the charger's LEDs stay unread |
+| 5 | Deep or light sleep between wakes | the three recordings | **Deep**: 0.81 mA with the sensors on `VDD3V3` and the SCD41 idle, 0.68 with it powered down (2026-12-22), against light sleep's 2.9-3.1. A lean wake path's cost is still to measure: the probe's boots all run EPDiy's init |
+| 6 | The card on a battery | the second recording | A write costs 3 mC warm, 11 from cold: batch them. Idle, with CLKOUT, 0.19 mA in deep sleep; the two are not told apart (step 6 skipped by a reset). Leave it in |
+| 7 | The Wi-Fi window | steps 4, 5, 8 | **Join per report**: one costs 325 mC, what staying associated costs in 48 s. Every 5-15 minutes, sooner for a change past the deltas |
+| 8 | The autonomy to aim for | the energy model from the recording | -- |
+| 9 | A cut-off below 0 % | the cells (no protection) | **Required**: at about 3.3 V a last frame, then deep sleep with no timer |
+| 10 | The RTC's time after a cold boot, before the network | the logs, as cuts come | Shown as unsure until SNTP if a cut loses time again |
+| 11 | Automatic light sleep while awake | step 3, 4 | **In every mode**: 35 mA off the awake board, 39 off an associated link |
+| 12 | The RTC's CLKOUT off | both recordings | Off at every boot: one register; with the card, at most 0.19 mA on a 1.2 mA floor |
+| 13 | The touch controller on a battery | steps 13, 14 | Asleep between interactions: awake costs 5.0 mA; the button wakes the screen |
 
-Firmware follows each: G1 and G3 are not used until it does.
+The recording's figures and how they were read: `board_notes.md`, open item "The power
+probe on the board", first run.
 
-## Decisions these settle
+## The probe image
 
-1. `Q3`: leave it, or remove it; whether USB and a cell may stay together.
-2. How the board knows it is on a battery: G1, or a configuration.
-3. Where the sensors are powered from, and with that whether a wake must raise `PWR_EN`
-   at all.
-4. Whether "charging" and "full" are worth G4, or a plug mark from G1 is enough.
-5. Deep or light sleep between wakes (E3, E5).
-6. The card on a battery: keep it, batch to it, or leave it out (E7).
-7. The Wi-Fi window: how often, against what D5 says a window costs and what Home
-   Assistant's history is to resolve.
-8. The autonomy to aim for, in days, on this cell.
-9. A firmware cut-off below 0 %, against what A4 found.
+`docs/adr/0042-the-power-probe.md` has the design; `apps/firmware_esp32/main/power_probe.c`
+the program. Built in a directory of its own, with BSEC as the board runs it, the
+network's credentials layered last as over every build:
+
+    cd apps/firmware_esp32 && idf.py -B build-probe -D SDKCONFIG=build-probe/sdkconfig \
+        -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec;sdkconfig.power_probe" build
+
+`CONFIG_HAC_POWER_PROBE_PROGRAM` picks the program: 3, the rises (the overlay's); 2,
+the floors the second recording made; or 1, the survey of the first.
+
+The log's lines to look for: `probe: power probe: boot` at every boot (the program,
+the mode, the step, the reset, `usb` -- G1's level), `probe: window` and `probe: window done`
+around every measured window, `probe: deep sleep` before each, `probe: step skipped`
+with why, `probe: power probe: done`.
 
 ## The plan these feed
 
-Written down so far only in conversation, and to be rewritten from the results:
-`app_core` first (ADR 0030 left it to this phase); `port_power` with a simulator
-behind it, and its contract; `persisted_state_t` and the simulator's cold boot, with
-`now_ms` continuous across a sleep, an operation on `port_display` for what is on the
-glass, and BSEC's state as an opaque blob through `port_sensor`; `power_policy` and an
-energy model holding D and E's figures; the board's `adp_power`; and an acceptance
-run on a cell, against the model's prediction. Modes: USB as today; a battery with a
-wake every 300 s (BSEC's ULP period, and the interval the SCD41's ASC assumes in
-single shot); low and critical below that.
+`docs/phase-5-plan.md` (2026-12-22): the branches from here to the battery mode's
+acceptance, the energy model from these recordings, and the decisions it needs.

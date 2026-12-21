@@ -224,6 +224,7 @@ home-air-monitor/
 │   │   ├── board_battery.c         # the battery's divider on GPIO14, and its table (ADR 0040)
 │   │   ├── board_power.c           # PWR_EN without EPDiy: the sensors' rail (null display, test app)
 │   │   ├── board_rtc_int.c         # the RTC's INT on IO9: each falling edge stamped in an interrupt
+│   │   ├── board_markers.c         # four bench marker lines for a Power Profiler (ADR 0042)
 │   │   └── board_gpio_isr.c        # ESP-IDF's shared GPIO ISR service, installed once
 │   │                               # (no adp_sensors.c: the wrappers are in drivers/, ADR 0014)
 │   │
@@ -275,6 +276,8 @@ home-air-monitor/
 │   │   │   ├── log_tee.c           # everything ESP_LOG prints, also into a ring for the card
 │   │   │   ├── fw_update.c         # firmware from the card: the other OTA slot, rollback (ADR 0037)
 │   │   │   ├── fw_image.c          # ... the image's header and the verdict, pure: no version check
+│   │   │   ├── power_probe.c       # the bench image's program: every state, marked (ADR 0042)
+│   │   │   ├── power_probe_plan.c  # ... its steps and a boot's decision, pure
 │   │   │   └── console.c           # the serial console's commands
 │   │   ├── components/             # thin wrappers over core/ drivers/ platform/
 │   │   │   ├── hac_core/CMakeLists.txt
