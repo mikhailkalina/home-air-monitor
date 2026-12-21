@@ -18,6 +18,7 @@
 #define REG_WEEKDAYS 0x06u
 #define REG_MONTHS 0x07u
 #define REG_YEARS 0x08u
+#define REG_CLKOUT_CONTROL 0x0Du
 
 #define CONTROL_1_TEST1 0x80u
 #define CONTROL_1_STOP 0x20u
@@ -26,6 +27,7 @@
 #define VL_BIT 0x80u
 #define CENTURY_BIT 0x80u
 #define ALARM_OFF_BIT 0x80u  // AE_x
+#define CLKOUT_ON_32768_HZ 0x80u
 
 // Control_status_2 (Table 6): bits 7-5 always 0; AF and TF cleared by a 0.
 #define CONTROL_2_USED 0x1Fu
@@ -298,6 +300,7 @@ void pcf8563_model_init(pcf8563_model_t *m, uint64_t now_ms, uint32_t phase_us)
     m->regs[REG_WEEKDAYS] = POWER_UP_WEEKDAY;
     m->regs[REG_MONTHS] = 0x01u;
     m->regs[REG_YEARS] = 0x00u;
+    m->regs[REG_CLKOUT_CONTROL] = CLKOUT_ON_32768_HZ;  // Table 27: FE 1, FD 00
 
     const uint32_t phase = (phase_us < PCF8563_MODEL_SECOND_US) ? phase_us : 0u;
     m->next_tick_us = now_ms * US_PER_MS + phase;

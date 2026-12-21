@@ -18,6 +18,8 @@
 #include "esp_wifi.h"
 #include "nvs_flash.h"
 
+#include "board_markers.h"
+
 #define TAG "adp_net"
 
 // adp_net_pure.h names the driver's reasons without its headers; here they
@@ -596,6 +598,11 @@ static void publish(adp_net_t *a, uint32_t served)
     a->shown.stack_free_min_bytes = s_view.stack_free_min_bytes;
     const net_state_t effective = shown_state_locked(a);
     portEXIT_CRITICAL(&s_lock);
+    // The power probe's radio line (board_markers.h): the radio starting and
+    // joining, up to its address. Nothing in every other image.
+    board_marker(BOARD_MARKER_RADIO, BOARD_MARKER_BY_NET,
+                 a->machine.phase == ADP_NET_PHASE_STARTING ||
+                     a->machine.phase == ADP_NET_PHASE_JOINING);
 
     if (effective != a->woken_for) {
         a->woken_for = effective;

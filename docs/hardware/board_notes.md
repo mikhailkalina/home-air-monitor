@@ -15,6 +15,27 @@ Note: LilyGO revises this board without always changing the product page. The
 silkscreen revision above is the authority, not the page. If a second unit is
 ever purchased, re-check the silkscreen before assuming it matches.
 
+**Parts read off this unit**, from the owner's close-up photographs of
+2026-11-22. The silkscreen prints no designators, so a part is named here only
+where its marking or its place leaves no doubt:
+
+- The module: `MCN16R8`, an ESP32-S3-WROOM-1-N16R8, as the table below says.
+- The RTC beside the backup cell: **`BM8563`** (`2615CD`), Shanghai Belling's
+  PCF8563-compatible part, not an NXP PCF8563 ("The RTC" below).
+- The panel's shift register: **`74HC4094D`** (`C6Z00113 TXD2610C`), HC, not
+  the HCT the vendor's pin list names. At `VDD3V3` HC is the family specified
+  for it (HCT's are for 4.5-5.5 V), so nothing follows for the firmware.
+- The high-voltage corner as the schematic draws it: `CJ 78L15` and `CJ
+  79L15`, a TI `LM358`, an MSOP-10 with Linear's logo marked `LTTS` where the
+  LT1945 sits, two 100 kOhm (`104`) beside it, and the +22 V divider's 2.00
+  MOhm (`30E`, EIA-96) and 120 kOhm (`124`).
+- SOD-123 diodes marked `T4` -- a 1N4148W's code -- beside the RTC, where
+  `D3` is, and beside an SOT-23 marked `1AM` (an MMBT3904's code), likely `D6`
+  and the NPN `Q2`. An SOT-23 marked `N1WAB` near them is probably one of the
+  P-MOSFETs; which of `Q3`-`Q5`, and `U13`, the photographs do not show.
+- `P4` fitted beside `P5`, with `R23` and `R26` (0 Ohm, continuity checked) above it; the pads
+  above `P5` empty ("Connectors" below).
+
 ## Reference firmware
 
 - Repository: https://github.com/Xinyuan-LilyGO/LilyGo-EPD47
@@ -41,7 +62,7 @@ ever purchased, re-check the silkscreen before assuming it matches.
 | Display driver IC | ED047TC1 |
 | Resolution | **960 × 540 px, landscape** in firmware terms — see “Display orientation” below. The vendor listing quotes 540 × 960, which is the glass orientation, not the one the driver presents |
 | Gray levels | 16 (4 bpp, matches `PIXFMT_GRAY4`) |
-| RTC | PCF8563, on I²C at `0x51`, with a rechargeable backup cell -- see "The RTC" below |
+| RTC | PCF8563 by the schematic; on this unit a **BM8563**, its compatible (marking read 2026-11-22), on I²C at `0x51`, with a rechargeable backup cell -- see "The RTC" below |
 | Battery | charger HX6610S (`U9`, schematic v2.4), with a red "charging" and a green "full" LED of its own; no gauge IC -- the level is a plain divider on GPIO14 (see "Pin assignments" and "Power rails and connectors" below) |
 | Touch | present on this unit (H716 variant) — a GT911 at I²C `0x5D` (INT low at reset): seen by the phase 2d bus scan, 2026-10-13, and named by its product ID, `911`, firmware 0x1060, on 2026-10-17 (phase 3g) |
 
@@ -200,6 +221,47 @@ battery path" below.
 `VBUS` is never a sensor supply: it is 5 V, absent on battery, and a sensor
 module's pull-ups would put 5 V on the ESP32's I2C pins.
 
+### Capacitance on the 3.3 V rails
+
+**Read from the schematic at 600 dpi 2026-12-22** (the same PDF), for the resets
+at the switched rail's rise (open item "The power probe on the board", second
+run). Nominal values; a ceramic under 3.3 V of bias holds less, by its package,
+which the schematic does not give.
+
+| Rail | Part | Where |
+|---|---|---|
+| `VDD3V3` | `C45` 10 uF/10 V, `C46` 100 nF | `U13`'s output |
+| | `C27`, `C28` 22 uF/10 V each | the module's `3V3`, pin 2 |
+| | `C2` 4.7 uF/6.3 V, `C4` 100 nF | `U3`'s `VCC`, pin 16: the two beside it |
+| | `C34` 100 nF | the microSD slot's `VDD` |
+| | about 59 uF in all | (`C10`, 1 uF, is behind `D3`, on `VCC_RTC`; `C22` and `C13`, 4.7 uF, behind 100 kOhm on `CHIP_PU` and IO21) |
+| `3V3`, switched | `C7` 22 uF/10 V, `C6` 100 nF | the LT1945's `VIN` |
+| | `C23` 10 uF/6.3 V, `C24` 100 nF | the panel's `VDD` |
+| | about 32 uF, and the sensor modules' own | `LED7` through 2 kOhm, `P4`/`P5` pin 1 |
+| +15 V, -15 V | `C36` 33 uF/25 V (polarised) and `C53` 10 uF/25 V; `C56` 10 uF/25 V | behind the 78L15 and 79L15 |
+| +22 V, -20 V | `C15`, `C5` 1 uF/35 V | the boost's outputs |
+| `U13`'s input | `C41` 10 uF/10 V, `C42` 100 nF | behind the fuse |
+
+**Changed on this unit 2026-12-22** (the owner): two 100 uF/10 V general-purpose
+electrolytics soldered across `C2`, on `VDD3V3` -- about 260 uF there in all -- and
+the sensors' `V` wire moved from `P5` pin 1 to the same node, so the sensors no
+longer follow `PWR_EN`. A board without both changes resets at a rise of the rail
+really down (the probe's second run); firmware that lowers the rail must know which
+board it runs on (`docs/phase-5-plan.md`).
+
+What follows, an ESTIMATE from nominal values: `Q4` joins about 32 uF at 0 V to
+about 59 uF at 3.3 V, and before `U13` can answer the two share their charge:
+`VDD3V3` falls by some 3.3 x 32 / 91, about 1.2 V, to about 2.1 V -- under the
+brownout detector's 2.44 V. Charged by the back-feed to 2.5 V first, the step is
+about 0.3 V, which is what the survey's clean rises had. Then the boost charges
+its outputs and the +-15 V capacitors, some 50 uF to 15 V: the recording's
+plateau of 0.4-0.5 A for about 10 ms, 7.7 mC after a minute fully down against
+3.4 when the back-feed had kept them partly charged. 470 uF more on `VDD3V3`
+would make the first step about 0.2 V; the plateau stays `U13`'s to supply
+(RT9080: 600 mA; ME6217: 800 mA; which is fitted is not read). `Q4`'s gate is
+pulled down through `R24`, 1 kOhm, so the rail rises fast; its gate net is also
+`Q3`'s.
+
 ### The battery path
 
 **Read from the v2.4 schematic 2026-10-22** (the same PDF, rendered at 900
@@ -242,7 +304,8 @@ dpi, for phase 5's power work); not measured:
   drops out, the ESP32's brownout detector (`CONFIG_ESP_BROWNOUT_DET_LVL` 7, about
   2.44 V on `VDD3V3`) resets it and it boots again, and nothing ever disconnects
   the cell. The only limit is a protection circuit in the cell's own pack, if it
-  has one.
+  has one -- and **the owner's cells have none** (2026-11-22): bare 18650s, SINC
+  ISR18650, about 2,500 mAh each. Only the firmware's cut-off and the owner remain.
 - **The charger, by its datasheet** (LCSC C296208; read in extracted text, the
   original is Chinese): charge current 1200 V / `R19`, so 2.4 kOhm is **0.5 A**,
   which wants a cell of 500 mAh or more for 1 C; float 4.22 V with `VPROG` open, as
@@ -272,6 +335,9 @@ dpi, for phase 5's power work); not measured:
   a deep sleep with `PWR_EN` low pays it throughout.
 
 ### The 74HCT4094 (`U3`)
+
+Fitted on this unit: a **74HC4094D**, photographed 2026-11-22 ("Parts read
+off this unit"); the name the vendor's pin list and this file use is kept.
 
 Matched against the order `epd_board_set_ctrl()` shifts the bits out in
 EPDiy's `src/board/epd_board_lilygo_t5_47_s3.c` (the first bit pushed ends
@@ -328,8 +394,8 @@ free, as the pin table above says.
 |---|---|---|
 | `P2` | 6-pin 0.5 mm FPC socket beside the RST button: **the touch panel's**, occupied by its flex | 1 GND, 2 INT (IO47), 3 SCL (IO17), 4 SDA (IO18), 5 `VDD3V3`, 6 NC. The only connector carrying `VDD3V3`. Pull-ups beside it: see the open item on pull-ups |
 | `P6` | 8-pin FPC footprint with a `T_RST` line, in a dashed option box | not fitted on this revision (absent from LilyGO's photographs) |
-| `P5` | the white 4-pin connector, fitted | 1 `3V3` (switched), 2 IO15, 3 IO16, 4 GND -- LilyGO's "G 16 15 V". IO15/IO16 are the microSD card's MOSI/MISO, and **from phase 3f the card's**: the sensors use only pins 1 and 4 ("The microSD slot") |
-| `P4` | a 4-hole footprint beside `P5`, not fitted | 1 `3V3` (switched), 2 IO48 (net `MSIO`, through `R23`), 3 IO45 (net `SCLK`, through `R26`), 4 GND; `R23` and `R26` are 0 Ohm in a dashed option box, whether fitted is not established, and LilyGO's pinmap swaps the two names, not the GPIOs. **IO45 is a strapping pin** (it selects the flash supply voltage at reset): never put a pull-up on it |
+| `P5` | the white 4-pin connector, fitted | 1 `3V3` (switched), 2 IO15, 3 IO16, 4 GND -- LilyGO's "G 16 15 V". IO15/IO16 are the microSD card's MOSI/MISO, and **from phase 3f the card's**: the sensors use only pins 1 and 4 ("The microSD slot"). The two resistor pads above it are empty on this unit (the owner's look, 2026-11-22); what they would join is not read, so pins 2 and 3 may reach nothing here |
+| `P4` | a second white 4-pin connector beside `P5`: **fitted on this unit**, between `P5` and the microSD slot (photographed 2026-11-22; LilyGO's photographs show the footprint empty) | 1 `3V3` (switched), 2 IO48 (net `MSIO`, through `R23`), 3 IO45 (net `SCLK`, through `R26`), 4 GND; `R23` and `R26` are 0 Ohm in a dashed option box, **both fitted on this unit** (the owner's look, 2026-11-22: two 0 Ohm parts above `P4`; and by continuity the same day, `P8` pin 21 to the module's pad 25 and pin 23 to pad 26, about 0 Ohm each), so `P8` pins 21 and 23 carry IO48 and IO45 too; LilyGO's pinmap swaps the two names, not the GPIOs. **IO45 is a strapping pin** (it selects the flash supply voltage at reset): never put a pull-up on it, nor anything that might hold it high at reset |
 | `P8` | the 40-pin header, "Raspberry Pi compatible" (`P3` is a second footprint for the same signals) | 1 NC; 2, 4 `VBUS`; 3 IO18 (SDA); 5 IO17 (SCL); 6, 9 GND; 7 IO47; 8, 10 UART0 RX/TX; 19, 21, 23, 24 MOSI/MISO/SCLK/CS -- `MOSI` is IO10 and `CS` IO39 (module pins 18 and 32), `MSIO` and `SCLK` are `P4`'s pins 2 and 3, so IO48 and IO45 if `R23` and `R26` are fitted (`P4` below, read 2026-10-31): pin 23 may be a strapping pin; 33, 35, 37 `NEG_CTRL`/`POS_CTRL`/`SMPS_CTRL` (undriven, above); the rest NC or GND. **No 3.3 V pin** |
 
 **Discrepancy on the 40-pin header.** LilyGO's pinmap labels pin 3
@@ -338,6 +404,13 @@ pin 5 (through `R17`/`R20`, 0 Ohm), and so does the board's own silkscreen,
 legible in the same pinmap's close-up ("18" beside pin 3, "17" beside pin
 5). The schematic and silkscreen win. A swap is harmless to test: a bus
 scan simply finds nothing.
+
+**The header's other silkscreen, photographed 2026-11-22**, agrees with the
+table above pin for pin -- `18` and `17` on pins 3 and 5, `RX` and `TX` on 8
+and 10, `MOSI`, `MSIO`, `CS` on 19, 21, 24, `SMPS_CTRL`, `POS_CTRL`,
+`NEG_CTRL` on 37, 35, 33 -- with one trap: **pin 23 is printed `SCL`**. It is
+the `SCLK` net, IO45 through `R26` if fitted, not the bus's SCL, which is pin
+5.
 
 ### Measured: the switched `3V3`
 
@@ -410,6 +483,13 @@ modules from the seller's photographs:
 3e, `docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md`); not
 measured:
 
+- **The part is a BM8563** (marking `BM8563 2615CD`, photographed
+  2026-11-22): Shanghai Belling's PCF8563-compatible chip, at the same
+  address with the same registers -- the driver, written from NXP's
+  datasheet, has run on it since phase 3e. Its first tick comes a whole
+  second after a start (986-1,000 ms, measured by its INT in phase 4f), where
+  NXP's datasheet gives 0.508 s; that this is the BM8563's documented
+  behaviour is not established: its own datasheet is still to read.
 - **Supply**: the PCF8563's `VDD` is `VCC_RTC`, which is `VDD3V3` through
   `D3`, a 1N4148, with an MS412FE rechargeable lithium cell behind it on the
   RTC's side of the diode. So the RTC runs whenever the board is powered, is
@@ -419,6 +499,15 @@ measured:
   it is powered. **Seen 2026-10-16**: on this unit the cell is fitted and
   kept VL clear through more than a minute with no power at all; longer
   outages are untested ("The RTC on the board" in the open items).
+- **The backup cell, measured** (the owner, a meter at the cell, 2026-11-22 to
+  29): **2.98 V** right after USB was removed, after long on USB; **2.83 V** two
+  hours later; **2.57 V** after four days unpowered. Above the "about 2.7 V at
+  most" read off the diode: at the microamps the cell takes, a 1N4148 drops some
+  0.3 V, not 0.6. MS412FE: a 3 V manganese-silicon lithium cell, about 1 mAh --
+  its datasheet still to read for the curve. Four days took it about 0.26 V
+  down, and it stays far above the 1 V or so the RTC's oscillator needs: the 23
+  minutes lost across the 7-hour cut of 2026-10-28, with VL clear, were not a
+  flat cell.
 - **INT** goes to IO9 with a 10 kOhm pull-up to `VDD3V3`
   (`BOARD_RTC_INT_GPIO`): the open-drain alarm and timer interrupt. Since
   phase 4f the alarm marks the RTC's tick on it, each falling edge stamped in
@@ -426,7 +515,16 @@ measured:
   schematic, **seen working 2026-10-22**: the pin high at boot, both of a
   sync's edges stamped (open item "Time from the network on the board"). IO9
   is an RTC GPIO: a wake source for phase 5's deep sleep.
-- **CLKOUT** is pulled up and goes nowhere the firmware uses.
+- **CLKOUT** is pulled up and goes nowhere the firmware uses. **It runs**: the
+  driver never writes `CLKOUT_control` (register `0x0D`), whose power-on value
+  enables a 32.768 kHz square wave (NXP's datasheet; the BM8563 is read as the
+  same), so the open-drain pin sinks its pull-up's current half of every cycle.
+  **The pull-up is `R38`, 10 kOhm to `VDD3V3`** (the schematic, read at 600 dpi
+  2026-12-22; `RTC_CLKOUT1` a test point on the same node), so it costs about
+  165 uA whenever the board is powered, deep sleep included -- 0.33 mA half of
+  each cycle. The second recording measured CLKOUT and the card's idle current
+  together at 0.19 mA in deep sleep, which leaves the card some 30 uA (an
+  inference, not a measurement). Switching it off at boot is one register write.
 - The bus: the shared I2C at `0x51` (`BOARD_RTC_I2C_ADDRESS`), found by
   every boot scan since phase 2d.
 
@@ -2299,7 +2397,15 @@ layout settles, not before.
       reading above or for a `Q3` that does not conduct: to be measured. First,
       with no cell at all: `vbat` on USB alone reads about 4.6 V if `Q3` joins
       the node to the LDO's input, and whatever the charger leaves if it does
-      not. Then, a cell connected and USB plugged in: a meter in series with the
+      not. **Seen 2026-11-22, no cell, USB alone, the firmware running
+      (`PWR_EN` high)**: `PY2` 4.23 V by meter, `vbat` 4,226 mV (32 of 32,
+      raw 2,455-2,475) -- the charger's float, not 4.6 V. So `Q3` does not join
+      the node to the LDO's input while `PWR_EN` is high, or is not fitted, or
+      the schematic's reading of it is wrong. **The same with RST held**
+      (`PWR_EN` low), the same day: 4.23 V, unchanged. With no cell, `PWR_EN`
+      makes no difference at the node: whatever `Q3` is on this unit, it does
+      not join the battery to the LDO's input, and the bypass this item feared
+      is unlikely. B of the bench plan, with a cell, is to confirm it. Then, a cell connected and USB plugged in: a meter in series with the
       cell (at `PY2`), current and its direction
       with the firmware running (`PWR_EN` high) and with RST held down (the
       blue LED off: `PWR_EN` low, "Measured: the switched `3V3`"); and the
@@ -2308,7 +2414,9 @@ layout settles, not before.
       RST held changes, or a cell above 4.2 V, each says the charger is
       bypassed. Also to record: the cell's capacity, and whether it carries
       a protection circuit of its own, which would then be the only limit.
-      This decides phase 5's battery mode before anything else does.
+      **Recorded 2026-11-22**: 18650s of about 2,500 mAh, bare, no protection
+      circuit -- 0.5 A of charge is 0.2 C for them. This decides phase 5's
+      battery mode before anything else does.
 - [ ] **The battery gauge on the board (ADR 0040).** Built 2026-11-07, verified on
       the host only. The steps to take with it, and what each decides, are in
       `docs/hardware/phase-5-bench-plan.md`. What to see first:
@@ -2362,7 +2470,16 @@ layout settles, not before.
         before -- with USB the node reads the charger's voltage, not the charge.
         The bar reads high while the cell charges; nothing on the board says
         when (`docs/hardware/phase-5-bench-plan.md`).
-      - Not yet seen: USB with no cell (`state=not-a-cell`), the screen by eye.
+      - Not yet seen: the screen by eye.
+      **USB with no cell, 2026-11-22** (the owner's YAT log of 20:46 and a
+      meter): the diagnostics screen's last line 4,224 mV, `vbat` 4,226 mV,
+      `PY2` 4.23 V by meter -- not the 4,600 expected, and not `not-a-cell`:
+      with nothing to charge, the HX6610S holds its output at its float
+      voltage, exactly a full cell's on USB. **No voltage limit can tell USB
+      alone from USB and a full cell**, so the bar on USB alone shows a
+      battery near 100 % that is not there; only knowing that USB is in -- G1
+      of the bench plan, decision 2 -- can say so. The gauge against the meter:
+      within the meter's 10 mV at 4.23 V.
 - [ ] `update_policy`'s status trigger can fire on `charging` alone, which
       `screen_home` does not draw yet, making the empty-diff skip in
       `event_loop.c`'s `redraw()` (`apps/firmware_esp32/main/event_loop.c`)
@@ -2684,13 +2801,14 @@ layout settles, not before.
         one start to the next (seen 2026-10-22, below). No learning
         (`learned=false`), or a residual far outside that, is the thing to
         report.
-      - *The RTC chip itself*: its marking, read off the board (the chip
-        beside the backup cell). A PCF8563 first ticks 0.508 s after a start
-        by its datasheet; this one takes a whole second (1,000 ms by its INT,
-        2026-10-22) -- a look-alike (BM8563, HYM8563 and their kin) would
-        explain it. If the second holds, it can be the default instead of the
-        datasheet's, so that a boot's first write lands too (ADR 0023's
-        amendment, "Not decided here").
+      - ~~*The RTC chip itself*~~ -- **a BM8563**, its marking read off the
+        board from a photograph on 2026-11-22 ("The RTC"). A PCF8563 first
+        ticks 0.508 s after a start by its datasheet; this one takes a whole
+        second (1,000 ms by its INT, 2026-10-22) -- a look-alike (BM8563,
+        HYM8563 and their kin) would explain it, and is what is fitted. If the
+        second holds, it can be the default instead of the datasheet's, so
+        that a boot's first write lands too (ADR 0023's amendment, "Not
+        decided here").
       - *A cold boot with nothing in the RTC*: `rtc_stop` (`TIME_RTC_STOP
         ok`), then all power removed -- USB and battery -- and restored, with no
         `time_set` after. The boot: `main: wall clock source=none rtc=rtc:
@@ -2916,9 +3034,13 @@ layout settles, not before.
       boot shows a time minutes off as valid. To find out: the cell's voltage
       (`VCC_RTC`, behind `D3`) after a day on USB -- charged through a 1N4148
       from 3.3 V it sits at about 2.7 V at most -- and `time` against a
-      reference right after a cut of a known length, several times.
+      reference right after a cut of a known length, several times. **The
+      cell, measured 2026-11-22 to 29** ("The RTC"): 2.98 V off USB, 2.57 V
+      after four days unpowered -- not a flat cell. What stops the clock at a
+      cut stays open; the logs collect each cut's `rtc_minus_sntp_ms` without
+      anyone doing anything (the bench plan, "Other checks").
       Still to see: another temperature; the cold
-      boot after `rtc_stop`; the chip's marking. Whether the
+      boot after `rtc_stop`. The chip's marking: a BM8563 (2026-11-22). Whether the
       measured delay, about 995 ms, should replace the datasheet's 508 as the
       default, so that a boot's first write lands too, is the owner's (ADR
       0023's amendment, "Not decided here").
@@ -2949,7 +3071,7 @@ layout settles, not before.
         (simulator)"; nine entities with the BSEC image, seven without it --
         IAQ and its accuracy removed; the values those of the screen at the same minute,
         `rssi` that of `wifi`. `mosquitto_sub -v -t 'homeair/#' -t
-        'homeassistant/sensor/hac-+/#'` shows the retained state and status.
+        'homeassistant/sensor/+/+/config'` shows the retained state and status.
       - *The console's `mqtt`*: `MQTT CONNECTED`, the broker and the user;
         published and acknowledged growing a message a minute at least,
         refused 0, queued 0 between messages, esp-mqtt's outbox 0 between
@@ -3061,6 +3183,23 @@ layout settles, not before.
         cannot touch the simulator's topics or another device's. Mosquitto drops
         a denied QoS 0 publish without telling the client, so the check is the
         receiver's.
+      - **The ACL's `pattern` lines bind every user, not only `hac-board`**
+        (found 2026-12-19, the Pi's `/etc/mosquitto/acl` as the owner printed
+        it): mosquitto.conf(5), "Pattern ACLs apply to all users even if the
+        user keyword has previously been given". So `pattern readwrite
+        homeair/%c/#` and `homeassistant/sensor/%c/#`, written under `user
+        hac-board`, let any user write a device's topics by connecting with
+        that device's id as client id. Shown on a local mosquitto 2.0.22 with
+        the same ACL: `hac-sim` with client id `hac-d83bda706774` published to
+        `homeair/hac-d83bda706774/state`, and a subscriber received it; with
+        client id `simulator` the same publish was dropped. The test of
+        2026-10-22 above checked `hac-board` alone. The fix, checked the same
+        way: under `user hac-board`, `topic readwrite` lines naming this
+        board's id instead of the two patterns -- `hac-sim` was then refused,
+        the board allowed -- one pair of lines per board. No ACL in mosquitto's
+        default plugin ties a client id to a user, so any user can still take
+        the board's session over by connecting with its id (MQTT's takeover);
+        the simulator refuses that form of id itself (ADR 0030's amendment).
       - *Not yet seen*: Wi-Fi gone for an hour (gone for three minutes, twice,
         2026-10-23, below); a full day's hourly lines and Home Assistant's
         long-term statistics.
@@ -3484,3 +3623,180 @@ layout settles, not before.
       - *The event loop's stack*: 3,292 bytes free.
       - The touch controller at `0x14` again in the second boot (`gt911: found
         address=20`), the latch. The lines by eye: not reported.
+- [ ] **The power probe on the board (ADR 0042).** Built 2026-11-29, verified on
+      the host only (the boot's decisions, `pcf8563_clkout()`); the probe image
+      (ELF `53abdfd4b...`), the usual firmware, its BSEC variant and the test app
+      build. The recording itself is the bench plan's ("The recording"). What the
+      log and the trace are to show beyond the figures:
+      - *The boot's decision*: `probe: power probe: boot mode=baseline` at the
+        power-on, `mode=program` after step 0's restart and after each wake
+        (`woke_from=`), `mode=normal` after the run (`done=true`); `usb_sense`
+        1 with G1 and USB, 0 without USB.
+      - *The rail by hand*: no brownout and no interrupt watchdog at any of step
+        9's ten rises, nor at the rises before each step's title; the sensors
+        answer after each (no `source failed` in step 2, `status=0` in step 7's
+        measurements).
+      - *Deep sleep holds the register*: after each deep sleep, the panel still
+        shows the step's title -- no stray drive, no grey wash -- and the trace's
+        floor is steady through the 60 s; with the rail held up (step 11) the
+        blue LED stays lit.
+      - *Automatic light sleep entered at all*: step 3's current well below step
+        1's. If they are alike, something holds a power-management lock.
+      - *RST*: whether it counts as a power-on here (a new run) or not -- read in
+        ESP-IDF, not seen.
+      **First run on the board, 2026-12-19** (ELF `53abdfd4b...`, the BSEC probe image
+      installed since 2026-12-12 or so; a SINC 18650 at 3.93-3.96 V through a PPK2 in
+      ampere mode, 100 kHz, the logic port's `VCC` from `VOUT`; two recordings, the
+      usual firmware for 11.5 min and the run for 30.8 min, with the card's `log/` and
+      `data/`, analysed locally, never committed). Every step ran, no fault, no reset
+      but the program's own.
+      - *The trap the first try fell into*: the run had already been made, unmeasured,
+        on USB -- any power-on with the image installed starts it (`done=true` at the
+        power-ons of 18:32Z and 18:40Z; the button, at the second, not held when read).
+        The button held at a power-on started it at 18:55Z.
+      - *Markers*: D0-D3 as designed while `PWR_EN` is high. **While it is low they do
+        not**: D0 reads low and D1 high for the whole window (steps 6, 10's second
+        window, 12-14), D1's pulses lost in step 9. Those windows were cut by the log's
+        `uptime_us` stamps instead (the PPK2's time = uptime + 313.726 s for the
+        program's boot, the same for every window to 1 ms). Not explained.
+      - *The probe's own faults*: step 2 measured BSEC alone -- the manager's SCD41
+        source was refused the address the probe's own source held (`step=claim
+        status=busy`), so the SCD41's periodic cost is not in it; the single shots and
+        forced measurements read about 10 ms early (`status=8`, not ready), though the
+        current shows each measurement made; step 15 skipped, no card taken out. The
+        logic port alone, after `PY2` was pulled: 0.2 uA.
+
+      | State (60 s unless said) | mA |
+      |---|---|
+      | The usual firmware, steady (from 60 s after power-on, 10.5 min) | 133.8 |
+      | 1 awake, radio off, rail up, sensors idle, touch awake | 107.6 |
+      | 2 as 1, BSEC LP every 3 s (no SCD41, above) | 109.3 |
+      | 3 as 1, automatic light sleep 80-160 MHz | 72.3 |
+      | 4 Wi-Fi associated: modem sleep / max modem sleep + light sleep | 118.2 / 79.1 |
+      | 5 an MQTT session, a state a minute (modem sleep) | 117.1 |
+      | 6 awake, rail down, bus released | 80.5 |
+      | 10 light sleep, rail up / rail down, touch asleep | 67.0 / **2.7** |
+      | 11 deep sleep, rail up | 65.5 |
+      | 12 / 13 deep sleep, rail down, touch asleep, CLKOUT on / off | 39.1 / 39.1 |
+      | 14 deep sleep as 13, touch awake | 44.0 |
+
+      | Action (above step 1) | Charge | Time |
+      |---|---|---|
+      | Full refresh, to black / to white | 70 / 49 mC | 2.18 / 1.55 s |
+      | Partial refresh (a number) | 12.2 mC | 0.40 s |
+      | SCD41 single shot | 65 mC (+13 mA) | 5.0 s |
+      | BME68x forced, 300 C / 100 ms | about 1 mC | 0.14 s |
+      | Card write: from cold / warm | 10.8 / 2.9 mC | 0.28 / 0.11 s |
+      | A report from cold: radio up, join, session, state, radio off | 325 mC | 6.9-7.0 s |
+      | A rail rise and 1 s up (above step 6) | 31 mC, peak 0.96 A | 1.05 s |
+
+      What the figures say, read together:
+      - **The rail costs about 64 mA**, measured directly with the CPU asleep (step 10:
+        67.0 against 2.7). With the CPU awake, or in deep sleep, lowering it saves
+        only 27 mA: **about 37 mA keeps flowing with the rail down** (steps 6 and 12
+        against 10's second window). The reading: a pad of the S3 still driving a panel
+        line high back-feeds the switched rail's domain -- light sleep's pad isolation
+        is the one state that stops it -- and the panel's high-voltage supply, which
+        is most of the 64 mA, runs from that. Not proven; a deep sleep with the panel's
+        pins isolated (`rtc_gpio_isolate()`, the digital ones low) settles it, and with
+        it the true deep-sleep floor, which this run did not measure.
+      - **The usual firmware's 133.8 mA, by parts**: the rail 64, the CPU awake 36, the
+        touch controller awake 5, the floor 2.7, the SCD41's periodic measurement 13
+        (one single shot's charge every 5 s), Wi-Fi in modem sleep 10.6, BSEC 1.7 --
+        133 in all. About 18.7 hours on a 2,500 mAh cell.
+      - **Automatic light sleep works**: 35 mA off step 1, 39 off step 4's link.
+      - **A report from cold costs what staying associated costs in 48 s** (max modem
+        sleep with light sleep, 6.8 mA): for any interval past a minute, join per
+        report.
+      - **The touch controller awake costs 5.0 mA.** CLKOUT's cost is under what a 39
+        mA floor resolves (0.04 mA).
+      - **Ten rail rises from the cell, peak 0.96 A, no brownout.**
+      **The second program, built 2026-12-19** (ADR 0042, amendment; ELF `173089cd9...`):
+      the floors -- what feeds the rail's domain with the rail down, window by window;
+      the SCD41's periodic cost; a battery wake's measurement; the light- and deep-sleep
+      floors with the panel's pins low; the card's idle current. Starts only at a
+      power-on without USB (`phase-5-bench-plan.md`, "The second recording").
+      **Run 2026-12-21** (ELF `173089cd9...`; the same cell and wiring as the first,
+      26.8 min at 100 kHz, the card's `log/`, analysed locally, never committed). The
+      boots are told apart by the ROM's print on D3 (UART0's TX): a power-on prints
+      3.9 ms then 17.8 ms, a software or brownout reset one 22.5 ms burst; nothing
+      shows while the rail is down, as with the other markers.
+
+      | State | mA |
+      |---|---|
+      | Awake, rail down, touch awake: as left / data bus low | 81.9 / 81.9 |
+      | ... CKV, STH and CKH low too / the markers low as well | **49.4** / 49.3 |
+      | Idle, rail up, touch asleep / the SCD41 periodic, every 5 s | 102.4 / 115.8 |
+      | Light sleep, rail down, the panel's pins low, CLKOUT on | 2.9-3.1 |
+      | Deep sleep, rail down, the panel's pins low and held, CLKOUT on, card in | **1.23** |
+      | ... CLKOUT off, card out | **1.04** |
+
+      - **The back-feed is the panel's gate clock, start pulse or pixel clock** (CKV,
+        STH, CKH, driven low together): 32.5 mA, the same in eight repeats; the data
+        bus and the markers feed nothing. With them low the rail costs 58 mA awake,
+        64 in light sleep: the panel's high-voltage supply, which the back-feed kept
+        running with the rail "down".
+      - **Deep sleep's floor is about 1.1 mA**, light sleep's 3 mA. CLKOUT and the
+        card together 0.19 mA: step 6 (CLKOUT off, card in) was skipped by a fault,
+        so the two are not told apart.
+      - **The SCD41's periodic measurement costs 13.4 mA**, as estimated.
+      - **A battery wake's measurement, the sensors on the rail: 464 mC** (5.77 s at
+        80.5 mA, six repeats within 0.5 %), about 370 of it the rail.
+      - **Rail rises brown the board out once the rail's domain has really been
+        down.** After a minute with the panel's pins low (no back-feed), 11 of 12
+        rises reset the chip -- 4 brownouts and 7 power-on resets -- peaks 0.76-0.98
+        A; with the back-feed (the survey's ten rises, step 3's short gaps), 1 of 15.
+        The first run's "no brownout" held only because the back-feed kept the
+        domain charged. The reading: Q4 joins a discharged rail and the panel supply's
+        inputs straight to `VDD3V3`, which sags below the reset threshold; the bench
+        adds the PPK2's burden, the fuse and the wiring to the cell's resistance.
+        So a firmware that lowers the rail properly must raise it gently, or
+        `VDD3V3` needs bulk capacitance -- the open item "A reboot loop when the
+        switched 3V3 comes up" again, now with the mechanism in view. Every rise
+        has the same shape at the cell: about 0.9 A for some 0.1 ms (75 uC above
+        the current before it), then 0.4-0.5 A for about 10 ms, tailing off by 50
+        ms -- 3.4 mC in all, 7.7 after a minute fully down. The resets come within
+        a few milliseconds of the rise (the ROM prints 6 ms after it), so in the
+        spike or the plateau's start, not later.
+      - **Why the run started over**: a power-on reset at the rail's rise after the
+        card step's wake -- not a button. Every power-on without USB starts a run,
+        and step 1 ends in a restart whose rail rise then reset the chip to a
+        power-on every time: from 742 s to the end the board ran step 1 over and
+        over, seven times. Step 4's second window (CLKOUT off) and step 6 never ran,
+        each cut or skipped by a reset; step 2 ran once.
+      - A fault of the image found the same day: the last step's deep sleep woke into
+        a record pointing at DONE, which the boot rule refused, so the wake would
+        boot the usual firmware without saying "Done" or recording the run in NVS
+        (here the power-on reset came first). Fixed in `probe_plan_boot()` (a record
+        of DONE is valid, to say done), with a test. A probe that lowers the rail
+        must also survive a power-on reset mid-run without starting over.
+      **The third program, built 2026-12-22** (ADR 0042, third amendment; ELF
+      `a08ada3bc...`): 30 rises counted by their outcome, plain and pre-charged
+      through CKV/STH/CKH for 20 and 300 ms; a measurement and the deep-sleep floor
+      with the sensors on `VDD3V3`, the SCD41 idle and powered down. A run now
+      survives a power-on reset, and a fault at the boot into a step runs it again.
+      **Run 2026-12-22** (that ELF; 20.2 min at 100 kHz, the card's `log/`, analysed
+      locally, never committed), after the owner's rework: two 100 uF/10 V
+      electrolytics across `C2` and the sensors' `V` moved to `VDD3V3` -- the probe read the bus high with the
+      rail down (`on_vdd3v3=true`). Every step ran, no fault, "Done".
+      - **30 rises, not one reset**, 10 in each variant -- against 11 resets in 12
+        such rises before the rework. Peaks at the cell 808-825 mA plain, 5.2 mC
+        above the floor within 50 ms (7.7 before); the two changes together, which
+        the recording cannot tell apart. The boots' own rises -- a restart
+        after 25 s down, two deep sleeps' wakes with the pins held low -- clean too.
+      - **The pre-charge gains nothing and costs much**: CKV, STH and CKH driven high
+        draw 92-100 mA above the floor through three pads -- not the back-feed's 32.5
+        mA, which EPDiy's own drive left -- and the rise's peak falls only to 697-710
+        mA, its charge by 2-4 %. 1.7 mC for 20 ms, 27 mC for 300. Not to be used.
+      - **A battery wake's measurement with the rail down: 92.7 mC** (5.72 s at 16.2
+        mA, three within 0.5 %), against 464 with the rail: the SCD41's own burst
+        some 57 mC in its last 1.2 s, automatic light sleep's floor 5.9 mA between.
+      - **Deep sleep's floor 0.81 mA** with the sensors on `VDD3V3` and the SCD41
+        idle, **0.68 mA** with it sent `power_down`: the SCD41 idles at 0.13 mA.
+        Lower than the second run's 1.04 with the sensors unpowered -- their
+        clamping of the bus's pull-ups gone (an inference). Woken at the next boot
+        as designed (`scd41 woken`), found by the usual firmware after.
+      - Rail down, awake, the panel's pins low, touch asleep: 42.4 mA.
+      - One power-on before the recording started the run unmeasured; the next, at
+        the recording's start, carried it on from NVS (`resumed=true`, one "reset
+        between rises" counted), as designed.

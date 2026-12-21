@@ -158,6 +158,12 @@ cd apps/photo_frame/esp32 && idf.py build
 # Panel calibration image (ADR 0008), in its own build dir and sdkconfig
 cd apps/firmware_esp32 && idf.py -B build-calibration -D SDKCONFIG=build-calibration/sdkconfig \
     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.calibration" build
+
+# Power probe (ADR 0042): the bench image for a Power Profiler recording, installed from
+# the card; a power-on without USB runs the program once, then the usual firmware ever
+# after. CONFIG_HAC_POWER_PROBE_PROGRAM: 3 the rises (the overlay's), 2 the floors, 1 the survey
+cd apps/firmware_esp32 && idf.py -B build-probe -D SDKCONFIG=build-probe/sdkconfig \
+    -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec;sdkconfig.power_probe" build
 ```
 
 A new symbol in `main/Kconfig.projbuild` does **not** reach `sdkconfig` from a plain
@@ -940,6 +946,49 @@ from the card): an 80 s visit made 18 partial redraws, 272-323 ms each -- the si
 the millivolts, the clock's source when SNTP answered -- none making BSEC's call late; the lines by
 eye not yet reported (`board_notes.md`, open item "Touch, RTC and battery on the diagnostics
 screen").
+
+Ahead of phase 5, branch `phase-5-power-probe` (ADR 0042), at the owner's request: the bench
+is one recording. A probe image (`CONFIG_HAC_POWER_PROBE`, overlay `sdkconfig.power_probe`)
+runs, at a power-on with the cell connected through a Power Profiler Kit II, the usual
+firmware for 5 minutes, then restarts into a program of every state and action the firmware
+could use -- awake, sensors measuring, automatic light sleep (`esp_pm`), Wi-Fi in two power
+saves, an MQTT session, the rail down, each action alone five times, a report from cold,
+ten rail rises, light and deep sleeps, the RTC's CLKOUT off, the touch awake, the card out
+-- each marked on four header pins (`board_markers.c`: window, step pulses, panel, radio;
+the display, Wi-Fi and MQTT adapters raise the last two) and logged to the card; deep sleeps
+carry it on through RTC memory, NVS records its end, and every other boot is the usual
+firmware. The rail is lowered by writing the 74HCT4094 itself (`board_power_switched_3v3()`),
+EPDiy keeping PWR_EN set. `pcf8563_clkout()`: the RTC's CLKOUT has run at 32.768 kHz since
+power-on, never switched off. The bench plan (`docs/hardware/phase-5-bench-plan.md`) was
+rewritten around it; the first readings: `Q3` does not bypass the charger, on USB the gauge
+cannot tell a full cell from none (G1, two resistors, is the answer), the cells are bare
+18650s, the RTC is a BM8563 whose backup cell holds for days. Verified on the host; the
+probe image, the firmware, its BSEC variant and the test app build. First run on the
+board 2026-12-19 (`board_notes.md`, open item "The power probe on the board"): the usual
+firmware 133.8 mA on a cell, about 19 hours; the rail 64 mA of it, the CPU awake 36, the
+SCD41's periodic measurement about 13, Wi-Fi 10.6, the touch controller 5; light sleep with
+the rail down 2.7 mA; automatic light sleep 35 mA off; a report from cold 325 mC, what 48 s
+associated costs. With the rail down, awake or in deep sleep, about 37 mA still flows -- a
+back-feed of the rail's domain, read, not proven -- so deep sleep's floor read 39 mA. A second
+program (ADR 0042, amendment), run 2026-12-21: the back-feed is the panel's CKV, STH and CKH --
+driven low, 32.5 mA less and the rail truly down; deep sleep's floor then about 1.1 mA, light
+sleep's 3; the SCD41's periodic measurement 13.4 mA; a battery wake's measurement with the
+sensors on the rail 464 mC. And a rail raised after its domain has really been down resets the
+chip, 11 times in 12 on the bench: the back-feed had kept it charged. A gentle rise, or bulk
+capacitance on `VDD3V3`, comes before any battery mode that lowers the rail; the run looped on
+those resets, each a power-on that starts a run (ADR 0042, second amendment). A third program,
+run 2026-12-22 after the owner's rework -- 100 uF on `VDD3V3`, the sensors moved there: 30 rises
+of a rail really down, not one reset (11 in 12 before); pre-charging it through CKV/STH/CKH gains
+nothing and draws ~100 mA through three pads, so not used; a battery wake's measurement with the
+rail down 93 mC against 464 with it; deep sleep's floor 0.81 mA, 0.68 with the SCD41 powered
+down. A probe run now survives a power-on reset (its record mirrored in NVS), and a fault at the
+boot into a step runs that step again (ADR 0042, third amendment).
+
+Phase 5's plan (`docs/phase-5-plan.md`, 2026-12-22): branches 5a to 5g -- USB sensed and the
+rail down when idle; `app_core`; what survives a reboot (`port_storage`, `persisted_state_t`,
+BSEC's state, the clock across deep sleep); the battery cycle in the simulator; the battery
+mode on the board; low battery and the cut-off; acceptance on a cell -- and the owner's
+decisions P1 to P10 it needs. None of it started.
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable

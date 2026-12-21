@@ -37,6 +37,12 @@ idf_component_register(
         # host from this location (tests/unit/test_fw_image.c).
         fw_update.c
         fw_image.c
+        # The power probe (docs/adr/0042): compiled into every build, called
+        # only under CONFIG_HAC_POWER_PROBE, as epd_calibration.c is.
+        # power_probe_plan.c is pure, and tested on the host from this
+        # location (tests/unit/test_power_probe_plan.c).
+        power_probe.c
+        power_probe_plan.c
     INCLUDE_DIRS .
     REQUIRES hac_core hac_drivers hac_platform hac_contract esp_timer console heap log
              # net_time.c: esp_netif's SNTP, lwIP's esp_sntp.h, the IP event.
@@ -46,6 +52,9 @@ idf_component_register(
              esp_app_format
              # fw_update.c: the OTA slots, the image's header, the partitions.
              app_update bootloader_support esp_partition
+             # power_probe.c: NVS for its run's end, the station's power save,
+             # automatic light sleep, sleep and pad holds.
+             nvs_flash esp_wifi esp_pm esp_hw_support esp_driver_gpio
 )
 
 include(${HAC_ROOT}/cmake/warnings_idf.cmake)

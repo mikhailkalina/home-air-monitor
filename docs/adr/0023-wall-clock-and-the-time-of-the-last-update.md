@@ -578,7 +578,9 @@ steps on the event loop, a few I2C transfers each, and a spin of 30 ms at most
 - **The learned delay kept across boots**: in RAM only. The board's chip took
   986-1,000 ms over the starts of 2026-10-22; a default of about 995 ms
   instead of the datasheet's 508 would land a boot's first write too, within
-  the same ±12 ms -- the owner's to choose.
+  the same ±12 ms -- the owner's to choose. The chip is a BM8563, Shanghai
+  Belling's compatible, not NXP's part (its marking, photographed 2026-11-22,
+  `board_notes.md`): the 508 ms is NXP's figure for NXP's chip.
 - **INT for deep sleep**: IO9 is one of the S3's RTC GPIOs, so phase 5 can wake
   on the same alarm.
 

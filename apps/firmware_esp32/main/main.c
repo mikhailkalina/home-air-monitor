@@ -144,6 +144,7 @@
 #include "fw_update.h"
 #include "log_tee.h"
 #include "net_time.h"
+#include "power_probe.h"
 #include "wall_clock.h"
 
 // Phase 2a's figure was 6144: ~2 KB IDF/vsnprintf baseline, ~400 B
@@ -1139,6 +1140,41 @@ static void start_card(adp_sd_t *sd, const port_clock_t *clock, const port_log_t
                             CARD_WRITER_TASK_CORE);
 }
 
+#if CONFIG_HAC_POWER_PROBE
+// The power probe's program in place of the event loop
+// (docs/adr/0042-the-power-probe.md): the network, the sensors and the
+// reporter composed as for the usual firmware -- nothing started, the radio
+// off -- and handed to power_probe.c, which steps each where its program
+// asks. A function of its own, off app_main()'s frame (start_battery()).
+static void start_power_probe(port_display_t *display, adp_i2c_t *i2c, adp_input_t *touch,
+                              adp_net_t *net_adapter, sensor_manager_t *sensors,
+                              scd4x_source_t *scd4x, bme68x_composed_t *bme68x,
+                              const char *device_id, const port_clock_t *clock,
+                              const port_log_t *log, const time_zone_t *zone)
+{
+    port_net_t *net = start_network(net_adapter, device_id, clock, log);
+    compose_sensors(sensors, scd4x, bme68x, i2c, clock, log);
+    reporter_t *reporter = start_telemetry(
+        net, device_id, (sensor_caps_t)(scd4x->port.caps | bme68x->port.caps), clock, log);
+    const power_probe_deps_t deps = {
+        .log = log,
+        .clock = clock,
+        .display = display,
+        .i2c = i2c,
+        .touch = touch,
+        .zone = zone,
+        .sensors = sensors,
+        .net = net,
+        .net_adapter = net_adapter,
+        .reporter = reporter,
+    };
+    if (!power_probe_run(&deps)) {
+        port_log_write(log, LOG_LEVEL_ERROR, "main", "power probe: no task for the program", NULL,
+                       0u);
+    }
+}
+#endif
+
 void app_main(void)
 {
     static adp_log_t s_log;
@@ -1163,6 +1199,12 @@ void app_main(void)
     static screen_controller_t s_screens;
     static adp_net_t s_net;
     static char s_device_id[MQTT_DEVICE_ID_MAC_LEN + 1u];
+#if CONFIG_HAC_POWER_PROBE
+    // First of all: a deep sleep's held pads let go before anything drives
+    // them, and the boot's decision (docs/adr/0042).
+    static probe_boot_t s_probe;
+    s_probe = power_probe_early();
+#endif
 
     // Before anything logs: every line from here on reaches the card's file.
     const hal_status_t tee = log_tee_start((esp_log_level_t)CONFIG_HAC_LOG_FILE_LEVEL);
@@ -1183,6 +1225,9 @@ void app_main(void)
 #elif CONFIG_HAC_EPD_CALIBRATION
                    "phase 2c: panel calibration mode (CONFIG_HAC_EPD_CALIBRATION), no event loop, "
                    "no sensors",
+#elif CONFIG_HAC_POWER_PROBE
+                   "power probe (CONFIG_HAC_POWER_PROBE): the usual firmware, " SENSORS_TEXT
+                   ", and at a power-on a program of states marked for a Power Profiler",
 #else
                    "phase 4g: EPDiy driving the panel, " SENSORS_TEXT
                    ", the RTC, the microSD card, touch, Wi-Fi, SNTP, MQTT",
@@ -1190,6 +1235,9 @@ void app_main(void)
                    NULL, 0u);
 
     log_reset_reason(log);
+#if CONFIG_HAC_POWER_PROBE
+    power_probe_log_boot(log);
+#endif
     fw_update_boot(log);  // which slot runs; an update rolled back (docs/adr/0037)
     log_memory_budget(log);
     name_device(s_device_id, sizeof(s_device_id), log);
@@ -1206,6 +1254,9 @@ void app_main(void)
     board_power_switched_3v3_on(log);  // what EPDiy's init does for the sensors otherwise
     bring_up_i2c(&s_i2c, clock, log);  // after the rail: see bring_up_i2c()
     log_tee_hold(false);
+#if CONFIG_HAC_POWER_PROBE
+    power_probe_after_bus(&s_i2c, log);
+#endif
     s_wall_source = set_clock_from_rtc(&s_i2c, &s_clock, log, &s_rtc_health);
     start_touch(&s_touch, &s_i2c, clock, log);
     if (display_status != HAL_OK) {
@@ -1223,6 +1274,9 @@ void app_main(void)
         adp_display_init(&s_display, BOARD_EPD_WIDTH, BOARD_EPD_HEIGHT, log);
     bring_up_i2c(&s_i2c, clock, log);  // after the display: see bring_up_i2c()
     log_tee_hold(false);
+#if CONFIG_HAC_POWER_PROBE
+    power_probe_after_bus(&s_i2c, log);  // before anything initialises the SCD41
+#endif
     s_wall_source = set_clock_from_rtc(&s_i2c, &s_clock, log, &s_rtc_health);
     start_touch(&s_touch, &s_i2c, clock, log);
     if (display_status != HAL_OK) {
@@ -1251,6 +1305,15 @@ void app_main(void)
     epd_calibration_run(display, clock, log, &calibration);
     return;  // the calibration run replaces the event loop; the panel keeps its last image
 #endif
+#endif
+
+#if CONFIG_HAC_POWER_PROBE
+    if (s_probe.mode == PROBE_MODE_PROGRAM) {
+        start_power_probe(display, &s_i2c, &s_touch, &s_net, &s_sensors, &s_scd4x, &s_bme68x,
+                          s_device_id, clock, log, &s_zone);
+        log_main_stack(log);
+        return;  // the program replaces the event loop, the card's task and the console
+    }
 #endif
 
     // After the rail, the log's release and touch; the radio itself
@@ -1341,5 +1404,10 @@ void app_main(void)
         .log = log,
     };
     start_console(&console);
+#if CONFIG_HAC_POWER_PROBE
+    if (s_probe.mode == PROBE_MODE_BASELINE) {
+        power_probe_baseline(log);  // step 0: this firmware, then the program
+    }
+#endif
     log_main_stack(log);
 }

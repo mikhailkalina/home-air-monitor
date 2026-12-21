@@ -48,6 +48,7 @@ idf_component_register(
         # The battery's divider on GPIO14 (docs/adr/0040). Linked into the
         # firmware, whose main.c and console read it.
         ${HAC_ROOT}/platform/esp32_t5s3/board_battery.c
+        ${HAC_ROOT}/platform/esp32_t5s3/board_markers.c
     INCLUDE_DIRS
         ${HAC_ROOT}/platform/esp32_t5s3
     PRIV_INCLUDE_DIRS

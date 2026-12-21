@@ -29,6 +29,7 @@
 #include "esp_timer.h"
 
 #include "board_config.h"
+#include "board_markers.h"
 #include "epd_white_path.h"
 
 // The panel this adapter drives. Named once and used by both epd_init() and
@@ -356,9 +357,21 @@ static hal_status_t update_and_log(const adp_display_t *d, enum EpdDrawMode draw
 // earlier revision of this file claimed the opposite in a comment and dropped
 // the bracket, which would have driven an unpowered panel on every flush --
 // returning EPD_DRAW_SUCCESS while showing nothing.
+static hal_status_t flush_marked(adp_display_t *d, const rect_t *area, refresh_mode_t mode);
+
+// The power probe's panel line (board_markers.h) high for the whole drive,
+// the clear included; nothing in every other image.
 static hal_status_t adp_flush(port_display_t *port, const rect_t *area, refresh_mode_t mode)
 {
     adp_display_t *d = self_of(port);
+    board_marker(BOARD_MARKER_PANEL, BOARD_MARKER_BY_DISPLAY, true);
+    const hal_status_t status = flush_marked(d, area, mode);
+    board_marker(BOARD_MARKER_PANEL, BOARD_MARKER_BY_DISPLAY, false);
+    return status;
+}
+
+static hal_status_t flush_marked(adp_display_t *d, const rect_t *area, refresh_mode_t mode)
+{
 
     if (d->pixels == NULL) {
         return HAL_ERR_NOT_READY;

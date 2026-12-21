@@ -369,6 +369,33 @@ static void the_alarm_is_armed_and_taken_back(void)
     HAC_CHECK_EQ_U64(bus.transfers, before);
 }
 
+// CLKOUT_control alone, one transfer each: off clears it, on is 32.768 kHz.
+// The time and the alarm untouched.
+static void clkout_is_switched_alone(void)
+{
+    adp_i2c_fake_t bus;
+    adp_i2c_fake_init(&bus, NULL);
+    adp_i2c_fake_device_t *chip = adp_i2c_fake_add_device(&bus, RTC_ADDR);
+    HAC_CHECK(chip != NULL);
+    if (chip == NULL) {
+        return;
+    }
+    memcpy(chip->regs, k_valid, sizeof(k_valid));
+    chip->regs[0x0D] = 0x80u;  // the power-on value
+    port_i2c_t *port = adp_i2c_fake_port(&bus);
+
+    HAC_CHECK_EQ_INT(pcf8563_clkout(port, RTC_ADDR, false), HAL_OK);
+    HAC_CHECK_EQ_U64(bus.transfers, 1u);
+    HAC_CHECK_EQ_INT(chip->regs[0x0D], 0x00);
+    HAC_CHECK(memcmp(chip->regs, k_valid, sizeof(k_valid)) == 0);
+
+    HAC_CHECK_EQ_INT(pcf8563_clkout(port, RTC_ADDR, true), HAL_OK);
+    HAC_CHECK_EQ_U64(bus.transfers, 2u);
+    HAC_CHECK_EQ_INT(chip->regs[0x0D], 0x80);
+
+    HAC_CHECK(pcf8563_clkout(port, 0x52u, false) != HAL_OK);  // nobody there
+}
+
 // The datasheet's figure for the first tick after STOP, as the driver keeps
 // it: within 0.507813 s to 0.507935 s (Rev. 11.1, 8.10).
 static void the_first_tick_after_a_start_is_the_datasheets(void)
@@ -395,5 +422,6 @@ int main(void)
     HAC_RUN(stop_write_and_start_are_one_transfer_each);
     HAC_RUN(the_first_tick_after_a_start_is_the_datasheets);
     HAC_RUN(the_alarm_is_armed_and_taken_back);
+    HAC_RUN(clkout_is_switched_alone);
     return hac_test_summary();
 }
