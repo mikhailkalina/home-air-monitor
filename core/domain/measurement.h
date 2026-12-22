@@ -63,6 +63,16 @@ typedef enum {
     LINK_ONLINE,     // an MQTT session: the readings are being published
 } link_status_t;
 
+// What powers the device, as ports/port_power.h reports it
+// (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md). UNKNOWN is the
+// zero value: a reading built without a power port shows the battery's
+// fields alone, as before there was one.
+typedef enum {
+    POWER_SOURCE_UNKNOWN = 0,  // no power port, or a board that cannot tell
+    POWER_SOURCE_USB,          // VBUS present: USB, charging a cell or not
+    POWER_SOURCE_BATTERY,      // no VBUS: the cell is the only supply
+} power_source_t;
+
 typedef struct {
     float value;
     value_status_t status;
@@ -82,7 +92,9 @@ typedef struct {
 
     measurement_f32_t battery_percent;
     measurement_f32_t battery_mv;
-    bool charging;
+    // Drawn: on USB the status bar says so instead of a percentage the
+    // charger's voltage would fake (docs/adr/0043).
+    power_source_t power_source;
 
     // The link. `link` is the screen's, held so that a flapping link redraws
     // nothing; the composition sets it (core/app/link_hold.h).
@@ -135,6 +147,9 @@ const char *measurement_accuracy_name(value_accuracy_t accuracy);
 
 // "off", "unknown", "no-wifi", "no-broker", "online", for logs; never NULL.
 const char *link_status_name(link_status_t link);
+
+// "unknown", "usb", "battery", for logs; never NULL.
+const char *power_source_name(power_source_t source);
 
 // Time elapsed since acquisition, or MEASUREMENT_AGE_UNKNOWN.
 uint64_t measurement_age_ms(const measurement_f32_t *m, uint64_t now_ms);

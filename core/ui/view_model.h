@@ -155,7 +155,11 @@ typedef struct {
 
 typedef struct {
     vm_field_view_t fields[VM_FIELD_COUNT];
+    // The status bar's battery: its percentage -- or, on USB, nothing of the
+    // cell, whose node then reads the charger's float, a full cell's voltage
+    // with or without one (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
     vm_field_view_t battery;
+    bool on_usb;  // the bar says "USB" in the battery's place
 
     // Derived from CO2 only. The IAQ field carries its own number; this band
     // is what drives the headline and the high-CO2 warning of 9.2.

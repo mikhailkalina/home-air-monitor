@@ -24,6 +24,7 @@ set(HAC_UNIT_TESTS
     test_update_policy
     test_link_hold
     test_battery_gauge
+    test_power_status
     test_tap
     test_screen_controller
     test_firmware_update_progress
@@ -55,6 +56,7 @@ endforeach()
 # replay/fault_inject; test_replay_source also writes scratch CSV files
 # under its own binary directory for the duration of one check.
 target_link_libraries(test_adp_clock_virtual PRIVATE hac_platform_host)
+target_link_libraries(test_power_status PRIVATE hac_platform_host)
 target_link_libraries(test_replay_source PRIVATE hac_platform_host)
 target_link_libraries(test_fault_inject PRIVATE hac_platform_host)
 target_link_libraries(test_epd_model PRIVATE hac_platform_host)
@@ -115,6 +117,17 @@ target_include_directories(test_fw_image PRIVATE ${HAC_ROOT}/apps/firmware_esp32
 target_link_libraries(test_fw_image PRIVATE hac_test_support)
 hac_apply_warnings(test_fw_image)
 add_test(NAME test_fw_image COMMAND test_fw_image)
+
+# Whether a partial redraw waits for a sensor first (docs/adr/0043, second
+# amendment). event_loop.c, which holds it, is FreeRTOS's and the board's.
+add_executable(test_redraw_hold
+    unit/test_redraw_hold.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/redraw_hold.c
+)
+target_include_directories(test_redraw_hold PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_link_libraries(test_redraw_hold PRIVATE hac_test_support)
+hac_apply_warnings(test_redraw_hold)
+add_test(NAME test_redraw_hold COMMAND test_redraw_hold)
 
 add_executable(test_power_probe_plan
     unit/test_power_probe_plan.c

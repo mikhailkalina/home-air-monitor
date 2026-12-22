@@ -11,6 +11,8 @@
 
 #include "esp_heap_caps.h"
 
+#include "redraw_hold.h"
+
 #define EVENT_LOOP_TAG "event_loop"
 
 // No deadline is waited on for longer than this, even when neither the
@@ -85,6 +87,9 @@ typedef struct {
     // successful flush.
     uint32_t consecutive_no_progress;
     uint64_t redraw_not_before_ms;
+
+    // A partial redraw waiting for a sensor due within redraw_hold_ms.
+    redraw_hold_t hold;
 
     // The least free stack this task has had, in bytes, as last logged.
     uint32_t stack_free_min_bytes;
@@ -207,8 +212,10 @@ static void drain_input(event_loop_state_t *s)
 // next_deadline_ms always equals now_ms here. past_budget marks a partial
 // refresh that goes past the panel's budget while the full one waits for its
 // minimum interval (docs/adr/0019-partials-past-the-budget.md); the full
-// refresh that follows says reason=panel when nothing else changed.
-static void log_decision(const event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
+// refresh that follows says reason=panel when nothing else changed. held_ms is
+// how long a partial redraw waited for a sensor first (redraw_hold.h).
+static void log_decision(const event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms,
+                         uint32_t held_ms)
 {
     const log_field_t fields[] = {
         log_str("action", update_policy_action_name(d->action)),
@@ -216,6 +223,7 @@ static void log_decision(const event_loop_state_t *s, const update_decision_t *d
         log_u64("partials", update_policy_partials_since_full(s->deps.policy)),
         log_bool("forced_full", d->full_forced_by_budget),
         log_bool("past_budget", d->partial_past_budget),
+        log_u64("held_ms", held_ms),
         log_u64("now_ms", now_ms),
     };
     port_log_write(s->deps.log, LOG_LEVEL_INFO, EVENT_LOOP_TAG, "decision", fields,
@@ -303,7 +311,7 @@ static void log_report_hour(event_loop_state_t *s, uint64_t now_ms)
 // Returns true only when the flush actually reached the panel, which is what
 // the caller's backoff is keyed on. `now_ms` is the time the reading's wall
 // time was read at (view_model_build()).
-static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
+static bool redraw_frame(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
 {
     framebuffer_t *fb = s->deps.display->get_framebuffer(s->deps.display);
     if (fb == NULL) {
@@ -328,11 +336,11 @@ static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t n
     if (!full) {
         if (!framebuffer_diff_dirty_rect(fb, &s->previous_fb, &dirty_rect)) {
             // update_policy decided a redraw was due, but nothing that
-            // actually reaches the glass moved. This is expected, not a
-            // bug: statuses_differ() also fires on `charging`, which
-            // screen_home does not draw yet (docs/hardware/board_notes.md
-            // open items), so this path can be reached every tick, harmless
-            // but wasteful, until `reading` changes again. Flushing anyway
+            // actually reaches the glass moved. Every status update_policy
+            // compares is drawn now -- the power source since ADR 0043 --
+            // so this should not come; if it does, a trigger fires on
+            // something no screen draws (docs/hardware/board_notes.md, the
+            // closed open item on `charging`). Flushing anyway
             // would spend a partial-refresh budget slot for zero visible
             // change, which is exactly what that budget exists to prevent,
             // so update_policy_commit() is skipped along with the flush.
@@ -361,6 +369,20 @@ static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t n
     screen_controller_committed(s->deps.screens, s->deps.clock->now_ms(s->deps.clock), &note);
     log_screen_change(s, &note, d);
     return true;
+}
+
+// redraw_frame() inside the composition's hook (event_loop.h): the panel's
+// supply on its way while the frame renders, down again if nothing went out.
+static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
+{
+    if (s->deps.around_redraw != NULL) {
+        s->deps.around_redraw(s->deps.around_redraw_ctx, true);
+    }
+    const bool flushed = redraw_frame(s, d, now_ms);
+    if (s->deps.around_redraw != NULL) {
+        s->deps.around_redraw(s->deps.around_redraw_ctx, false);
+    }
+    return flushed;
 }
 
 // The first redraw is over -- a full refresh, unless the flush failed -- and
@@ -488,9 +510,19 @@ static void pump_task(void *arg)
         update_decision_t decision;
         screen_controller_evaluate(s->deps.screens, s->deps.policy, &in, &decision);
 
+        // A partial redraw lets a sensor due during it go first: that sensor
+        // is polled at the top of a pass, on this task, which the flush holds.
+        // Asked on every pass, so one that woke before the deadline -- the
+        // ticks below round a wait down -- waits on instead of redrawing.
+        const bool may_redraw = update_pending || now_ms >= s->redraw_not_before_ms;
+        const bool held = may_redraw && !update_pending && decision.action == UPDATE_PARTIAL &&
+                          redraw_hold_step(&s->hold, now_ms, sensors_due, s->deps.redraw_hold_ms);
+        const uint64_t hold_until = held ? redraw_hold_until(&s->hold, s->deps.redraw_hold_ms) : 0u;
+        const uint32_t held_ms = held ? 0u : redraw_hold_end(&s->hold, now_ms);
+
         if (decision.action != UPDATE_NONE) {
-            if (update_pending || now_ms >= s->redraw_not_before_ms) {
-                log_decision(s, &decision, now_ms);
+            if (may_redraw && !held) {
+                log_decision(s, &decision, now_ms, held_ms);
                 update_ok = redraw(s, &decision, now_ms);
                 if (update_ok) {
                     s->consecutive_no_progress = 0u;
@@ -538,8 +570,12 @@ static void pump_task(void *arg)
         }
 
         // The earliest of the deadlines; a redraw still due waits out its
-        // backoff, while the sensors and the reporter keep their own pace.
+        // backoff, and a held one the sensor it waits for, while the sensors
+        // and the reporter keep their own pace.
         uint64_t policy_due = decision.next_deadline_ms;
+        if (policy_due < hold_until) {
+            policy_due = hold_until;
+        }
         if (decision.action != UPDATE_NONE && policy_due < s->redraw_not_before_ms) {
             policy_due = s->redraw_not_before_ms;
         }

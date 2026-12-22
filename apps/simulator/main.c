@@ -100,8 +100,11 @@
 #include "adp_input_script.h"
 #include "adp_log_console.h"
 #include "adp_net_sim.h"
+#include "adp_power_sim.h"
 #include "adp_telemetry_loopback.h"
+#include "app/battery_gauge.h"
 #include "app/link_hold.h"
+#include "app/power_status.h"
 #include "app/screen_controller.h"
 #include "app/sensor_manager.h"
 #include "app/update_policy.h"
@@ -146,8 +149,14 @@
 // The sources' ids, which every measurement carries as its source_id, and
 // which the priorities below are written in -- the same two the firmware
 // gives the same two sensors.
-#define SIM_CO2_SOURCE_ID 1u  // the SCD41, or its replay stand-in
-#define SIM_ENV_SOURCE_ID 2u  // the BME68x, or its replay stand-in
+#define SIM_CO2_SOURCE_ID 1u      // the SCD41, or its replay stand-in
+#define SIM_ENV_SOURCE_ID 2u      // the BME68x, or its replay stand-in
+#define SIM_BATTERY_SOURCE_ID 3u  // --power's gauge, as the board's: not a sensor's
+
+// --power's gauge: a lithium cell's span, outside which the voltage is no
+// cell (core/app/battery_gauge.h), as the board's limits say.
+#define SIM_LOWEST_CELL_MV 2500u
+#define SIM_HIGHEST_CELL_MV 4400u
 
 // The tags the two sources' recordings carry in their file names, the
 // firmware's: what --record writes and what --recording reads a file's
@@ -250,6 +259,7 @@ typedef struct {
     const char *net_script;  // --net-script, unparsed
     const char *broker;      // --broker, as given
     const char *mqtt_user;   // --mqtt-user
+    const char *power;       // --power, unparsed
 #ifdef HAC_SIM_MQTT
     adp_telemetry_mqtt_url_t broker_url;  // --broker, parsed
 #endif
@@ -295,6 +305,9 @@ static void usage(const char *argv0)
         "                         Home Assistant's -- in real time: --time-scale 1 to 60%s\n"
         "  --mqtt-user <name>     the user to log in to --broker as; the password comes from\n"
         "                         the environment, " SIM_MQTT_PASSWORD_ENV ", never from here\n"
+        "  --power <supply>       usb, or battery:<mv> -- a cell at <mv> millivolts: the bar\n"
+        "                         says USB, or the cell's percentage (default: no power\n"
+        "                         port, the bar's \"Battery n/a\")\n"
         "  --help\n"
         "\n"
         "Panel: %ux%u, 16 grey levels. E-paper timings and ghosting are measured on the\n"
@@ -416,6 +429,9 @@ static bool parse_args(int argc, char **argv, sim_args_t *out)
         } else if (strcmp(arg, "--mqtt-user") == 0) {
             TAKE_VALUE("--mqtt-user");
             out->mqtt_user = argv[++i];
+        } else if (strcmp(arg, "--power") == 0) {
+            TAKE_VALUE("--power");
+            out->power = argv[++i];
         } else if (strcmp(arg, "--headless") == 0) {
             out->headless = true;
         } else {
@@ -1058,6 +1074,7 @@ typedef struct {
     bool deferral_logged;
     sim_recording_t *recording;  // NULL without --record
     sim_telemetry_t *telemetry;  // NULL without --telemetry
+    power_status_t *power;       // NULL without --power
     link_hold_t link;            // what the bar says about the link
     reporter_status_t network;   // the reporter's, read after its step
     const char *clock_source;    // the diagnostics screen's word for the wall clock
@@ -1182,6 +1199,12 @@ static uint64_t step(sim_t *sim)
     sim->reading.wall_time_ms = sim->clock->wall_ms(sim->clock);
     sim->reading.uptime_s = (uint32_t)(now_ms / 1000u);
     air_reading_apply_age(&sim->reading, now_ms, sim->sensors.cfg.max_age_ms);
+
+    // --power: the source and the gauge, as the board's battery hook fills
+    // them after its poll (docs/adr/0043).
+    if (sim->power != NULL) {
+        power_status_step(sim->power, now_ms, &sim->reading);
+    }
 
     // --record: what the board's card writer does with the events its event
     // loop posts, here in the same loop -- the simulator does not mind
@@ -1436,6 +1459,31 @@ int main(int argc, char **argv)
         }
         sim.recording = &recording;
         printf("[sim] recording into %s/data/\n", args.record_dir);
+    }
+
+    // --power: a straight line from 3,300 mV empty to 4,200 mV full, not the
+    // board's ESTIMATE (platform/esp32_t5s3/board_battery.c): the simulator
+    // shows the plumbing, not a cell.
+    static const battery_curve_point_t k_sim_curve[] = {{3300u, 0u}, {4200u, 100u}};
+    static adp_power_sim_t power_sim;
+    static power_status_t power;
+    if (args.power != NULL) {
+        adp_power_sim_init(&power_sim, POWER_SOURCE_UNKNOWN, 0u);
+        if (!adp_power_sim_parse(&power_sim, args.power)) {
+            fprintf(stderr, "--power must be usb or battery:<mv>, <mv> 1 to 9999, not %s\n",
+                    args.power);
+            return 2;
+        }
+        battery_gauge_config_t gauge_cfg = battery_gauge_config_default();
+        gauge_cfg.curve = k_sim_curve;
+        gauge_cfg.curve_points = sizeof(k_sim_curve) / sizeof(k_sim_curve[0]);
+        gauge_cfg.lowest_cell_mv = SIM_LOWEST_CELL_MV;
+        gauge_cfg.highest_cell_mv = SIM_HIGHEST_CELL_MV;
+        gauge_cfg.source_id = SIM_BATTERY_SOURCE_ID;
+        power_status_init(&power, adp_power_sim_port(&power_sim), &gauge_cfg);
+        sim.power = &power;
+        printf("[sim] power: %s, the node at %u mV\n", power_source_name(power_sim.source),
+               (unsigned)power_sim.battery_mv);
     }
 
     static sim_telemetry_t telemetry;

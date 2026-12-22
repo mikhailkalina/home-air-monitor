@@ -57,13 +57,14 @@
 // build when they do not. The reasoning lives in epd_emulation.h and
 // docs/adr/0008-panel-timing.md, not here.
 //
-// THE OWNER'S CHOICE (2026-10-16, docs/adr/0019-partials-past-the-budget.md),
-// within what was OBSERVED (phase 2c, ADR 0008): twenty partial refreshes,
-// half of the forty the ghosting probes ran with nothing visible from 50 cm.
-// Close up, faint outlines of earlier digits appeared from the 11th in the
-// worst pattern; phase 2c's budget of 10 sat below that, this one accepts
-// them for fewer flashing full refreshes.
-#define BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL 20u
+// THE OWNER'S CHOICE (2026-12-22, docs/adr/0019-partials-past-the-budget.md,
+// amendment), within what was OBSERVED (phase 2c, ADR 0008): ten partial
+// refreshes, one below the 11th, from which faint outlines of earlier digits
+// appeared close up in the worst pattern. It was 20 from 2026-10-16, for fewer
+// flashing full refreshes, until the owner saw the artifacts in ordinary use.
+// While a full refresh waits for the interval below, partial ones go on to
+// twice this, 20 (UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET).
+#define BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL 10u
 
 // A GUARD, NOT A MEASUREMENT: a rate limit on the 3.7 s flashing refresh. No
 // stopwatch measures how often a panel "tolerates" a full refresh, the vendor
@@ -237,6 +238,17 @@
 // minimum is not measured; a scope on the rail would give it.
 #define BOARD_SWITCHED_3V3_SETTLE_MS 50u
 
+// ESTIMATE: the part of a rise of the switched rail that loads VDD3V3 -- the
+// power probe's third run, on this unit with 260 uF on VDD3V3, saw about 0.9 A
+// for 0.1 ms and 0.4-0.5 A for some 10 ms at the cell, tailing off by 50 ms.
+// Since the rail rises as a redraw is decided (docs/adr/0043, amendment), the
+// pump waits this before it renders into the framebuffer, in PSRAM, and the
+// log's ring, also in PSRAM, is held off for as long: phase 3f's rule that
+// nothing touches PSRAM in the rise's first moments, which the rework may have
+// made unnecessary and nothing has tested without. Other tasks are not held.
+// To replace: a scope on VDD3V3 at the rise.
+#define BOARD_SWITCHED_3V3_INRUSH_MS 15u
+
 // --- button, battery -------------------------------------------------------
 // src/utilities.h:30,32 (CONFIG_IDF_TARGET_ESP32S3 block).
 //
@@ -327,9 +339,24 @@
 // at 12 dB within its calibrated 2.9 V up to 5.3 V of VBUS -- the 100k/150k
 // first proposed put 3.0 V on the pin at 5 V, past it. IO10 is an RTC GPIO,
 // so USB arriving can wake the chip from deep sleep. The divider draws only
-// from VBUS, nothing on a battery. Read by nothing yet but the power probe's
-// boot line; without the resistors it floats.
+// from VBUS, nothing on a battery. Read by adp_power.c's source() and the power
+// probe's boot line (docs/adr/0043); without the resistors it floats, which
+// BOARD_USB_SENSE_FITTED says.
 #define BOARD_USB_SENSE_GPIO 10
+
+// --- this unit's modifications (board_notes.md) -----------------------------
+// Facts of one board, not of the revision: another v2.4 has neither, and these
+// say 0 for it.
+//
+// G1 above, soldered 2026-12-19: source() reads it. Without it source() says
+// POWER_SOURCE_UNKNOWN and the bar shows the gauge alone, as before.
+#define BOARD_USB_SENSE_FITTED 1
+// Two 100 uF across C2 on VDD3V3 and the sensors' supply moved from the
+// switched rail to VDD3V3 (2026-12-22, "Capacitance on the 3.3 V rails"). Only
+// with both may the firmware lower the rail between panel drives: without the
+// capacitance its rise resets the chip, and with the sensors on it they would
+// lose their power (docs/adr/0043, the plan's P10).
+#define BOARD_SENSORS_ON_VDD3V3 1
 
 // --- e-paper: EPDiy integration (docs/adr/0007-epaper-backend.md) ----------
 //
@@ -395,5 +422,15 @@
 #define BOARD_EPD_CLEAR_CYCLES 4
 #define BOARD_EPD_CLEAR_PUSHES_PER_PHASE 4
 #define BOARD_EPD_CLEAR_ROW_US 50
+
+// CHOICE: the longest a partial redraw waits for a sensor due meanwhile
+// (apps/firmware_esp32/main/redraw_hold.h, docs/adr/0043, second amendment).
+// About what the screen takes to change: on this panel a partial redraw holds
+// the event loop's task some 0.4 s for a digit and 0.9 s for a whole screen,
+// 0.1 s of it before the panel is driven. Of the 24 BSEC calls that partial
+// redraws made late in the card's log of 2026-12-22, 21 were due within this
+// of the decision, the other three 0.52-0.70 s after it. Longer would hold
+// more redraws for those few; a person watching would begin to see it.
+#define BOARD_EPD_REDRAW_HOLD_MS 500u
 
 #endif  // HAC_PLATFORM_ESP32_T5S3_BOARD_CONFIG_H

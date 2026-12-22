@@ -423,6 +423,14 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
                     view_model_iaq_level_text(vm->iaq_level), 0u);
     }
     build_field(&vm->battery, &reading->battery_percent, "Battery", "%", 0u);
+    if (reading->power_source == POWER_SOURCE_USB) {
+        vm->on_usb = true;
+        vm->battery.text[0] = '\0';
+        vm->battery.has_value = false;
+        vm->battery.mark = VM_MARK_NONE;
+        vm->battery.ink = VM_INK_PRIMARY;
+        vm->battery.status = VAL_OK;
+    }
 
     // The measurement behind each cell, so that the "updated" line and the
     // fault counts below follow the screen.

@@ -858,12 +858,14 @@ hardware fact behind `max_partial_refreshes_before_full` in
 `ports/port_display.h`. **Set from observation in phase 2c: 10**
 (`docs/adr/0008-panel-timing.md`, "Ghosting, and the budget"); **20 since
 2026-10-16**, the owner's choice (`docs/adr/0019-partials-past-the-budget.md`),
-accepting close-up outlines from the 11th for fewer full refreshes. Partial
-refreshes may also go past it while a full refresh waits for the minimum
-interval -- never at the firmware's pace, which draws at most once per 5 s
-sensor cycle (20 partials, at least 105 s between full refreshes) -- and the
-next redraw after the interval is full. Past it by the budget again at most,
-40 in all, the most this panel has been driven through: a person tapping
+accepting close-up outlines from the 11th for fewer full refreshes; **10
+again since 2026-12-22**, the owner having seen them in ordinary use (the same
+ADR's amendment). Partial refreshes may also go past it while a full refresh
+waits for the minimum interval -- by one at the firmware's pace, which draws at
+most once per 5 s sensor cycle (11 partials, 60 s between full refreshes, when
+readings move in every cycle) -- and the next redraw after the interval is
+full. Past it by the budget again at most, 20 in all, half of what this panel
+has been driven through: a person tapping
 between screens could otherwise have taken it further (ADR 0025) -- until a
 change of screen became a full refresh, held by neither the budget nor the
 minimum interval (ADR 0034).
@@ -2480,7 +2482,12 @@ layout settles, not before.
       battery near 100 % that is not there; only knowing that USB is in -- G1
       of the bench plan, decision 2 -- can say so. The gauge against the meter:
       within the meter's 10 mV at 4.23 V.
-- [ ] `update_policy`'s status trigger can fire on `charging` alone, which
+- [x] **Closed 2026-12-22** (`docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md`):
+      `charging` is gone; `power_source` replaces it and is drawn -- "USB" in
+      the bar's battery place -- and on USB the battery's percentage, which
+      the bar then does not draw, takes no part in the trigger. The item as it
+      stood:
+      `update_policy`'s status trigger can fire on `charging` alone, which
       `screen_home` does not draw yet, making the empty-diff skip in
       `event_loop.c`'s `redraw()` (`apps/firmware_esp32/main/event_loop.c`)
       repeat every tick with no visible change -- wasteful, and **not quite
@@ -3372,6 +3379,11 @@ layout settles, not before.
       twentieth partial as before; nothing in the log but BSEC's late calls.
       Still to see: a day of it -- greys a partial redraws often, the traces
       around vanished digits against the budget of twenty, residue in greys.
+      **The owner, 2026-12-22**: with the budget of twenty, artifacts visible at
+      times and at other times not. The budget is 10 since (ADR 0019, amendment).
+      To see: whether they still show -- the time of day is enough, the card's
+      `decision ... partials=` gives the count -- and the full refreshes a day
+      against 21 in the mean before (an ESTIMATE of about 40).
 - [ ] **The card as a USB disk on the board (ADR 0036).** Built 2026-10-22,
       verified on the host only (`docs/adr/0036-the-card-as-a-usb-disk.md`):
       `usb_disk` at the console, or the button (IO21) held for two seconds,
@@ -3576,6 +3588,17 @@ layout settles, not before.
       state=aborted`, and ran as before. Twice the same: the log begins after
       the first attempt's rollback. As designed, and the owner saw only the old
       image.
+      **An install of 2026-12-22** (ELF `c29e3aaf6...`, installed by the
+      image before it, ELF `3beecb2f4...`; the owner's YAT log of 15:09 local):
+      - It took 34.2 s. The same day's three installs took 29.9-32.4 s.
+      - The update screen redrew partially every 3 s with the rail down
+        between flushes; none of those rises reset the chip.
+      - One sensor failure, a first: `source failed source=bme68x_bsec
+        step=start status=timeout`, 3.3 s before the end. The reading, not
+        proven: the flash's erases stall the I2C driver's interrupt. The
+        source read again at its next step, 3.3 s later.
+      - One BSEC call 1 ms over its tolerance (188 ms against 187).
+      - The new image booted and confirmed itself at its first frame.
       Still to see: an older image back into the other slot; a copy
       cut short (`verdict=invalid`); `fw` after an update; the version in Home
       Assistant after one; the install's stack.
@@ -3623,6 +3646,175 @@ layout settles, not before.
       - *The event loop's stack*: 3,292 bytes free.
       - The touch controller at `0x14` again in the second boot (`gt911: found
         address=20`), the latch. The lines by eye: not reported.
+- [ ] **USB sensed and the rail down (phase 5a).** Built 2026-12-22, verified on
+      the host (`docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md`):
+      `port_power` over G1 and the cell's divider, "USB" in the bar on USB, the
+      switched rail down between flushes on this unit (`BOARD_SENSORS_ON_VDD3V3`),
+      CLKOUT off at boot; the firmware, its BSEC variant, the probe image and the
+      test app build. What to see:
+      - *A boot on USB*: `adp_power: power port ready ... source=usb`, `main: rtc
+        clkout off status=0`, `adp_display: the switched rail down between flushes
+        from the next one`; the bar says "USB"; after the first frame the blue LED
+        goes out and lights again only while the panel is driven.
+      - *USB pulled with a cell connected*: `battery: power source from=usb
+        to=battery` at once, a redraw with "Battery N %"; plugged back, the same
+        the other way.
+      - *A day on USB with the card*: the `adp_display: rail down between flushes
+        rises=` lines (the first and every hundredth), the day's count about the
+        day's redraws; no `previous reset reason=BROWNOUT`, no interrupt watchdog;
+        a partial refresh's draw as before, its rectangle no different.
+      - *The heat*: the BME68x's and the SCD41's temperature against a reference
+        beside the board, a day before and a day after (requirements 12): the rail
+        was about 0.2 W of the 0.67 W the board took from USB.
+      - *The glass*: no change in the greys or the ghosting from powering the
+        panel's supply down between drives -- by eye, close up.
+      - *The test app*: `contract port_power adp_power+G1+GPIO14` lines, all PASS,
+        the supply's changes not exercised, and the printed `source=usb
+        battery_mv=` about 4,220.
+      **First run 2026-12-22** (ELF `d099f5fb3...`, the BSEC image, version
+      `91293a2-dirty`, installed from the card at 10:24Z; the card's `log/` to
+      11:08Z and a PPK2 recording of one boot on the SINC cell, 11.6 min at 100
+      kHz, analysed locally, never committed):
+      - *The boots*: five, all clean. `source=usb` on USB, `source=battery` at the
+        three power-ons on the cell, each `power source from=unknown to=...`;
+        `rtc clkout off status=0` and `the switched rail down between flushes`
+        every time. No brownout, no watchdog; no `i2c.master` line but the
+        software reset's, the SCD41 still measuring, as always.
+      - **Every rise clean**: in the recorded boot 27 flushes after the first
+        frame, 4 of them full refreshes, each with the rail's rise at the cell --
+        a peak of 742-831 mA, then about 4.8 mC above the current before it within
+        50 ms (2.9-7.9; the third probe run's 5.2) -- matched one to one with the
+        log's flushes. EPDiy's draw times as before.
+      - **The usual firmware now 78.5 mA on the cell** (from 100 s after the
+        power-on, taps included 79.9), against 133.8 before the rail came down
+        (the probe's first run): 55 mA, 41 %, about 32 hours on 2,500 mAh against
+        18.7. The floor between events about 56 mA -- the CPU awake, Wi-Fi's modem
+        sleep, the touch controller -- with the SCD41's measurement every 5 s
+        (about 45 mA above it for 1.2 s) and BSEC's heater on top. A redraw costs
+        the rise and the rail's 58-64 mA for as long as the panel is driven: a
+        partial some 50-70 mC above the floor, read crudely through the sensors'
+        bursts that coincide with it.
+      - *The gauge on the cell*: 80 % (4,018-4,024 mV) at each power-on, under the
+        boot's load, then 83 % (4,050-4,060); single bursts 3,954-4,074 mV, the
+        low ones during a flush or the SCD41's burst, and the cell behind the
+        PPK2's shunt. The median keeps the bar within its 5 points.
+      - *The RTC across two short cuts* (2.5 min and about a minute, CLKOUT off):
+        `rtc_minus_sntp_ms=-502` and `-500` after landings of about -490, so
+        nothing lost beyond the drift.
+      - *BSEC*: late at each full refresh as before, and once at a partial by 3
+        ms (190 against 187): the rail's 50 ms is on the event loop's task too.
+        The day's count is what says whether that matters.
+      - *The test app* (ELF `36f596b6be47`, the owner's YAT log the same day): `12
+        Tests 0 Failures 0 Ignored`; every `contract port_power adp_power+G1+GPIO14`
+        line PASS, the supply's two changes not exercised, `source=usb
+        battery_mv=4226 status=0`. The other suites as before; the first join of
+        `port_net`'s case refused once (`auth_fail`) and failed once, the access
+        point still holding the association the firmware had before esptool's
+        reset, as on 2026-10-21.
+      **USB pulled and plugged while running, the same day** (the same image,
+      reflashed by esptool after the test app; the card's `log/` of 11:28-11:32Z,
+      a cell connected): eight changes, `battery: power source from=... to=...`
+      each, the board riding through every one on the cell -- no reset. On the
+      diagnostics screen each change redrew at once; on the home screen within
+      2.2-4.5 s, held by the one redraw per sensor cycle. **One fault, fixed**:
+      after an unplug the bar showed `Battery 100 %` and stepped down a minute
+      later (`reason=battery`, 100 to about 86 %), because the gauge's median
+      still held the bursts read on USB, the charger's float. Since then a change
+      of source starts the gauge over and reads the cell in the same step
+      (`core/app/power_status.c`, a test). **Seen on the board the same day**
+      (ELF `3beecb2f4...`, version `30c6506-dirty`, installed from the card,
+      11:50-11:53Z): an unplug on the home screen redrew 2.7 s later, the
+      minute's sample right after it `median_mv=4044 burst_mv=4044 percent=82`
+      -- the median from the cell alone -- and no `reason=battery` step
+      followed; eleven more changes on the diagnostics screen, each redrawn at
+      once, no reset.
+      - *The glass*, by eye (the owner): looks good, no change of note.
+      - **The rail holds the event loop about 60 ms longer per redraw**: from the
+        decision to the flush's start 140 ms (median of 86 partials) against 80
+        before this image (207), the 50 ms settle and a tick on the loop's task. A
+        BSEC call due in that window comes late: 7 of about 20 partials in three
+        minutes on the diagnostics screen, where the visit of 2026-11-09 had 18
+        partials and none. The settle could overlap the ~80 ms of rendering
+        instead -- the rail raised when the redraw is decided. The fix's run
+        showed the pattern once more: 8 late calls in two minutes of diagnostics
+        redraws, `late_ms=440` three times, a redraw decided just before BSEC's
+        call holding it for the whole redraw. **Built the same day** (ADR 0043,
+        amendment; ELF `c29e3aaf6...`): the rail rises at the decision, the pump
+        waits only `BOARD_SWITCHED_3V3_INRUSH_MS` (15 ms) and the rest of the
+        settling passes while the frame renders. To see: from `decision` to
+        `flush`, about 95 ms against 140; `rail down between flushes rises=`
+        still one per flush; fewer late calls during a visit to the diagnostics
+        screen.
+      - **The early rise, seen on the board the same day.** ELF `c29e3aaf6...`,
+        installed from the card by the image before it; the owner's YAT log of
+        15:09 local, 15 minutes from the boot, all on the home screen.
+        - From the decision to the flush: 100 ms in all 16 partials (the
+          console stamps in 10 ms ticks). Against 138 ms before this change
+          and 81 ms before phase 5a.
+        - The 15 ms wait takes two ticks, so the rail now costs about 20 ms a
+          redraw. The settle on the flush cost about 58.
+        - The first rise was logged 20 ms after the decision.
+        - No reset.
+        - No late BSEC call, but nothing visited the diagnostics screen, so
+          this says nothing about late calls.
+      - **Where a redraw's late BSEC calls come from.** Counted in the gauge
+        fix's card log: 40 late calls, 2026-12-21 22Z to 12-22 11:53Z.
+        - 10 came from partial redraws decided 1-34 ms before BSEC's call was
+          due. Every `late_ms=440` is among them.
+        - The reading, from the code, not proven: the event loop turns its
+          wait into ticks rounded down (`pdMS_TO_TICKS()`). A wait of N ticks
+          ends at the N-th tick boundary, so the loop can wake up to about a
+          tick before the sensors' deadline. The poll then finds nothing due,
+          a redraw is due, and BSEC's call waits for the whole redraw.
+        - 14 came from partials decided 59-703 ms before the call, whose
+          redraw lasted past it.
+        - 16 came from full refreshes, 15 of them changes of screen.
+        - So the early rise makes such a call late by some 40 ms less, and puts
+          none back on time.
+      - **A partial redraw now waits for a due sensor.** Built the same day at
+        the owner's request (ADR 0043, second amendment; ELF `37043b951...`),
+        verified on the host only. It waits while a sensor is due within 500
+        ms, and 500 ms in all; full refreshes and taps do not wait. 21 of the
+        24 cases above fall inside that. To see, from the card's `log/` after
+        two or three visits to the diagnostics screen and a day on USB:
+        - `held_ms=` on the `decision` lines, 500 at most plus the
+          sensor's own poll, some tens of ms.
+        - `BSEC called late` after a partial redraw almost gone, against 24 in
+          that log; those after full refreshes as before.
+        - The screen no slower by eye; a tap as quick as before.
+        - No reset, and no new `source failed`.
+      - **The wait, seen on the board the same day.** ELF `37043b951...`,
+        installed from the card in 31.7 s; the owner's YAT log of 15:35 local,
+        3.3 hours of one boot on USB, three visits to the diagnostics screen.
+        - No BSEC call made late by a partial redraw: 0 of 191, 80 of them on
+          the diagnostics screen. The log of ELF `3beecb2f4...` and the boots
+          before it had 22 of 330, 11 of its 59 on the diagnostics screen.
+        - 38 of the 191 waited: `held_ms=` 21-520, 275 the median, 48 ms on
+          average over all 191. No full refresh waited.
+        - Three late calls, 1,390-1,870 ms, each a full refresh to the
+          diagnostics screen. The five full refreshes the budget brought made
+          none: they follow a reading just taken, BSEC's next 3 s away.
+        - From the decision to the flush 100 ms, as before; a tap 1,879-1,928
+          ms to the glass (1,842-1,910 before).
+        - 203 flushes, the rail's rises one to one with them; no reset, no
+          `source failed`, no lost session, 5,752 rows recorded and none
+          dropped, the RTC's drift -19.5 to -20.6 ppm.
+        - That image still had the budget of 20: five full refreshes for it on
+          the home screen, 7 to 95 minutes apart, which stood after eleven
+          partials or more for 54 % of the time. The same redraws counted with
+          10 make nine, and never eleven. A lively evening -- the room aired
+          twice, IAQ up to 200 -- so no figure for a day.
+        - Not seen: the screen by eye; a day.
+      - *The RTC*: 11.6 s lost beyond its drift between the landing at 10:43Z and
+        the comparison at 11:30Z (`rtc_minus_sntp_ms=-12177`). Between them: the
+        test app run by esptool -- its `port_i2c` contract leaves the RTC holding
+        SDA mid-read until `recover()` -- and a power cut of unknown length before
+        the power-on at 11:28:45. Which of the two is not told apart: a PCF8563
+        holds its time counter while an access is open (to check in the BM8563's
+        datasheet); the cuts of 2026-10-22 and 10-28 lost time without any test
+        app. The firmware logs the next comparison after either by itself.
+      - *Not yet seen*: a day on USB; the heat -- the room warmed 2.3 C over the
+        morning, so the sensors' temperatures say nothing without a reference.
 - [ ] **The power probe on the board (ADR 0042).** Built 2026-11-29, verified on
       the host only (the boot's decisions, `pcf8563_clkout()`); the probe image
       (ELF `53abdfd4b...`), the usual firmware, its BSEC variant and the test app

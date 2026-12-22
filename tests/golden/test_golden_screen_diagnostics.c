@@ -17,6 +17,9 @@
 //            a network in its image is: both network lines "off", the RTC's
 //            drift never measured, USB with no cell -- no percentage, the
 //            supply's millivolts
+//   usb      the normal device on USB, a cell charging behind it: "USB" and
+//            the charger's millivolts
+//            (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md)
 //
 // (docs/adr/0031-the-network-on-the-screen.md for the network's lines,
 // docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md for the
@@ -140,6 +143,29 @@ static void normal(void)
     render_and_check(&f, "screen_diagnostics_normal");
 }
 
+static void on_usb(void)
+{
+    two_sources_running();
+    air_reading_t r = fresh();
+    r.link = LINK_ONLINE;
+    r.power_source = POWER_SOURCE_USB;
+    r.battery_percent = measurement_ok(100.0f, TS_MS, BATTERY_SOURCE_ID);
+    r.battery_mv = measurement_ok(4224.0f, TS_MS, BATTERY_SOURCE_ID);
+    const reporter_status_t n = online();
+    const diag_facts_t f = {
+        .reading = &r,
+        .sensors = &g_mgr,
+        .recorder = {.present = true, .state = RECORDER_ON},
+        .clock_source = "sntp",
+        .network = &n,
+        .now_ms = NOW_MS,
+        .zone = &k_vilnius_summer,
+        .touch = {.state = DIAG_DEVICE_RUNNING, .failures = 0u, .address = 0x5Du},
+        .rtc = {.state = DIAG_DEVICE_RUNNING, .drift_known = true, .drift_ppm = -20.8f},
+    };
+    render_and_check(&f, "screen_diagnostics_usb");
+}
+
 static void no_telemetry(void)
 {
     two_sources_running();
@@ -207,5 +233,6 @@ int main(void)
     HAC_RUN(normal);
     HAC_RUN(trouble);
     HAC_RUN(no_telemetry);
+    HAC_RUN(on_usb);
     return hac_test_summary();
 }

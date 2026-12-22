@@ -228,10 +228,10 @@ static void build_devices(diag_view_t *v, const diag_facts_t *f)
 
 // --- the battery ---------------------------------------------------------------------
 
-static void build_battery(diag_view_t *v, const air_reading_t *r)
+// "Battery 74 %", "Battery n/a", "Battery ERR".
+static void build_battery_percent(diag_view_t *v, const measurement_f32_t *pct)
 {
     size_t len = text_append_str(v->battery, sizeof(v->battery), 0u, "Battery ");
-    const measurement_f32_t *pct = &r->battery_percent;
     if (pct->status == VAL_OK && text_fixed_representable((double)pct->value, 0u)) {
         len = text_append_fixed(v->battery, sizeof(v->battery), len, (double)pct->value, 0u);
         (void)text_append_str(v->battery, sizeof(v->battery), len, " %");
@@ -240,10 +240,24 @@ static void build_battery(diag_view_t *v, const air_reading_t *r)
                               status_word((pct->status == VAL_OK) ? VAL_ERROR : pct->status));
     }
     v->battery_trouble = pct->status == VAL_ERROR;
+}
+
+static void build_battery(diag_view_t *v, const air_reading_t *r)
+{
+    const measurement_f32_t *pct = &r->battery_percent;
+    if (r->power_source == POWER_SOURCE_USB) {
+        // The home screen's word: on USB the node is the charger's float, no
+        // cell's charge (docs/adr/0043). The millivolts below still show it.
+        (void)text_append_str(v->battery, sizeof(v->battery), 0u, "USB");
+        v->battery_trouble = false;
+    } else {
+        build_battery_percent(v, pct);
+    }
 
     const measurement_f32_t *mv = &r->battery_mv;
     if (mv->status == VAL_OK && text_fixed_representable((double)mv->value, 0u)) {
-        len = text_append_fixed(v->battery_mv, sizeof(v->battery_mv), 0u, (double)mv->value, 0u);
+        const size_t len =
+            text_append_fixed(v->battery_mv, sizeof(v->battery_mv), 0u, (double)mv->value, 0u);
         (void)text_append_str(v->battery_mv, sizeof(v->battery_mv), len, " mV");
     }
 }

@@ -20,6 +20,10 @@ which even a redraw a person asked for waits for the full refresh. At the
 sensors' pace it never binds; a person tapping without pause would otherwise
 pass the 40 this panel was tested with.
 
+**Amended 2026-12-22: the budget is 10 again**, and partial refreshes past it
+stop at 20 -- see "Amendment" at the end. The figures below are the budget of
+20's.
+
 ## Context
 
 ADR 0004 met a conflict between the panel's two limits -- the partial-refresh
@@ -130,3 +134,36 @@ rather than anything known about the glass.
   most now, and only when a reading crosses a threshold. ADR 0008's lever
   still stands: `update_policy`'s thresholds (`docs/requirements.md` 9.1) --
   the 0.2 C temperature step is the one the board's logs show firing most.
+
+## Amendment, 2026-12-22: the budget is 10 again
+
+The owner saw the artifacts this ADR accepted: at times none, at times plainly
+visible. The card's log of that day says why it varies. A full refresh comes by
+count alone, so on the home screen 18 minutes to 4.5 hours passed between two
+that the budget brought, and for about 40 % of the 12.9 hours logged the glass
+showed the home screen after eleven partial refreshes or more -- where ADR
+0008 saw the first outlines.
+
+- **The budget is 10**, one below that onset, in `board_config.h` and
+  `epd_emulation.h`. The owner's choice.
+- **While the full refresh waits for the panel's minute, partial ones go on to
+  20.** That is `UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET`, unchanged at twice
+  the budget; it was 40.
+- **At the firmware's pace the budget is now passed, by one.** Readings that
+  move in every 5 s cycle spend it at 50 s, inside the minute: the redraw at
+  55 s goes past it and the one at 60 s is full. Eleven partial refreshes at
+  most, and a full one a minute at the worst. The bound of 20 is reached only
+  by redraws faster than the sensors' cycle.
+- **Unchanged:** the diagnostics screen's own redraws are not counted against
+  any limit (ADR 0038), and every change of screen is full (ADR 0034).
+- **The cost** is about twice the full refreshes the budget brings: some 40 a
+  day where the card's logs of October and November have 21 in the mean, an
+  ESTIMATE. Each flashes for 1.8 s and makes a BSEC call late if one falls in
+  it. Over an hour of `co2_spike_meeting.csv` the simulator's panel is busy
+  199 s against 180.
+- **Not known:** where the outlines begin with the partial refresh through
+  white (ADR 0035). ADR 0008 measured 11 with GL16. If artifacts still show at
+  10, the count in the log's `partials=` at that moment is the new onset.
+
+A refresh by time as well, for a quiet room where a frame stands for hours, was
+offered and not chosen.

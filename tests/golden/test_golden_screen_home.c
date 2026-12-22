@@ -26,6 +26,9 @@
 //            minute: "no broker" in the bar
 //            (docs/adr/0031-the-network-on-the-screen.md); the normal frame
 //            says "online", the warm-up one -- no telemetry -- nothing
+//   usb      the normal reading on USB: "USB" in the battery's place, no
+//            percentage the charger's voltage would fake
+//            (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md)
 //
 // Run with UPDATE_GOLDEN=1 to adopt an intentional rendering change:
 //   UPDATE_GOLDEN=1 ./build/host-debug/tests/golden/test_golden_screen_home
@@ -172,6 +175,14 @@ static void no_broker(void)
     render_and_check(&r, "screen_home_no_broker");
 }
 
+static void on_usb(void)
+{
+    air_reading_t r = base_reading();
+    r.power_source = POWER_SOURCE_USB;  // G1 sees VBUS; the gauge reads 100 % of a charger
+    r.battery_percent = measurement_ok(100.0f, SAMPLE_TS_MS, 3u);
+    render_and_check(&r, "screen_home_usb");
+}
+
 static void everything_warming_up(void)
 {
     air_reading_t r;
@@ -198,5 +209,6 @@ int main(void)
     HAC_RUN(updated_yesterday);
     HAC_RUN(no_wall_time);
     HAC_RUN(no_broker);
+    HAC_RUN(on_usb);
     return hac_test_summary();
 }

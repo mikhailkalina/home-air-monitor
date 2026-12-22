@@ -24,12 +24,20 @@
 #include "epdiy.h"
 #pragma GCC diagnostic pop
 
+#include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esp_memory_utils.h"
+#include "esp_rom_sys.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "soc/gpio_reg.h"
+#include "soc/gpio_sig_map.h"
+#include "soc/soc.h"
 
 #include "board_config.h"
 #include "board_markers.h"
+#include "board_power.h"
 #include "epd_white_path.h"
 
 // The panel this adapter drives. Named once and used by both epd_init() and
@@ -359,14 +367,119 @@ static hal_status_t update_and_log(const adp_display_t *d, enum EpdDrawMode draw
 // returning EPD_DRAW_SUCCESS while showing nothing.
 static hal_status_t flush_marked(adp_display_t *d, const rect_t *area, refresh_mode_t mode);
 
+// --- the rail between flushes (docs/adr/0043) -------------------------------------------
+
+// The panel's lines from the S3, in the order rail_saved_out_sel[] keeps them:
+// the data bus, then the gate clock, start pulse and pixel clock.
+static const int k_rail_pins[] = {
+    BOARD_EPD_D0_GPIO,  BOARD_EPD_D1_GPIO,  BOARD_EPD_D2_GPIO,  BOARD_EPD_D3_GPIO,
+    BOARD_EPD_D4_GPIO,  BOARD_EPD_D5_GPIO,  BOARD_EPD_D6_GPIO,  BOARD_EPD_D7_GPIO,
+    BOARD_EPD_CKV_GPIO, BOARD_EPD_STH_GPIO, BOARD_EPD_CKH_GPIO,
+};
+#define RAIL_PINS (sizeof(k_rail_pins) / sizeof(k_rail_pins[0]))
+_Static_assert(RAIL_PINS == sizeof(((adp_display_t *)0)->rail_saved_out_sel) / sizeof(uint32_t),
+               "one saved routing per panel line");
+
+// GPIO matrix's output select register of a pin: which peripheral signal it
+// carries, and whose output enable.
+static uint32_t out_sel_reg(int pin)
+{
+    return GPIO_FUNC0_OUT_SEL_CFG_REG + (uint32_t)pin * 4u;
+}
+
+// The lines held low as plain GPIOs, their routing kept, then PWR_EN cleared.
+static void rail_lower(adp_display_t *d)
+{
+    d->rail_saved_enable[0] = REG_READ(GPIO_ENABLE_REG);
+    d->rail_saved_enable[1] = REG_READ(GPIO_ENABLE1_REG);
+    for (size_t i = 0u; i < RAIL_PINS; ++i) {
+        const int pin = k_rail_pins[i];
+        d->rail_saved_out_sel[i] = REG_READ(out_sel_reg(pin));
+        // A plain GPIO output at 0: gpio_set_direction() routes the pin to
+        // SIG_GPIO_OUT_IDX itself; the write says so where it is read.
+        (void)gpio_set_level((gpio_num_t)pin, 0);
+        (void)gpio_set_direction((gpio_num_t)pin, GPIO_MODE_OUTPUT);
+        REG_WRITE(out_sel_reg(pin), SIG_GPIO_OUT_IDX);
+    }
+    board_power_switched_3v3(false);
+    d->rail_down = true;
+}
+
+// Until `ms` have passed since `since_us` on esp_timer: whole ticks yielded,
+// so at least `ms` and at most a tick more; nothing spun.
+static void wait_since(int64_t since_us, uint32_t ms)
+{
+    while (esp_timer_get_time() - since_us < (int64_t)ms * 1000) {
+        vTaskDelay(1);
+    }
+}
+
+// PWR_EN raised with the lines still low -- the rise the probe's third run
+// counted clean 30 times in 30 -- and the inrush waited, the log held off
+// PSRAM through it. The lines stay low until rail_settle().
+static void rail_rise(adp_display_t *d)
+{
+    if (d->rail_hook != NULL) {
+        d->rail_hook(d->rail_hook_ctx, true);
+    }
+    board_power_switched_3v3(true);
+    d->rail_risen_us = esp_timer_get_time();
+    d->rail_down = false;
+    d->rail_settling = true;
+    wait_since(d->rail_risen_us, BOARD_SWITCHED_3V3_INRUSH_MS);
+    if (d->rail_hook != NULL) {
+        d->rail_hook(d->rail_hook_ctx, false);
+    }
+    ++d->rail_rises;
+    if ((d->rail_rises % ADP_DISPLAY_RAIL_LOG_EVERY) == 1u) {
+        const log_field_t fields[] = {log_u64("rises", d->rail_rises)};
+        port_log_write(d->log, LOG_LEVEL_INFO, "adp_display", "rail down between flushes", fields,
+                       1u);
+    }
+}
+
+// What is left of the settling waited, and the lines given back to EPDiy's
+// peripherals as they were.
+static void rail_settle(adp_display_t *d)
+{
+    wait_since(d->rail_risen_us, BOARD_SWITCHED_3V3_SETTLE_MS);
+    for (size_t i = 0u; i < RAIL_PINS; ++i) {
+        REG_WRITE(out_sel_reg(k_rail_pins[i]), d->rail_saved_out_sel[i]);
+    }
+    // Each line's output enable as it was, through the set and clear
+    // registers: the whole register would undo what other tasks changed
+    // meanwhile on their own pins.
+    for (size_t i = 0u; i < RAIL_PINS; ++i) {
+        const int pin = k_rail_pins[i];
+        const uint32_t bank = (pin < 32) ? 0u : 1u;
+        const uint32_t bit = 1u << ((uint32_t)pin % 32u);
+        const bool enabled = (d->rail_saved_enable[bank] & bit) != 0u;
+        if (bank == 0u) {
+            REG_WRITE(enabled ? GPIO_ENABLE_W1TS_REG : GPIO_ENABLE_W1TC_REG, bit);
+        } else {
+            REG_WRITE(enabled ? GPIO_ENABLE1_W1TS_REG : GPIO_ENABLE1_W1TC_REG, bit);
+        }
+    }
+    d->rail_settling = false;
+}
+
 // The power probe's panel line (board_markers.h) high for the whole drive,
 // the clear included; nothing in every other image.
 static hal_status_t adp_flush(port_display_t *port, const rect_t *area, refresh_mode_t mode)
 {
     adp_display_t *d = self_of(port);
+    if (d->rail_down) {
+        rail_rise(d);
+    }
+    if (d->rail_settling) {
+        rail_settle(d);
+    }
     board_marker(BOARD_MARKER_PANEL, BOARD_MARKER_BY_DISPLAY, true);
     const hal_status_t status = flush_marked(d, area, mode);
     board_marker(BOARD_MARKER_PANEL, BOARD_MARKER_BY_DISPLAY, false);
+    if (d->rail_idle_off) {
+        rail_lower(d);
+    }
     return status;
 }
 
@@ -562,6 +675,40 @@ void adp_display_set_temperature(adp_display_t *d, bool known, float temperature
 // to allocate them twice, and this firmware never tears the display down
 // except on its way to a reset. Recorded here so the asymmetry with
 // epd_deinit() reads as EPDiy's shape rather than an omission.
+void adp_display_rail_idle_off(adp_display_t *d, void (*hook)(void *ctx, bool rising),
+                               void *hook_ctx)
+{
+    d->rail_hook = hook;
+    d->rail_hook_ctx = hook_ctx;
+    d->rail_idle_off = true;
+    const log_field_t fields[] = {log_bool("sensors_on_vdd3v3", BOARD_SENSORS_ON_VDD3V3 != 0)};
+    port_log_write(d->log, LOG_LEVEL_INFO, "adp_display",
+                   "the switched rail down between flushes from the next one", fields, 1u);
+}
+
+void adp_display_rail_prepare(adp_display_t *d)
+{
+    if (d->rail_idle_off && d->rail_down) {
+        rail_rise(d);
+    }
+}
+
+void adp_display_rail_release(adp_display_t *d)
+{
+    // Risen and not settled: the lines are still held low and their routing
+    // still the one saved when the rail went down, so only PWR_EN changes.
+    if (d->rail_settling) {
+        board_power_switched_3v3(false);
+        d->rail_settling = false;
+        d->rail_down = true;
+    }
+}
+
+uint32_t adp_display_rail_rises(const adp_display_t *d)
+{
+    return d->rail_rises;
+}
+
 void adp_display_deinit(adp_display_t *d)
 {
     epd_deinit();

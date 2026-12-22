@@ -39,16 +39,23 @@ What the bench established, all on this unit:
 
 ### The energy model, an ESTIMATE
 
-A wake every 300 s, a report every 15 minutes, a 2,500 mAh cell, 85 % of it usable:
+A wake every 300 s, a heartbeat report every hour and one at once for each change past
+the deltas (P2, decided), a 2,500 mAh cell, 2,000-2,125 mAh of it usable (85 %, less a
+few percent of self-discharge over two months):
 
 | Term | Average |
 |---|---|
 | Deep sleep's floor, the SCD41 idle | 0.81 mA |
 | A measurement every 300 s, 93 mC | 0.31 mA |
-| A report every 15 minutes, 325 mC | 0.36 mA |
-| A redraw every 15 minutes or so (rise, partial, the rail's time up) | about 0.05 mA |
+| A heartbeat report every hour, 325 mC | 0.09 mA |
+| Reports at once for changes, and the SCD41's bursts (a few events a day) | 0.03-0.08 mA |
+| The card written at every wake, 11 mC | 0.04 mA |
+| Redraws, some 50-100 a day: rise, partial, EPDiy's start after deep sleep (not measured) | 0.03-0.17 mA |
 | The wake itself: ROM, bootloader, a lean start (not measured) | about 0.1 mA? |
-| **Total** | **about 1.6 mA: some 8 weeks** |
+| **Total** | **1.4-1.7 mA: 7-9 weeks; 1.25 mA, 10 weeks, with the SCD41 powered down and quiet air** |
+
+The floor and the measurements are now three quarters of it. Reports less often than
+hourly would gain days, not weeks.
 
 The wake's own cost is the one term no recording has. Every probe boot ran EPDiy's init,
 so it is measured first in 5e.
@@ -103,10 +110,12 @@ so it is measured first in 5e.
 
 ## Decisions it needs (the owner's)
 
+**Decided 2026-12-22**: every recommendation below, with P2 a heartbeat every hour.
+
 | # | Decision | Recommendation |
 |---|---|---|
 | P1 | The wake interval on a battery | **300 s**: BSEC's ULP period, and the interval the SCD41's automatic self-calibration (ASC) in single shot assumes. Every wake measures both sensors; the screen and Home Assistant see a reading at most 5 minutes old. Shorter is possible for the SCD41 alone (BSEC's ULP stays at 300 s), at 93 mC a measurement: about 6 weeks at 120 s, 4.5 at 60 s (ESTIMATES) |
-| P2 | The report interval on a battery | **At once for a change past the deltas or a status change; otherwise a heartbeat every 30-60 minutes** (the owner's idea, 2026-12-22). Stable air then costs one join an hour: about 1.3-1.4 mA, 9-10 weeks (ESTIMATE). `expire_after` follows the heartbeat |
+| P2 | The report interval on a battery | **At once for a change past the deltas or a status change; otherwise a heartbeat every hour** (the owner's idea and choice, 2026-12-22). Stable air then costs one join an hour. `expire_after` follows the heartbeat, about three hours |
 | P3 | The rail on USB | **Down between redraws**: less heat by the sensors, about 0.2 W, and the rises at a USB pace prove it daily |
 | P4 | The touch controller on a battery | **Asleep**; the button wakes the screen for a minute of taps |
 | P5 | The SCD41 between shots | **`power_down`** (0.13 mA, 16 % of the floor), unless its datasheet asks to discard the first reading after `wake_up`: that would cost 57 mC a wake, more than it saves |
@@ -123,6 +132,9 @@ like phase 4's. The order puts what USB benefits from first, and the refactor be
 it serves.
 
 ### 5a: USB sensed, the rail down when idle
+
+**Built 2026-12-22** (ADR 0043), branch `phase-5a-usb-sense-rail`; the board's day on
+USB is still to come (`board_notes.md`, open item "USB sensed and the rail down").
 
 - **`ports/port_power.h`.** `source()` (USB or battery, from G1) and `battery()` (the
   gauge's millivolts and percentage) for now. Its board implementation is `adp_power.c`

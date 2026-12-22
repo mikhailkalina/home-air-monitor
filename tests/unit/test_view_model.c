@@ -716,9 +716,39 @@ static void the_local_time_text_is_the_minute_and_a_date_from_another_day(void)
     HAC_CHECK(strcmp(text, "14:") == 0);
 }
 
+// On USB the bar says "USB" and nothing of the cell: its node reads the
+// charger's float, a full cell's voltage with or without one (docs/adr/0043).
+static void on_usb_the_battery_place_says_usb(void)
+{
+    view_model_t vm;
+    air_reading_t r = normal_reading(0u);
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(!vm.on_usb);  // a reading without a power port: as before
+    HAC_CHECK(text_is(&vm.battery, "87"));
+
+    r.power_source = POWER_SOURCE_USB;
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(vm.on_usb);
+    HAC_CHECK(!vm.battery.has_value);
+    HAC_CHECK(text_is(&vm.battery, ""));
+    HAC_CHECK_EQ_INT((int)vm.battery.mark, (int)VM_MARK_NONE);
+
+    r.battery_percent = measurement_status(VAL_ERROR, 0u, 3u);  // the gauge silent: no matter
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(vm.on_usb);
+    HAC_CHECK_EQ_INT((int)vm.battery.mark, (int)VM_MARK_NONE);
+
+    r.power_source = POWER_SOURCE_BATTERY;
+    r.battery_percent = measurement_ok(64.0f, 0u, 3u);
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(!vm.on_usb);
+    HAC_CHECK(text_is(&vm.battery, "64"));
+}
+
 int main(void)
 {
     HAC_RUN(a_normal_reading_becomes_numbers_and_units);
+    HAC_RUN(on_usb_the_battery_place_says_usb);
     HAC_RUN(negative_and_rounded_values_format_correctly);
     HAC_RUN(every_status_has_its_own_treatment);
     HAC_RUN(faults_are_counted_and_summarized);

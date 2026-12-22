@@ -6,6 +6,9 @@ idf_component_register(
     SRCS
         main.c
         event_loop.c
+        # Pure, and tested on the host from this location
+        # (tests/unit/test_redraw_hold.c).
+        redraw_hold.c
         # Compiled into every build, called only under
         # CONFIG_HAC_EPD_CALIBRATION: an unused mode that is never compiled
         # rots unnoticed, and the linker drops it from images that do not

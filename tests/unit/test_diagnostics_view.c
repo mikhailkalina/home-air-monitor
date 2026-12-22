@@ -594,6 +594,29 @@ static void the_battery_in_each_of_the_gauges_states(void)
     HAC_CHECK(v.battery_trouble);
 }
 
+// On USB the line says "USB" and keeps the millivolts, the charger's; the
+// source changing changes the picture (docs/adr/0043).
+static void on_usb_the_battery_line_says_usb(void)
+{
+    setup();
+    g_r.power_source = POWER_SOURCE_USB;
+    diag_view_t usb =
+        build_battery(measurement_ok(100.0f, 100u, 3u), measurement_ok(4224.0f, 100u, 3u));
+    HAC_CHECK(strcmp(usb.battery, "USB") == 0);
+    HAC_CHECK(strcmp(usb.battery_mv, "4224 mV") == 0);
+    HAC_CHECK(!usb.battery_trouble);
+    const diag_view_t silent = build_battery(measurement_status(VAL_ERROR, 100u, 3u),
+                                             measurement_status(VAL_ERROR, 100u, 3u));
+    HAC_CHECK(strcmp(silent.battery, "USB") == 0);
+    HAC_CHECK(!silent.battery_trouble);
+    g_r.power_source = POWER_SOURCE_BATTERY;
+    const diag_view_t cell =
+        build_battery(measurement_ok(100.0f, 100u, 3u), measurement_ok(4224.0f, 100u, 3u));
+    HAC_CHECK(strcmp(cell.battery, "Battery 100 %") == 0);
+    HAC_CHECK(!diag_view_equal(&usb, &cell));
+    g_r.power_source = POWER_SOURCE_UNKNOWN;
+}
+
 static bool same_as(const diag_view_t *a, diag_touch_t touch, diag_rtc_t rtc)
 {
     const diag_view_t b = build_devices(touch, rtc);
@@ -659,6 +682,7 @@ int main(void)
     HAC_RUN(a_device_the_build_does_not_have_has_no_line);
     HAC_RUN(the_drift_in_tenths_then_whole_ppm_never_wider);
     HAC_RUN(the_battery_in_each_of_the_gauges_states);
+    HAC_RUN(on_usb_the_battery_line_says_usb);
     HAC_RUN(what_of_the_devices_and_the_battery_redraws);
     return hac_test_summary();
 }

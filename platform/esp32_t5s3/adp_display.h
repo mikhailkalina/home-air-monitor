@@ -48,6 +48,10 @@
 extern "C" {
 #endif
 
+// CHOICE: the rail's rises are logged at the first and every this many after:
+// a day's count in the card's log, not a line a redraw.
+#define ADP_DISPLAY_RAIL_LOG_EVERY 100u
+
 typedef struct {
     port_display_t port;
     framebuffer_t fb;
@@ -59,6 +63,17 @@ typedef struct {
     // one (adp_display_set_temperature()).
     int temperature_c;
     bool temperature_measured;
+
+    // The switched rail between flushes (adp_display_rail_idle_off()).
+    bool rail_idle_off;
+    bool rail_down;
+    bool rail_settling;     // up, the panel's lines still held low until the flush
+    int64_t rail_risen_us;  // esp_timer's, at the last rise
+    uint32_t rail_rises;
+    uint32_t rail_saved_out_sel[11];  // the panel's lines' routing, kept while they are held low
+    uint32_t rail_saved_enable[2];    // GPIO_ENABLE_REG and GPIO_ENABLE1_REG for those lines
+    void (*rail_hook)(void *ctx, bool rising);
+    void *rail_hook_ctx;
 } adp_display_t;
 
 // Initializes EPDiy against this board's definition
@@ -91,6 +106,44 @@ port_display_t *adp_display_port(adp_display_t *d);
 // today any value draws the same way (board_config.h); this matters from the
 // first waveform with several.
 void adp_display_set_temperature(adp_display_t *d, bool known, float temperature_c);
+
+// From now on the switched rail is down between flushes
+// (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md): after each drive
+// the panel's data bus and its CKV, STH and CKH are taken from EPDiy's
+// peripherals and driven low -- with them high the rail's domain back-feeds
+// through them, 32.5 mA, the power probe's second run -- and PWR_EN is
+// cleared; before the next drive PWR_EN is raised, BOARD_SWITCHED_3V3_SETTLE_MS
+// waited from the rise -- the boost's outputs charged, some 10 ms -- and the
+// lines given back to EPDiy's routing exactly as they were, with no new init.
+// The first drop comes after the next flush. The rise can come early, from
+// adp_display_rail_prepare(), so that the settling passes while the frame is
+// rendered.
+//
+// Only for a board whose sensors no longer hang on the rail and whose VDD3V3
+// rides out the rise (BOARD_SENSORS_ON_VDD3V3): without that, the rise resets
+// the chip 11 times in 12 (the probe's second run). `hook`, which may be NULL,
+// is called before the rise with true and with false once
+// BOARD_SWITCHED_3V3_INRUSH_MS has passed -- the composition holds the log off
+// PSRAM through it (log_tee_hold()). Not to be undone: nothing needs the rail
+// kept up again.
+void adp_display_rail_idle_off(adp_display_t *d, void (*hook)(void *ctx, bool rising),
+                               void *hook_ctx);
+
+// A flush is coming: the rail raised now, if it is down, and
+// BOARD_SWITCHED_3V3_INRUSH_MS waited -- after which the framebuffer may be
+// written -- but not the settling, which the flush waits out only for what is
+// left of it. The pump calls this as a redraw is decided, so that the
+// settling passes while the frame is rendered, not on the pump's task after
+// it (docs/adr/0043, amendment: 140 ms from a decision to the flush against
+// 80 without the rail). Nothing without adp_display_rail_idle_off().
+void adp_display_rail_prepare(adp_display_t *d);
+
+// No flush came after adp_display_rail_prepare() -- the redraw found nothing
+// to send: the rail down again. Nothing after a flush, which lowers it itself.
+void adp_display_rail_release(adp_display_t *d);
+
+// How many times the rail has risen for a flush since boot.
+uint32_t adp_display_rail_rises(const adp_display_t *d);
 
 void adp_display_deinit(adp_display_t *d);
 

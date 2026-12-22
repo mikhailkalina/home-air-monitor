@@ -18,6 +18,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/domain/civil_time.c
     ${HAC_ROOT}/core/domain/measurement.c
     ${HAC_ROOT}/core/app/battery_gauge.c
+    ${HAC_ROOT}/core/app/power_status.c
     ${HAC_ROOT}/core/app/link_hold.c
     ${HAC_ROOT}/core/app/screen_controller.c
     ${HAC_ROOT}/core/app/sensor_manager.c

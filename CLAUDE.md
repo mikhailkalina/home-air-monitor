@@ -357,9 +357,9 @@ reference beside the device, the gas reading's real burn-in (hours), CO2 near ou
 SCD41's warm-up.
 
 Also on this branch, at the owner's request after watching the board (ADR 0019, superseding ADR
-0004's deferral and ADR 0008's budget): the partial-refresh budget is 20, past it
-`update_policy` keeps refreshing partially until the panel's minimum full-refresh interval
-allows a full refresh, and the next redraw due after that is full -- the screen no longer
+0004's deferral and ADR 0008's budget): the partial-refresh budget is 20 (10
+again since 2026-12-22, phase 5a below), past it `update_policy` keeps refreshing partially until
+the panel's minimum full-refresh interval allows a full refresh, and the next redraw due after that is full -- the screen no longer
 freezes, and nothing is redrawn only because the interval elapsed. At most one redraw per 5 s
 sensor cycle (`min_redraw_interval_ms`), so both sensors' readings of a cycle cost one partial
 refresh: at most 20 partials and at least 105 s between full refreshes. The screen changes only
@@ -988,7 +988,42 @@ Phase 5's plan (`docs/phase-5-plan.md`, 2026-12-22): branches 5a to 5g -- USB se
 rail down when idle; `app_core`; what survives a reboot (`port_storage`, `persisted_state_t`,
 BSEC's state, the clock across deep sleep); the battery cycle in the simulator; the battery
 mode on the board; low battery and the cut-off; acceptance on a cell -- and the owner's
-decisions P1 to P10 it needs. None of it started.
+decisions P1 to P10, all taken as recommended on 2026-12-22, the heartbeat hourly.
+
+Phase 5a on branch `phase-5a-usb-sense-rail` (ADR 0043): `ports/port_power.h` -- `source()`
+(USB, battery, unknown) and `battery_mv()` -- over G1 and the cell's divider on the board
+(`adp_power.c`), over `--power usb|battery:<mv>` in the simulator (`adp_power_sim.c`), its contract
+on both with eight broken wrappers caught; `core/app/power_status.c` fills the reading's
+`power_source` (replacing `charging`), percentage and millivolts. On USB the bar says "USB", and
+the battery's percentage takes no part in `update_policy` there. On this unit
+(`BOARD_SENSORS_ON_VDD3V3`) the switched rail is down between flushes: the panel's lines held low
+as plain GPIOs, their routing kept and given back after the rise and 50 ms, EPDiy never re-run.
+CLKOUT off at every boot. Verified on the host (ASan included); the firmware, its BSEC variant,
+the probe image and the test app build. On the board, 2026-12-22 (ELF `d099f5fb3...`, five boots,
+one recorded on the cell): the source right at every boot, 27 rises of the rail in 11.6 minutes
+each matched to a flush, no reset; the usual firmware 78.5 mA on the cell against 133.8 before,
+about 32 hours on 2,500 mAh; the test app `12 Tests 0 Failures`, the `port_power` contract
+against G1 and the divider; USB pulled and plugged eight times while running, no reset, the glass
+unchanged by eye. Found there and fixed: after an unplug the bar showed the charger's 100 % for a
+minute, the gauge's median still holding USB's bursts -- a change of source now starts the gauge
+over, seen to work on the board. Seen too: the rail's settle held the event loop about 60 ms
+longer per redraw, more BSEC late calls; so the rail now rises as a redraw is decided (ADR 0043,
+amended: the event loop's `around_redraw` hook, `adp_display_rail_prepare()`), the pump waiting
+only a 15 ms inrush and the rest of the settling passing while the frame renders. Seen on the
+board the same day: 100 ms from the decision to the flush, against 138 and 81 before phase 5a.
+A BSEC call that a redraw makes late is late by 40 ms less, but none is back on time. Most such
+calls are the event loop's timing: in 10 of the card's 40, a partial redraw was decided 1-34 ms
+before BSEC's call was due. So, at the owner's request, a partial redraw now waits for a sensor due
+within `BOARD_EPD_REDRAW_HOLD_MS`, 500 ms in all, before it goes out (ADR 0043, second amendment;
+`apps/firmware_esp32/main/redraw_hold.c`, pure, tested on the host); full refreshes, taps and an
+update's progress never wait; `held_ms` on the `decision` line. Seen on the board the
+same day, 3.3 hours: no BSEC call made late by any of 191 partial refreshes, against 22 of 330
+before. And the partial-refresh budget is 10 again, partial refreshes past it stopping at 20
+(ADR 0019, amendment): the owner saw the artifacts that a budget of 20 had accepted -- a full
+refresh comes by count alone, up to 4.5 hours apart in the card's log. At most 11 partials at the
+sensors' pace; about twice the full refreshes, an estimated 40 a day; not yet seen on the board. Still owed
+(`board_notes.md`, open item "USB sensed and the rail down"): that, a day on USB, the heat against
+a reference.
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable
