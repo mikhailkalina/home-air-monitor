@@ -8,7 +8,7 @@ on:
 
 jobs:
   static:
-    name: SPDX, layering, pin literals and driver includes
+    name: SPDX, layering and pin literals
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,8 +16,8 @@ jobs:
         run: bash scripts/check_sources.sh
       - name: Verify the checks themselves
         run: |
+          bash scripts/tests/test_include_check.sh
           bash scripts/tests/test_pin_literal_check.sh
-          bash scripts/tests/test_driver_include_check.sh
 
   format:
     name: clang-format
@@ -79,3 +79,26 @@ jobs:
       - run: cmake --preset host-asan
       - run: cmake --build build/host-asan
       - run: ctest --test-dir build/host-asan --output-on-failure
+
+  # The firmware, in ESP-IDF 5.5's own container: the compiler, the C library
+  # and the warnings of the board, which the host build does not have. The
+  # other images -- the test app, the slideshow, the bench images -- share
+  # nearly all of this code and are built when they are needed. Not covered:
+  # BSEC2, whose archive is not in the repository (docs/adr/0020-bsec-iaq.md).
+  # No credentials either, so no Wi-Fi or MQTT in the image: their sources are
+  # compiled, and left out by the linker.
+  firmware:
+    name: firmware build (ESP-IDF)
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5
+    steps:
+      - uses: actions/checkout@v4
+      # The container's user is not the one the checkout belongs to, and git
+      # refuses to name the version of a repository somebody else owns.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Build
+        shell: bash
+        working-directory: apps/firmware_esp32
+        run: |
+          . "$IDF_PATH/export.sh"
+          idf.py build

@@ -64,22 +64,21 @@ The core must be able to serialize its state before sleeping and restore it afte
 
 ### 2.1 Dependency rule (enforced in CI)
 
-1. `core/` depends **only** on `ports/*.h` and a subset of the C standard library (`stdint`, `stdbool`, `string`, `math`). Forbidden: `stdio.h`, `time.h`, `malloc`, `esp_*`, `freertos/*`, `SDL*`.
+1. `core/` depends **only** on `ports/*.h` and a subset of the C standard library (`stdint`, `stdbool`, `stddef`, `string`, `math`). Forbidden: `stdio.h`, `time.h`, `malloc`, `esp_*`, `freertos/*`, `SDL*`.
 2. `ports/` is headers only. Not a single `.c` file. No dependencies at all.
 3. `platform/<name>/` implements the ports. It contains no business logic and calls no core functions other than publishing events.
 4. `drivers/` (BME68x, SCD4x, GT911, EPD) depend only on `ports/*.h` — the bus, the clock, the log, `port_sensor.h` with the domain types it brings (`core/domain/measurement.h`), and `port_input.h` — and therefore build and test on a PC. A driver's `sensor_source_t` wrapper lives beside it in `drivers/`, not in `platform/` (ADR 0014), and so does the GT911's `port_input` implementation (ADR 0025). Vendored code under `drivers/*/vendor/` keeps its own includes.
 5. `apps/<name>/` is the only place where **composition** (wiring) happens: adapters are constructed and handed to the core.
 
-Enforced in CI by a simple grep rule, in `scripts/check_sources.sh`:
+Enforced in CI by `scripts/check_sources.sh`, as an allow-list: a header that is not on it is refused, whatever its name.
 
-```bash
-# the core must know nothing about platforms
-! grep -rEn '#include\s+[<"](esp_|freertos/|driver/|SDL|stdio\.h|time\.h)' core/
-```
+| Layer | `<...>` | `"..."` |
+|---|---|---|
+| `core/` | `stdint`, `stdbool`, `stddef`, `string`, `math` | its own headers, by their path from `core/`; `ports/*.h` |
+| `ports/` | the same | `ports/*.h`; of `core/`, `domain/measurement.h` and `ui/framebuffer.h` |
+| `drivers/`, outside `vendor/` | the same | `ports/*.h`; its own and its `vendor/` headers; of `core/`, `domain/measurement.h`; the BME68x's, Bosch's BSEC2 |
 
-and its counterpart for first-party code under `drivers/` (outside
-`vendor/`): no `esp_*`, `freertos/`, `driver/`, `SDL` or `stdio.h`, with a
-fixture test that asserts the exact violation set.
+A quoted header must exist where its layer allows it, so an adapter's header is refused in `core/` without the script knowing its name. `scripts/tests/test_include_check.sh` holds the check to an exact set of violations.
 
 ### 2.2 Why C11 rather than C++
 
@@ -1045,17 +1044,20 @@ A test like this verifies in one second what would otherwise take a day of obser
 ### 9.4 CI
 
 ```yaml
+# .github/workflows/checks.yml, in outline
 jobs:
-  host:      cmake --preset ci-headless && ctest --output-on-failure
+  static:    scripts/check_sources.sh     # SPDX headers, 2.1's include lists, pin
+                                          # literals -- and the checks' own tests
+  format:    clang-format --dry-run --Werror
+  build:     cmake --preset ci-headless && ctest --output-on-failure
                                           # libmosquitto and mosquitto installed: the
-                                          # contract and the simulator on a real broker
+                                          # contract and the simulator on a real broker;
+                                          # golden frames are among the tests
   asan:      cmake --preset host-asan   && ctest
-  firmware:  idf.py build                 # confirms the core still compiles for the S3
-  format:    clang-format --dry-run --Werror; clang-tidy; cppcheck
-  static:    scripts/check_sources.sh     # SPDX header on every first-party file;
-                                          # no platform includes in core/
-  golden:    simulator --headless --frames out && compare-png tests/golden
+  firmware:  idf.py build                 # in ESP-IDF 5.5's container
 ```
+
+The firmware built there has neither BSEC, whose archive is not in the repository (ADR 0020), nor a network: `idf.py build` on the development machine stays the check for those, and for the test app, the slideshow and the bench images.
 
 ASan and UBSan on a PC catch classes of bug — a framebuffer overrun, a use-after-free in the event queue — that on an ESP32 surface as rare hangs and take days to track down.
 

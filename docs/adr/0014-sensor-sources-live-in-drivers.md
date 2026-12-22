@@ -53,9 +53,9 @@ So `drivers/` now depends on `ports/port_sensor.h` too -- and through it on
 since a driver reports the serial number and variant it found. Layering rule
 4 now reads: **`drivers/` depend only on `ports/*.h` and the domain types
 `port_sensor.h` brings with it**; no ESP-IDF, FreeRTOS, `driver/`, SDL or
-stdio, which `scripts/check_sources.sh` (section 4) enforces for every
+stdio, which `scripts/check_sources.sh` (section 2) enforces for every
 first-party file under `drivers/`, with a fixture test
-(`scripts/tests/test_driver_include_check.sh`) asserting the exact violation
+(`scripts/tests/test_include_check.sh`) asserting the exact violation
 set. Vendored code under `drivers/*/vendor/` is exempt, as it is from every
 check.
 

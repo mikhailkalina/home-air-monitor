@@ -33,16 +33,18 @@ it does not exit on its own.
 
 ## Layering rules (a violation is a build failure)
 
-- `core/` includes **only** `ports/*.h` and a subset of libc (`stdint`, `stdbool`, `string`, `math`).
-  Forbidden: `stdio.h`, `time.h`, `malloc`/`free`, `esp_*`, `freertos/*`, `SDL*`.
+- `core/` includes **only** `ports/*.h` and a subset of libc (`stdint`, `stdbool`, `stddef`,
+  `string`, `math`). Forbidden: `stdio.h`, `time.h`, `malloc`/`free`, `esp_*`, `freertos/*`, `SDL*`.
+  `scripts/check_sources.sh` holds `core/`, `ports/` and `drivers/` to allow-lists of headers
+  (`docs/architecture.md` 2.1): what is not listed is refused.
 - `ports/` is headers only — no `.c` files, no dependencies.
 - `platform/<name>/` implements the ports and contains no business logic.
 - `drivers/` depend only on `ports/*.h` (bus, clock, log, `port_input.h`, and `port_sensor.h`
   with the `core/domain/measurement.h` types it brings), so they build on a PC. A driver's
   `sensor_source_t` wrapper lives beside it in `drivers/`, not in `platform/` (ADR 0014), and
   so does the GT911's `port_input` implementation (ADR 0025).
-  First-party code there may not include `esp_*`, `freertos/`, `driver/`, `SDL` or `stdio`;
-  `scripts/check_sources.sh` enforces it. Vendored code under `drivers/*/vendor/` is exempt.
+  First-party code there may not include `esp_*`, `freertos/`, `driver/`, `SDL` or `stdio`.
+  Vendored code under `drivers/*/vendor/` is exempt.
 - `apps/<name>/main.c` is the only place where dependencies are wired together.
 - The core never reads time from the system: only `port_clock->now_ms()`. This is what makes it testable.
 - No panel-specific or platform-specific constant may appear in `core/`. Panel limits reach
@@ -61,8 +63,8 @@ worth more than the task.
 ```bash
 # Static checks (no compiler needed — fastest signal, run this first)
 ./scripts/check_sources.sh
+bash scripts/tests/test_include_check.sh
 bash scripts/tests/test_pin_literal_check.sh
-bash scripts/tests/test_driver_include_check.sh
 
 # Native build and tests
 cmake --preset host-debug && cmake --build build/host-debug
