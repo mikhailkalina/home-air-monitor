@@ -3,16 +3,17 @@
 #
 # Static repository checks that do not require a compiler:
 #   1. every first-party source file carries an SPDX identifier
-#   2. core/ contains no platform-specific includes
+#   2. core/, ports/ and first-party code under drivers/ include only what
+#      their layer may use: an allow-list, so a header nobody thought of is
+#      refused rather than let through
 #   3. no pin or I2C-address literal is hardcoded outside a platform's own
 #      board_config.h
-#   4. first-party code under drivers/ includes nothing platform-specific
 #
 # Run locally with: ./scripts/check_sources.sh
-# The pin-literal check (section 3) and the driver-include check (section 4)
-# each have their own fixture-driven test:
+# The include check (section 2) and the pin-literal check (section 3) each
+# have their own fixture-driven test:
+#   ./scripts/tests/test_include_check.sh
 #   ./scripts/tests/test_pin_literal_check.sh
-#   ./scripts/tests/test_driver_include_check.sh
 
 set -uo pipefail
 
@@ -46,9 +47,11 @@ EXCLUDE=(
 # under $1 (default: the current directory). Factored out from a plain
 # top-level loop so scripts/tests/test_pin_literal_check.sh can point it at a
 # fixture tree instead of the real repository and exercise the exact same
-# directory-selection logic the real run uses.
+# directory-selection logic the real run uses. Keeps the root in HAC_ROOT_DIR
+# for the include check, which looks headers up under it.
 hac_populate_dirs() {
     local root="${1:-.}"
+    HAC_ROOT_DIR="$root"
     DIRS=()
     local d
     for d in ports core drivers platform apps tests; do
@@ -118,29 +121,92 @@ pin_literal_violations() {
     done
 }
 
-# Reads a NUL-delimited file list from stdin (as hac_find_source_files
-# produces) and prints one "<file>: <line>" per platform-specific include in
-# a first-party file under drivers/. Drivers build and are tested on a PC
-# (docs/adr/0014-sensor-sources-live-in-drivers.md), so ESP-IDF, FreeRTOS,
-# ESP-IDF's driver/ headers, SDL and stdio are all off limits; they reach the
-# hardware only through ports/. Vendored code under drivers/*/vendor/ never
-# arrives here: hac_find_source_files excludes vendor/ for every check.
-#
-# scripts/tests/fixtures/driver_includes/ carries one violation per rule,
-# near-misses that must stay clean, a vendored file and a platform file --
-# see scripts/tests/test_driver_include_check.sh.
-driver_include_violations() {
-    local pattern
-    pattern='#[[:space:]]*include[[:space:]]*[<"](esp_|freertos/|driver/|SDL|stdio\.h)'
+# The C library headers core/, ports/ and drivers/ may include: types, memory
+# and arithmetic, nothing that does input or output, reads a clock or
+# allocates. Extend it only with a header of that kind.
+HAC_LIBC_HEADERS='math.h stdbool.h stddef.h stdint.h string.h'
 
-    local f hit line
-    while IFS= read -r -d '' f; do
-        [[ "$f" =~ (^|/)drivers/ ]] || continue
-        hit=$(grep -En "$pattern" "$f") || continue
-        while IFS= read -r line; do
-            printf '%s: %s\n' "$f" "$line"
-        done <<< "$hit"
+# The headers of core/ that ports/ may include: the measurement types
+# port_sensor.h and port_power.h carry, and the framebuffer port_display.h
+# hands over. A port that needs another has the dependency the wrong way round.
+HAC_CORE_HEADERS_FOR_PORTS='domain/measurement.h ui/framebuffer.h'
+
+# The one header of core/ a driver may include (docs/adr/0014).
+HAC_CORE_HEADERS_FOR_DRIVERS='domain/measurement.h'
+
+# Bosch's BSEC2 headers, by name: they are never in this repository
+# (docs/adr/0020-bsec-iaq.md), so they cannot be looked up in it. The BME68x
+# driver alone uses them.
+HAC_BSEC_HEADERS='bsec_datatypes.h bsec_iaq.h bsec_interface_multi.h'
+
+# Whether the word $1 is one of the space-separated words of $2.
+hac_listed() {
+    [[ " $2 " == *" $1 "* ]]
+}
+
+# Whether the file $1 (relative to HAC_ROOT_DIR) may include $3, written in
+# the kind of brackets $2 ('<' or '"'). A quoted header must exist where its
+# layer allows it: "adp_i2c.h" is refused in core/ because neither core/ nor
+# ports/ has one, without this script knowing that name.
+include_allowed() {
+    local file="$1" bracket="$2" name="$3" root="$HAC_ROOT_DIR" chip
+    if [ "$bracket" = '<' ]; then
+        hac_listed "$name" "$HAC_LIBC_HEADERS"
+        return
+    fi
+    # Headers only, and by name: core/../platform/ exists as well.
+    [[ "$name" == *.h && "/$name" != */../* ]] || return 1
+    [ -f "$root/ports/$name" ] && return 0
+    case "$file" in
+        core/*)
+            [ -f "$root/core/$name" ]
+            ;;
+        ports/*)
+            hac_listed "$name" "$HAC_CORE_HEADERS_FOR_PORTS"
+            ;;
+        drivers/*)
+            chip="${file#drivers/}"
+            chip="${chip%%/*}"
+            hac_listed "$name" "$HAC_CORE_HEADERS_FOR_DRIVERS" ||
+                [ -f "$root/drivers/$name" ] ||
+                [ -f "$root/drivers/$chip/$name" ] ||
+                [ -f "$root/drivers/$chip/vendor/$name" ] ||
+                { [ "$chip" = bme68x ] && hac_listed "$name" "$HAC_BSEC_HEADERS"; }
+            ;;
+    esac
+}
+
+# Prints one "<file>: <line>" per include in core/, ports/ and drivers/ that
+# its layer may not use. It finds its files itself, because it exempts less
+# than hac_find_source_files does: generated files are checked too, and
+# "vendor" is an exemption under drivers/ alone.
+#
+# scripts/tests/fixtures/includes/ carries the violations, the includes that
+# must stay clean, vendored code and an adapter -- see
+# scripts/tests/test_include_check.sh.
+include_violations() {
+    local root="$HAC_ROOT_DIR" dirs=() d
+    for d in core ports drivers; do
+        [ -d "$root/$d" ] && dirs+=("$root/$d")
     done
+    [ ${#dirs[@]} -eq 0 ] && return 0
+
+    local hit='^([^:]+):([0-9]+:(.*))$'
+    local include='^[[:space:]]*#[[:space:]]*include[[:space:]]*([<"])([^>"]+)[>"]'
+    local entry file line text
+    while IFS= read -r entry; do
+        [[ "$entry" =~ $hit ]] || continue
+        file="${BASH_REMATCH[1]}" line="${BASH_REMATCH[2]}" text="${BASH_REMATCH[3]}"
+        # What does not parse as <header> or "header" -- a macro's name,
+        # #include_next, #import -- cannot be judged and is refused.
+        if [[ "$text" =~ $include ]] &&
+            include_allowed "${file#"$root"/}" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; then
+            continue
+        fi
+        printf '%s: %s\n' "$file" "$line"
+    done < <(find "${dirs[@]}" \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name '*.hpp' \) \
+                  -not -path "$root/drivers/*/vendor/*" -print0 |
+             xargs -0 --no-run-if-empty grep -HnE '^[[:space:]]*#[[:space:]]*(include|import)')
 }
 
 run_checks() {
@@ -171,19 +237,24 @@ run_checks() {
     fi
 
     # -----------------------------------------------------------------------
-    # 2. Layering: the core must not know about any platform
+    # 2. Layering: what core/, ports/ and drivers/ may include
     # -----------------------------------------------------------------------
-    if [ -d core ]; then
+    if [ ${#DIRS[@]} -gt 0 ]; then
         local leaks
-        if leaks=$(grep -rEn '#include[[:space:]]+[<"](esp_|freertos/|driver/|SDL|stdio\.h|time\.h|stdlib\.h)' core/); then
-            red "Platform-specific includes found in core/:"
-            echo "$leaks" | sed 's/^/  /'
+        leaks=$(include_violations)
+        if [ -n "$leaks" ]; then
+            red "Includes a layer may not use:"
+            printf '%s\n' "$leaks" | sed 's/^/  /'
             echo
-            echo "The core may only include ports/*.h and: stdint, stdbool, string, math."
-            echo "Move the dependency behind a port in ports/ and implement it under platform/."
+            echo "All three layers: ports/*.h and, of the C library, <${HAC_LIBC_HEADERS// />, <}>."
+            echo "core/ also its own headers, by their path from core/ (\"ui/gfx.h\")."
+            echo "ports/ also, of core/: ${HAC_CORE_HEADERS_FOR_PORTS// /, }."
+            echo "drivers/ also their own and vendor/ headers and, of core/: ${HAC_CORE_HEADERS_FOR_DRIVERS// /, }."
+            echo "Anything else goes behind a port in ports/, implemented under platform/ --"
+            echo "see CLAUDE.md's layering rules."
             STATUS=1
         else
-            green "Core layering: OK"
+            green "Layering of core/, ports/ and drivers/: OK"
         fi
     fi
 
@@ -210,37 +281,13 @@ run_checks() {
         fi
     fi
 
-    # -----------------------------------------------------------------------
-    # 4. Layering: drivers know ports/, never a platform
-    # -----------------------------------------------------------------------
-    if [ -d drivers ]; then
-        local driver_leaks=()
-        local line
-        while IFS= read -r line; do
-            driver_leaks+=("$line")
-        done < <(hac_find_source_files | driver_include_violations)
-
-        if [ ${#driver_leaks[@]} -gt 0 ]; then
-            red "Platform-specific includes found in drivers/ (outside vendor/):"
-            printf '  %s\n' "${driver_leaks[@]}"
-            echo
-            echo "A driver reaches the hardware through ports/ (port_i2c.h, port_clock.h,"
-            echo "port_log.h) and reports through port_sensor.h -- see CLAUDE.md's"
-            echo "layering rules and docs/adr/0014-sensor-sources-live-in-drivers.md."
-            STATUS=1
-        else
-            green "Driver layering: OK"
-        fi
-    fi
-
     return $STATUS
 }
 
 # Guards direct execution vs. being sourced: scripts/tests/test_pin_literal_check.sh
-# and test_driver_include_check.sh source this file to reuse hac_populate_dirs /
-# hac_find_source_files / pin_literal_violations / driver_include_violations
-# against their own fixture trees, without running the real checks against
-# the repository or exiting the test's own shell.
+# and test_include_check.sh source this file to run its functions against
+# their own fixture trees, without running the real checks against the
+# repository or exiting the test's own shell.
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     cd "$(dirname "$0")/.."
     hac_populate_dirs "."
