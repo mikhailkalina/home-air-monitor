@@ -1016,12 +1016,14 @@ calls are the event loop's timing: in 10 of the card's 40, a partial redraw was 
 before BSEC's call was due. So, at the owner's request, a partial redraw now waits for a sensor due
 within `BOARD_EPD_REDRAW_HOLD_MS`, 500 ms in all, before it goes out (ADR 0043, second amendment;
 `apps/firmware_esp32/main/redraw_hold.c`, pure, tested on the host); full refreshes, taps and an
-update's progress never wait; `held_ms` on the `decision` line. Verified on the host, not yet seen
-on the board. And the partial-refresh budget is 10 again, partial refreshes past it stopping at 20
+update's progress never wait; `held_ms` on the `decision` line. Seen on the board the
+same day, 3.3 hours: no BSEC call made late by any of 191 partial refreshes, against 22 of 330
+before. And the partial-refresh budget is 10 again, partial refreshes past it stopping at 20
 (ADR 0019, amendment): the owner saw the artifacts that a budget of 20 had accepted -- a full
 refresh comes by count alone, up to 4.5 hours apart in the card's log. At most 11 partials at the
-sensors' pace; about twice the full refreshes, an estimated 40 a day. Still owed (`board_notes.md`, open item "USB sensed and the rail down"): that, a day
-on USB, the heat against a reference.
+sensors' pace; about twice the full refreshes, an estimated 40 a day; not yet seen on the board. Still owed
+(`board_notes.md`, open item "USB sensed and the rail down"): that, a day on USB, the heat against
+a reference.
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable

@@ -171,8 +171,10 @@ The owner chose that a partial redraw waits for such a sensor:
   something else.
 - **In the log,** `held_ms` on each `decision` line, 0 when it did not wait.
 
-Verified on the host; the board is to confirm it (`board_notes.md`, open item
-"USB sensed and the rail down").
+Seen on the board the same day, 3.3 hours: no BSEC call made late by any of 191
+partial refreshes, against 22 of 330 before; one in five waited, 48 ms on
+average over all of them, under the model's estimate (`board_notes.md`, open
+item "USB sensed and the rail down").
 
 ## Not decided here
 

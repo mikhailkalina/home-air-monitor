@@ -3783,6 +3783,28 @@ layout settles, not before.
           that log; those after full refreshes as before.
         - The screen no slower by eye; a tap as quick as before.
         - No reset, and no new `source failed`.
+      - **The wait, seen on the board the same day.** ELF `37043b951...`,
+        installed from the card in 31.7 s; the owner's YAT log of 15:35 local,
+        3.3 hours of one boot on USB, three visits to the diagnostics screen.
+        - No BSEC call made late by a partial redraw: 0 of 191, 80 of them on
+          the diagnostics screen. The log of ELF `3beecb2f4...` and the boots
+          before it had 22 of 330, 11 of its 59 on the diagnostics screen.
+        - 38 of the 191 waited: `held_ms=` 21-520, 275 the median, 48 ms on
+          average over all 191. No full refresh waited.
+        - Three late calls, 1,390-1,870 ms, each a full refresh to the
+          diagnostics screen. The five full refreshes the budget brought made
+          none: they follow a reading just taken, BSEC's next 3 s away.
+        - From the decision to the flush 100 ms, as before; a tap 1,879-1,928
+          ms to the glass (1,842-1,910 before).
+        - 203 flushes, the rail's rises one to one with them; no reset, no
+          `source failed`, no lost session, 5,752 rows recorded and none
+          dropped, the RTC's drift -19.5 to -20.6 ppm.
+        - That image still had the budget of 20: five full refreshes for it on
+          the home screen, 7 to 95 minutes apart, which stood after eleven
+          partials or more for 54 % of the time. The same redraws counted with
+          10 make nine, and never eleven. A lively evening -- the room aired
+          twice, IAQ up to 200 -- so no figure for a day.
+        - Not seen: the screen by eye; a day.
       - *The RTC*: 11.6 s lost beyond its drift between the landing at 10:43Z and
         the comparison at 11:30Z (`rtc_minus_sntp_ms=-12177`). Between them: the
         test app run by esptool -- its `port_i2c` contract leaves the RTC holding
