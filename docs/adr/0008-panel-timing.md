@@ -191,7 +191,8 @@ the "half of what is invisible at 50 cm" this section passed over -- and it is
 where a full refresh becomes due, not a wall: if the panel's minimum interval
 has not elapsed by then, the policy keeps refreshing partially until it has,
 and the next redraw after that is full. The close-up outlines this section
-describes are the accepted price.
+describes are the accepted price. **10 again since 2026-12-22** (ADR 0019,
+amendment): the owner saw them in ordinary use.
 
 **Cost.** In `scenarios/co2_spike_meeting.csv`, whose CO2 climbs about
 300 ppm a minute, `update_policy` issues a partial refresh roughly every 11 s,

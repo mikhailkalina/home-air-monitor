@@ -1021,16 +1021,16 @@ static void past_the_budget_with_fresh_data_the_next_change_is_the_full_one(void
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
 }
 
-// At the firmware's pace the budget is never passed. The two sensors are read
+// At the firmware's pace the budget is passed by one. The two sensors are read
 // at different moments of each 5 s cycle (phase 3c's log: CO2 at x.08 s, the
 // BME68x at x.70 s), so readings move up to every 2.5 s -- but one redraw per
 // cycle (UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS) takes them both, every
-// 5 s: the board's budget of 20 is spent at 100 s, long after the 60 s
-// interval, and the 21st redraw, at 105 s, is full. Twenty partial refreshes
-// between full ones, 105 s apart, at the very most.
-static void at_the_firmwares_pace_the_budget_is_never_passed(void)
+// 5 s: the board's budget of 10 is spent at 50 s, inside the 60 s interval;
+// the redraw at 55 s goes past it, and the one at 60 s is full. Eleven partial
+// refreshes between full ones, 60 s apart, when readings move in every cycle.
+static void at_the_firmwares_pace_the_budget_is_passed_by_one(void)
 {
-    const uint32_t budget = 20u;
+    const uint32_t budget = 10u;
     const uint32_t interval_ms = 60000u;
     const uint32_t step_ms = 2500u;
 
@@ -1041,6 +1041,7 @@ static void at_the_firmwares_pace_the_budget_is_never_passed(void)
 
     uint32_t most_partials = 0u;
     uint32_t past_budget = 0u;
+    uint32_t fulls = 0u;
     uint64_t last_full_ms = 0u;
     uint64_t shortest_gap_ms = UINT64_MAX;
     float co2 = 620.0f;
@@ -1062,20 +1063,22 @@ static void at_the_firmwares_pace_the_budget_is_never_passed(void)
             const uint64_t gap = f.clock.now_ms - last_full_ms;
             shortest_gap_ms = (gap < shortest_gap_ms) ? gap : shortest_gap_ms;
             last_full_ms = f.clock.now_ms;
+            fulls++;
         }
     }
-    HAC_CHECK_EQ_INT((int)most_partials, (int)budget);
-    HAC_CHECK_EQ_INT((int)past_budget, 0);
-    HAC_CHECK_EQ_U64(shortest_gap_ms, 105000u);
+    HAC_CHECK_EQ_INT((int)most_partials, (int)budget + 1);
+    HAC_CHECK_EQ_INT((int)past_budget, (int)fulls);  // one before each full one
+    HAC_CHECK_EQ_INT((int)fulls, 60);                // in the hour
+    HAC_CHECK_EQ_U64(shortest_gap_ms, 60000u);
 }
 
 // Without the one-per-cycle limit, and readings moving every 2.5 s, the
-// budget is spent at 50 s; partial refreshes go past it at 52.5, 55 and
-// 57.5 s, and the redraw at 60 s is full: 23 between full ones. What bounds
+// budget is spent at 25 s and the budget again at 50 s: 20 partial refreshes,
+// and the redraws after them wait for the full one at 60 s. What bounds
 // past-the-budget refreshes when redraws come faster than the sensors' cycle.
-static void past_the_budget_is_bounded_by_the_interval(void)
+static void past_the_budget_is_bounded_by_the_budget_again(void)
 {
-    const uint32_t budget = 20u;
+    const uint32_t budget = 10u;
     const uint32_t interval_ms = 60000u;
     const uint32_t step_ms = 2500u;
 
@@ -1105,7 +1108,7 @@ static void past_the_budget_is_bounded_by_the_interval(void)
             last_full_ms = f.clock.now_ms;
         }
     }
-    HAC_CHECK_EQ_INT((int)most_partials, 23);
+    HAC_CHECK_EQ_INT((int)most_partials, 20);
     HAC_CHECK(longest_gap_ms <= interval_ms);
 }
 
@@ -1593,10 +1596,10 @@ int main(void)
     HAC_RUN(a_budget_spent_exactly_waits_for_the_next_change);
     HAC_RUN(past_the_budget_data_going_stale_is_the_full_one);
     HAC_RUN(past_the_budget_with_fresh_data_the_next_change_is_the_full_one);
-    HAC_RUN(at_the_firmwares_pace_the_budget_is_never_passed);
+    HAC_RUN(at_the_firmwares_pace_the_budget_is_passed_by_one);
     HAC_RUN(a_second_redraw_within_one_cycle_waits_for_the_cycle);
     HAC_RUN(a_status_change_waits_no_longer_than_one_cycle);
-    HAC_RUN(past_the_budget_is_bounded_by_the_interval);
+    HAC_RUN(past_the_budget_is_bounded_by_the_budget_again);
     HAC_RUN(a_panel_without_a_partial_mode_defers_until_a_full_refresh_is_allowed);
     HAC_RUN(a_panel_without_a_partial_mode_only_ever_refreshes_fully);
     HAC_RUN(a_request_goes_out_at_once_without_waiting_for_the_cycle);

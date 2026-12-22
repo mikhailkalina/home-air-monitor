@@ -57,13 +57,14 @@
 // build when they do not. The reasoning lives in epd_emulation.h and
 // docs/adr/0008-panel-timing.md, not here.
 //
-// THE OWNER'S CHOICE (2026-10-16, docs/adr/0019-partials-past-the-budget.md),
-// within what was OBSERVED (phase 2c, ADR 0008): twenty partial refreshes,
-// half of the forty the ghosting probes ran with nothing visible from 50 cm.
-// Close up, faint outlines of earlier digits appeared from the 11th in the
-// worst pattern; phase 2c's budget of 10 sat below that, this one accepts
-// them for fewer flashing full refreshes.
-#define BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL 20u
+// THE OWNER'S CHOICE (2026-12-22, docs/adr/0019-partials-past-the-budget.md,
+// amendment), within what was OBSERVED (phase 2c, ADR 0008): ten partial
+// refreshes, one below the 11th, from which faint outlines of earlier digits
+// appeared close up in the worst pattern. It was 20 from 2026-10-16, for fewer
+// flashing full refreshes, until the owner saw the artifacts in ordinary use.
+// While a full refresh waits for the interval below, partial ones go on to
+// twice this, 20 (UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET).
+#define BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL 10u
 
 // A GUARD, NOT A MEASUREMENT: a rate limit on the 3.7 s flashing refresh. No
 // stopwatch measures how often a panel "tolerates" a full refresh, the vendor

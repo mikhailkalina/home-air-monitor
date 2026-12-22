@@ -99,10 +99,10 @@ extern "C" {
 // CHOICE: past the panel's budget, while a full refresh waits for the
 // panel's minimum interval, partial refreshes go on -- but no further than
 // the budget again: at most this many times the budget between two full
-// refreshes. At the sensors' pace it never binds (ADR 0019: 23 at most). It
-// was set for a person tapping without pause, who would otherwise have
-// reached 55 in the panel's minute, past the 40 this panel was ever driven
-// through -- which is, for its budget of 20, exactly this bound
+// refreshes. At the sensors' pace it never binds (ADR 0019, amendment: 11 at
+// most for a budget of 10 and a minute's interval). It was set for a person
+// tapping without pause, who would otherwise have reached 55 in the panel's
+// minute, past the 40 this panel was ever driven through
 // (docs/adr/0025-touch-input-gt911.md, "A person's redraw"). Taps are full
 // refreshes since ADR 0034, so it is a bound for a redraw source faster
 // than the sensors' cycle, should one come. Derived from the budget the

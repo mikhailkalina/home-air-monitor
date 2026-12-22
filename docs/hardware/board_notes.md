@@ -858,12 +858,14 @@ hardware fact behind `max_partial_refreshes_before_full` in
 `ports/port_display.h`. **Set from observation in phase 2c: 10**
 (`docs/adr/0008-panel-timing.md`, "Ghosting, and the budget"); **20 since
 2026-10-16**, the owner's choice (`docs/adr/0019-partials-past-the-budget.md`),
-accepting close-up outlines from the 11th for fewer full refreshes. Partial
-refreshes may also go past it while a full refresh waits for the minimum
-interval -- never at the firmware's pace, which draws at most once per 5 s
-sensor cycle (20 partials, at least 105 s between full refreshes) -- and the
-next redraw after the interval is full. Past it by the budget again at most,
-40 in all, the most this panel has been driven through: a person tapping
+accepting close-up outlines from the 11th for fewer full refreshes; **10
+again since 2026-12-22**, the owner having seen them in ordinary use (the same
+ADR's amendment). Partial refreshes may also go past it while a full refresh
+waits for the minimum interval -- by one at the firmware's pace, which draws at
+most once per 5 s sensor cycle (11 partials, 60 s between full refreshes, when
+readings move in every cycle) -- and the next redraw after the interval is
+full. Past it by the budget again at most, 20 in all, half of what this panel
+has been driven through: a person tapping
 between screens could otherwise have taken it further (ADR 0025) -- until a
 change of screen became a full refresh, held by neither the budget nor the
 minimum interval (ADR 0034).
@@ -3377,6 +3379,11 @@ layout settles, not before.
       twentieth partial as before; nothing in the log but BSEC's late calls.
       Still to see: a day of it -- greys a partial redraws often, the traces
       around vanished digits against the budget of twenty, residue in greys.
+      **The owner, 2026-12-22**: with the budget of twenty, artifacts visible at
+      times and at other times not. The budget is 10 since (ADR 0019, amendment).
+      To see: whether they still show -- the time of day is enough, the card's
+      `decision ... partials=` gives the count -- and the full refreshes a day
+      against 21 in the mean before (an ESTIMATE of about 40).
 - [ ] **The card as a USB disk on the board (ADR 0036).** Built 2026-10-22,
       verified on the host only (`docs/adr/0036-the-card-as-a-usb-disk.md`):
       `usb_disk` at the console, or the button (IO21) held for two seconds,

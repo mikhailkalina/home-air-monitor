@@ -357,9 +357,9 @@ reference beside the device, the gas reading's real burn-in (hours), CO2 near ou
 SCD41's warm-up.
 
 Also on this branch, at the owner's request after watching the board (ADR 0019, superseding ADR
-0004's deferral and ADR 0008's budget): the partial-refresh budget is 20, past it
-`update_policy` keeps refreshing partially until the panel's minimum full-refresh interval
-allows a full refresh, and the next redraw due after that is full -- the screen no longer
+0004's deferral and ADR 0008's budget): the partial-refresh budget is 20 (10
+again since 2026-12-22, phase 5a below), past it `update_policy` keeps refreshing partially until
+the panel's minimum full-refresh interval allows a full refresh, and the next redraw due after that is full -- the screen no longer
 freezes, and nothing is redrawn only because the interval elapsed. At most one redraw per 5 s
 sensor cycle (`min_redraw_interval_ms`), so both sensors' readings of a cycle cost one partial
 refresh: at most 20 partials and at least 105 s between full refreshes. The screen changes only
@@ -1017,7 +1017,10 @@ before BSEC's call was due. So, at the owner's request, a partial redraw now wai
 within `BOARD_EPD_REDRAW_HOLD_MS`, 500 ms in all, before it goes out (ADR 0043, second amendment;
 `apps/firmware_esp32/main/redraw_hold.c`, pure, tested on the host); full refreshes, taps and an
 update's progress never wait; `held_ms` on the `decision` line. Verified on the host, not yet seen
-on the board. Still owed (`board_notes.md`, open item "USB sensed and the rail down"): that, a day
+on the board. And the partial-refresh budget is 10 again, partial refreshes past it stopping at 20
+(ADR 0019, amendment): the owner saw the artifacts that a budget of 20 had accepted -- a full
+refresh comes by count alone, up to 4.5 hours apart in the card's log. At most 11 partials at the
+sensors' pace; about twice the full refreshes, an estimated 40 a day. Still owed (`board_notes.md`, open item "USB sensed and the rail down"): that, a day
 on USB, the heat against a reference.
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance

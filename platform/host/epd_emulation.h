@@ -133,17 +133,18 @@
 // 11-25 partial refreshes when the headline flipped between three and four
 // digits every step, and around 25-30 in the realistic sawtooth; each full
 // refresh removed the outlines. Phase 2c set the budget one below the
-// earliest of those, 10. Since 2026-10-16 it is 20, the owner's choice
-// (ADR 0019): half of what is invisible from 50 cm, trading close-up outlines
-// from the 11th, which the window shows, for fewer full refreshes.
-#define EPD_SIM_MAX_PARTIAL_REFRESHES_BEFORE_FULL 20u
+// earliest of those, 10. From 2026-10-16 it was 20, the owner's choice (ADR
+// 0019), trading close-up outlines for fewer full refreshes; since 2026-12-22
+// it is 10 again, also the owner's, who saw those artifacts in ordinary use
+// (ADR 0019, amendment).
+#define EPD_SIM_MAX_PARTIAL_REFRESHES_BEFORE_FULL 10u
 
 // OBSERVED: the most partial refreshes this panel has been driven through
 // without a full one -- the ghosting probes' 40 (ADR 0008), with nothing
 // visible from 50 cm. Past the budget update_policy keeps refreshing
 // partially until its minimum full-refresh interval allows a full one (ADR
-// 0019) -- never at the firmware's pace of one redraw per 5 s cycle, up to
-// three past a budget of 20 at twice that; the emulated panel turns a
+// 0019) -- one past a budget of 10 at the firmware's pace of one redraw per
+// 5 s cycle, and never more than the budget again; the emulated panel turns a
 // partial refresh into a full one only past this, where nothing about the
 // glass is known.
 #define EPD_SIM_MOST_PARTIALS_TESTED 40u
