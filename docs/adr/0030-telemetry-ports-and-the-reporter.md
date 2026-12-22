@@ -649,4 +649,5 @@ part it holds: a session that held a minute comes back at once; sessions that dr
 tried again after 5, 10, 20, 40, 80, 120 and 120 s; the network's return ends the backoff; and
 two reporters with one id on the broker model open 64 sessions in an hour of virtual time,
 where the old rule opened 1,441. They still fight, slowly: one id for each device remains the
-rule. Not tried on the board.
+rule. The board has run it (2026-12-22) without a session dropping, so the backoff itself has
+not been seen there.

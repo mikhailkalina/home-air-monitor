@@ -4032,7 +4032,7 @@ layout settles, not before.
         the recording's start, carried it on from NVS (`resumed=true`, one "reset
         between rises" counted), as designed.
 - [ ] **The reliability fixes on the board.** Built 2026-12-22, branch
-      `reliability-fixes`, verified on the host only: the reporter's backoff
+      `reliability-fixes`, verified on the host: the reporter's backoff
       (ADR 0030, the amendment of 2026-12-22), the RTC write's bounded spin (ADR
       0023), the card task's requests and the log hook's installation (ADR 0024),
       and log lines that say when they were cut. An ordinary day should look as
@@ -4047,4 +4047,24 @@ layout settles, not before.
         such stretch.
       - *The hourly sync*: `rtc written ... rearms=0` and `rtc landed` within
         +-12 ms, as before.
-      - *A cut line*: none expected; one ends in `...`.
+      - *A cut line*: the `port_log` contract's row of `x` at every boot,
+        ending in `...`; no other expected.
+      **First run 2026-12-22** (ELF `61826ed57...`, the BSEC image, installed
+      from the card; the owner's YAT log of 23:44 local, which ends 125 s after
+      the boot):
+      - *The boot*: the update confirmed at its first frame, `shown=true`; the
+        link up in 6.8 s at the first attempt, one session, `online` and nine
+        configs; the contract's long row ends in `...`. No reset, no error but
+        the SCD41's refusal after a software reset, as always.
+      - *The boot's sync*: `rtc written ... start_late_ms=1 stopped_ms=21
+        rearms=0`; landed 493 ms behind with the datasheet's delay, 1,000 ms
+        learned, as at every boot.
+      - *As before*: 100 ms from the decision to the flush, EPDiy's draw times,
+        a change of screen 1,874-1,928 ms; free internal RAM within 16 bytes of
+        the image before, the event loop's stack the same.
+      - *BSEC*: four late calls, three of them at changes of screen; the fourth
+        by 200 ms against 187, after a partial redraw of 492 rows, 0.7 s,
+        decided some 0.6 s before the call was due -- past the 500 ms a
+        redraw waits (ADR 0043).
+      - *Not seen*: a session dropping; the hourly sync, which uses the learned
+        delay.

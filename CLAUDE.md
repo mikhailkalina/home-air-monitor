@@ -1051,8 +1051,10 @@ no longer leaves its answer to the next one, and a line logged while the log's h
 longer calls a null pointer (ADR 0024); a log line cut at 255 characters ends in `...`; the
 simulator and the slideshow refuse a number they cannot read whole
 (`platform/host/host_args.c`). The card's task, the log's hook and `adp_log.c` have host tests
-(`tests/unit/test_card_writer.c`, `test_log_tee.c`, `test_adp_log.c`). Verified on the host;
-the board has not run it (`board_notes.md`, open item "The reliability fixes on the board").
+(`tests/unit/test_card_writer.c`, `test_log_tee.c`, `test_adp_log.c`). Verified on the host. On
+the board the same day (ELF `61826ed57...`, installed from the card) its first two minutes went
+as before; the hourly sync and a dropped session are still to see there (`board_notes.md`, open
+item "The reliability fixes on the board").
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable
