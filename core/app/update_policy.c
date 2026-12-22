@@ -67,6 +67,21 @@ static bool delta_exceeded(const measurement_f32_t *now, const measurement_f32_t
 // verdict crossing measurement_low_accuracy(). A change within one side of it
 // -- BSEC's IAQ between medium and high, which on the host it does every few
 // minutes -- draws the same and is no reason to spend a partial refresh.
+// Whether the bar draws the battery's percentage: not on USB, where it says
+// "USB" instead (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
+// The percentage compares only between two frames that both draw it: on USB
+// a charging cell moves it with nothing on the glass to show, and a redraw
+// for it would find its diff empty.
+static bool battery_shown(const air_reading_t *r)
+{
+    return r->power_source != POWER_SOURCE_USB;
+}
+
+static bool batteries_compare(const air_reading_t *a, const air_reading_t *b)
+{
+    return battery_shown(a) && battery_shown(b);
+}
+
 static bool accuracy_marks_differ(const air_reading_t *a, const air_reading_t *b)
 {
     const measurement_f32_t *pairs[][2] = {
@@ -77,7 +92,8 @@ static bool accuracy_marks_differ(const air_reading_t *a, const air_reading_t *b
         {&a->iaq, &b->iaq},
         {&a->voc_index, &b->voc_index},
         {&a->gas_resistance_ohm, &b->gas_resistance_ohm},
-        {&a->battery_percent, &b->battery_percent},
+        // Itself against itself where it is not drawn: never a difference.
+        {&a->battery_percent, batteries_compare(a, b) ? &b->battery_percent : &a->battery_percent},
     };
     for (size_t i = 0u; i < sizeof(pairs) / sizeof(pairs[0]); ++i) {
         if (measurement_low_accuracy(pairs[i][0]) != measurement_low_accuracy(pairs[i][1])) {
@@ -104,8 +120,9 @@ static bool wall_time_known(const air_reading_t *r)
 // The link is the held one (core/app/link_hold.h): by the time it changes
 // here it has stayed so for a minute, and a link that flaps never does. The
 // state message's link -- net_connected, the signal -- is not drawn and
-// redraws nothing (docs/adr/0031-the-network-on-the-screen.md). `charging`
-// is not drawn yet either: phase 5's battery adapter brings it to the bar.
+// redraws nothing (docs/adr/0031-the-network-on-the-screen.md). The power
+// source is drawn: USB in the bar's battery place
+// (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
 static bool statuses_differ(const air_reading_t *a, const air_reading_t *b)
 {
     return a->temperature_c.status != b->temperature_c.status ||
@@ -114,9 +131,9 @@ static bool statuses_differ(const air_reading_t *a, const air_reading_t *b)
            a->co2_ppm.status != b->co2_ppm.status || a->iaq.status != b->iaq.status ||
            a->voc_index.status != b->voc_index.status ||
            a->gas_resistance_ohm.status != b->gas_resistance_ohm.status ||
-           a->battery_percent.status != b->battery_percent.status || a->charging != b->charging ||
-           a->link != b->link || accuracy_marks_differ(a, b) ||
-           wall_time_known(a) != wall_time_known(b);
+           (batteries_compare(a, b) && a->battery_percent.status != b->battery_percent.status) ||
+           a->power_source != b->power_source || a->link != b->link ||
+           accuracy_marks_differ(a, b) || wall_time_known(a) != wall_time_known(b);
 }
 
 // --- an offset that persists ------------------------------------------------
@@ -140,7 +157,9 @@ static void delta_fields(const update_policy_t *p, const air_reading_t *r,
         {&r->humidity_rh, &f->humidity_rh, p->cfg.humidity_delta_rh},
         {&r->pressure_hpa, &f->pressure_hpa, p->cfg.pressure_delta_hpa},
         {&r->iaq, &f->iaq, p->cfg.iaq_delta},
-        {&r->battery_percent, &f->battery_percent, p->cfg.battery_delta_percent},
+        // The frame's against itself where it is not drawn: never off.
+        {batteries_compare(r, f) ? &r->battery_percent : &f->battery_percent, &f->battery_percent,
+         p->cfg.battery_delta_percent},
     };
     memcpy(out, fields, sizeof(fields));
 }
@@ -213,7 +232,8 @@ static update_reason_t due_reason(const update_policy_t *p, const air_reading_t 
     if (delta_exceeded(&reading->iaq, &p->last_rendered.iaq, p->cfg.iaq_delta)) {
         return UPDATE_REASON_IAQ;
     }
-    if (delta_exceeded(&reading->battery_percent, &p->last_rendered.battery_percent,
+    if (batteries_compare(reading, &p->last_rendered) &&
+        delta_exceeded(&reading->battery_percent, &p->last_rendered.battery_percent,
                        p->cfg.battery_delta_percent)) {
         return UPDATE_REASON_BATTERY;
     }

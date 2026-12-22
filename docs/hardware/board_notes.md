@@ -2480,7 +2480,12 @@ layout settles, not before.
       battery near 100 % that is not there; only knowing that USB is in -- G1
       of the bench plan, decision 2 -- can say so. The gauge against the meter:
       within the meter's 10 mV at 4.23 V.
-- [ ] `update_policy`'s status trigger can fire on `charging` alone, which
+- [x] **Closed 2026-12-22** (`docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md`):
+      `charging` is gone; `power_source` replaces it and is drawn -- "USB" in
+      the bar's battery place -- and on USB the battery's percentage, which
+      the bar then does not draw, takes no part in the trigger. The item as it
+      stood:
+      `update_policy`'s status trigger can fire on `charging` alone, which
       `screen_home` does not draw yet, making the empty-diff skip in
       `event_loop.c`'s `redraw()` (`apps/firmware_esp32/main/event_loop.c`)
       repeat every tick with no visible change -- wasteful, and **not quite
@@ -3623,6 +3628,31 @@ layout settles, not before.
       - *The event loop's stack*: 3,292 bytes free.
       - The touch controller at `0x14` again in the second boot (`gt911: found
         address=20`), the latch. The lines by eye: not reported.
+- [ ] **USB sensed and the rail down (phase 5a).** Built 2026-12-22, verified on
+      the host (`docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md`):
+      `port_power` over G1 and the cell's divider, "USB" in the bar on USB, the
+      switched rail down between flushes on this unit (`BOARD_SENSORS_ON_VDD3V3`),
+      CLKOUT off at boot; the firmware, its BSEC variant, the probe image and the
+      test app build. What to see:
+      - *A boot on USB*: `adp_power: power port ready ... source=usb`, `main: rtc
+        clkout off status=0`, `adp_display: the switched rail down between flushes
+        from the next one`; the bar says "USB"; after the first frame the blue LED
+        goes out and lights again only while the panel is driven.
+      - *USB pulled with a cell connected*: `battery: power source from=usb
+        to=battery` at once, a redraw with "Battery N %"; plugged back, the same
+        the other way.
+      - *A day on USB with the card*: the `adp_display: rail down between flushes
+        rises=` lines (the first and every hundredth), the day's count about the
+        day's redraws; no `previous reset reason=BROWNOUT`, no interrupt watchdog;
+        a partial refresh's draw as before, its rectangle no different.
+      - *The heat*: the BME68x's and the SCD41's temperature against a reference
+        beside the board, a day before and a day after (requirements 12): the rail
+        was about 0.2 W of the 0.67 W the board took from USB.
+      - *The glass*: no change in the greys or the ghosting from powering the
+        panel's supply down between drives -- by eye, close up.
+      - *The test app*: `contract port_power adp_power+G1+GPIO14` lines, all PASS,
+        the supply's changes not exercised, and the printed `source=usb
+        battery_mv=` about 4,220.
 - [ ] **The power probe on the board (ADR 0042).** Built 2026-11-29, verified on
       the host only (the boot's decisions, `pcf8563_clkout()`); the probe image
       (ELF `53abdfd4b...`), the usual firmware, its BSEC variant and the test app

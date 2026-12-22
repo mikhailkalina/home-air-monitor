@@ -988,7 +988,18 @@ Phase 5's plan (`docs/phase-5-plan.md`, 2026-12-22): branches 5a to 5g -- USB se
 rail down when idle; `app_core`; what survives a reboot (`port_storage`, `persisted_state_t`,
 BSEC's state, the clock across deep sleep); the battery cycle in the simulator; the battery
 mode on the board; low battery and the cut-off; acceptance on a cell -- and the owner's
-decisions P1 to P10 it needs. None of it started.
+decisions P1 to P10, all taken as recommended on 2026-12-22, the heartbeat hourly.
+
+Phase 5a on branch `phase-5a-usb-sense-rail` (ADR 0043): `ports/port_power.h` -- `source()`
+(USB, battery, unknown) and `battery_mv()` -- over G1 and the cell's divider on the board
+(`adp_power.c`), over `--power usb|battery:<mv>` in the simulator (`adp_power_sim.c`), its contract
+on both with eight broken wrappers caught; `core/app/power_status.c` fills the reading's
+`power_source` (replacing `charging`), percentage and millivolts. On USB the bar says "USB", and
+the battery's percentage takes no part in `update_policy` there. On this unit
+(`BOARD_SENSORS_ON_VDD3V3`) the switched rail is down between flushes: the panel's lines held low
+as plain GPIOs, their routing kept and given back after the rise and 50 ms, EPDiy never re-run.
+CLKOUT off at every boot. Verified on the host (ASan included); the firmware, its BSEC variant,
+the probe image and the test app build. Not yet on the board.
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable

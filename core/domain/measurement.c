@@ -91,6 +91,19 @@ const char *link_status_name(link_status_t link)
     return "?";
 }
 
+const char *power_source_name(power_source_t source)
+{
+    switch (source) {
+        case POWER_SOURCE_UNKNOWN:
+            return "unknown";
+        case POWER_SOURCE_USB:
+            return "usb";
+        case POWER_SOURCE_BATTERY:
+            return "battery";
+    }
+    return "?";
+}
+
 uint64_t measurement_age_ms(const measurement_f32_t *m, uint64_t now_ms)
 {
     if (m->status == VAL_UNAVAILABLE) {

@@ -117,7 +117,7 @@ home-air-monitor/
 │   ├── port_telemetry.h
 │   ├── port_storage.h
 │   ├── port_files.h                # append-only files on a medium that may not be there (ADR 0024)
-│   ├── port_power.h
+│   ├── port_power.h                # the power source and the battery's millivolts (ADR 0043)
 │   └── port_sensor.h               # sensor_source_t — abstraction ABOVE the drivers
 │
 ├── core/                           # ★ ALL BUSINESS LOGIC. Platform independent.
@@ -131,6 +131,7 @@ home-air-monitor/
 │   │   ├── sensor_manager.h/.c     # polling, source priority, fault tolerance
 │   │   ├── screen_controller.h/.c  # which screen; port_input's consumer (ADR 0025)
 │   │   ├── battery_gauge.h/.c      # millivolts to the status bar's percentage, an estimate (ADR 0040)
+│   │   ├── power_status.h/.c       # port_power into the reading's power fields (ADR 0043)
 │   │   ├── link_hold.h/.c          # the link the status bar shows, once held a minute (ADR 0031)
 │   │   ├── tap.h/.c                # what counts as a tap
 │   │   ├── update_policy.h/.c      # display refresh thresholds (publishing's: reporting/, ADR 0030)
@@ -212,7 +213,8 @@ home-air-monitor/
 │   │   ├── adp_mqtt_pure.c         # ... its decisions -- the queues, the session -- tested on the host
 │   │   ├── adp_mqtt_limits.h       # ... and every number they run on
 │   │   ├── adp_storage.c           # NVS + LittleFS
-│   │   ├── adp_power.c             # deep sleep, RTC memory, BQ25896/BQ27220
+│   │   ├── adp_power.c             # port_power: G1 on IO10, the cell's divider (ADR 0043);
+│   │   │                           #   deep sleep and RTC memory to come (phase 5e)
 │   │   ├── adp_log.c               # ESP_LOG
 │   │   ├── adp_sd.c                # the microSD card: SD over SPI + FATFS behind port_files (ADR 0024);
 │   │   │                           #   lent, its sectors alone, for the USB disk
@@ -247,7 +249,8 @@ home-air-monitor/
 │   │   ├── adp_telemetry_mqtt.c    # libmosquitto → a real broker: --broker, a client per
 │   │   │                           #   session, built only when found (ADR 0030, amended)
 │   │   ├── adp_storage_fs.c        # KV in a JSON file, log in CSV
-│   │   ├── adp_power_sim.c         # deep sleep emulated as a core restart
+│   │   ├── adp_power_sim.c         # --power usb|battery:<mv> (ADR 0043); deep sleep
+│   │   │                           #   emulated as a core restart to come (phase 5d)
 │   │   ├── adp_sensors_replay.c    # ★ sensor data replayed from files
 │   │   ├── replay/
 │   │   │   ├── replay_source.c     # parser and playback loop
@@ -635,6 +638,8 @@ struct port_power_s {
     void *impl;
 };
 ```
+
+**Phase 5a has two of these calls** (ADR 0043): `source()` -- USB, the battery, or unknown on a board without a sense line -- and `battery_mv()`, the battery's node in millivolts, which the core turns into a percentage itself (`core/app/power_status.h`, ADR 0040's gauge); `power_source_t` lives in `core/domain/measurement.h`, beside the reading that carries it. The sleeps come with the battery mode (`docs/phase-5-plan.md`, 5e).
 
 `deep_sleep_ms` is marked as non-returning, which forces the logic to be written correctly: anything that must be preserved is saved before the call. The simulator behaves identically — it destroys the core object and recreates it from the retained block.
 

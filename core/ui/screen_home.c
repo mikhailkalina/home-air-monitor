@@ -157,11 +157,20 @@ static void draw_rule(framebuffer_t *fb, int32_t y)
 
 // --- sections --------------------------------------------------------------
 
-// "Battery 87 %", or "Battery ERR" when the gauge has no number to show.
-static void battery_text(char *dst, size_t cap, const vm_field_view_t *battery)
+// "Battery 87 %", "Battery ERR" when the gauge has no number to show, or
+// "USB" on USB (view_model.h).
+static void battery_text(char *dst, size_t cap, const view_model_t *vm)
 {
+    const vm_field_view_t *battery = &vm->battery;
     size_t len = 0u;
 
+    if (vm->on_usb) {
+        for (const char *p = "USB"; *p != '\0' && len + 1u < cap; ++p) {
+            dst[len++] = *p;
+        }
+        dst[len] = '\0';
+        return;
+    }
     for (const char *p = "Battery "; *p != '\0' && len + 1u < cap; ++p) {
         dst[len++] = *p;
     }
@@ -205,7 +214,7 @@ static void draw_status_bar(framebuffer_t *fb, const view_model_t *vm)
                   ink(fb, VM_INK_SECONDARY));
 
     char battery[VM_TEXT_MAX + 16];
-    battery_text(battery, sizeof(battery), &vm->battery);
+    battery_text(battery, sizeof(battery), vm);
 
     // Laid out right to left -- the link's place, battery mark, battery text
     // -- so that a battery value appearing or disappearing does not shift the

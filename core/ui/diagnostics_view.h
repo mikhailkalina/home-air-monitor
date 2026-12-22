@@ -204,7 +204,8 @@ typedef struct {
     char last[DIAG_SHORT_TEXT_MAX];
 
     // The battery: "Battery 74 %", "Battery n/a", "Battery ERR" -- the status
-    // bar's number, or the home screen's word for none -- and "3976 mV"
+    // bar's number, or the home screen's word for none -- or "USB" on USB
+    // (docs/adr/0043), and "3976 mV"
     // whenever the gauge has a voltage, a cell's or not; "" without one.
     char battery[DIAG_SHORT_TEXT_MAX];
     bool battery_trouble;  // the gauge in error: no burst for minutes

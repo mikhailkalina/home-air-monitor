@@ -102,6 +102,7 @@
 #include "adp_log.h"
 #include "adp_mqtt.h"
 #include "adp_net.h"
+#include "adp_power.h"
 #include "adp_sd.h"
 #include "board_battery.h"
 #include "board_button.h"
@@ -111,6 +112,7 @@
 
 #include "app/battery_gauge.h"
 #include "app/link_hold.h"
+#include "app/power_status.h"
 #include "app/screen_controller.h"
 #include "app/sensor_manager.h"
 #include "app/update_policy.h"
@@ -144,6 +146,7 @@
 #include "fw_update.h"
 #include "log_tee.h"
 #include "net_time.h"
+#include "pcf8563.h"
 #include "power_probe.h"
 #include "wall_clock.h"
 
@@ -272,11 +275,6 @@ typedef bme68x_source_config_t bme68x_composed_config_t;
 // the BME68x's temperature with the SCD41's and a reference thermometer
 // (docs/requirements.md 13.2), seldom enough not to bury the rest.
 #define SAMPLE_LOG_INTERVAL_MS 60000u
-
-// CHOICE: conversions in one of the gauge's bursts, one after another: enough
-// that the ADC's noise averages out, few enough to be nothing on the event loop
-// beside the sensors' transfers (its `took_us` is in the minute's line).
-#define BATTERY_BURST_READS 16u
 
 // The source id the battery's numbers carry: not a sensor's.
 #define BATTERY_SOURCE_ID 3u
@@ -1010,40 +1008,71 @@ static void on_reading(void *ctx_v, const sensor_manager_t *sensors, const air_r
 }
 
 typedef struct {
-    battery_gauge_t gauge;
-    board_battery_burst_t last;
+    adp_power_t power;
+    power_status_t status;
     const port_log_t *log;
     uint64_t next_log_ms;
+    power_source_t logged_source;
 } battery_hook_ctx_t;
 
-// event_loop.h's battery hook, after every poll: a burst from GPIO14 when one
-// is due, the gauge's two numbers into the screen's reading, and once a minute
-// a line for the card's log -- a discharge's curve, read back from there, with
-// the battery the only supply and no terminal to watch it
-// (docs/adr/0040-a-battery-gauge-from-the-voltage.md).
+// event_loop.h's battery hook, after every poll: the power source and, when
+// one is due, a burst from GPIO14 through port_power (core/app/power_status.h),
+// into the screen's reading; once a minute a line for the card's log -- a
+// discharge's curve, read back from there, with the battery the only supply
+// and no terminal to watch it (docs/adr/0040-a-battery-gauge-from-the-voltage.md)
+// -- and a line at once whenever USB comes or goes (docs/adr/0043).
 static void battery_step(void *ctx_v, air_reading_t *reading, uint64_t now_ms)
 {
     battery_hook_ctx_t *ctx = (battery_hook_ctx_t *)ctx_v;
-    if (battery_gauge_due(&ctx->gauge, now_ms)) {
-        const bool ok = board_battery_burst(BATTERY_BURST_READS, 0u, &ctx->last);
-        battery_gauge_sample(&ctx->gauge, ok, ctx->last.battery_mv, now_ms);
-    }
-    battery_gauge_fill(&ctx->gauge, now_ms, &reading->battery_percent, &reading->battery_mv);
+    power_status_step(&ctx->status, now_ms, reading);
+    const board_battery_burst_t *last = adp_power_last_burst(&ctx->power);
 
+    if (reading->power_source != ctx->logged_source) {
+        const log_field_t fields[] = {
+            log_str("from", power_source_name(ctx->logged_source)),
+            log_str("to", power_source_name(reading->power_source)),
+        };
+        port_log_write(ctx->log, LOG_LEVEL_INFO, "battery", "power source", fields, 2u);
+        ctx->logged_source = reading->power_source;
+    }
     if (now_ms >= ctx->next_log_ms) {
         const log_field_t fields[] = {
-            log_str("state", battery_gauge_state_name(battery_gauge_state(&ctx->gauge))),
+            log_str("source", power_source_name(reading->power_source)),
+            log_str("state", battery_gauge_state_name(battery_gauge_state(&ctx->status.gauge))),
             value_field("percent", &reading->battery_percent),
             value_field("median_mv", &reading->battery_mv),
-            log_u64("burst_mv", ctx->last.battery_mv),
-            log_u64("refused", ctx->last.refused),
-            log_u64("took_us", ctx->last.took_us),
+            log_u64("burst_mv", last->battery_mv),
+            log_u64("refused", last->refused),
+            log_u64("took_us", last->took_us),
         };
         port_log_write(ctx->log, LOG_LEVEL_INFO, "battery", "sample", fields,
                        sizeof(fields) / sizeof(fields[0]));
         ctx->next_log_ms = now_ms + SAMPLE_LOG_INTERVAL_MS;
     }
 }
+
+// The RTC's CLKOUT off. Its 32.768 kHz has run since the chip's power-on into
+// R38, 10 kOhm to VDD3V3, about 165 uA whenever the board is powered, deep sleep
+// included (board_notes.md, "The RTC"; the bench plan's decision 12). Nothing
+// here uses it. Each boot, since the chip's own power-on turns it back on.
+static void rtc_clkout_off(adp_i2c_t *i2c, const port_log_t *log)
+{
+    const hal_status_t st = pcf8563_clkout(adp_i2c_port(i2c), BOARD_RTC_I2C_ADDRESS, false);
+    const log_field_t fields[] = {log_i64("status", (int64_t)st)};
+    port_log_write(log, (st == HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "main", "rtc clkout off",
+                   fields, 1u);
+}
+
+// adp_display_rail_idle_off()'s hook: nothing in PSRAM while the rail rises
+// (log_tee_hold(): the octal PSRAM did not ride out the rise's dip before the
+// rework, and phase 5's rule is to keep it so).
+#if !CONFIG_HAC_DISPLAY_NULL
+static void rail_rising(void *ctx, bool rising)
+{
+    (void)ctx;
+    log_tee_hold(rising);
+}
+#endif
 
 // The gauge and its ADC, set up for battery_step(). A function of its own, not
 // lines in app_main(), because app_main()'s frame is on its 3,584-byte stack
@@ -1054,23 +1083,18 @@ static void battery_step(void *ctx_v, air_reading_t *reading, uint64_t now_ms)
 static battery_hook_ctx_t *start_battery(const port_log_t *log)
 {
     static battery_hook_ctx_t s_battery;
-    const esp_err_t err = board_battery_init();
-    if (err != ESP_OK) {
-        // Without the ADC the gauge finds no good burst, and the bar says ERR
-        // once its silence is over; without the calibration, the same.
-        const log_field_t fields[] = {log_i64("esp_err", (int64_t)err),
-                                      log_bool("adc_ready", board_battery_ready())};
-        port_log_write(log, LOG_LEVEL_ERROR, "main", "battery: no millivolts from the ADC", fields,
-                       2u);
-    }
+    // Without the ADC the gauge finds no good burst, and the bar says ERR once
+    // its silence is over; without the calibration, the same. adp_power logs it.
+    (void)adp_power_init(&s_battery.power, log);
     battery_gauge_config_t cfg = battery_gauge_config_default();
     cfg.curve = board_battery_curve;
     cfg.curve_points = board_battery_curve_points;
     cfg.lowest_cell_mv = BOARD_BATTERY_LOWEST_CELL_MV;
     cfg.highest_cell_mv = BOARD_BATTERY_HIGHEST_CELL_MV;
     cfg.source_id = BATTERY_SOURCE_ID;
-    battery_gauge_init(&s_battery.gauge, &cfg);
+    power_status_init(&s_battery.status, adp_power_port(&s_battery.power), &cfg);
     s_battery.log = log;
+    s_battery.logged_source = POWER_SOURCE_UNKNOWN;
     return &s_battery;
 }
 
@@ -1258,6 +1282,7 @@ void app_main(void)
     power_probe_after_bus(&s_i2c, log);
 #endif
     s_wall_source = set_clock_from_rtc(&s_i2c, &s_clock, log, &s_rtc_health);
+    rtc_clkout_off(&s_i2c, log);
     start_touch(&s_touch, &s_i2c, clock, log);
     if (display_status != HAL_OK) {
         const log_field_t fields[] = {log_i64("status", (int64_t)display_status)};
@@ -1278,6 +1303,7 @@ void app_main(void)
     power_probe_after_bus(&s_i2c, log);  // before anything initialises the SCD41
 #endif
     s_wall_source = set_clock_from_rtc(&s_i2c, &s_clock, log, &s_rtc_health);
+    rtc_clkout_off(&s_i2c, log);
     start_touch(&s_touch, &s_i2c, clock, log);
     if (display_status != HAL_OK) {
         const log_field_t fields[] = {log_i64("status", (int64_t)display_status)};
@@ -1313,6 +1339,14 @@ void app_main(void)
                           s_device_id, clock, log, &s_zone);
         log_main_stack(log);
         return;  // the program replaces the event loop, the card's task and the console
+    }
+#endif
+
+#if !CONFIG_HAC_DISPLAY_NULL
+    // The usual firmware only: the probe and the calibration image step the
+    // rail themselves (docs/adr/0043).
+    if (BOARD_SENSORS_ON_VDD3V3) {
+        adp_display_rail_idle_off(&s_display, rail_rising, NULL);
     }
 #endif
 

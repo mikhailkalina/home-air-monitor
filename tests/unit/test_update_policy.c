@@ -201,6 +201,53 @@ static void the_battery_threshold_applies_too(void)
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
 
+// On USB the bar says "USB", not the percentage: the source changing is a
+// status change, both ways, and on USB the percentage moves nothing -- a
+// charging cell would otherwise redraw a frame whose diff is empty
+// (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
+static void on_usb_the_battery_redraws_nothing_but_the_source_does(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
+    r.battery_percent = measurement_ok(60.0f, f.clock.now_ms, 3u);
+    r.power_source = POWER_SOURCE_BATTERY;
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+    update_policy_commit(&f.policy, &r, &d);
+    fake_clock_advance(&f.clock, 5000u);
+
+    r.power_source = POWER_SOURCE_USB;  // plugged in
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
+    update_policy_commit(&f.policy, &r, &d);
+    fake_clock_advance(&f.clock, 5000u);
+
+    // Charging: the percentage climbs past its delta, its status changes,
+    // its accuracy too -- none drawn.
+    r = reading_at(&f, 620.0f, 22.0f, 45.0f);
+    r.power_source = POWER_SOURCE_USB;
+    r.battery_percent = measurement_ok(95.0f, f.clock.now_ms, 3u);
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
+    r.battery_percent = measurement_status(VAL_UNAVAILABLE, f.clock.now_ms, 3u);
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
+    r.battery_percent = measurement_ok(99.0f, f.clock.now_ms, 3u);
+    r.battery_percent.accuracy = ACC_LOW;
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
+    // Nor does it settle: an hour of it, no redraw.
+    fake_clock_advance(&f.clock, 3600000u);
+    r.battery_percent = measurement_ok(99.0f, f.clock.now_ms, 3u);
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
+
+    r.power_source = POWER_SOURCE_BATTERY;  // unplugged
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
+}
+
 // The same reading with every quantity aged out: what the screen holds when
 // the sensors have stopped delivering.
 static air_reading_t stale(air_reading_t r)
@@ -1516,6 +1563,7 @@ int main(void)
     HAC_RUN(the_temperature_and_humidity_thresholds_apply_too);
     HAC_RUN(the_pressure_threshold_applies_too);
     HAC_RUN(the_battery_threshold_applies_too);
+    HAC_RUN(on_usb_the_battery_redraws_nothing_but_the_source_does);
     HAC_RUN(a_small_offset_held_for_the_interval_redraws);
     HAC_RUN(an_offset_that_breaks_starts_over);
     HAC_RUN(exactly_half_the_delta_is_no_offset);

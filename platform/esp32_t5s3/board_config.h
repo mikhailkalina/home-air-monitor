@@ -327,9 +327,24 @@
 // at 12 dB within its calibrated 2.9 V up to 5.3 V of VBUS -- the 100k/150k
 // first proposed put 3.0 V on the pin at 5 V, past it. IO10 is an RTC GPIO,
 // so USB arriving can wake the chip from deep sleep. The divider draws only
-// from VBUS, nothing on a battery. Read by nothing yet but the power probe's
-// boot line; without the resistors it floats.
+// from VBUS, nothing on a battery. Read by adp_power.c's source() and the power
+// probe's boot line (docs/adr/0043); without the resistors it floats, which
+// BOARD_USB_SENSE_FITTED says.
 #define BOARD_USB_SENSE_GPIO 10
+
+// --- this unit's modifications (board_notes.md) -----------------------------
+// Facts of one board, not of the revision: another v2.4 has neither, and these
+// say 0 for it.
+//
+// G1 above, soldered 2026-12-19: source() reads it. Without it source() says
+// POWER_SOURCE_UNKNOWN and the bar shows the gauge alone, as before.
+#define BOARD_USB_SENSE_FITTED 1
+// Two 100 uF across C2 on VDD3V3 and the sensors' supply moved from the
+// switched rail to VDD3V3 (2026-12-22, "Capacitance on the 3.3 V rails"). Only
+// with both may the firmware lower the rail between panel drives: without the
+// capacitance its rise resets the chip, and with the sensors on it they would
+// lose their power (docs/adr/0043, the plan's P10).
+#define BOARD_SENSORS_ON_VDD3V3 1
 
 // --- e-paper: EPDiy integration (docs/adr/0007-epaper-backend.md) ----------
 //

@@ -1708,8 +1708,9 @@ static void run_step(probe_t *p, probe_step_t step)
 }
 
 // The run's end: recorded in NVS, so the next power-on boots the usual
-// firmware; CLKOUT back to its power-on state, which the usual firmware never
-// changes; the log onto the card if it is in; and the panel says so.
+// firmware; CLKOUT back to its power-on state, which the usual firmware turns
+// off at its next boot (docs/adr/0043); the log onto the card if it is in; and
+// the panel says so.
 static void finish(probe_t *p)
 {
     rail(p, true);

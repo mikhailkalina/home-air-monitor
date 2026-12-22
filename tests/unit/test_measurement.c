@@ -25,7 +25,7 @@ static void a_zero_filled_reading_is_unavailable_not_zero_valued(void)
 
     HAC_CHECK(!r.net_connected);
     HAC_CHECK_EQ_INT(r.link, LINK_OFF);  // a reading built without a link shows none
-    HAC_CHECK(!r.charging);
+    HAC_CHECK_EQ_INT((int)r.power_source, (int)POWER_SOURCE_UNKNOWN);
     HAC_CHECK_EQ_INT(r.wifi_rssi_dbm, 0);
     HAC_CHECK_EQ_U64(r.boot_count, 0u);
     HAC_CHECK_EQ_U64(r.wall_time_ms, 0u);
@@ -288,6 +288,15 @@ static void every_accuracy_has_a_name(void)
     HAC_CHECK(strcmp(measurement_accuracy_name(ACC_HIGH), "high") == 0);
 }
 
+// Every power source has a word for the logs, and one out of range a mark.
+static void every_power_source_has_a_name(void)
+{
+    HAC_CHECK(strcmp(power_source_name(POWER_SOURCE_UNKNOWN), "unknown") == 0);
+    HAC_CHECK(strcmp(power_source_name(POWER_SOURCE_USB), "usb") == 0);
+    HAC_CHECK(strcmp(power_source_name(POWER_SOURCE_BATTERY), "battery") == 0);
+    HAC_CHECK(strcmp(power_source_name((power_source_t)9), "?") == 0);
+}
+
 int main(void)
 {
     HAC_RUN(a_zero_filled_reading_is_unavailable_not_zero_valued);
@@ -312,5 +321,6 @@ int main(void)
     HAC_RUN(only_an_unreliable_or_low_verdict_is_low_accuracy);
     HAC_RUN(ageing_leaves_the_accuracy_alone);
     HAC_RUN(every_accuracy_has_a_name);
+    HAC_RUN(every_power_source_has_a_name);
     return hac_test_summary();
 }

@@ -83,6 +83,18 @@ endif()
 hac_apply_warnings(test_port_input_contract)
 add_test(NAME test_port_input_contract COMMAND test_port_input_contract)
 
+# port_power (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md): the
+# shared body against the simulator's supply -- changed by the runner, fixed,
+# and every reading refused -- plus broken wrappers that prove the body
+# catches what it claims to. The same body runs on the board against G1 and
+# the cell's divider in the test app, where nobody plugs USB in or out: the
+# checks that need it say they were not exercised.
+add_executable(test_port_power_contract test_port_power_contract.c)
+target_link_libraries(test_port_power_contract PRIVATE
+    hac_contract_bodies hac_platform_host hac_test_support)
+hac_apply_warnings(test_port_power_contract)
+add_test(NAME test_port_power_contract COMMAND test_port_power_contract)
+
 # port_net and port_telemetry (docs/adr/0030-telemetry-ports-and-the-reporter.md):
 # the shared bodies against the simulator's network and the loopback client
 # of the in-memory broker -- each taken away and given back, the broker

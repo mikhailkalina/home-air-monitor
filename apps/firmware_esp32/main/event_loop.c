@@ -328,11 +328,11 @@ static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t n
     if (!full) {
         if (!framebuffer_diff_dirty_rect(fb, &s->previous_fb, &dirty_rect)) {
             // update_policy decided a redraw was due, but nothing that
-            // actually reaches the glass moved. This is expected, not a
-            // bug: statuses_differ() also fires on `charging`, which
-            // screen_home does not draw yet (docs/hardware/board_notes.md
-            // open items), so this path can be reached every tick, harmless
-            // but wasteful, until `reading` changes again. Flushing anyway
+            // actually reaches the glass moved. Every status update_policy
+            // compares is drawn now -- the power source since ADR 0043 --
+            // so this should not come; if it does, a trigger fires on
+            // something no screen draws (docs/hardware/board_notes.md, the
+            // closed open item on `charging`). Flushing anyway
             // would spend a partial-refresh budget slot for zero visible
             // change, which is exactly what that budget exists to prevent,
             // so update_policy_commit() is skipped along with the flush.

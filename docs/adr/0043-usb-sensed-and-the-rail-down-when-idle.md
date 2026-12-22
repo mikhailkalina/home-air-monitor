@@ -1,0 +1,115 @@
+# ADR 0043: USB sensed, and the rail down when idle
+
+Status: accepted, 2026-12-22. Phase 5a (`docs/phase-5-plan.md`).
+
+## Context
+
+The power probe's three runs (ADR 0042) left the firmware three things to do
+before any battery mode:
+
+- **The board can tell USB from a cell** through G1, the owner's divider from
+  VBUS to IO10, but nothing read it except the probe's boot line. The status
+  bar showed a percentage from the cell's divider, which on USB reads the
+  charger's float, 4.22 V, with a cell or without: "Battery 100 %" on a board
+  with no battery. And `air_reading_t.charging` was a field nothing set and
+  nothing drew, which `update_policy` compared anyway (the open item on it).
+- **The switched rail costs 58-64 mA** and, since the owner's rework (two
+  100 uF across `C2`, the sensors moved to `VDD3V3`), carries only the panel.
+  The probe's third run raised it 30 times after it was really down, with no
+  reset. It can be down whenever the panel is not driven, on USB too: that
+  takes about 0.2 W off the board beside the sensors (requirements 12's
+  self-heating).
+- **The RTC's CLKOUT** has run since the chip's power-on into `R38`, 10 kOhm on
+  `VDD3V3`, about 165 uA (the schematic, read 2026-12-22).
+
+## Decision
+
+**`ports/port_power.h`, two calls for now.** `source()` says USB, the battery,
+or UNKNOWN for a board that cannot tell; it never waits. `battery_mv()` reads
+the battery's node: HAL_OK and the millivolts; HAL_ERR_BUSY when Wi-Fi holds
+ADC2; HAL_ERR_NOT_READY without a converter. The sleeps architecture 5.6
+sketches come in 5e, into the same port and contract.
+
+- **On the board:** `platform/esp32_t5s3/adp_power.c`, with IO10 as a digital
+  input (G1 is the pull-down) and the cell's divider through `board_battery.c`'s
+  burst.
+- **On the host:** `platform/host/adp_power_sim.c`, a source and millivolts the
+  simulator's `--power usb|battery:<mv>` or a test sets.
+- **The contract,** `tests/contract/port_power_contract.c`: on the host with
+  eight broken wrappers caught; on the board in the test app, where nobody
+  unplugs USB, so the supply's changes are reported as not exercised.
+
+Two board facts, both 1 on this unit, guard what follows:
+`BOARD_USB_SENSE_FITTED` (G1) and `BOARD_SENSORS_ON_VDD3V3` (the rework). The
+plan's P10: a v2.4 without them keeps today's behaviour.
+
+**`core/app/power_status.c` fills the reading's three power fields.**
+`power_source`, which replaces `charging`, and the gauge's percentage and
+millivolts (ADR 0040), read through the port when the gauge is due. The
+firmware's battery hook and the simulator's loop call it after each poll.
+The hook also logs a change of source at once, and the minute's
+`battery: sample` line gains `source=`.
+
+**On USB the bar says "USB"** in the battery's place, and the diagnostics
+screen "USB" and the node's millivolts.
+
+- **What `update_policy` compares.** It compares the source as a status: a
+  plug or an unplug redraws. It compares the battery's percentage, status and
+  accuracy only between two frames that both draw it. On USB a charging cell
+  moves the gauge with nothing on the glass to show it, and a redraw for that
+  would find an empty diff and spend the loop's backoff (the old open item on
+  `charging`, closed).
+- **Golden frames:** new `screen_home_usb` and `screen_diagnostics_usb`. The
+  others are unchanged, since a reading without a port is UNKNOWN.
+
+**The rail down between flushes** (`adp_display_rail_idle_off()`), in the usual
+firmware on a board with `BOARD_SENSORS_ON_VDD3V3`.
+
+- **After each drive:**
+  - the panel's data bus and its CKV, STH and CKH are taken from EPDiy's
+    peripherals as plain GPIOs and driven low, their GPIO-matrix routing and
+    output enables kept;
+  - then `PWR_EN` is cleared through `board_power_switched_3v3()`.
+- **Before the next drive:**
+  - `PWR_EN` is raised with the lines still low, the rise the third run
+    counted clean;
+  - `BOARD_SWITCHED_3V3_SETTLE_MS` (50 ms) is waited, long enough for the
+    boost's outputs, which charge in about 10 ms;
+  - the routing is written back, each line's enable through the set and clear
+    registers, so nothing other tasks changed meanwhile is undone. EPDiy runs
+    no init: its own copy of the register still has `PWR_EN` set, and its
+    `epd_poweron()` finds the rail already up.
+- **The PSRAM hold.** The composition's hook holds the log off PSRAM through
+  the rise (`log_tee_hold()`), phase 3f's rule. The rework made the dip small,
+  and the rule costs nothing to keep.
+- **Where it is not enabled.** The power probe and the calibration image step
+  the rail themselves and never enable this.
+
+**CLKOUT off at every boot**, one register after the RTC is read. The chip's own
+power-on turns it back on.
+
+## Consequences
+
+- **Every redraw now waits for the rise:** about 50 ms, and some 5 mC on a
+  cell (the third run). On USB the energy is nothing; the latency is a tenth
+  of a partial refresh's.
+- **The blue LED** (`LED7`, on the switched rail) now lights only while the
+  panel is driven. A board that looks dark between redraws is working.
+- **Rises at USB's pace,** some 200-400 a day by the card's logs of redraws,
+  each one the rise that used to reset the chip. The adapter logs its count at
+  the first rise and every hundredth after. A day on USB with the card is the
+  board check (`board_notes.md`, open item "USB sensed and the rail down").
+- **What a redraw costs on USB:** the rail is down about 99 % of the time.
+  The board on USB should draw some 60 mA less and warm the sensors less. No
+  instrument here measures USB's current; the temperature is the
+  recordings' to show, against a reference beside the board.
+- **The gauge on USB** still samples and logs, and its percentage is in the
+  reading for the minute's line, but nothing draws it, and MQTT carries no
+  battery yet (5f).
+- **A board without G1** shows the gauge's percentage as before. One without
+  the rework keeps the rail up as before.
+
+## Not decided here
+
+The battery mode itself, deep sleep and the port's sleeps (5e); battery and
+power source in Home Assistant (5f).
