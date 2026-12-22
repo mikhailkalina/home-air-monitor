@@ -31,7 +31,7 @@
 // (docs/adr/0032-wifi-on-the-board.md): the Wi-Fi station behind port_net
 // (adp_net.c), for the network sdkconfig.credentials names -- none, and the
 // firmware runs as before. Its driver is set up with the rest; its radio
-// starts once the first frame is on the glass (start_radio()), and the
+// starts once the first redraw is over (start_radio()), and the
 // console's wifi shows it; phase 4f's time and 4g's MQTT use the link. Phase 4f
 // (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md, "Amendment
 // (phase 4f): time from the network"): once Wi-Fi first has an address,
@@ -608,7 +608,7 @@ static void name_device(char *id, size_t cap, const port_log_t *log)
 
 // The Wi-Fi station for the network sdkconfig.credentials names, its driver
 // set up and its radio off: the radio's start is start_radio()'s, once the
-// first frame is on the glass. NULL without a network in this image -- the
+// first redraw is over. NULL without a network in this image -- the
 // firmware then runs as before -- and the port, answering NET_FAILED at up(),
 // when the station could not be set up: the console says why.
 static port_net_t *start_network(adp_net_t *net, const char *hostname, const port_clock_t *clock,
@@ -746,15 +746,17 @@ static reporter_t *start_telemetry(port_net_t *net, const char *device_id, senso
     return &s_reporter;
 }
 
-// event_loop.h's first-frame hook: the radio on, now that the switched rail
-// has long settled and the panel has stopped being driven. up() only asks;
-// the station's task starts the radio -- its RF calibration the current this
-// waits for -- and joins. The next panel drive is a sensor cycle away at
-// least (update_policy's min_redraw_interval_ms), unless someone taps -- or
-// the first frame was the diagnostics screen, a tap during the boot: its
-// content redraws at once since ADR 0038's amendment, so a partial refresh
-// for what changed during the first frame's flush may start within
-// milliseconds of this, beside the RF calibration. A rare path, not guarded.
+// event_loop.h's after_first_frame: the radio on, now that the switched rail
+// has long settled and the panel has stopped being driven -- whether or not
+// the frame reached the glass, since a dark screen is no reason to be off the
+// network. up() only asks; the station's task starts the radio -- its RF
+// calibration the current this waits for -- and joins. The next panel drive
+// is a sensor cycle away at least (update_policy's min_redraw_interval_ms), or
+// a second when this one failed, unless someone taps -- or the first frame was
+// the diagnostics screen, a tap during the boot: its content redraws at once
+// since ADR 0038's amendment, so a partial refresh for what changed during the
+// first frame's flush may start within milliseconds of this, beside the RF
+// calibration. A rare path, not guarded.
 static void start_radio(void *ctx)
 {
     port_net_t *net = (port_net_t *)ctx;
@@ -763,14 +765,16 @@ static void start_radio(void *ctx)
     }
 }
 
-// event_loop.h's first-frame hook, whole: an image that got this far after an
+// event_loop.h's first_frame_shown: an image that got this far after an
 // update from the card is confirmed, so the bootloader keeps it
 // (docs/adr/0037-firmware-from-the-card.md) -- the boot, the rail, the
-// sensors' bring-up and a full refresh behind it -- and then the radio.
-static void after_first_frame(void *ctx)
+// sensors' bring-up and a frame on the glass behind it. One whose frames never
+// get there stays unconfirmed, and the next reset brings the image before it
+// back.
+static void confirm_firmware(void *ctx)
 {
+    (void)ctx;
     fw_update_confirm_running();
-    start_radio(ctx);
 }
 
 // The diagnostics screen's word for where the wall clock came from, short
@@ -1423,7 +1427,8 @@ void app_main(void)
         .facts_ctx = &s_facts_ctx,
         .reporter = reporter,  // NULL without a broker: no telemetry
         .link = &s_link,
-        .after_first_frame = after_first_frame,
+        .first_frame_shown = confirm_firmware,
+        .after_first_frame = start_radio,
         .after_first_frame_ctx = net,
         // The constant first, as in start_net_time(): without a network the
         // step is not referenced at all.

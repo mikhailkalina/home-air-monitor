@@ -168,8 +168,8 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
 void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb,
                               const screen_inputs_t *in);
 
-// The redraw rendered last reached the panel, at `now_ms` (after the
-// flush). Fills `note` with what it carried.
+// The redraw rendered last is on the glass at `now_ms`: flushed just now, or
+// found there already. Fills `note` with what it carried.
 void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
                                  screen_redraw_note_t *note);
 

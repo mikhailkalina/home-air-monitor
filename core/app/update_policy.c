@@ -421,6 +421,15 @@ void update_policy_request(update_policy_t *p)
     p->requested = true;
 }
 
+// `rendered` is what the glass shows: deltas, statuses and offsets are
+// measured from it now.
+static void set_baseline(update_policy_t *p, const air_reading_t *rendered)
+{
+    p->last_rendered = *rendered;
+    p->have_last_rendered = true;
+    memset(p->offset_held, 0, sizeof(p->offset_held));
+}
+
 void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
                           const update_decision_t *decision)
 {
@@ -430,12 +439,9 @@ void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
 
     const uint64_t now_ms = p->clock->now_ms(p->clock);
 
-    p->last_rendered = *rendered;
-    p->have_last_rendered = true;
+    set_baseline(p, rendered);
     p->last_refresh_ms = now_ms;
     p->requested = false;  // whatever was asked for is what this redraw drew
-    // Offsets are measured from this frame now.
-    memset(p->offset_held, 0, sizeof(p->offset_held));
 
     if (decision->action == UPDATE_FULL) {
         p->last_full_refresh_ms = now_ms;
@@ -444,6 +450,11 @@ void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
     } else {
         p->partials_since_full++;
     }
+}
+
+void update_policy_already_shown(update_policy_t *p, const air_reading_t *rendered)
+{
+    set_baseline(p, rendered);
 }
 
 uint32_t update_policy_partials_since_full(const update_policy_t *p)

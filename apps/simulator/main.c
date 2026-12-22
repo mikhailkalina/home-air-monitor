@@ -1139,7 +1139,9 @@ static void log_screen_change(const screen_redraw_note_t *note, uint64_t flush_m
            (unsigned long long)flush_ms);
 }
 
-// `now_ms` is the time the reading's wall time was read at.
+// The three ways this can end are the firmware's
+// (docs/adr/0044-how-a-redraw-ends.md). `now_ms` is the time the reading's
+// wall time was read at.
 static void redraw(sim_t *sim, const update_decision_t *d, uint64_t now_ms)
 {
     framebuffer_t *fb = sim->display->get_framebuffer(sim->display);
@@ -1159,26 +1161,28 @@ static void redraw(sim_t *sim, const update_decision_t *d, uint64_t now_ms)
     // full repaints everything regardless.
     rect_t dirty_rect;
     const rect_t *area = NULL;
+    screen_redraw_note_t note;
     if (!full) {
         if (!framebuffer_diff_dirty_rect(fb, &sim->previous_fb, &dirty_rect)) {
-            // See apps/firmware_esp32/main/event_loop.c's redraw() for why
-            // this skips update_policy_commit() too, not just the flush.
-            printf("[policy] partial refresh skipped: framebuffer diff was empty (no visible "
-                   "change)\n");
+            printf("[policy] partial refresh skipped: the glass shows this frame already\n");
+            update_policy_already_shown(&sim->policy, &sim->reading);
+            screen_controller_committed(&sim->screens, sim->clock->now_ms(sim->clock), &note);
             return;
         }
         area = &dirty_rect;
     }
 
     const uint64_t panel_before = (sim->panel != NULL) ? sim->panel->simulated_ms_total : 0u;
-    if (sim->display->flush(sim->display, area, mode) == HAL_OK) {
-        update_policy_commit(&sim->policy, &sim->reading, d);
-        memcpy(sim->previous_fb.pixels, fb->pixels, fb->pixels_size);
-        screen_redraw_note_t note;
-        screen_controller_committed(&sim->screens, sim->clock->now_ms(sim->clock), &note);
-        const uint64_t panel_after = (sim->panel != NULL) ? sim->panel->simulated_ms_total : 0u;
-        log_screen_change(&note, panel_after - panel_before);
+    if (sim->display->flush(sim->display, area, mode) != HAL_OK) {
+        printf("[policy] flush failed: the next refresh is full\n");
+        update_policy_request(&sim->policy);
+        return;
     }
+    update_policy_commit(&sim->policy, &sim->reading, d);
+    memcpy(sim->previous_fb.pixels, fb->pixels, fb->pixels_size);
+    screen_controller_committed(&sim->screens, sim->clock->now_ms(sim->clock), &note);
+    const uint64_t panel_after = (sim->panel != NULL) ? sim->panel->simulated_ms_total : 0u;
+    log_screen_change(&note, panel_after - panel_before);
 }
 
 // One pass: whatever the sensors have due, then whatever the reporter and the

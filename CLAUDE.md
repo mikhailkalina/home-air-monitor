@@ -1021,9 +1021,24 @@ same day, 3.3 hours: no BSEC call made late by any of 191 partial refreshes, aga
 before. And the partial-refresh budget is 10 again, partial refreshes past it stopping at 20
 (ADR 0019, amendment): the owner saw the artifacts that a budget of 20 had accepted -- a full
 refresh comes by count alone, up to 4.5 hours apart in the card's log. At most 11 partials at the
-sensors' pace; about twice the full refreshes, an estimated 40 a day; not yet seen on the board. Still owed
-(`board_notes.md`, open item "USB sensed and the rail down"): that, a day on USB, the heat against
-a reference.
+sensors' pace; about twice the full refreshes, an estimated 40 a day. Seen on the board for 3.2
+hours: nine full refreshes for it, eight of them while the room was aired. Still owed
+(`board_notes.md`, open items "USB sensed and the rail down" and "The vendor's full refresh"): the
+glass by eye with that budget, a day on USB, the heat against a reference.
+
+On branch `event-loop-fixes` (ADR 0044), after a review of the code: a redraw ends in one of
+three ways -- on the glass, there already, or failed -- and only a failure is tried again. A
+picture the glass shows already is done (`update_policy_already_shown()`), where it used to be
+taken for a failure and held taps for up to a minute. After a failed flush the next refresh is
+full, since EPDiy takes even a failed frame into its model of the glass. An updated firmware is
+confirmed only by a frame that reached the glass (`first_frame_shown`); the radio still starts
+after the first redraw whatever came of it (`after_first_frame`). The firmware's event loop has a
+host test: `tests/unit/test_event_loop.c`, over a fake FreeRTOS in virtual time
+(`tests/support/fake_rtos/`). Verified on the host. On the board the same day (ELF
+`c3aa1b648...`, installed from the card) the update confirmed itself once its first frame was on the
+glass, the radio started after it, and timing and memory stayed as they were. Neither of the other
+two endings has come up there, in that log of 72 s or in the 26,913 redraws of the card's
+(`board_notes.md`, open item "How a redraw ends").
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable

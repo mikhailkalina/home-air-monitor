@@ -16,6 +16,10 @@ listed; the network's OTA (architecture 10, phase 6) stays to do.
 locked until restart or an error result. The pump acknowledges each display
 milestone before the next flash operation; the card starts after the pump.
 
+**Amended by ADR 0044**: "its first frame" below means one that reached the
+glass. The hook used to run after the first redraw even when its flush had
+failed, so an image that could not draw was confirmed too.
+
 ## Context
 
 Since ADR 0036 the card is a USB disk a PC can write. The partition table has

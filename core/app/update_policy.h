@@ -178,7 +178,7 @@ typedef enum {
     // the wall time is known, changed -- or, on a screen that compares its
     // own content, that content.
     UPDATE_REASON_STATUS,
-    UPDATE_REASON_REQUEST,  // a person asked: update_policy_request()
+    UPDATE_REASON_REQUEST,  // update_policy_request(): a change of screen, a failed flush
 } update_reason_t;
 
 typedef struct {
@@ -254,8 +254,10 @@ void update_policy_init(update_policy_t *p, const port_clock_t *clock,
 // Decides what to do with `reading` at the clock's current time. The only
 // thing it records is what it saw: which readings have been off the frame on
 // the glass by more than half their delta, and since when. Nothing about the
-// redraw itself -- the caller flushes first and reports the outcome through
-// update_policy_commit(), so a failed flush does not consume the budget.
+// redraw itself -- the caller draws first and reports how that ended
+// (docs/adr/0044-how-a-redraw-ends.md): update_policy_commit() when the frame
+// reached the glass, update_policy_already_shown() when it was there already,
+// update_policy_request() when the flush failed.
 // Calling it again at the same time with the same reading changes nothing.
 void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
                             update_decision_t *out);
@@ -283,11 +285,12 @@ void update_policy_evaluate_partial_content(const update_policy_t *p, bool chang
 void update_policy_evaluate_progress(const update_policy_t *p, bool changed,
                                      update_decision_t *out);
 
-// A person asked for a redraw: the screen they are looking at is to change.
-// The next evaluate() says it is due now, with UPDATE_REASON_REQUEST, without
-// waiting for min_redraw_interval_ms, and always as UPDATE_FULL -- neither
-// the budget nor the panel's minimum full-refresh interval holds it. Pending
-// until a redraw is committed.
+// A full refresh is wanted whatever the readings say: a person asked for
+// another screen, or a flush failed and what the glass shows is not known, so
+// that no partial refresh can build on it. The next evaluate() says it is due
+// now, with UPDATE_REASON_REQUEST, without waiting for min_redraw_interval_ms,
+// and always as UPDATE_FULL -- neither the budget nor the panel's minimum
+// full-refresh interval holds it. Pending until a redraw is committed.
 void update_policy_request(update_policy_t *p);
 
 // Records a redraw that actually reached the panel: `rendered` becomes the
@@ -296,6 +299,12 @@ void update_policy_request(update_policy_t *p);
 // ignored.
 void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
                           const update_decision_t *decision);
+
+// Records a redraw that was due and drew what the glass shows already, so that
+// nothing was flushed: `rendered` becomes the baseline as in a commit, and the
+// same redraw is not due again. Nothing else moves: no partial refresh was
+// spent, and the next redraw waits for nothing on this one's account.
+void update_policy_already_shown(update_policy_t *p, const air_reading_t *rendered);
 
 // Partial refreshes performed since the last full one, for logging.
 uint32_t update_policy_partials_since_full(const update_policy_t *p);

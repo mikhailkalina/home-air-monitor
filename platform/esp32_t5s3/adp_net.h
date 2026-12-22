@@ -17,7 +17,7 @@
 //     down() only record what is asked and wake it, and the driver's events,
 //     posted by ESP-IDF's event task, wait for it in a queue. It starts the
 //     radio -- the RF calibration's current, which is why the composition
-//     calls up() only once the first frame is on the glass -- connects,
+//     calls up() only once the first redraw is over -- connects,
 //     backs off, gives up an attempt at its timeout, reads the signal
 //     strength every ADP_NET_RSSI_REFRESH_MS, and wakes the event loop
 //     through the waker the composition gives it whenever the state the port

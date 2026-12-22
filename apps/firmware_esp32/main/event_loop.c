@@ -20,7 +20,7 @@
 // quiet period instead of only after minutes of silence.
 #define EVENT_LOOP_MAX_WAIT_MS 60000u
 
-// Backoff after an iteration that wanted a redraw and did not achieve one.
+// Backoff after a redraw that failed.
 //
 // Without it the pump spins at the FreeRTOS tick rate: update_policy_commit()
 // is deliberately skipped when the flush fails, so the decision stays "due
@@ -72,6 +72,13 @@ typedef struct {
     uint32_t refused;
 } report_counts_t;
 
+// How a redraw ended (docs/adr/0044-how-a-redraw-ends.md).
+typedef enum {
+    REDRAW_SHOWN,          // flushed: the frame is on the glass
+    REDRAW_ALREADY_SHOWN,  // it was there already: nothing to flush, and done
+    REDRAW_FAILED,         // it did not get there: to be tried again
+} redraw_result_t;
+
 typedef struct {
     event_loop_deps_t deps;
     QueueHandle_t queue;
@@ -81,11 +88,9 @@ typedef struct {
     air_reading_t reading;
     bool deferral_logged;
 
-    // Consecutive iterations that wanted a redraw and did not get one onto the
-    // glass -- a failed flush, or a diff that turned out empty -- and the
-    // point on the clock before which no redraw is tried again. Reset by any
-    // successful flush.
-    uint32_t consecutive_no_progress;
+    // Redraws failed in a row, and the point on the clock before which none is
+    // tried again.
+    uint32_t consecutive_failures;
     uint64_t redraw_not_before_ms;
 
     // A partial redraw waiting for a sensor due within redraw_hold_ms.
@@ -94,8 +99,10 @@ typedef struct {
     // The least free stack this task has had, in bytes, as last logged.
     uint32_t stack_free_min_bytes;
 
-    // The first redraw is over, and the composition has been told.
-    bool first_frame_done;
+    // What the composition has been told: a frame is on the glass, and the
+    // first redraw is over.
+    bool first_frame_shown;
+    bool first_frame_over;
 
     // What the reporter and its network said at the last step: the
     // diagnostics screen's, and the link the hold is fed.
@@ -305,19 +312,27 @@ static void log_report_hour(event_loop_state_t *s, uint64_t now_ms)
     }
 }
 
+// The frame rendered last is on the glass, flushed or found there.
+static void frame_on_glass(event_loop_state_t *s, const update_decision_t *d)
+{
+    s->deferral_logged = false;
+    screen_redraw_note_t note;
+    screen_controller_committed(s->deps.screens, s->deps.clock->now_ms(s->deps.clock), &note);
+    log_screen_change(s, &note, d);
+}
+
 // The evaluate -> render -> flush -> commit sequence of apps/simulator/main.c's
 // redraw(), unchanged in shape: the policy is only credited with the redraw
-// once the flush actually reaches the display.
-// Returns true only when the flush actually reached the panel, which is what
-// the caller's backoff is keyed on. `now_ms` is the time the reading's wall
-// time was read at (view_model_build()).
-static bool redraw_frame(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
+// once the flush actually reaches the display. `now_ms` is the time the
+// reading's wall time was read at (view_model_build()).
+static redraw_result_t redraw_frame(event_loop_state_t *s, const update_decision_t *d,
+                                    uint64_t now_ms)
 {
     framebuffer_t *fb = s->deps.display->get_framebuffer(s->deps.display);
     if (fb == NULL) {
         port_log_write(s->deps.log, LOG_LEVEL_ERROR, EVENT_LOOP_TAG,
                        "get_framebuffer returned NULL; skipping redraw", NULL, 0u);
-        return false;
+        return REDRAW_FAILED;
     }
 
     const screen_inputs_t in = screen_inputs(s, now_ms);
@@ -335,18 +350,17 @@ static bool redraw_frame(event_loop_state_t *s, const update_decision_t *d, uint
     const rect_t *area = NULL;
     if (!full) {
         if (!framebuffer_diff_dirty_rect(fb, &s->previous_fb, &dirty_rect)) {
-            // update_policy decided a redraw was due, but nothing that
-            // actually reaches the glass moved. Every status update_policy
-            // compares is drawn now -- the power source since ADR 0043 --
-            // so this should not come; if it does, a trigger fires on
-            // something no screen draws (docs/hardware/board_notes.md, the
-            // closed open item on `charging`). Flushing anyway
-            // would spend a partial-refresh budget slot for zero visible
-            // change, which is exactly what that budget exists to prevent,
-            // so update_policy_commit() is skipped along with the flush.
+            // A redraw was due and draws what the glass shows: humidity gone
+            // from 45.6 to 46.3 is due as a held offset and still says "46 %",
+            // and with no wall clock the footer's time does not move either.
+            // That is done, not failed: taken for a failure it was tried again
+            // and again, the backoff holding a tap for up to a minute. Flushing
+            // it would spend a partial refresh on no visible change.
             port_log_write(s->deps.log, LOG_LEVEL_INFO, EVENT_LOOP_TAG,
-                           "redraw skipped: partial refresh diff was empty", NULL, 0u);
-            return false;
+                           "redraw skipped: the glass shows this frame already", NULL, 0u);
+            update_policy_already_shown(s->deps.policy, &s->reading);
+            frame_on_glass(s, d);
+            return REDRAW_ALREADY_SHOWN;
         }
         area = &dirty_rect;
     }
@@ -355,56 +369,68 @@ static bool redraw_frame(event_loop_state_t *s, const update_decision_t *d, uint
     if (status != HAL_OK) {
         const log_field_t fields[] = {
             log_i64("status", (int64_t)status),
-            log_u64("consecutive_failures", (uint64_t)s->consecutive_no_progress + 1u),
+            log_u64("consecutive_failures", (uint64_t)s->consecutive_failures + 1u),
         };
         port_log_write(s->deps.log, LOG_LEVEL_ERROR, EVENT_LOOP_TAG, "flush failed", fields,
                        sizeof(fields) / sizeof(fields[0]));
-        return false;
+        // The next one is to be full. EPDiy takes a frame into its model of
+        // the glass even when it failed to drive it (epd_hl_update_area()), so
+        // the same partial refresh again would find nothing to drive and
+        // report success over the old picture; a full one clears the panel
+        // and starts the model over.
+        update_policy_request(s->deps.policy);
+        return REDRAW_FAILED;
     }
 
     update_policy_commit(s->deps.policy, &s->reading, d);
     memcpy(s->previous_fb.pixels, fb->pixels, fb->pixels_size);
-    s->deferral_logged = false;
-    screen_redraw_note_t note;
-    screen_controller_committed(s->deps.screens, s->deps.clock->now_ms(s->deps.clock), &note);
-    log_screen_change(s, &note, d);
-    return true;
+    frame_on_glass(s, d);
+    return REDRAW_SHOWN;
 }
 
 // redraw_frame() inside the composition's hook (event_loop.h): the panel's
 // supply on its way while the frame renders, down again if nothing went out.
-static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
+static redraw_result_t redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
 {
     if (s->deps.around_redraw != NULL) {
         s->deps.around_redraw(s->deps.around_redraw_ctx, true);
     }
-    const bool flushed = redraw_frame(s, d, now_ms);
+    const redraw_result_t result = redraw_frame(s, d, now_ms);
     if (s->deps.around_redraw != NULL) {
         s->deps.around_redraw(s->deps.around_redraw_ctx, false);
     }
-    return flushed;
+    return result;
 }
 
-// The first redraw is over -- a full refresh, unless the flush failed -- and
-// the panel idle: the composition's hook, once (event_loop.h). Logged with
-// the time, which the board's "radio started" line is read against.
-static void after_first_frame(event_loop_state_t *s)
+// The composition's two first-frame hooks (event_loop.h), once each, after a
+// redraw and with the panel idle. The second is logged with the time, which
+// the board's "radio started" line is read against.
+static void tell_first_frame(event_loop_state_t *s, redraw_result_t result)
 {
-    if (s->first_frame_done) {
+    if (result == REDRAW_SHOWN && !s->first_frame_shown) {
+        s->first_frame_shown = true;
+        if (s->deps.first_frame_shown != NULL) {
+            s->deps.first_frame_shown(s->deps.first_frame_shown_ctx);
+        }
+    }
+    if (s->first_frame_over) {
         return;
     }
-    s->first_frame_done = true;
+    s->first_frame_over = true;
     if (s->deps.after_first_frame == NULL) {
         return;
     }
-    const log_field_t fields[] = {log_u64("now_ms", s->deps.clock->now_ms(s->deps.clock))};
-    port_log_write(s->deps.log, LOG_LEVEL_INFO, EVENT_LOOP_TAG, "first frame over", fields, 1u);
+    const log_field_t fields[] = {
+        log_u64("now_ms", s->deps.clock->now_ms(s->deps.clock)),
+        log_bool("shown", s->first_frame_shown),
+    };
+    port_log_write(s->deps.log, LOG_LEVEL_INFO, EVENT_LOOP_TAG, "first frame over", fields,
+                   sizeof(fields) / sizeof(fields[0]));
     s->deps.after_first_frame(s->deps.after_first_frame_ctx);
 }
 
-// The backoff floor after `failures` consecutive iterations that achieved no
-// redraw: 0 while things are working, then 1 s doubling to
-// EVENT_LOOP_MAX_WAIT_MS.
+// The backoff floor after `failures` failed redraws in a row: 0 while things
+// are working, then 1 s doubling to EVENT_LOOP_MAX_WAIT_MS.
 static uint32_t backoff_floor_ms(uint32_t failures)
 {
     if (failures == 0u) {
@@ -417,6 +443,21 @@ static uint32_t backoff_floor_ms(uint32_t failures)
     const uint32_t floor_ms = EVENT_LOOP_BACKOFF_FIRST_MS << shift;
 
     return (floor_ms < EVENT_LOOP_MAX_WAIT_MS) ? floor_ms : EVENT_LOOP_MAX_WAIT_MS;
+}
+
+// When the next redraw may be tried: after a failure, past the backoff.
+static void pace_redraws(event_loop_state_t *s, redraw_result_t result)
+{
+    if (result != REDRAW_FAILED) {
+        s->consecutive_failures = 0u;
+        s->redraw_not_before_ms = 0u;
+        return;
+    }
+    if (s->consecutive_failures < UINT32_MAX) {
+        s->consecutive_failures++;
+    }
+    s->redraw_not_before_ms =
+        s->deps.clock->now_ms(s->deps.clock) + backoff_floor_ms(s->consecutive_failures);
 }
 
 static uint32_t wait_ms_until(uint64_t wake_at_ms, uint64_t now_ms)
@@ -523,18 +564,10 @@ static void pump_task(void *arg)
         if (decision.action != UPDATE_NONE) {
             if (may_redraw && !held) {
                 log_decision(s, &decision, now_ms, held_ms);
-                update_ok = redraw(s, &decision, now_ms);
-                if (update_ok) {
-                    s->consecutive_no_progress = 0u;
-                    s->redraw_not_before_ms = 0u;
-                } else {
-                    if (s->consecutive_no_progress < UINT32_MAX) {
-                        s->consecutive_no_progress++;
-                    }
-                    s->redraw_not_before_ms =
-                        clock->now_ms(clock) + backoff_floor_ms(s->consecutive_no_progress);
-                }
-                after_first_frame(s);
+                const redraw_result_t result = redraw(s, &decision, now_ms);
+                update_ok = result != REDRAW_FAILED;
+                pace_redraws(s, result);
+                tell_first_frame(s, result);
                 // What is due now that the redraw is done -- or still due,
                 // if it was not.
                 screen_controller_evaluate(s->deps.screens, s->deps.policy, &in, &decision);
@@ -598,7 +631,7 @@ static void pump_task(void *arg)
         const log_field_t tick_fields[] = {
             log_u64("wait_ms", wait_ms),
             log_u64("sensors_due_abs_ms", sensors_due),
-            log_u64("no_progress", s->consecutive_no_progress),
+            log_u64("failures", s->consecutive_failures),
         };
         port_log_write(s->deps.log, LOG_LEVEL_DEBUG, EVENT_LOOP_TAG, "tick", tick_fields,
                        sizeof(tick_fields) / sizeof(tick_fields[0]));

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// See ../fake_rtos.h.
+
+#ifndef HAC_TESTS_SUPPORT_FAKE_RTOS_TASK_H
+#define HAC_TESTS_SUPPORT_FAKE_RTOS_TASK_H
+
+#include "freertos/FreeRTOS.h"
+
+typedef struct fake_task *TaskHandle_t;
+typedef void (*TaskFunction_t)(void *arg);
+
+BaseType_t xTaskCreatePinnedToCore(TaskFunction_t entry, const char *name, uint32_t stack_bytes,
+                                   void *arg, UBaseType_t priority, TaskHandle_t *out,
+                                   BaseType_t core);
+UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
+
+#endif  // HAC_TESTS_SUPPORT_FAKE_RTOS_TASK_H

@@ -2499,7 +2499,8 @@ layout settles, not before.
       second without a backoff; on the board a tap would have waited up to a
       minute. Whatever a screen redraws for, it must draw; an empty diff
       that is not a failed flush might better be taken as the frame already
-      on the glass than as a failure.
+      on the glass than as a failure. (**It is, since ADR 0044**: open item
+      "How a redraw ends".)
       Unreachable until the battery adapter lands in phase 5, which should
       draw it in the bar or take it out of the trigger. **`telemetry_connected`
       is gone since phase 4d** (`docs/adr/0031-the-network-on-the-screen.md`):
@@ -3384,6 +3385,14 @@ layout settles, not before.
       To see: whether they still show -- the time of day is enough, the card's
       `decision ... partials=` gives the count -- and the full refreshes a day
       against 21 in the mean before (an ESTIMATE of about 40).
+      **The budget of 10 on the board, the same evening** (ELF `7250da59b...`, the
+      owner's YAT log of 19:01 local, 3.2 hours from the boot, the home screen
+      only): 102 redraws, nine of them full for the budget, each the eleventh
+      since the last full one, none past the budget. Eight of the nine came in
+      the first 40 minutes, the room being aired by the readings (CO2 from 1,681
+      to 482 ppm); the ninth 1.8 hours after the eighth. One of them made a BSEC
+      call late, by 1,840 ms; none of the 92 partial ones did, 27 of which had
+      waited for a sensor (ADR 0043). Not seen: the glass by eye, a day.
 - [ ] **The card as a USB disk on the board (ADR 0036).** Built 2026-10-22,
       verified on the host only (`docs/adr/0036-the-card-as-a-usb-disk.md`):
       `usb_disk` at the console, or the button (IO21) held for two seconds,
@@ -3815,6 +3824,36 @@ layout settles, not before.
         app. The firmware logs the next comparison after either by itself.
       - *Not yet seen*: a day on USB; the heat -- the room warmed 2.3 C over the
         morning, so the sensors' temperatures say nothing without a reference.
+- [ ] **How a redraw ends (ADR 0044).** Built 2026-12-22, verified on the host
+      (`docs/adr/0044-how-a-redraw-ends.md`), where the event loop itself now
+      runs in a test. The card's logs of 2026-10-16 to 12-22 hold 26,913 redraw
+      decisions and neither of the cases it changes, so an ordinary day should
+      look as before. What to see:
+      - *A boot*: `event_loop: first frame over now_ms=... shown=true`, then
+        `adp_net: asked up` as before. After an update from the card, `fw_update:
+        the update confirmed: it reached its first frame` just before it.
+      - *A redraw that draws the same picture*: after its `decision
+        action=partial`, one `redraw skipped: the glass shows this frame
+        already`, and not a second for the same change.
+      - *A failed flush*, if one ever comes: `event_loop: flush failed`, a second
+        later `decision action=full reason=request`, and the right picture on the
+        glass. If it is the first frame that fails, `shown=false`, and an update
+        is confirmed only at the attempt that succeeds.
+      **First run 2026-12-22** (ELF `c3aa1b648...`, the BSEC image, installed from
+      the card in 31.2 s; the owner's YAT log of 22:14 local, which ends 72 s
+      after the boot):
+      - *The update*: `pending_verify` at the boot, then, in this order, `the
+        update confirmed: it reached its first frame`, `first frame over
+        now_ms=2785 shown=true` and `adp_net: asked up`. The confirmation writes
+        the flash before the `first frame over` line now, which puts that line
+        some 50 ms later than on the image before (2,731); the radio starts when
+        it did.
+      - *As before*: eight redraws, 100 ms from the decision to the flush, EPDiy's
+        draw times the same; free internal RAM within 16 bytes of the image
+        before, the event loop's stack within 8. No reset, no BSEC call late after
+        the boot.
+      - *Not seen*: the other two endings -- no `redraw skipped`, no `flush
+        failed` -- and an ordinary day.
 - [ ] **The power probe on the board (ADR 0042).** Built 2026-11-29, verified on
       the host only (the boot's decisions, `pcf8563_clkout()`); the probe image
       (ELF `53abdfd4b...`), the usual firmware, its BSEC variant and the test app

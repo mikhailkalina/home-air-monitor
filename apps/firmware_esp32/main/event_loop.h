@@ -52,6 +52,12 @@
 // composition for the battery's fields after each poll, for the status bar and
 // for update_policy to compare like any other reading. On its own pace: the
 // sensors wake this loop every few seconds, so there is no deadline for it.
+//
+// Since docs/adr/0044-how-a-redraw-ends.md a redraw ends in one of three
+// ways -- on the glass, as the picture that was there already, or failed --
+// and only a failure is tried again. The composition is told when a frame has
+// first reached the glass, which is what confirms an updated firmware.
+// Tested on the host over a fake FreeRTOS: tests/unit/test_event_loop.c.
 
 #ifndef HAC_APPS_FIRMWARE_ESP32_EVENT_LOOP_H
 #define HAC_APPS_FIRMWARE_ESP32_EVENT_LOOP_H
@@ -89,8 +95,8 @@ typedef void (*event_loop_reading_fn)(void *ctx, const sensor_manager_t *sensors
 // not wait.
 typedef void (*event_loop_facts_fn)(void *ctx, screen_inputs_t *in);
 
-// Called once, on the pump's task, when the first redraw is over and the
-// panel is no longer being driven. Must not wait.
+// Called once, on the pump's task, with the panel no longer being driven:
+// event_loop_deps_t's first_frame_shown and after_first_frame. Must not wait.
 typedef void (*event_loop_first_frame_fn)(void *ctx);
 
 // Called after every poll, before the reading's age is applied: the composition
@@ -133,7 +139,14 @@ typedef struct {
     reporter_t *reporter;  // may be NULL: no telemetry; already reporter_init()-ed
     link_hold_t *link;     // may be NULL: no link on the screen; already link_hold_init()-ed
 
-    event_loop_first_frame_fn after_first_frame;  // may be NULL
+    // A frame is on the glass for the first time, at whichever attempt that
+    // was; while every flush fails, never. May be NULL.
+    event_loop_first_frame_fn first_frame_shown;
+    void *first_frame_shown_ctx;
+
+    // The first redraw is over, whatever came of it; after first_frame_shown
+    // when it succeeded. May be NULL.
+    event_loop_first_frame_fn after_first_frame;
     void *after_first_frame_ctx;
 
     event_loop_step_fn step;  // may be NULL

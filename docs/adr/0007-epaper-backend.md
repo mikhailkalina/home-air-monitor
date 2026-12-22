@@ -1252,6 +1252,10 @@ shape with was noted at the time as "harmless, just wasteful". It became
 reachable the moment a flush could fail persistently, and the FastEPD era
 never triggered it only because those flushes all returned success.
 
+**Since ADR 0044** the backoff counts failed redraws only. A diff that comes out
+empty means the glass shows the frame already; that redraw is done and is not
+tried again. After a failed flush the retry is a full refresh.
+
 
 ## Second EPDiy flash: the low-level API was the wrong entry point
 
