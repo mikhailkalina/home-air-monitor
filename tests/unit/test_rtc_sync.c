@@ -14,7 +14,8 @@
 // -- as this board's was not, 2026-10-21 -- learned at the first write and
 // landed on the second at the next; the drift over an hour and a day; the
 // write planned again when the loop is held at its moment, and sent late
-// when it always is; and every way there is no edge, no valid RTC, no wall
+// when it always is, and never waiting longer because the system time was set
+// back under it; and every way there is no edge, no valid RTC, no wall
 // time or no bus, said and never leaving the clock stopped or INT held low.
 
 #include "rtc_sync.h"
@@ -55,7 +56,8 @@ typedef struct {
     // held_until) on now_ms(): no step runs there.
     uint64_t held_from;
     uint64_t held_until;
-    uint32_t late_ms;  // every wake this much after its deadline
+    uint32_t late_ms;       // every wake this much after its deadline
+    uint64_t last_step_ms;  // when the last step began
 } rig_t;
 
 static void on_int(void *ctx, uint64_t at_us)
@@ -109,6 +111,7 @@ static uint64_t step_once(rig_t *r)
     pcf8563_model_advance(&r->chip, r->clock.now_ms);
     rtc_sync_note_t notes[RTC_SYNC_NOTES_MAX];
     size_t n = 0u;
+    r->last_step_ms = r->clock.now_ms;
     const uint64_t due = rtc_sync_step(&r->sync, &r->edge, r->clock.now_ms, notes, &n);
     for (size_t i = 0u; i < n && r->noted < NOTES_KEPT; ++i) {
         r->notes[r->noted++] = notes[i];
@@ -358,6 +361,47 @@ static void a_loop_always_late_starts_late_and_measures_it(void)
     check_left_clean(&r);
 }
 
+// Set by the test below: what the system time falls back by at the first
+// millisecond of the write's spin.
+static uint64_t s_set_back_ms;
+static void (*s_delay_ms)(const port_clock_t *self, uint32_t ms);
+
+static void delay_and_set_back(const port_clock_t *self, uint32_t ms)
+{
+    if (s_set_back_ms != 0u) {
+        adp_clock_virtual_t *clock = (adp_clock_virtual_t *)self->impl;
+        adp_clock_virtual_set_wall(clock, self->wall_ms(self) - s_set_back_ms);
+        s_set_back_ms = 0u;
+    }
+    s_delay_ms(self, ms);
+}
+
+// SNTP's answer, on lwIP's task, sets the system time back an hour while the
+// event loop waits for the start's moment: it waits no longer for that, and
+// the sync that the answer begins puts the RTC right.
+static void a_system_time_set_back_does_not_hold_the_loop(void)
+{
+    rig_t r;
+    rig_init(&r, 0u, 250);
+    s_delay_ms = r.clock.port.delay_ms;
+    r.clock.port.delay_ms = delay_and_set_back;
+    r.noted = 0u;
+    rtc_sync_begin(&r.sync);
+    run_until_phase(&r, RTC_SYNC_WRITE, SYNC_MS);
+    s_set_back_ms = HOUR_MS;
+    run_until_phase(&r, RTC_SYNC_WAIT_AFTER, SYNC_MS);
+    HAC_CHECK_EQ_U64(s_set_back_ms, 0u);
+    HAC_CHECK(find(&r, RTC_SYNC_NOTE_WRITTEN, 0u) != NULL);
+    const uint64_t spun_ms = r.clock.port.now_ms(&r.clock.port) - r.last_step_ms;
+    HAC_CHECK(spun_ms <= RTC_SYNC_SPIN_MAX_MS + RTC_SYNC_WRITE_MARGIN_MS);
+    HAC_CHECK(pcf8563_model_running(&r.chip));
+
+    sync_now(&r);
+    const rtc_sync_note_t *l = find(&r, RTC_SYNC_NOTE_LANDED, 0u);
+    HAC_CHECK(l != NULL && abs64(l->tick.rtc_minus_wall_ms) <= 2);
+    check_left_clean(&r);
+}
+
 // The edge looked at twenty seconds late: the interrupt's stamp, not the
 // look, is the measurement.
 static void an_edge_looked_at_late_is_still_exact(void)
@@ -555,6 +599,7 @@ int main(void)
     HAC_RUN(a_day_of_hourly_syncs_measures_the_drift_every_hour);
     HAC_RUN(a_held_loop_plans_the_write_again);
     HAC_RUN(a_loop_always_late_starts_late_and_measures_it);
+    HAC_RUN(a_system_time_set_back_does_not_hold_the_loop);
     HAC_RUN(an_edge_looked_at_late_is_still_exact);
     HAC_RUN(no_int_edge_is_said_and_the_rtc_written);
     HAC_RUN(an_rtc_without_a_time_is_written_not_compared);

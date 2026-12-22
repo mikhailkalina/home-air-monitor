@@ -65,9 +65,16 @@
 // ceiling while attempts keep failing -- as the sensor manager's re-inits do
 // (SENSOR_MANAGER_DEFAULT_BACKOFF_*). A broker that comes back is found
 // within two minutes; an absent one costs an attempt every two minutes.
-// After a session that worked drops, the first attempt is at once.
 #define REPORT_BACKOFF_FIRST_MS 5000u
 #define REPORT_BACKOFF_MAX_MS 120000u
+
+// CHOICE: a session has worked once it has held this long, a keepalive. When
+// such a one drops, the next attempt is at once and the backoff starts afresh;
+// one that drops sooner counts as a failed attempt. "online" accepted by the
+// adapter proves nothing: it says the queue took it. Before this, two clients
+// with one id, each taking the other's session over, opened 24 sessions a
+// second on a real broker (ADR 0030, "A session that drops young").
+#define REPORT_SESSION_WORKED_MS (REPORT_KEEPALIVE_S * 1000u)
 
 // CHOICE: after the adapter's queue refused a message (HAL_ERR_NO_MEM), the
 // next try. A second is many acknowledgements on a working link; a link that

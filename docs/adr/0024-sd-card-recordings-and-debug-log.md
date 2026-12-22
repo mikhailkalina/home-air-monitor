@@ -244,6 +244,13 @@ it missed. The file's level is `CONFIG_HAC_LOG_FILE_LEVEL` (INFO by default); on
 more verbose than the console's raises ESP-IDF's default level and keeps the
 extra lines off the console.
 
+**A line logged while the hook goes in** (2026-12-22, branch
+`reliability-fixes`). `esp_log_set_vprintf()` returns what the hook replaced only
+once the hook is in place, so a line of another task at that moment called a
+null pointer. No boot on record died of it: hardly anything else logs that
+early. The hook's console is ESP-IDF's own default, `vprintf`, until the
+replaced one is known.
+
 Not in the file: the ROM's, the bootloader's and ESP-IDF's start-up lines
 before `app_main()`, `ESP_EARLY_LOG`/`ESP_DRAM_LOG`, and the console's own
 `printf` output (`I2C_SCAN`, `TIME`, `SD`, `REC` lines).
@@ -271,6 +278,20 @@ timed: `rec` prints the longest post beside the card's slowest write and
 flush, which is what the event loop would have waited had it written itself.
 The task logs its stack's low-water mark at each new low and, hourly, what it
 has written.
+
+**An answer belongs to its request** (2026-12-22, branch `reliability-fixes`).
+A console command waits 30 s for the card's task. One that waited them out --
+behind an installation from the card that then failed, or a card very slow to
+count its free space -- left its answer to come later, and the next command
+took it for its own: it printed the status of a request that had not run yet.
+Each request now carries a number, and the console waits for that number's
+answer, never longer in all than it was asked to. Never seen on the board.
+
+**Both run on the host since then**, on the fake FreeRTOS of ADR 0044:
+`tests/unit/test_card_writer.c`, the task with the real recorder and log files
+over a card in memory -- rows and lines onto the card, a full queue, a card
+absent, found, pulled out, ejected, lent to USB by the console and by the
+button, an update's restart -- and `tests/unit/test_log_tee.c`, the hook.
 
 ### The simulator
 

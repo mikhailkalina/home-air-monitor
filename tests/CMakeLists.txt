@@ -71,6 +71,23 @@ foreach(test IN ITEMS test_reporter test_telemetry_loopback)
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
 
+# The numbers on the simulator's and the slideshow's command lines, and both
+# refusing one they cannot read (tests/cli/bad_numbers.cmake).
+add_executable(test_host_args unit/test_host_args.c)
+target_link_libraries(test_host_args PRIVATE hac_platform_host hac_test_support)
+hac_apply_warnings(test_host_args)
+add_test(NAME test_host_args COMMAND test_host_args)
+add_test(NAME simulator_bad_numbers
+    COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:simulator>
+            "-DWHOLE=--duration" "-DPOSITIVE=--time-scale;--zoom"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/bad_numbers.cmake)
+if(TARGET slideshow)
+    add_test(NAME slideshow_bad_numbers
+        COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:slideshow>
+                "-DWHOLE=--duration;--interval-s" "-DPOSITIVE=--time-scale;--zoom"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/bad_numbers.cmake)
+endif()
+
 # The simulator's scripted taps (--taps), from platform/host.
 add_executable(test_adp_input_script unit/test_adp_input_script.c)
 target_link_libraries(test_adp_input_script PRIVATE hac_platform_host hac_test_support)
@@ -148,6 +165,52 @@ add_test(NAME test_event_loop COMMAND test_event_loop)
 # A loop that wakes at every tick instead of sleeping has hours of them to get
 # through: a failure here, not a wait for ctest's 25 minutes.
 set_tests_properties(test_event_loop PROPERTIES TIMEOUT 60)
+
+# The hook that copies the log into that ring, and the board's port_log, under
+# a stand-in for ESP-IDF's logging (support/fake_rtos/esp_log.h).
+add_executable(test_log_tee
+    unit/test_log_tee.c
+    support/fake_rtos/fake_esp_log.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/log_ring.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/log_tee.c
+)
+target_include_directories(test_log_tee PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+)
+add_executable(test_adp_log
+    unit/test_adp_log.c
+    support/fake_rtos/fake_esp_log.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_log.c
+)
+target_include_directories(test_adp_log PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+
+# The task that owns the card, over the same fake FreeRTOS and a card in
+# memory: the recordings and the log on it, no card, one pulled out, ejected or
+# lent to USB, the console's requests, and an update's restart.
+add_executable(test_card_writer
+    unit/test_card_writer.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/card_writer.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/log_ring.c
+    ${HAC_ROOT}/platform/esp32_t5s3/usb_disk_pure.c
+)
+target_include_directories(test_card_writer PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+foreach(test IN ITEMS test_log_tee test_adp_log test_card_writer)
+    target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
+    hac_apply_warnings(${test})
+    add_test(NAME ${test} COMMAND ${test})
+    set_tests_properties(${test} PROPERTIES TIMEOUT 60)
+endforeach()
 
 add_executable(test_power_probe_plan
     unit/test_power_probe_plan.c

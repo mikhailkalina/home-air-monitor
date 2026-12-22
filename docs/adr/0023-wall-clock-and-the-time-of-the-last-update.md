@@ -393,6 +393,14 @@ transfer never leaves it stopped either. The driver gained the writes it
 takes: `pcf8563_stop()`, `pcf8563_write_time()`, `pcf8563_start()`,
 `pcf8563_alarm_at_minute()`, `pcf8563_alarm_off()`.
 
+**The spin is bounded by the monotonic clock too** (2026-12-22, branch
+`reliability-fixes`). It waited for the system time alone, and SNTP's answer on
+lwIP's task and `time_set` on the console's can set that time back during those
+30 ms; the event loop then stood still until the old moment came round again,
+for as long as the step was. The chance is small, the hold as long as the
+correction. It now ends when the milliseconds it had to wait have passed; the
+start is wrong then, and the answer that moved the clock begins the sync anew.
+
 **The delay from a start to the first tick is learned.** The write is planned
 with the datasheet's 508 ms until a landing has measured this chip's: the
 first tick after a start comes at the landing's tick less its offset, less
@@ -543,7 +551,8 @@ within 1.5 ppm; the loop held 3.7 s at the start's moment, planned again; a
 loop always half a second late, started late and measured; an edge looked at
 20 s late, exact; no INT edge, an RTC with VL set or stopped, no wall time, a
 time past 2099 and a hung bus, each said, with the clock never left stopped
-nor INT low; an abort, and a second answer mid-sync. Mutations tried: the
+nor INT low; an abort, and a second answer mid-sync; the system time set back a
+minute during the spin (2026-12-22), the loop not held. Mutations tried: the
 delay not learned, the minute floored instead of rounded, the second-58 rule
 dropped, the edge count taken after the arming -- each failed those tests. A
 bias of a second before the rounding passed them, as it should: the rounding

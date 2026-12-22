@@ -9,7 +9,10 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -17,7 +20,10 @@
 #define TICK_MS (1000u / configTICK_RATE_HZ)
 #define NEVER_MS UINT64_MAX
 #define ALLOCATIONS_MAX 16u
-#define STACK_FREE_BYTES 4096u  // what uxTaskGetStackHighWaterMark() always says
+#define STACK_FREE_BYTES 4096u      // what uxTaskGetStackHighWaterMark() always says
+#define HEAP_FREE_BYTES 1000000u    // and heap_caps_get_free_size()
+#define ALIGNMENT_MAX sizeof(long)  // what calloc() gives at least
+#define US_PER_MS 1000
 
 struct fake_queue {
     size_t length;
@@ -47,12 +53,17 @@ static struct {
     const struct fake_queue *waiting_on;  // NULL before the task has first run
     uint64_t wake_ms;
     uint32_t waits;
+    bool restarted;
 
+    bool no_memory;
     void *allocations[ALLOCATIONS_MAX];
     size_t allocation_count;
 } s;
 
 static _Thread_local bool t_is_task;
+
+// What a task that only sleeps waits on: nothing is ever put in it.
+static const struct fake_queue s_nothing;
 
 static _Noreturn void die(const char *why)
 {
@@ -144,6 +155,33 @@ static void resume_task(void)
     wait_for_turn(TURN_TEST);
 }
 
+static bool has_item(const struct fake_queue *q)
+{
+    return q->count > 0u;
+}
+
+static bool has_room(const struct fake_queue *q)
+{
+    return q->count < q->length;
+}
+
+// The test waits, as another task of the board: the card's or the loop's task
+// runs meanwhile, until `ready(q)` or `ticks` are over.
+static bool test_waits(const struct fake_queue *q, bool (*ready)(const struct fake_queue *q),
+                       TickType_t ticks)
+{
+    const uint64_t until_ms =
+        (ticks == portMAX_DELAY) ? NEVER_MS : (s.clock->now_ms / TICK_MS + ticks) * TICK_MS;
+    while (!ready(q)) {
+        if (!task_ready() && s.wake_ms > until_ms) {
+            s.clock->now_ms = (s.clock->now_ms < until_ms) ? until_ms : s.clock->now_ms;
+            return false;
+        }
+        resume_task();
+    }
+    return true;
+}
+
 // --- what the test calls -----------------------------------------------------
 
 void fake_rtos_start(fake_clock_t *clock)
@@ -185,6 +223,16 @@ uint32_t fake_rtos_waits(void)
     return s.waits;
 }
 
+bool fake_rtos_restarted(void)
+{
+    return s.restarted;
+}
+
+void fake_rtos_set_memory(bool there_is)
+{
+    s.no_memory = !there_is;
+}
+
 // --- what the code under test calls ------------------------------------------
 
 QueueHandle_t xQueueCreate(UBaseType_t length, UBaseType_t item_bytes)
@@ -198,14 +246,16 @@ QueueHandle_t xQueueCreate(UBaseType_t length, UBaseType_t item_bytes)
 
 BaseType_t xQueueSend(QueueHandle_t queue, const void *item, TickType_t ticks)
 {
-    while (queue->count == queue->length) {
+    if (!has_room(queue)) {
         if (ticks == 0u) {
             return errQUEUE_FULL;
         }
-        if (t_is_task || ticks != portMAX_DELAY) {
-            die("blocking on a full queue is modelled for the test alone, and for ever");
+        if (t_is_task) {
+            die("blocking on a full queue is modelled for the test alone");
         }
-        resume_task();
+        if (!test_waits(queue, has_room, ticks)) {
+            return errQUEUE_FULL;
+        }
     }
     if (queue->item_bytes > 0u) {
         const size_t slot = (queue->head + queue->count) % queue->length;
@@ -217,17 +267,14 @@ BaseType_t xQueueSend(QueueHandle_t queue, const void *item, TickType_t ticks)
 
 BaseType_t xQueueReceive(QueueHandle_t queue, void *item, TickType_t ticks)
 {
-    if (queue->count == 0u && ticks > 0u) {
+    if (!has_item(queue) && ticks > 0u) {
         if (t_is_task) {
             block_task(queue, ticks);
-        } else if (ticks != portMAX_DELAY) {
-            die("the test may only wait for ever");
-        }
-        while (!t_is_task && queue->count == 0u) {
-            resume_task();
+        } else {
+            (void)test_waits(queue, has_item, ticks);
         }
     }
-    if (queue->count == 0u) {
+    if (!has_item(queue)) {
         return pdFALSE;
     }
     if (queue->item_bytes > 0u) {
@@ -236,6 +283,12 @@ BaseType_t xQueueReceive(QueueHandle_t queue, void *item, TickType_t ticks)
     queue->head = (queue->head + 1u) % queue->length;
     queue->count--;
     return pdTRUE;
+}
+
+QueueHandle_t xQueueCreateWithCaps(UBaseType_t length, UBaseType_t item_bytes, UBaseType_t caps)
+{
+    (void)caps;
+    return xQueueCreate(length, item_bytes);
 }
 
 SemaphoreHandle_t xSemaphoreCreateBinary(void)
@@ -279,8 +332,59 @@ UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task)
     return STACK_FREE_BYTES;
 }
 
+void vTaskDelay(TickType_t ticks)
+{
+    if (!t_is_task) {
+        die("the test does not sleep");
+    }
+    block_task(&s_nothing, ticks);
+}
+
+void fake_spinlock_take(portMUX_TYPE *lock)
+{
+    if (*lock != 0) {
+        die("a spinlock taken twice");
+    }
+    *lock = 1;
+}
+
+void fake_spinlock_give(portMUX_TYPE *lock)
+{
+    *lock = 0;
+}
+
 void *heap_caps_malloc(size_t bytes, uint32_t caps)
 {
     (void)caps;
-    return allocate(bytes);
+    return s.no_memory ? NULL : allocate(bytes);
+}
+
+void *heap_caps_aligned_alloc(size_t alignment, size_t bytes, uint32_t caps)
+{
+    if (alignment > ALIGNMENT_MAX) {
+        die("an alignment past calloc()'s");
+    }
+    return heap_caps_malloc(bytes, caps);
+}
+
+size_t heap_caps_get_free_size(uint32_t caps)
+{
+    (void)caps;
+    return HEAP_FREE_BYTES;
+}
+
+int64_t esp_timer_get_time(void)
+{
+    return (int64_t)s.clock->now_ms * US_PER_MS;
+}
+
+void esp_restart(void)
+{
+    if (!t_is_task) {
+        die("the test restarts the board");
+    }
+    s.restarted = true;
+    for (;;) {
+        block_task(&s_nothing, portMAX_DELAY);
+    }
 }

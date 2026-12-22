@@ -25,4 +25,15 @@ typedef uint32_t TickType_t;
 #define pdMS_TO_TICKS(ms) \
     ((TickType_t)(((TickType_t)(ms) * (TickType_t)configTICK_RATE_HZ) / (TickType_t)1000u))
 
+// A spinlock. Taken twice it would spin for ever, and ends the test instead.
+typedef int portMUX_TYPE;
+
+#define portMUX_INITIALIZER_UNLOCKED 0
+
+void fake_spinlock_take(portMUX_TYPE *lock);
+void fake_spinlock_give(portMUX_TYPE *lock);
+
+#define portENTER_CRITICAL_SAFE(lock) fake_spinlock_take(lock)
+#define portEXIT_CRITICAL_SAFE(lock) fake_spinlock_give(lock)
+
 #endif  // HAC_TESTS_SUPPORT_FAKE_RTOS_FREERTOS_H

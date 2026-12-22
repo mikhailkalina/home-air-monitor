@@ -60,9 +60,11 @@ typedef struct {
     } v;
 } log_field_t;
 
-// Long enough for every call site this phase writes -- action + reason +
-// partials + two booleans + a deadline is six. A call with more fields
-// truncates at the adapter; the port itself imposes no allocation.
+// The size of the array a call site fills when it builds its fields as it
+// goes (core/app/sensor_manager.c's log_slot()), and what the port_log
+// contract writes at once. Not a limit of the port: an adapter writes every
+// field it is given, for as long as its line has room, and a line it has to
+// cut says so (platform/esp32_t5s3/adp_log.h).
 #define LOG_FIELDS_MAX 6
 
 typedef struct port_log_s port_log_t;

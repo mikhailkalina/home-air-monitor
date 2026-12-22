@@ -2,9 +2,9 @@
 //
 // core/reporting/reporter.h on a fake clock, against the loopback broker
 // model and the simulated network: the first connection, a network outage and
-// the reconnection, a session dropped with the network up, Home Assistant
-// restarting, a refused publish, refused and unanswered attempts, the
-// heartbeat, and a day's count of state messages.
+// the reconnection, a session dropped with the network up, soon and late, two
+// clients with one id, Home Assistant restarting, a refused publish, refused
+// and unanswered attempts, the heartbeat, and a day's count of state messages.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -357,16 +357,23 @@ static void an_outage_publishes_nothing_and_the_next_session_everything(void)
     HAC_CHECK(status != NULL && status->len == 6u);
 }
 
-static void a_session_dropped_with_the_network_up_comes_back_at_once(void)
+// A TCP connection reset: the network never went down.
+static void drop_the_session(void)
+{
+    adp_telemetry_loopback_set_link(&g.device, false, now());
+    adp_telemetry_loopback_set_link(&g.device, true, now());
+}
+
+static void a_session_that_worked_comes_back_at_once_when_dropped(void)
 {
     rig_up(true);
     const air_reading_t r = reading(800.0f);
     connect_now(&r);
+    drive(now() + REPORT_SESSION_WORKED_MS, NULL, &r);
     const size_t mark = g.n_seen;
 
-    // A TCP connection reset: the network never went down.
-    adp_telemetry_loopback_set_link(&g.device, false, now());
-    adp_telemetry_loopback_set_link(&g.device, true, now());
+    g.woken = false;
+    drop_the_session();
     HAC_CHECK(g.woken);
     reporter_note_t note;
     (void)step(&r, &note);
@@ -383,6 +390,84 @@ static void a_session_dropped_with_the_network_up_comes_back_at_once(void)
     const loopback_message_t *status =
         loopback_broker_retained(&g.broker, "homeair/test-device/status");
     HAC_CHECK(status != NULL && memcmp(status->payload, "online", 6u) == 0);
+}
+
+// A broker that takes every session, "online" and all, and drops it a second
+// later: tried less and less often, and said once.
+static void sessions_that_drop_young_back_off(void)
+{
+    rig_up(true);
+    const air_reading_t r = reading(800.0f);
+    connect_now(&r);
+    const uint32_t gaps_s[] = {5u, 10u, 20u, 40u, 80u, 120u, 120u};
+    for (size_t i = 0u; i < sizeof(gaps_s) / sizeof(gaps_s[0]); ++i) {
+        drive(now() + 1000u, NULL, &r);
+        drop_the_session();
+        reporter_note_t note;
+        const uint64_t due = step(&r, &note);
+        HAC_CHECK(note.session_ended && !note.network_lost && !note.attempted);
+        HAC_CHECK_EQ_U64(due, now() + gaps_s[i] * 1000u);
+        drive(due, NULL, &r);
+        (void)step(&r, NULL);
+        HAC_CHECK_EQ_INT(g.rep.state, REPORTER_ONLINE);
+    }
+    HAC_CHECK_EQ_INT((int)g.log.warns, 1);
+
+    // One that holds ends the episode: the next drop is made good at once,
+    // and the one after waits the first step again.
+    drive(now() + REPORT_SESSION_WORKED_MS, NULL, &r);
+    drop_the_session();
+    reporter_note_t note;
+    (void)step(&r, &note);
+    HAC_CHECK(note.session_started);
+    drop_the_session();
+    HAC_CHECK_EQ_U64(step(&r, &note), now() + REPORT_BACKOFF_FIRST_MS);
+    HAC_CHECK_EQ_INT((int)g.log.warns, 2);
+}
+
+// The adapter often sees the session drop a moment before the link does. The
+// backoff that begins then does not outlive the outage.
+static void the_network_back_ends_the_backoff(void)
+{
+    rig_up(true);
+    const air_reading_t r = reading(800.0f);
+    connect_now(&r);
+    port_net_t *net = adp_net_sim_port(&g.net);
+    for (unsigned i = 0u; i < 6u; ++i) {
+        drop_the_session();
+        reporter_note_t note;
+        (void)step(&r, &note);
+        HAC_CHECK(note.session_ended && !note.network_lost);
+        (void)net->down(net);
+        HAC_CHECK_EQ_U64(step(&r, &note), REPORTER_NO_DEADLINE);
+        connect_now(&r);
+    }
+}
+
+// Two devices given one id, each taking the other's session over -- as two
+// simulators did in front of a real broker, 24 times a second. It never ends,
+// but it settles at two sessions every two minutes.
+static void two_clients_with_one_id_do_not_storm(void)
+{
+    rig_up(true);
+    const air_reading_t r = reading(800.0f);
+    static adp_telemetry_loopback_t other;
+    static reporter_t other_rep;
+    HAC_CHECK_EQ_INT(adp_telemetry_loopback_init(&other, &g.broker), HAL_OK);
+    reporter_deps_t deps = deps_for(true);
+    deps.telemetry = adp_telemetry_loopback_port(&other);
+    const reporter_config_t cfg = reporter_config_default();
+    HAC_CHECK_EQ_INT(reporter_init(&other_rep, &deps, &cfg), HAL_OK);
+
+    connect_now(&r);
+    const uint64_t end = now() + 3600000u;
+    while (now() < end) {
+        const uint64_t due = min_u64(step(&r, NULL), reporter_step(&other_rep, &r, now(), NULL));
+        const uint64_t next = min_u64(due, now() + CYCLE_MS);
+        fake_clock_advance(&g.clock, (next > now()) ? next - now() : 1u);
+    }
+    const uint32_t sessions = g.rep.sessions + other_rep.sessions;
+    HAC_CHECK(sessions >= 20u && sessions <= 80u);
 }
 
 // --- Home Assistant -----------------------------------------------------------------------
@@ -790,7 +875,10 @@ int main(void)
     HAC_RUN(the_first_session_sends_online_every_config_and_the_state);
     HAC_RUN(the_heartbeat_sends_the_state_every_minute);
     HAC_RUN(an_outage_publishes_nothing_and_the_next_session_everything);
-    HAC_RUN(a_session_dropped_with_the_network_up_comes_back_at_once);
+    HAC_RUN(a_session_that_worked_comes_back_at_once_when_dropped);
+    HAC_RUN(sessions_that_drop_young_back_off);
+    HAC_RUN(the_network_back_ends_the_backoff);
+    HAC_RUN(two_clients_with_one_id_do_not_storm);
     HAC_RUN(home_assistant_starting_brings_discovery_again);
     HAC_RUN(a_kept_birth_is_not_a_restart);
     HAC_RUN(a_refused_publish_is_tried_again_with_the_newest_reading);

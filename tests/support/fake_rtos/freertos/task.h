@@ -15,4 +15,7 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t entry, const char *name, uint3
                                    BaseType_t core);
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
 
+// The task's alone: the test waits with fake_rtos_run_until().
+void vTaskDelay(TickType_t ticks);
+
 #endif  // HAC_TESTS_SUPPORT_FAKE_RTOS_TASK_H

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // port_log over ESP_LOG. Each write() call renders `msg` plus its
-// `log_field_t` array into one fixed-size line (truncated if it would not
-// fit) and hands that line to ESP_LOGE/W/I/D as a "%s" argument -- never as
-// the format string itself, so a field value or message that happens to
-// contain a '%' cannot be mistaken for a format specifier. Going through the
-// ESP_LOGx macros, rather than esp_log_write() directly, keeps the usual
-// ESP-IDF prefix (level letter, timestamp, tag, colour) and the usual
-// compile-time level filtering (CONFIG_LOG_DEFAULT_LEVEL and LOG_LOCAL_LEVEL)
-// exactly as every other component gets it.
+// `log_field_t` array into one line of 255 characters at most; one that does
+// not fit is cut and ends in "...". The line goes to ESP_LOGE/W/I/D as a "%s"
+// argument -- never as the format string itself, so a field value or message
+// that happens to contain a '%' cannot be mistaken for a format specifier.
+// Going through the ESP_LOGx macros, rather than esp_log_write() directly,
+// keeps the usual ESP-IDF prefix (level letter, timestamp, tag, colour) and the
+// usual compile-time level filtering (CONFIG_LOG_DEFAULT_LEVEL and
+// LOG_LOCAL_LEVEL) exactly as every other component gets it.
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_ADP_LOG_H
 #define HAC_PLATFORM_ESP32_T5S3_ADP_LOG_H

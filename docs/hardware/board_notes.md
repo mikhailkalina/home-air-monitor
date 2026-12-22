@@ -4031,3 +4031,20 @@ layout settles, not before.
       - One power-on before the recording started the run unmeasured; the next, at
         the recording's start, carried it on from NVS (`resumed=true`, one "reset
         between rises" counted), as designed.
+- [ ] **The reliability fixes on the board.** Built 2026-12-22, branch
+      `reliability-fixes`, verified on the host only: the reporter's backoff
+      (ADR 0030, the amendment of 2026-12-22), the RTC write's bounded spin (ADR
+      0023), the card task's requests and the log hook's installation (ADR 0024),
+      and log lines that say when they were cut. An ordinary day should look as
+      before. What to see:
+      - *A boot*: as before, the log on the card from its first line; no
+        reset before `main:`'s first one.
+      - *MQTT*: one `reporter: session up` after the link, and after a loss
+        of a session that had held a minute the next attempt at once, as
+        before. After sessions that drop young, the gaps between `session
+        lost` and the next `session up` grow: 5 s, 10 s, 20 s and on, to two
+        minutes. 2026-10-26 (seven sessions in eleven minutes) was the last
+        such stretch.
+      - *The hourly sync*: `rtc written ... rearms=0` and `rtc landed` within
+        +-12 ms, as before.
+      - *A cut line*: none expected; one ends in `...`.

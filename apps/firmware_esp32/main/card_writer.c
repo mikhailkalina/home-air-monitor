@@ -44,6 +44,7 @@
 typedef struct {
     card_writer_cmd_t cmd;
     card_writer_status_t *out;
+    uint32_t ticket;
 } request_t;
 
 typedef struct {
@@ -51,6 +52,8 @@ typedef struct {
     QueueHandle_t events;
     QueueHandle_t requests;
     SemaphoreHandle_t done;
+    uint32_t last_ticket;        // the requester's
+    volatile uint32_t answered;  // the ticket of the last request answered
 
     adp_sd_state_t logged_state;  // what note_state() last said
     bool logged_once;
@@ -470,6 +473,7 @@ static void handle_request(const request_t *req, uint64_t now)
     note_state(now);
     fill_status(req->out, req->cmd == CARD_WRITER_SPACE);
     req->out->result = result;
+    s_w.answered = req->ticket;
     (void)xSemaphoreGive(s_w.done);
 }
 
@@ -617,12 +621,19 @@ hal_status_t card_writer_request(card_writer_cmd_t cmd, card_writer_status_t *ou
     if (s_w.requests == NULL) {
         return HAL_ERR_NOT_READY;
     }
-    (void)xSemaphoreTake(s_w.done, 0);  // an answer that came after a timeout
-    const request_t req = {.cmd = cmd, .out = out};
-    if (xQueueSend(s_w.requests, &req, pdMS_TO_TICKS(timeout_ms)) != pdTRUE ||
-        xSemaphoreTake(s_w.done, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+    const uint64_t deadline = now_ms() + timeout_ms;
+    const request_t req = {.cmd = cmd, .out = out, .ticket = ++s_w.last_ticket};
+    if (xQueueSend(s_w.requests, &req, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return HAL_ERR_TIMEOUT;
     }
+    // The first answer may be to an earlier request, one that had timed out.
+    do {
+        const uint64_t now = now_ms();
+        const uint32_t left = (deadline > now) ? (uint32_t)(deadline - now) : 0u;
+        if (xSemaphoreTake(s_w.done, pdMS_TO_TICKS(left)) != pdTRUE) {
+            return HAL_ERR_TIMEOUT;
+        }
+    } while (s_w.answered != req.ticket);
     return HAL_OK;
 }
 

@@ -27,6 +27,7 @@ reporter_config_t reporter_config_default(void)
     cfg.connect_timeout_ms = REPORT_CONNECT_TIMEOUT_MS;
     cfg.backoff_first_ms = REPORT_BACKOFF_FIRST_MS;
     cfg.backoff_max_ms = REPORT_BACKOFF_MAX_MS;
+    cfg.session_worked_ms = REPORT_SESSION_WORKED_MS;
     cfg.retry_ms = REPORT_RETRY_MS;
     cfg.policy = publish_policy_config_default();
     return cfg;
@@ -118,6 +119,7 @@ static void drain(reporter_t *r, reporter_note_t *note)
 static void begin_session(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
 {
     r->state = REPORTER_ONLINE;
+    r->session_since_ms = now_ms;
     r->sessions++;
     r->need_subscribe = true;
     r->need_online = true;
@@ -138,21 +140,23 @@ static void begin_session(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
 
 static void attempt_failed(reporter_t *r, hal_status_t st, uint64_t now_ms);
 
-// The session is gone -- the adapter noticed a drop, or the network went. The
-// next attempt is at once if the session had got as far as "online": it was
-// working a moment ago. One that ended before that, with the network still
-// up, counts as a failed attempt -- the backoff is cleared only by "online"
-// going out -- so an adapter that accepts sessions and refuses everything in
-// them is tried less and less often, not in a loop.
+// The session is gone -- the adapter noticed a drop, or the network went. If
+// it had held for session_worked_ms, the next attempt is at once and the next
+// failure starts the backoff afresh. One that dropped sooner with the network
+// still up counts as a failed attempt, so a broker that takes every session
+// and ends it, or an adapter that refuses everything in them, is tried less
+// and less often, not in a loop.
 static void end_session(reporter_t *r, bool network_lost, uint64_t now_ms, reporter_note_t *note)
 {
     (void)r->telemetry->disconnect(r->telemetry);
     r->state = REPORTER_OFFLINE;
     r->sessions_lost++;
-    if (r->need_online && !network_lost) {
+    r->retry_at_ms = now_ms;
+    if (now_ms - r->session_since_ms >= r->cfg.session_worked_ms) {
+        r->backoff_ms = 0u;
+        r->attempt_failure_logged = false;
+    } else if (!network_lost) {
         attempt_failed(r, HAL_ERR_NOT_READY, now_ms);
-    } else {
-        r->retry_at_ms = now_ms;
     }
     note->session_ended = true;
     note->network_lost = network_lost;
@@ -226,7 +230,6 @@ static void advance_session(reporter_t *r, uint64_t now_ms, reporter_note_t *not
         if (!link) {
             (void)r->telemetry->disconnect(r->telemetry);
             r->state = REPORTER_OFFLINE;
-            r->retry_at_ms = now_ms;
         } else if (r->telemetry->is_connected(r->telemetry)) {
             begin_session(r, now_ms, note);
         } else if (now_ms >= r->attempt_deadline_ms) {
@@ -234,6 +237,11 @@ static void advance_session(reporter_t *r, uint64_t now_ms, reporter_note_t *not
             note->attempt_given_up = true;
             attempt_failed(r, HAL_ERR_TIMEOUT, now_ms);
         }
+    }
+    if (r->state == REPORTER_OFFLINE && !link) {
+        // The backoff is the broker's: once the network is back, at once. The
+        // adapter often sees the session drop a moment before the link does.
+        r->retry_at_ms = now_ms;
     }
     if (r->state == REPORTER_OFFLINE && link && now_ms >= r->retry_at_ms) {
         attempt(r, now_ms, note);
@@ -363,9 +371,6 @@ static void work(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
         }
         r->need_online = false;
         note->online_published = true;
-        // The session works: the next failure starts the backoff afresh.
-        r->backoff_ms = 0u;
-        r->attempt_failure_logged = false;
     }
     if (!send_discovery(r, now_ms, note)) {
         return;

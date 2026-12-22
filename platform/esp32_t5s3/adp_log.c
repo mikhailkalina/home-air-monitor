@@ -3,13 +3,16 @@
 #include "adp_log.h"
 
 #include <stdio.h>
+#include <string.h>
 
 #include "esp_log.h"
 
-// Long enough for every call site in this phase (a flush log line: a
-// rectangle, a refresh mode name, a dirty-rect flag) with headroom; longer
-// lines are truncated by snprintf rather than overflowing.
+// Its terminator included. Long enough for every line the board has logged:
+// none in the card's logs of 2026-10-16 to 12-22 reached 230 characters.
 #define ADP_LOG_LINE_MAX 256u
+
+// What a line that did not fit ends in.
+#define CUT_MARK "..."
 
 static void append_field(char *buf, size_t cap, size_t *len, const log_field_t *f)
 {
@@ -43,9 +46,8 @@ static void append_field(char *buf, size_t cap, size_t *len, const log_field_t *
     }
 
     if (n > 0) {
-        // snprintf can report more than it actually wrote when the buffer is
-        // full; clamp so *len never exceeds cap and the next call's
-        // remaining-space computation cannot underflow.
+        // snprintf reports more than it wrote once the buffer is full; then
+        // *len becomes cap, which says that the line was cut.
         const size_t written = (size_t)n;
         *len += (written < cap - *len) ? written : (cap - *len);
     }
@@ -62,13 +64,16 @@ static void log_write(const port_log_t *port, log_level_t level, const char *tag
     const int n = snprintf(line, sizeof(line), "%s", (msg != NULL) ? msg : "");
     if (n > 0) {
         const size_t written = (size_t)n;
-        len = (written < sizeof(line)) ? written : sizeof(line) - 1u;
+        len = (written < sizeof(line)) ? written : sizeof(line);
     }
 
     if (fields != NULL) {
         for (size_t i = 0u; i < field_count; ++i) {
             append_field(line, sizeof(line), &len, &fields[i]);
         }
+    }
+    if (len == sizeof(line)) {
+        memcpy(line + sizeof(line) - sizeof(CUT_MARK), CUT_MARK, sizeof(CUT_MARK));
     }
 
     const char *use_tag = (tag != NULL) ? tag : "?";
