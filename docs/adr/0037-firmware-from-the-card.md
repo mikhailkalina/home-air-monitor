@@ -20,6 +20,10 @@ milestone before the next flash operation; the card starts after the pump.
 glass. The hook used to run after the first redraw even when its flush had
 failed, so an image that could not draw was confirmed too.
 
+**Amended by ADR 0045**: an image that hangs before its first frame is rolled
+back too. The watchdog restarts it, where before it stood still for ever and
+only a reset by hand brought the old one back.
+
 ## Context
 
 Since ADR 0036 the card is a USB disk a PC can write. The partition table has

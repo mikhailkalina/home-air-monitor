@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// ESP-IDF's esp_attr.h, as far as the firmware's hang_watch.c uses it: on a PC
+// nothing restarts, so RTC memory is any memory.
+
+#ifndef HAC_TESTS_SUPPORT_FAKE_RTOS_ESP_ATTR_H
+#define HAC_TESTS_SUPPORT_FAKE_RTOS_ESP_ATTR_H
+
+#define RTC_NOINIT_ATTR
+
+#endif  // HAC_TESTS_SUPPORT_FAKE_RTOS_ESP_ATTR_H

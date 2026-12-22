@@ -8,8 +8,10 @@
 //
 // Most of it is about how a redraw ends (docs/adr/0044-how-a-redraw-ends.md):
 // on the glass, as the picture that was there already, or failed -- and what
-// each means for the next redraw, for the composition's first-frame hooks and
-// for a firmware update waiting on its milestone.
+// each means for the next redraw and for the composition's first-frame hooks.
+// The rest is about a loop that stands still
+// (docs/adr/0045-a-hung-firmware-restarts.md): its sign of life, and a firmware
+// update that goes on without it.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -24,6 +26,8 @@
 #include "event_loop.h"
 #include "fake_clock.h"
 #include "fake_rtos.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "hac_test.h"
 #include "port_display.h"
 #include "port_input.h"
@@ -75,6 +79,7 @@ static struct {
 
     bool powered;            // between the two calls of around_redraw
     uint32_t failures_left;  // how many of the next flushes fail
+    TickType_t stuck_ticks;  // how long the next one stands still, once
 
     uint32_t frames;  // redraws begun: the loop asked for the framebuffer
     uint32_t fulls;   // flushes by mode, failed ones too
@@ -115,6 +120,11 @@ static hal_status_t panel_flush(port_display_t *self, const rect_t *area, refres
         g_panel.flush_ms[g_panel.flushes] = g_clock.now_ms;
     }
     g_panel.flushes++;
+    if (g_panel.stuck_ticks > 0u) {
+        const TickType_t ticks = g_panel.stuck_ticks;
+        g_panel.stuck_ticks = 0u;
+        vTaskDelay(ticks);
+    }
 
     rect_t driven = {0u, 0u, PANEL_W, PANEL_H};
     if (mode == REFRESH_FULL) {
@@ -286,7 +296,23 @@ static void note_hook(void *ctx)
     h->at_ms = g_clock.now_ms;
 }
 
-static void start(void)
+// The composition's watchdog, as the loop sees it.
+static struct {
+    uint32_t signs;
+    uint64_t last_ms;
+    uint64_t longest_gap_ms;
+} g_life;
+
+static void sign_of_life(void *ctx)
+{
+    (void)ctx;
+    const uint64_t gap_ms = g_clock.now_ms - g_life.last_ms;
+    g_life.longest_gap_ms = (gap_ms > g_life.longest_gap_ms) ? gap_ms : g_life.longest_gap_ms;
+    g_life.last_ms = g_clock.now_ms;
+    g_life.signs++;
+}
+
+static void start_with(bool a_sensor)
 {
     fake_clock_init(&g_clock);
     fake_rtos_start(&g_clock);
@@ -297,12 +323,15 @@ static void start(void)
     memset(&g_shown, 0, sizeof(g_shown));
     memset(&g_after, 0, sizeof(g_after));
     g_hook_calls = 0u;
+    memset(&g_life, 0, sizeof(g_life));
     g_zone = time_zone_eu(120);
 
     const port_clock_t *clock = fake_clock_port(&g_clock);
     const sensor_manager_config_t sensors_cfg = sensor_manager_config_default();
     sensor_manager_init(&g_sensors, clock, NULL, &sensors_cfg);
-    HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_room.port, CYCLE_MS), HAL_OK);
+    if (a_sensor) {
+        HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_room.port, CYCLE_MS), HAL_OK);
+    }
     const update_policy_config_t policy_cfg = update_policy_config_default();
     const update_policy_limits_t limits = update_policy_limits_from_display(&g_panel.port);
     update_policy_init(&g_policy, clock, &policy_cfg, &limits);
@@ -315,6 +344,7 @@ static void start(void)
         .policy = &g_policy,
         .sensors = &g_sensors,
         .zone = &g_zone,
+        .alive = sign_of_life,
         .input = &g_touch.port,
         .screens = &g_screens,
         .first_frame_shown = note_hook,
@@ -325,6 +355,11 @@ static void start(void)
         .redraw_hold_ms = REDRAW_HOLD_MS,
     };
     HAC_CHECK(event_loop_start(&deps, 8192u, 5, 1));
+}
+
+static void start(void)
+{
+    start_with(true);
 }
 
 static void stop(void)
@@ -483,25 +518,26 @@ static void after_a_failed_partial_refresh_the_next_one_is_full(void)
 
 // --- a firmware update's milestones ------------------------------------------
 
-// The updater stops when a milestone cannot be shown (docs/adr/0039), so the
-// answer has to be about the glass, not about whether a flush was needed.
-static void an_update_is_told_whether_its_milestone_is_on_the_glass(void)
+// Flash written while the panel is driven spoils the picture, so the updater is
+// to go on only once the milestone has been tried -- shown or not.
+static void an_update_waits_until_each_milestone_has_been_tried(void)
 {
     start();
     fake_rtos_run_until(MINUTE_MS);
 
     firmware_update_progress_t p = {.stage = FIRMWARE_UPDATE_CHECKING, .total_bytes = 1500000u};
-    HAC_CHECK(event_loop_firmware_update(NULL, &p));
+    event_loop_firmware_update(&p);
     HAC_CHECK_EQ_INT(g_panel.fulls, 2);
+    HAC_CHECK_EQ_U64(g_clock.now_ms, g_panel.idle_since_ms);
     p.stage = FIRMWARE_UPDATE_WRITING;
-    HAC_CHECK(event_loop_firmware_update(NULL, &p));
+    event_loop_firmware_update(&p);
     HAC_CHECK_EQ_INT(g_panel.partials, 1);
     HAC_CHECK(glass_shows_the_last_frame());
 
     // 500 of 1.5 million bytes are still 0 % and 0 KiB: the same picture, and
     // nothing left to draw while the updater writes the next portion.
     p.written_bytes = 500u;
-    HAC_CHECK(event_loop_firmware_update(NULL, &p));
+    event_loop_firmware_update(&p);
     const uint32_t frames = g_panel.frames;
     fake_rtos_run_until(g_clock.now_ms + 10u * SECOND_MS);
     HAC_CHECK_EQ_INT(g_panel.frames, frames);
@@ -509,8 +545,72 @@ static void an_update_is_told_whether_its_milestone_is_on_the_glass(void)
 
     p.written_bytes = 150000u;
     g_panel.failures_left = 1u;
-    HAC_CHECK(!event_loop_firmware_update(NULL, &p));
+    const uint64_t asked_ms = g_clock.now_ms;
+    event_loop_firmware_update(&p);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 4);
+    HAC_CHECK(g_clock.now_ms <= asked_ms + PARTIAL_MS + TICK_MS);
     stop();
+}
+
+// The image on the card may be the one that cures the loop of what it hangs on.
+static void a_loop_that_stands_still_holds_an_update_up_only_once(void)
+{
+    start();
+    fake_rtos_run_until(MINUTE_MS);
+
+    firmware_update_progress_t p = {.stage = FIRMWARE_UPDATE_CHECKING, .total_bytes = 1500000u};
+    g_panel.stuck_ticks = pdMS_TO_TICKS(MINUTE_MS);
+    const uint64_t stuck_ms = g_clock.now_ms;
+    event_loop_firmware_update(&p);
+    const uint64_t waited_ms = g_clock.now_ms - stuck_ms;
+    HAC_CHECK(waited_ms >= 2u * FULL_MS && waited_ms <= 15u * SECOND_MS);
+
+    p.stage = FIRMWARE_UPDATE_WRITING;
+    for (uint32_t i = 1u; i < 10u; ++i) {
+        p.written_bytes = i * 150000u;
+        event_loop_firmware_update(&p);
+    }
+    HAC_CHECK_EQ_U64(g_clock.now_ms, stuck_ms + waited_ms);
+
+    // Back: it draws the newest milestone, not the nine before it -- said
+    // again, that one is on the glass already -- and the next one is waited
+    // for again.
+    fake_rtos_run_until(stuck_ms + MINUTE_MS + 10u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_panel.fulls, 2);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    HAC_CHECK(glass_shows_the_last_frame());
+    event_loop_firmware_update(&p);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    p.stage = FIRMWARE_UPDATE_VERIFYING;
+    event_loop_firmware_update(&p);
+    HAC_CHECK_EQ_INT(g_panel.partials, 2);
+    HAC_CHECK_EQ_U64(g_clock.now_ms, g_panel.idle_since_ms);
+    stop();
+}
+
+// --- the loop's sign of life ---------------------------------------------------
+
+static void a_loop_with_nothing_to_do_still_gives_a_sign_of_life(void)
+{
+    start_with(false);
+    fake_rtos_run_until(HOUR_MS);
+    HAC_CHECK_EQ_INT(g_panel.frames, 1);
+    HAC_CHECK(g_life.signs >= HOUR_MS / EVENT_LOOP_LONGEST_WAIT_MS);
+    HAC_CHECK(g_life.longest_gap_ms <= EVENT_LOOP_LONGEST_WAIT_MS + FULL_MS);
+    stop();
+}
+
+static void a_loop_that_stands_still_gives_none(void)
+{
+    start();
+    fake_rtos_run_until(MINUTE_MS);
+    g_panel.stuck_ticks = portMAX_DELAY;
+    tap();
+    fake_rtos_run_until(MINUTE_MS + SECOND_MS);
+    const uint32_t signs = g_life.signs;
+    fake_rtos_run_until(HOUR_MS);
+    HAC_CHECK_EQ_INT(g_life.signs, signs);
+    fake_rtos_stop();  // the panel's supply is still up: the loop never came back
 }
 
 // --- when the loop runs ------------------------------------------------------
@@ -571,7 +671,10 @@ int main(void)
     HAC_RUN(a_redraw_that_changes_nothing_is_done_at_once);
     HAC_RUN(a_tap_after_such_a_redraw_is_answered_at_once);
     HAC_RUN(after_a_failed_partial_refresh_the_next_one_is_full);
-    HAC_RUN(an_update_is_told_whether_its_milestone_is_on_the_glass);
+    HAC_RUN(an_update_waits_until_each_milestone_has_been_tried);
+    HAC_RUN(a_loop_that_stands_still_holds_an_update_up_only_once);
+    HAC_RUN(a_loop_with_nothing_to_do_still_gives_a_sign_of_life);
+    HAC_RUN(a_loop_that_stands_still_gives_none);
     HAC_RUN(a_partial_redraw_lets_a_sensor_due_soon_go_first);
     HAC_RUN(a_tap_waits_for_no_sensor);
     HAC_RUN(with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone);

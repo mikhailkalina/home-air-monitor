@@ -205,7 +205,34 @@ target_include_directories(test_card_writer PRIVATE
     ${HAC_ROOT}/apps/firmware_esp32/main
     ${HAC_ROOT}/platform/esp32_t5s3
 )
-foreach(test IN ITEMS test_log_tee test_adp_log test_card_writer)
+
+# The watch that restarts a firmware which stands still, over a stand-in for
+# ESP-IDF's task watchdog (docs/adr/0045-a-hung-firmware-restarts.md).
+add_executable(test_hang_watch
+    unit/test_hang_watch.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/hang_watch.c
+)
+target_include_directories(test_hang_watch PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+)
+
+# An update from the card: real files in a directory, the flash in memory. Two
+# calls of libc's are the test's to fail: a card's read and its delete.
+add_executable(test_fw_update
+    unit/test_fw_update.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/fw_image.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/fw_update.c
+)
+target_include_directories(test_fw_update PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+)
+target_link_options(test_fw_update PRIVATE -Wl,--wrap=fread -Wl,--wrap=unlink)
+
+foreach(test IN ITEMS test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})

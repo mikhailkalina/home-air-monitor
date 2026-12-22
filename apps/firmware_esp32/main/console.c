@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 
 #include "esp_app_desc.h"
@@ -27,6 +28,7 @@
 #include "domain/civil_time.h"
 #include "fw_update.h"
 #include "gt911_touch.h"
+#include "hang_watch.h"
 #include "i2c_scan.h"
 #include "net_time.h"
 #include "pcf8563.h"
@@ -940,6 +942,26 @@ static int cmd_restart(void *context, int argc, char **argv)
     return 0;  // not reached
 }
 
+// The watchdog tried for real (docs/adr/0045-a-hung-firmware-restarts.md).
+static int cmd_hang(void *context, int argc, char **argv)
+{
+    (void)context;
+    const bool update = argc == 2 && strcmp(argv[1], "update") == 0;
+    if (argc != 1 && !update) {
+        printf("HANG usage: hang, or hang update\n");
+        return 1;
+    }
+    hang_watch_hang(update);
+    if (update) {
+        printf("HANG the next update from the card stops before its first frame: install this "
+               "same image again, and it is rolled back\n");
+    } else {
+        printf("HANG the event loop stops at its next pass; the watchdog restarts the board "
+               "within a minute\n");
+    }
+    return 0;
+}
+
 static esp_err_t register_commands(adp_i2c_t *bus)
 {
     const esp_console_cmd_t scan = {
@@ -1051,6 +1073,13 @@ static esp_err_t register_commands(adp_i2c_t *bus)
         .func_w_context = cmd_vbat,
         .context = NULL,
     };
+    const esp_console_cmd_t hang_cmd = {
+        .command = "hang",
+        .help = "Stop the event loop, for the watchdog to restart the board; hang update: stop "
+                "the next update from the card before its first frame",
+        .func_w_context = cmd_hang,
+        .context = NULL,
+    };
     esp_err_t err = esp_console_cmd_register(&scan);
     if (err == ESP_OK) {
         err = esp_console_cmd_register(&recover);
@@ -1103,6 +1132,9 @@ static esp_err_t register_commands(adp_i2c_t *bus)
     if (err == ESP_OK) {
         err = esp_console_cmd_register(&mqtt_cmd);
     }
+    if (err == ESP_OK) {
+        err = esp_console_cmd_register(&hang_cmd);
+    }
     return err;
 }
 
@@ -1133,7 +1165,8 @@ hal_status_t console_start(const console_deps_t *deps)
         log_str("prompt", CONSOLE_PROMPT),
         log_str("commands",
                 "help i2c_scan i2c_recover restart time time_set rtc_stop sd "
-                "sd_mount sd_eject usb_disk fw rec touch touch_sleep touch_wake wifi vbat mqtt"),
+                "sd_mount sd_eject usb_disk fw rec touch touch_sleep touch_wake wifi vbat mqtt "
+                "hang"),
         log_i64("esp_err", (int64_t)err),
     };
     port_log_write(log, err == ESP_OK ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, "console",

@@ -265,6 +265,15 @@ BaseType_t xQueueSend(QueueHandle_t queue, const void *item, TickType_t ticks)
     return pdPASS;
 }
 
+BaseType_t xQueueOverwrite(QueueHandle_t queue, const void *item)
+{
+    if (queue->length != 1u) {
+        die("only a queue of one is overwritten");
+    }
+    queue->count = 0u;
+    return xQueueSend(queue, item, 0u);
+}
+
 BaseType_t xQueueReceive(QueueHandle_t queue, void *item, TickType_t ticks)
 {
     if (!has_item(queue) && ticks > 0u) {
@@ -365,6 +374,21 @@ void *heap_caps_aligned_alloc(size_t alignment, size_t bytes, uint32_t caps)
         die("an alignment past calloc()'s");
     }
     return heap_caps_malloc(bytes, caps);
+}
+
+void heap_caps_free(void *p)
+{
+    if (p == NULL) {
+        return;
+    }
+    for (size_t i = 0u; i < s.allocation_count; ++i) {
+        if (s.allocations[i] == p) {
+            s.allocations[i] = s.allocations[--s.allocation_count];
+            free(p);
+            return;
+        }
+    }
+    die("freed twice, or never allocated");
 }
 
 size_t heap_caps_get_free_size(uint32_t caps)

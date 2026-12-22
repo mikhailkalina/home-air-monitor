@@ -25,6 +25,8 @@ typedef uint32_t TickType_t;
 #define pdMS_TO_TICKS(ms) \
     ((TickType_t)(((TickType_t)(ms) * (TickType_t)configTICK_RATE_HZ) / (TickType_t)1000u))
 
+#define portNUM_PROCESSORS 2u
+
 // A spinlock. Taken twice it would spin for ever, and ends the test instead.
 typedef int portMUX_TYPE;
 

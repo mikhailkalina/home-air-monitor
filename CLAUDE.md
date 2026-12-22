@@ -899,7 +899,7 @@ network lines redraw as they change -- the Wi-Fi's and the session's states, the
 the owner confirmed the BSEC firmware works on the board on 2026-10-23, without a detailed log.
 
 Firmware updates now have a modal progress screen and touch lock (ADR 0039): the card's
-updater reports stages and byte counts, waiting for the pump's display acknowledgement
+updater reports stages and byte counts, waiting for the pump's display attempt
 before the next flash operation. The pump starts before the card. Entry is full; progress
 is partial at ten-percent milestones and stage changes. Errors unlock touch and return
 home by tap or after ten seconds. Host tests and the BSEC build pass; the owner confirmed
@@ -1055,6 +1055,18 @@ simulator and the slideshow refuse a number they cannot read whole
 the board the same day (ELF `61826ed57...`, installed from the card) its first two minutes went
 as before; the hourly sync and a dropped session are still to see there (`board_notes.md`, open
 item "The reliability fixes on the board").
+
+On branch `firmware-watchdog` (ADR 0045), from the same review: a firmware that hangs restarts.
+`apps/firmware_esp32/main/hang_watch.c` tells ESP-IDF's task watchdog to panic and has the event
+loop give it a sign of life at every pass, at most 10 s apart; 30 s without one restart the
+board, from `app_main()` on, and an update that has not confirmed itself is rolled back by that.
+Set at run time, so the images without an event loop keep ESP-IDF's defaults; the card's,
+touch, Wi-Fi and MQTT tasks are not watched, on purpose. An update from the card no longer
+stops when its progress cannot be shown (ADR 0039 amended), and waits for an event loop that
+does not answer once, 15 s. Console `hang` stops the loop on purpose, `hang update` the next
+update before its first frame. `fw_update.c` has a host test, `tests/unit/test_fw_update.c`,
+beside `test_hang_watch.c`. Verified on the host; not yet seen on the board (`board_notes.md`,
+open item "A hung firmware restarts").
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable

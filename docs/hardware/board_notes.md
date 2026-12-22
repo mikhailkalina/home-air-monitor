@@ -3496,8 +3496,8 @@ layout settles, not before.
       progress bar, verification, preparation and restart. Touch during the
       update must neither change screens nor replay later. A rejected image
       shows `Image rejected`, then goes home by tap or after ten seconds.
-      A display failure aborts before further writing; inspect `step=display`
-      in the log. Measure the new update duration: it includes display work
+      (A display failure aborted the update until 2026-12-23; since ADR 0045
+      it goes on without the screen.) Measure the new update duration: it includes display work
       that the earlier 19.4 s did not. **Owner confirmation, 2026-10-23**:
       the update screen and touch lock work with build `b358b13`. No detailed
       log or elapsed time accompanied the confirmation; the duration and
@@ -4068,3 +4068,24 @@ layout settles, not before.
         redraw waits (ADR 0043).
       - *Not seen*: a session dropping; the hourly sync, which uses the learned
         delay.
+- [ ] **A hung firmware restarts (ADR 0045).** Built 2026-12-23, verified on the
+      host (`docs/adr/0045-a-hung-firmware-restarts.md`), where the watchdog is a
+      stand-in. What to see:
+      - *An ordinary day*: `hang_watch: watching the event loop timeout_ms=30000
+        esp_err=0` at every boot, and no `previous reset reason=task_watchdog`.
+      - *A hang*: `hang` at the console. `hang_watch: the event loop stops here, as
+        asked`; 30 s later ESP-IDF's `Task watchdog got triggered` naming `event
+        loop`, a backtrace, and a restart by itself. The next boot: `previous reset
+        reason=task_watchdog` and `hang_watch: the last run stood still: restarted by
+        the watchdog what=event loop`; after that everything as usual.
+      - *An update that hangs*: `hang update`, then the image that is running copied
+        to the card once more. It installs and restarts; `running ...
+        state=pending_verify`, `the event loop stops here, as asked`, no first
+        frame. About 30 s later it restarts, and the boot after that reads `the
+        other slot holds an update that did not start: rolled back` and the old
+        slot's `running partition=`.
+      - *The rail*: whether the restart from a panic, a CPU reset like
+        `esp_restart()`'s, keeps `PWR_EN` as it was, with no brownout at the next
+        rise.
+      - *An update without the screen*: hard to provoke on purpose, and not to be
+        tried by unplugging the panel. The host's to show.

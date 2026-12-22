@@ -272,6 +272,7 @@ home-air-monitor/
 │   │   │   ├── main.c              # composition: adapters → app_core
 │   │   │   ├── event_loop.c        # the FreeRTOS pump
 │   │   │   ├── redraw_hold.c       # ... whether a partial redraw waits for a sensor, pure (ADR 0043)
+│   │   │   ├── hang_watch.c        # ... and the watchdog that restarts it when it hangs (ADR 0045)
 │   │   │   ├── card_writer.c       # the task that owns the card: recordings, log, mount (ADR 0024)
 │   │   │   ├── wall_clock.c        # the RTC at boot and time_set: read, judged, written (ADR 0023)
 │   │   │   ├── rtc_sync.c          # the RTC against SNTP by its alarm's tick, set to a second's
@@ -314,8 +315,8 @@ home-air-monitor/
 │
 ├── tests/
 │   ├── unit/                       # pure functions: thresholds, JSON, parsers, view_model;
-│   │                               #   the firmware's event loop, card task and log
-│   │                               #   hook on a fake FreeRTOS (ADR 0044)
+│   │                               #   the firmware's event loop, card task, update,
+│   │                               #   watchdog and log hook on a fake FreeRTOS (ADR 0044)
 │   ├── contract/                   # ★ tests run against ANY implementation of a port
 │   ├── scenario/                   # a full day pushed through the core in seconds
 │   ├── golden/                     # reference PNGs of each screen
@@ -674,11 +675,16 @@ No medium is `HAL_ERR_NOT_READY`, a full one `HAL_ERR_NO_MEM`. There is no `read
 
 **Firmware updates have a modal screen** (ADR 0039). The card's updater reports
 stages and written bytes through a one-entry queue and waits for the pump to
-acknowledge each display attempt. Only the pump renders or flushes. It starts
+acknowledge each display attempt -- for 15 s at most, and it goes on whether or not
+the milestone was shown (ADR 0045). Only the pump renders or flushes. It starts
 before the card, including for the boot's mount. `screen_controller` ignores
 touch while the update is active, then lets an error return home by tap or
 timeout. `core/ui/screen_firmware_update` renders the byte progress and stages;
 its content refreshes are paced by update milestones rather than sensors.
+
+**A firmware that hangs restarts** (ADR 0045). The board's event loop gives ESP-IDF's
+task watchdog a sign of life at every pass (`hang_watch.c`); after 30 s without one the
+board restarts, and an update from the card that has not confirmed itself is rolled back.
 
 ---
 

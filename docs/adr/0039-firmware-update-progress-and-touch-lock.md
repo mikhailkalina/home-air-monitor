@@ -10,6 +10,9 @@ confirmed the update screen and touch lock work on the board on 2026-10-23
 after installing build `b358b13`. No detailed log or timing accompanied the
 confirmation; the new duration remains to be measured.
 
+**Amended by ADR 0045**: a milestone that cannot be shown no longer stops the
+update, and an event loop that does not answer is waited for once, for 15 s.
+
 ## Context
 
 An update from the card takes about twenty seconds on the board, but leaves
