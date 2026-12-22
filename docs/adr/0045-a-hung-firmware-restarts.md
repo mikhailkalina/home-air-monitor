@@ -7,9 +7,10 @@ Date: 2026-12-23
 Accepted, at the owner's request after a review of the code. Amends ADR 0037
 (what the rollback covers), ADR 0039 and ADR 0044 (an update no longer stops when
 the screen cannot show its progress). Verified on the host; the firmware, its
-BSEC variant, the calibration and the probe images build. That the watchdog
-bites, and that the bootloader then rolls an update back, is still to see on the
-board (`docs/hardware/board_notes.md`, open item "A hung firmware restarts").
+BSEC variant, the calibration and the probe images build. Seen on the board the
+same day: a loop stopped on purpose restarted the board after 30 s, and an update
+that hung before its first frame was rolled back
+(`docs/hardware/board_notes.md`, open item "A hung firmware restarts").
 
 ## Context
 
@@ -32,8 +33,8 @@ try each milestone on the glass, and stopped when a flush failed (ADR 0039). So 
 firmware whose screen or event loop is broken could not be replaced from the
 card -- by the very image that cures it.
 
-None of this has been seen on the board: no log from it holds a watchdog's
-line.
+None of this had been seen on the board: no log from it held a line of this
+watchdog's.
 
 ## Decision
 

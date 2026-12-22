@@ -4066,8 +4066,18 @@ layout settles, not before.
         by 200 ms against 187, after a partial redraw of 492 rows, 0.7 s,
         decided some 0.6 s before the call was due -- past the 500 ms a
         redraw waits (ADR 0043).
-      - *Not seen*: a session dropping; the hourly sync, which uses the learned
-        delay.
+      **The same boot for 80 minutes** (the owner's serial log to 01:02 local):
+      - *The hourly sync*, the first with the learned delay: `rtc written ...
+        first_tick_ms=1000 start_late_ms=1 stopped_ms=30 rearms=0`, landed 1 ms
+        behind (`residual_ms=-1`, +-2); `drift_ppm=-19.5` over the hour, within
+        this unit's usual spread.
+      - *An hour of MQTT*: `state=70 heartbeats=52 discovery=9 sessions=1 lost=0
+        refused=0`. 1,913 rows recorded, none dropped; the slowest flush 95 ms, the
+        event loop's longest post 34 us.
+      - *The redraws*: 49, two of the full ones for the budget, 21 and 58 minutes
+        after the boot. 100 ms from the decision to the flush. No BSEC call late
+        after the first 98 s, the four above. No error, no warning, no reset.
+      - *Not seen*: a session dropping.
 - [ ] **A hung firmware restarts (ADR 0045).** Built 2026-12-23, verified on the
       host (`docs/adr/0045-a-hung-firmware-restarts.md`), where the watchdog is a
       stand-in. What to see:
@@ -4089,3 +4099,24 @@ layout settles, not before.
         rise.
       - *An update without the screen*: hard to provoke on purpose, and not to be
         tried by unplugging the panel. The host's to show.
+      **Seen 2026-12-23** (ELF `c9eef5f88...`, the BSEC image, installed from the
+      card; the owner's YAT log of 01:14 local):
+      - *The hang*: 27 s after `the event loop stops here, as asked`, `Task
+        watchdog got triggered` named `event loop` alone, with both cores in their
+        idle tasks -- the hang ESP-IDF's default watch does not see. The restart
+        followed at once: `previous reset reason=task_watchdog`, `the last run stood
+        still: restarted by the watchdog what=event loop`, and the first frame on
+        the glass 32 s after the command.
+      - *The update that hung*: the same image installed into `ota_0` in 33.1 s,
+        booted as `pending_verify` and stopped before its first frame. The watchdog
+        restarted it 29.8 s later; the boot after that ran `ota_1`, `valid`, and
+        read `the other slot holds an update that did not start: rolled back
+        partition=ota_0 ... state=aborted`. The old firmware's first frame came 34 s
+        after the update's boot.
+      - *What was asked survives a USB host's reset*: the port reopening after the
+        USB disk reset the chip between `hang update` and the installation, and the
+        update still stopped.
+      - *The rail*: no brownout at any of the four boots.
+      - *Wi-Fi after a watchdog's restart*: 15.2 s and two failed attempts, as after
+        any reset without a goodbye to the access point.
+      Still to see: an ordinary day without a restart.

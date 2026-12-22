@@ -1052,9 +1052,9 @@ longer calls a null pointer (ADR 0024); a log line cut at 255 characters ends in
 simulator and the slideshow refuse a number they cannot read whole
 (`platform/host/host_args.c`). The card's task, the log's hook and `adp_log.c` have host tests
 (`tests/unit/test_card_writer.c`, `test_log_tee.c`, `test_adp_log.c`). Verified on the host. On
-the board the same day (ELF `61826ed57...`, installed from the card) its first two minutes went
-as before; the hourly sync and a dropped session are still to see there (`board_notes.md`, open
-item "The reliability fixes on the board").
+the board the same day (ELF `61826ed57...`, installed from the card) 80 minutes went as before,
+the hourly sync's write landing 1 ms from its second; a dropped session is still to see there
+(`board_notes.md`, open item "The reliability fixes on the board").
 
 On branch `firmware-watchdog` (ADR 0045), from the same review: a firmware that hangs restarts.
 `apps/firmware_esp32/main/hang_watch.c` tells ESP-IDF's task watchdog to panic and has the event
@@ -1065,8 +1065,9 @@ touch, Wi-Fi and MQTT tasks are not watched, on purpose. An update from the card
 stops when its progress cannot be shown (ADR 0039 amended), and waits for an event loop that
 does not answer once, 15 s. Console `hang` stops the loop on purpose, `hang update` the next
 update before its first frame. `fw_update.c` has a host test, `tests/unit/test_fw_update.c`,
-beside `test_hang_watch.c`. Verified on the host; not yet seen on the board (`board_notes.md`,
-open item "A hung firmware restarts").
+beside `test_hang_watch.c`. Verified on the host. On the board, 2026-12-23 (ELF
+`c9eef5f88...`): `hang` restarted it 27 s later, and an update that hung before its first frame
+was rolled back (`board_notes.md`, open item "A hung firmware restarts").
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable
