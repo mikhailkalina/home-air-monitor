@@ -99,6 +99,30 @@ power-on turns it back on.
 - **Every redraw now waits for the rise:** about 50 ms, and some 5 mC on a
   cell (the third run). On USB the energy is nothing; the latency is a tenth
   of a partial refresh's.
+  - **Measured on the board, 2026-12-22:** from the decision to the flush's
+    start, 140 ms against 80 before, a median over 86 partial redraws. The wait
+    is on the event loop's task, so a BSEC call due in it comes late more often:
+    7 of about 20 partials in a visit to the diagnostics screen.
+  - **Amended the same day: the rail rises as the redraw is decided.** The
+    event loop's redraw hook (`event_loop_deps_t.around_redraw`) calls
+    `adp_display_rail_prepare()` before rendering and
+    `adp_display_rail_release()` after.
+    - What the pump waits now is only `BOARD_SWITCHED_3V3_INRUSH_MS`, 15 ms
+      (an ESTIMATE). Through it the log stays off PSRAM and the frame is not
+      rendered into the framebuffer, which is in PSRAM too: phase 3f's rule.
+    - The rest of the 50 ms passes while the frame renders, about 80 ms. The
+      flush waits only for what is left of it, normally nothing.
+    - A redraw that finds nothing to flush lowers the rail again. Its lines
+      were never handed back, so only `PWR_EN` changes.
+    - Every other flush raises and settles the rail itself, as before.
+    - Seen on the board the same day: from the decision to the flush 100 ms,
+      against 138 with the settle on the flush and 81 before this ADR. The 15
+      ms wait takes two of the scheduler's 10 ms ticks, so the rail now costs
+      some 20 ms a redraw where the settle cost about 58.
+    - What it does not do: a BSEC call that a redraw makes late is late by some
+      40 ms less, but no call that was late is now on time. Most such calls
+      come from the event loop's timing, not the rail (`board_notes.md`, open
+      item "USB sensed and the rail down").
 - **The blue LED** (`LED7`, on the switched rail) now lights only while the
   panel is driven. A board that looks dark between redraws is working.
 - **Rises at USB's pace,** some 200-400 a day by the card's logs of redraws,

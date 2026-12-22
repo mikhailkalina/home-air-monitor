@@ -237,6 +237,17 @@
 // minimum is not measured; a scope on the rail would give it.
 #define BOARD_SWITCHED_3V3_SETTLE_MS 50u
 
+// ESTIMATE: the part of a rise of the switched rail that loads VDD3V3 -- the
+// power probe's third run, on this unit with 260 uF on VDD3V3, saw about 0.9 A
+// for 0.1 ms and 0.4-0.5 A for some 10 ms at the cell, tailing off by 50 ms.
+// Since the rail rises as a redraw is decided (docs/adr/0043, amendment), the
+// pump waits this before it renders into the framebuffer, in PSRAM, and the
+// log's ring, also in PSRAM, is held off for as long: phase 3f's rule that
+// nothing touches PSRAM in the rise's first moments, which the rework may have
+// made unnecessary and nothing has tested without. Other tasks are not held.
+// To replace: a scope on VDD3V3 at the rise.
+#define BOARD_SWITCHED_3V3_INRUSH_MS 15u
+
 // --- button, battery -------------------------------------------------------
 // src/utilities.h:30,32 (CONFIG_IDF_TARGET_ESP32S3 block).
 //

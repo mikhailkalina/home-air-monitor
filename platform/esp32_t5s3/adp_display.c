@@ -405,16 +405,44 @@ static void rail_lower(adp_display_t *d)
     d->rail_down = true;
 }
 
+// Until `ms` have passed since `since_us` on esp_timer: whole ticks yielded,
+// so at least `ms` and at most a tick more; nothing spun.
+static void wait_since(int64_t since_us, uint32_t ms)
+{
+    while (esp_timer_get_time() - since_us < (int64_t)ms * 1000) {
+        vTaskDelay(1);
+    }
+}
+
 // PWR_EN raised with the lines still low -- the rise the probe's third run
-// counted clean 30 times in 30 -- the settling waited, and the lines given back
-// to EPDiy's peripherals as they were.
-static void rail_raise(adp_display_t *d)
+// counted clean 30 times in 30 -- and the inrush waited, the log held off
+// PSRAM through it. The lines stay low until rail_settle().
+static void rail_rise(adp_display_t *d)
 {
     if (d->rail_hook != NULL) {
         d->rail_hook(d->rail_hook_ctx, true);
     }
     board_power_switched_3v3(true);
-    vTaskDelay(pdMS_TO_TICKS(BOARD_SWITCHED_3V3_SETTLE_MS));
+    d->rail_risen_us = esp_timer_get_time();
+    d->rail_down = false;
+    d->rail_settling = true;
+    wait_since(d->rail_risen_us, BOARD_SWITCHED_3V3_INRUSH_MS);
+    if (d->rail_hook != NULL) {
+        d->rail_hook(d->rail_hook_ctx, false);
+    }
+    ++d->rail_rises;
+    if ((d->rail_rises % ADP_DISPLAY_RAIL_LOG_EVERY) == 1u) {
+        const log_field_t fields[] = {log_u64("rises", d->rail_rises)};
+        port_log_write(d->log, LOG_LEVEL_INFO, "adp_display", "rail down between flushes", fields,
+                       1u);
+    }
+}
+
+// What is left of the settling waited, and the lines given back to EPDiy's
+// peripherals as they were.
+static void rail_settle(adp_display_t *d)
+{
+    wait_since(d->rail_risen_us, BOARD_SWITCHED_3V3_SETTLE_MS);
     for (size_t i = 0u; i < RAIL_PINS; ++i) {
         REG_WRITE(out_sel_reg(k_rail_pins[i]), d->rail_saved_out_sel[i]);
     }
@@ -432,16 +460,7 @@ static void rail_raise(adp_display_t *d)
             REG_WRITE(enabled ? GPIO_ENABLE1_W1TS_REG : GPIO_ENABLE1_W1TC_REG, bit);
         }
     }
-    d->rail_down = false;
-    ++d->rail_rises;
-    if (d->rail_hook != NULL) {
-        d->rail_hook(d->rail_hook_ctx, false);
-    }
-    if ((d->rail_rises % ADP_DISPLAY_RAIL_LOG_EVERY) == 1u) {
-        const log_field_t fields[] = {log_u64("rises", d->rail_rises)};
-        port_log_write(d->log, LOG_LEVEL_INFO, "adp_display", "rail down between flushes", fields,
-                       1u);
-    }
+    d->rail_settling = false;
 }
 
 // The power probe's panel line (board_markers.h) high for the whole drive,
@@ -450,7 +469,10 @@ static hal_status_t adp_flush(port_display_t *port, const rect_t *area, refresh_
 {
     adp_display_t *d = self_of(port);
     if (d->rail_down) {
-        rail_raise(d);
+        rail_rise(d);
+    }
+    if (d->rail_settling) {
+        rail_settle(d);
     }
     board_marker(BOARD_MARKER_PANEL, BOARD_MARKER_BY_DISPLAY, true);
     const hal_status_t status = flush_marked(d, area, mode);
@@ -662,6 +684,24 @@ void adp_display_rail_idle_off(adp_display_t *d, void (*hook)(void *ctx, bool ri
     const log_field_t fields[] = {log_bool("sensors_on_vdd3v3", BOARD_SENSORS_ON_VDD3V3 != 0)};
     port_log_write(d->log, LOG_LEVEL_INFO, "adp_display",
                    "the switched rail down between flushes from the next one", fields, 1u);
+}
+
+void adp_display_rail_prepare(adp_display_t *d)
+{
+    if (d->rail_idle_off && d->rail_down) {
+        rail_rise(d);
+    }
+}
+
+void adp_display_rail_release(adp_display_t *d)
+{
+    // Risen and not settled: the lines are still held low and their routing
+    // still the one saved when the rail went down, so only PWR_EN changes.
+    if (d->rail_settling) {
+        board_power_switched_3v3(false);
+        d->rail_settling = false;
+        d->rail_down = true;
+    }
 }
 
 uint32_t adp_display_rail_rises(const adp_display_t *d)

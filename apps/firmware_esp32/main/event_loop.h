@@ -104,6 +104,13 @@ typedef void (*event_loop_battery_fn)(void *ctx, air_reading_t *reading, uint64_
 // wait longer than a few tens of milliseconds.
 typedef uint64_t (*event_loop_step_fn)(void *ctx, uint64_t now_ms);
 
+// Called on the pump's task as a redraw starts, before it renders, with true,
+// and once it is over -- flushed, failed or found empty -- with false: the
+// composition gets the panel's supply ready while the frame is rendered, and
+// down again if nothing was flushed (docs/adr/0043, amendment). May wait a few
+// tens of milliseconds at the start.
+typedef void (*event_loop_redraw_fn)(void *ctx, bool starting);
+
 typedef struct {
     const port_clock_t *clock;
     port_display_t *display;
@@ -131,6 +138,9 @@ typedef struct {
 
     event_loop_step_fn step;  // may be NULL
     void *step_ctx;
+
+    event_loop_redraw_fn around_redraw;  // may be NULL
+    void *around_redraw_ctx;
 } event_loop_deps_t;
 
 // Starts the FreeRTOS task that runs the pump: forever, it polls the sensor

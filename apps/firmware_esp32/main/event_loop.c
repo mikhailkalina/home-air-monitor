@@ -303,7 +303,7 @@ static void log_report_hour(event_loop_state_t *s, uint64_t now_ms)
 // Returns true only when the flush actually reached the panel, which is what
 // the caller's backoff is keyed on. `now_ms` is the time the reading's wall
 // time was read at (view_model_build()).
-static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
+static bool redraw_frame(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
 {
     framebuffer_t *fb = s->deps.display->get_framebuffer(s->deps.display);
     if (fb == NULL) {
@@ -361,6 +361,20 @@ static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t n
     screen_controller_committed(s->deps.screens, s->deps.clock->now_ms(s->deps.clock), &note);
     log_screen_change(s, &note, d);
     return true;
+}
+
+// redraw_frame() inside the composition's hook (event_loop.h): the panel's
+// supply on its way while the frame renders, down again if nothing went out.
+static bool redraw(event_loop_state_t *s, const update_decision_t *d, uint64_t now_ms)
+{
+    if (s->deps.around_redraw != NULL) {
+        s->deps.around_redraw(s->deps.around_redraw_ctx, true);
+    }
+    const bool flushed = redraw_frame(s, d, now_ms);
+    if (s->deps.around_redraw != NULL) {
+        s->deps.around_redraw(s->deps.around_redraw_ctx, false);
+    }
+    return flushed;
 }
 
 // The first redraw is over -- a full refresh, unless the flush failed -- and

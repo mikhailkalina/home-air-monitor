@@ -3581,6 +3581,17 @@ layout settles, not before.
       state=aborted`, and ran as before. Twice the same: the log begins after
       the first attempt's rollback. As designed, and the owner saw only the old
       image.
+      **An install of 2026-12-22** (ELF `c29e3aaf6...`, installed by the
+      image before it, ELF `3beecb2f4...`; the owner's YAT log of 15:09 local):
+      - It took 34.2 s. The same day's three installs took 29.9-32.4 s.
+      - The update screen redrew partially every 3 s with the rail down
+        between flushes; none of those rises reset the chip.
+      - One sensor failure, a first: `source failed source=bme68x_bsec
+        step=start status=timeout`, 3.3 s before the end. The reading, not
+        proven: the flash's erases stall the I2C driver's interrupt. The
+        source read again at its next step, 3.3 s later.
+      - One BSEC call 1 ms over its tolerance (188 ms against 187).
+      - The new image booted and confirmed itself at its first frame.
       Still to see: an older image back into the other slot; a copy
       cut short (`verdict=invalid`); `fw` after an update; the version in Home
       Assistant after one; the install's stack.
@@ -3711,6 +3722,48 @@ layout settles, not before.
       followed; eleven more changes on the diagnostics screen, each redrawn at
       once, no reset.
       - *The glass*, by eye (the owner): looks good, no change of note.
+      - **The rail holds the event loop about 60 ms longer per redraw**: from the
+        decision to the flush's start 140 ms (median of 86 partials) against 80
+        before this image (207), the 50 ms settle and a tick on the loop's task. A
+        BSEC call due in that window comes late: 7 of about 20 partials in three
+        minutes on the diagnostics screen, where the visit of 2026-11-09 had 18
+        partials and none. The settle could overlap the ~80 ms of rendering
+        instead -- the rail raised when the redraw is decided. The fix's run
+        showed the pattern once more: 8 late calls in two minutes of diagnostics
+        redraws, `late_ms=440` three times, a redraw decided just before BSEC's
+        call holding it for the whole redraw. **Built the same day** (ADR 0043,
+        amendment; ELF `c29e3aaf6...`): the rail rises at the decision, the pump
+        waits only `BOARD_SWITCHED_3V3_INRUSH_MS` (15 ms) and the rest of the
+        settling passes while the frame renders. To see: from `decision` to
+        `flush`, about 95 ms against 140; `rail down between flushes rises=`
+        still one per flush; fewer late calls during a visit to the diagnostics
+        screen.
+      - **The early rise, seen on the board the same day.** ELF `c29e3aaf6...`,
+        installed from the card by the image before it; the owner's YAT log of
+        15:09 local, 15 minutes from the boot, all on the home screen.
+        - From the decision to the flush: 100 ms in all 16 partials (the
+          console stamps in 10 ms ticks). Against 138 ms before this change
+          and 81 ms before phase 5a.
+        - The 15 ms wait takes two ticks, so the rail now costs about 20 ms a
+          redraw. The settle on the flush cost about 58.
+        - The first rise was logged 20 ms after the decision.
+        - No reset.
+        - No late BSEC call, but nothing visited the diagnostics screen, so
+          this says nothing about late calls.
+      - **Where a redraw's late BSEC calls come from.** Counted in the gauge
+        fix's card log: 40 late calls, 2026-12-21 22Z to 12-22 11:53Z.
+        - 10 came from partial redraws decided 1-34 ms before BSEC's call was
+          due. Every `late_ms=440` is among them.
+        - The reading, from the code, not proven: the event loop turns its
+          wait into ticks rounded down (`pdMS_TO_TICKS()`). A wait of N ticks
+          ends at the N-th tick boundary, so the loop can wake up to about a
+          tick before the sensors' deadline. The poll then finds nothing due,
+          a redraw is due, and BSEC's call waits for the whole redraw.
+        - 14 came from partials decided 59-703 ms before the call, whose
+          redraw lasted past it.
+        - 16 came from full refreshes, 15 of them changes of screen.
+        - So the early rise makes such a call late by some 40 ms less, and puts
+          none back on time.
       - *The RTC*: 11.6 s lost beyond its drift between the landing at 10:43Z and
         the comparison at 11:30Z (`rtc_minus_sntp_ms=-12177`). Between them: the
         test app run by esptool -- its `port_i2c` contract leaves the RTC holding

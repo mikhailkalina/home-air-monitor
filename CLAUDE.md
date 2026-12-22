@@ -1006,7 +1006,14 @@ about 32 hours on 2,500 mAh; the test app `12 Tests 0 Failures`, the `port_power
 against G1 and the divider; USB pulled and plugged eight times while running, no reset, the glass
 unchanged by eye. Found there and fixed: after an unplug the bar showed the charger's 100 % for a
 minute, the gauge's median still holding USB's bursts -- a change of source now starts the gauge
-over, seen to work on the board.
+over, seen to work on the board. Seen too: the rail's settle held the event loop about 60 ms
+longer per redraw, more BSEC late calls; so the rail now rises as a redraw is decided (ADR 0043,
+amended: the event loop's `around_redraw` hook, `adp_display_rail_prepare()`), the pump waiting
+only a 15 ms inrush and the rest of the settling passing while the frame renders. Seen on the
+board the same day: 100 ms from the decision to the flush, against 138 and 81 before phase 5a.
+A BSEC call that a redraw makes late is late by 40 ms less, but none is back on time. Most such
+calls are the event loop's timing: in 10 of the card's 40, a partial redraw was decided 1-34 ms
+before BSEC's call was due.
 Still owed (`board_notes.md`, open item "USB sensed and the rail down"): a day
 on USB, the heat against a reference.
 

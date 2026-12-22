@@ -1072,6 +1072,19 @@ static void rail_rising(void *ctx, bool rising)
     (void)ctx;
     log_tee_hold(rising);
 }
+
+// event_loop.h's redraw hook: the rail up as a redraw is decided, so that its
+// settling passes while the frame renders (docs/adr/0043, amendment), and down
+// again if the redraw flushed nothing. Nothing on a board that keeps the rail up.
+static void around_redraw(void *ctx, bool starting)
+{
+    adp_display_t *display = ctx;
+    if (starting) {
+        adp_display_rail_prepare(display);
+    } else {
+        adp_display_rail_release(display);
+    }
+}
 #endif
 
 // The gauge and its ADC, set up for battery_step(). A function of its own, not
@@ -1417,6 +1430,10 @@ void app_main(void)
         .step = (CONFIG_HAC_WIFI_SSID[0] != '\0' && net_time) ? net_time_step : NULL,
         .step_ctx = NULL,
     };
+#if !CONFIG_HAC_DISPLAY_NULL
+    deps.around_redraw = around_redraw;
+    deps.around_redraw_ctx = &s_display;
+#endif
     if (!event_loop_start(&deps, EVENT_LOOP_TASK_STACK_BYTES, EVENT_LOOP_TASK_PRIORITY,
                           EVENT_LOOP_TASK_CORE)) {
         return;
