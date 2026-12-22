@@ -31,6 +31,7 @@ typedef struct {
     battery_gauge_t gauge;
     hal_status_t last_status;  // the last reading's; HAL_ERR_NOT_READY before one
     uint16_t last_mv;          // ... its millivolts, when it was HAL_OK
+    power_source_t source;     // the last step's, to see the supply change
 } power_status_t;
 
 // `power` must not be NULL: a composition without a power port calls none of
@@ -40,6 +41,12 @@ void power_status_init(power_status_t *ps, port_power_t *power, const battery_ga
 // The source now; a reading of the cell when the gauge is due for one -- a
 // refused one (HAL_ERR_BUSY) counts as a failed burst, as before; and the
 // reading's power_source, battery_percent and battery_mv filled.
+//
+// A change of source starts the gauge over, and so reads the cell in the same
+// step: what the gauge held was read on the other supply -- on USB the
+// charger's float, about 4.22 V, which a cell just unplugged does not hold --
+// and its median would have shown it for most of a minute (seen on the board,
+// 2026-12-22: "Battery 100 %" after an unplug, then a step down).
 void power_status_step(power_status_t *ps, uint64_t now_ms, air_reading_t *reading);
 
 #ifdef __cplusplus

@@ -16,7 +16,15 @@ void power_status_init(power_status_t *ps, port_power_t *power, const battery_ga
 
 void power_status_step(power_status_t *ps, uint64_t now_ms, air_reading_t *reading)
 {
-    reading->power_source = ps->power->source(ps->power);
+    const power_source_t source = ps->power->source(ps->power);
+    if (source != ps->source) {
+        // battery_gauge_init() clears the gauge before it copies the
+        // configuration, so the configuration is copied out first.
+        const battery_gauge_config_t cfg = ps->gauge.cfg;
+        battery_gauge_init(&ps->gauge, &cfg);
+        ps->source = source;
+    }
+    reading->power_source = source;
     if (battery_gauge_due(&ps->gauge, now_ms)) {
         uint16_t mv = 0u;
         ps->last_status = ps->power->battery_mv(ps->power, &mv);

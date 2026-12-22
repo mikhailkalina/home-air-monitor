@@ -999,7 +999,16 @@ the battery's percentage takes no part in `update_policy` there. On this unit
 (`BOARD_SENSORS_ON_VDD3V3`) the switched rail is down between flushes: the panel's lines held low
 as plain GPIOs, their routing kept and given back after the rise and 50 ms, EPDiy never re-run.
 CLKOUT off at every boot. Verified on the host (ASan included); the firmware, its BSEC variant,
-the probe image and the test app build. Not yet on the board.
+the probe image and the test app build. On the board, 2026-12-22 (ELF `d099f5fb3...`, five boots,
+one recorded on the cell): the source right at every boot, 27 rises of the rail in 11.6 minutes
+each matched to a flush, no reset; the usual firmware 78.5 mA on the cell against 133.8 before,
+about 32 hours on 2,500 mAh; the test app `12 Tests 0 Failures`, the `port_power` contract
+against G1 and the divider; USB pulled and plugged eight times while running, no reset, the glass
+unchanged by eye. Found there and fixed: after an unplug the bar showed the charger's 100 % for a
+minute, the gauge's median still holding USB's bursts -- a change of source now starts the gauge
+over, seen to work on the board.
+Still owed (`board_notes.md`, open item "USB sensed and the rail down"): a day
+on USB, the heat against a reference.
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable

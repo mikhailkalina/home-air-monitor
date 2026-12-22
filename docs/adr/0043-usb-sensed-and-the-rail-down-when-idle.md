@@ -50,6 +50,12 @@ firmware's battery hook and the simulator's loop call it after each poll.
 The hook also logs a change of source at once, and the minute's
 `battery: sample` line gains `source=`.
 
+A change of source starts the gauge over, so that the same step reads the cell.
+The gauge's median would otherwise hold for most of a minute the bursts read on
+the other supply. On USB that is the charger's float, about 4.22 V, which a cell
+just unplugged does not hold. Seen on the board on 2026-12-22: after an unplug
+the bar showed "Battery 100 %" and stepped down a minute later.
+
 **On USB the bar says "USB"** in the battery's place, and the diagnostics
 screen "USB" and the node's millivolts.
 

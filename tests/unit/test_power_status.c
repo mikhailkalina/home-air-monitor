@@ -97,10 +97,44 @@ static void a_refused_reading_is_a_failed_burst(void)
     HAC_CHECK_EQ_INT((int)r.battery_percent.status, (int)VAL_ERROR);
 }
 
+// A minute on USB fills the median with the charger's float; an unplug must
+// not show it. The gauge starts over at the change and reads the cell at once,
+// though the old cadence was not due, and the median holds only that burst.
+// Plugged back, the same the other way.
+static void a_change_of_source_starts_the_gauge_over(void)
+{
+    fresh(POWER_SOURCE_USB, 4220u);
+    air_reading_t r;
+    memset(&r, 0, sizeof(r));
+    uint64_t t = 0u;
+    for (unsigned i = 0u; i < BATTERY_GAUGE_WINDOW; ++i, t += INTERVAL) {
+        power_status_step(&g_ps, t, &r);
+    }
+    HAC_CHECK(r.battery_percent.value > 99.0f);
+    const unsigned reads = g_sim.reads;
+
+    adp_power_sim_set(&g_sim, POWER_SOURCE_BATTERY, 3800u);
+    power_status_step(&g_ps, t - INTERVAL + 1u, &r);  // not due by the old cadence
+    HAC_CHECK_EQ_INT((int)g_sim.reads, (int)reads + 1);
+    HAC_CHECK_EQ_INT((int)r.battery_percent.status, (int)VAL_OK);
+    HAC_CHECK(r.battery_percent.value > 49.0f && r.battery_percent.value < 51.0f);
+    HAC_CHECK(r.battery_mv.value > 3799.0f && r.battery_mv.value < 3801.0f);
+
+    adp_power_sim_set(&g_sim, POWER_SOURCE_USB, 4220u);
+    power_status_step(&g_ps, t - INTERVAL + 2u, &r);
+    HAC_CHECK_EQ_INT((int)g_sim.reads, (int)reads + 2);
+    HAC_CHECK(r.battery_mv.value > 4219.0f && r.battery_mv.value < 4221.0f);
+
+    // The same source again: nothing starts over, nothing is read.
+    power_status_step(&g_ps, t - INTERVAL + 3u, &r);
+    HAC_CHECK_EQ_INT((int)g_sim.reads, (int)reads + 2);
+}
+
 int main(void)
 {
     HAC_RUN(the_source_reaches_the_reading_at_every_step);
     HAC_RUN(the_cell_is_read_only_when_the_gauge_is_due);
     HAC_RUN(a_refused_reading_is_a_failed_burst);
+    HAC_RUN(a_change_of_source_starts_the_gauge_over);
     return hac_test_summary();
 }

@@ -3653,6 +3653,74 @@ layout settles, not before.
       - *The test app*: `contract port_power adp_power+G1+GPIO14` lines, all PASS,
         the supply's changes not exercised, and the printed `source=usb
         battery_mv=` about 4,220.
+      **First run 2026-12-22** (ELF `d099f5fb3...`, the BSEC image, version
+      `91293a2-dirty`, installed from the card at 10:24Z; the card's `log/` to
+      11:08Z and a PPK2 recording of one boot on the SINC cell, 11.6 min at 100
+      kHz, analysed locally, never committed):
+      - *The boots*: five, all clean. `source=usb` on USB, `source=battery` at the
+        three power-ons on the cell, each `power source from=unknown to=...`;
+        `rtc clkout off status=0` and `the switched rail down between flushes`
+        every time. No brownout, no watchdog; no `i2c.master` line but the
+        software reset's, the SCD41 still measuring, as always.
+      - **Every rise clean**: in the recorded boot 27 flushes after the first
+        frame, 4 of them full refreshes, each with the rail's rise at the cell --
+        a peak of 742-831 mA, then about 4.8 mC above the current before it within
+        50 ms (2.9-7.9; the third probe run's 5.2) -- matched one to one with the
+        log's flushes. EPDiy's draw times as before.
+      - **The usual firmware now 78.5 mA on the cell** (from 100 s after the
+        power-on, taps included 79.9), against 133.8 before the rail came down
+        (the probe's first run): 55 mA, 41 %, about 32 hours on 2,500 mAh against
+        18.7. The floor between events about 56 mA -- the CPU awake, Wi-Fi's modem
+        sleep, the touch controller -- with the SCD41's measurement every 5 s
+        (about 45 mA above it for 1.2 s) and BSEC's heater on top. A redraw costs
+        the rise and the rail's 58-64 mA for as long as the panel is driven: a
+        partial some 50-70 mC above the floor, read crudely through the sensors'
+        bursts that coincide with it.
+      - *The gauge on the cell*: 80 % (4,018-4,024 mV) at each power-on, under the
+        boot's load, then 83 % (4,050-4,060); single bursts 3,954-4,074 mV, the
+        low ones during a flush or the SCD41's burst, and the cell behind the
+        PPK2's shunt. The median keeps the bar within its 5 points.
+      - *The RTC across two short cuts* (2.5 min and about a minute, CLKOUT off):
+        `rtc_minus_sntp_ms=-502` and `-500` after landings of about -490, so
+        nothing lost beyond the drift.
+      - *BSEC*: late at each full refresh as before, and once at a partial by 3
+        ms (190 against 187): the rail's 50 ms is on the event loop's task too.
+        The day's count is what says whether that matters.
+      - *The test app* (ELF `36f596b6be47`, the owner's YAT log the same day): `12
+        Tests 0 Failures 0 Ignored`; every `contract port_power adp_power+G1+GPIO14`
+        line PASS, the supply's two changes not exercised, `source=usb
+        battery_mv=4226 status=0`. The other suites as before; the first join of
+        `port_net`'s case refused once (`auth_fail`) and failed once, the access
+        point still holding the association the firmware had before esptool's
+        reset, as on 2026-10-21.
+      **USB pulled and plugged while running, the same day** (the same image,
+      reflashed by esptool after the test app; the card's `log/` of 11:28-11:32Z,
+      a cell connected): eight changes, `battery: power source from=... to=...`
+      each, the board riding through every one on the cell -- no reset. On the
+      diagnostics screen each change redrew at once; on the home screen within
+      2.2-4.5 s, held by the one redraw per sensor cycle. **One fault, fixed**:
+      after an unplug the bar showed `Battery 100 %` and stepped down a minute
+      later (`reason=battery`, 100 to about 86 %), because the gauge's median
+      still held the bursts read on USB, the charger's float. Since then a change
+      of source starts the gauge over and reads the cell in the same step
+      (`core/app/power_status.c`, a test). **Seen on the board the same day**
+      (ELF `3beecb2f4...`, version `30c6506-dirty`, installed from the card,
+      11:50-11:53Z): an unplug on the home screen redrew 2.7 s later, the
+      minute's sample right after it `median_mv=4044 burst_mv=4044 percent=82`
+      -- the median from the cell alone -- and no `reason=battery` step
+      followed; eleven more changes on the diagnostics screen, each redrawn at
+      once, no reset.
+      - *The glass*, by eye (the owner): looks good, no change of note.
+      - *The RTC*: 11.6 s lost beyond its drift between the landing at 10:43Z and
+        the comparison at 11:30Z (`rtc_minus_sntp_ms=-12177`). Between them: the
+        test app run by esptool -- its `port_i2c` contract leaves the RTC holding
+        SDA mid-read until `recover()` -- and a power cut of unknown length before
+        the power-on at 11:28:45. Which of the two is not told apart: a PCF8563
+        holds its time counter while an access is open (to check in the BM8563's
+        datasheet); the cuts of 2026-10-22 and 10-28 lost time without any test
+        app. The firmware logs the next comparison after either by itself.
+      - *Not yet seen*: a day on USB; the heat -- the room warmed 2.3 C over the
+        morning, so the sensors' temperatures say nothing without a reference.
 - [ ] **The power probe on the board (ADR 0042).** Built 2026-11-29, verified on
       the host only (the boot's decisions, `pcf8563_clkout()`); the probe image
       (ELF `53abdfd4b...`), the usual firmware, its BSEC variant and the test app
