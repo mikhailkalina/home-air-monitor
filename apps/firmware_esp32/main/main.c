@@ -144,6 +144,7 @@
 #include "epd_calibration.h"
 #include "event_loop.h"
 #include "fw_update.h"
+#include "hang_watch.h"
 #include "log_tee.h"
 #include "net_time.h"
 #include "pcf8563.h"
@@ -170,6 +171,11 @@
 #if CONFIG_ESP_MAIN_TASK_STACK_SIZE < MAIN_TASK_MIN_STACK_BYTES
 #error "app_main needs ESP_MAIN_TASK_STACK_SIZE >= 6144: regenerate this build's sdkconfig"
 #endif
+
+// The event loop's signs of life come well inside the watchdog's patience,
+// with as long again for a pass's own work.
+_Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
+               "the watchdog would take a quiet event loop for a hung one");
 
 // Off the protocol core (0), where ESP-IDF runs Wi-Fi when phase 4 brings it.
 #define EVENT_LOOP_TASK_PRIORITY 5
@@ -777,6 +783,24 @@ static void confirm_firmware(void *ctx)
     fw_update_confirm_running();
 }
 
+// event_loop.h's alive hook.
+static void loop_alive(void *ctx)
+{
+    (void)ctx;
+    hang_watch_hang_if_asked();
+    hang_watch_feed();
+}
+
+// fw_update.h's progress hook, on the card's task. An update that gets on is a
+// sign of life too: it may be the cure for the screen that hung the event loop,
+// and must not be cut short by the watchdog.
+static void show_update_progress(void *ctx, const firmware_update_progress_t *progress)
+{
+    (void)ctx;
+    hang_watch_feed();
+    event_loop_firmware_update(progress);
+}
+
 // The diagnostics screen's word for where the wall clock came from, short
 // enough for its line; NULL for none.
 static const char *clock_word(wall_clock_source_t source)
@@ -1175,7 +1199,7 @@ static void start_card(adp_sd_t *sd, const port_clock_t *clock, const port_log_t
         .sd = sd,
         .recorder = rec,
         .log_file = log_file,
-        .update_progress = event_loop_firmware_update,
+        .update_progress = show_update_progress,
     };
     (void)card_writer_start(&deps, CARD_WRITER_TASK_STACK_BYTES, CARD_WRITER_TASK_PRIORITY,
                             CARD_WRITER_TASK_CORE);
@@ -1280,6 +1304,20 @@ void app_main(void)
     power_probe_log_boot(log);
 #endif
     fw_update_boot(log);  // which slot runs; an update rolled back (docs/adr/0037)
+    // Only where an event loop follows to give a sign of life. app_main() has
+    // HANG_WATCH_TIMEOUT_MS to get to it, and takes about a second; where it
+    // gives up on the way -- no display, no memory for the event loop -- the
+    // watchdog tries again with a restart.
+#if CONFIG_HAC_EPD_CALIBRATION
+    const bool event_loop_follows = false;
+#elif CONFIG_HAC_POWER_PROBE
+    const bool event_loop_follows = s_probe.mode != PROBE_MODE_PROGRAM;
+#else
+    const bool event_loop_follows = true;
+#endif
+    if (event_loop_follows) {
+        hang_watch_start(log, fw_update_unconfirmed());
+    }
     log_memory_budget(log);
     name_device(s_device_id, sizeof(s_device_id), log);
     if (tee != HAL_OK) {
@@ -1417,6 +1455,7 @@ void app_main(void)
         .policy = &s_policy,
         .sensors = &s_sensors,
         .zone = &s_zone,
+        .alive = loop_alive,
         .on_reading = on_reading,
         .on_reading_ctx = &s_hook,
         .battery = battery_step,
@@ -1445,7 +1484,7 @@ void app_main(void)
         return;
     }
     // The pump must exist before the card can find an image: update progress
-    // waits for its display acknowledgement, including at the boot's mount.
+    // waits for it to try each milestone, including at the boot's mount.
     start_card(&s_sd, clock, log, &s_zone);
     const console_deps_t console = {
         .bus = &s_i2c,

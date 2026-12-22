@@ -11,6 +11,10 @@ an update from the card confirmed itself once its first frame was on the glass;
 neither of the other two endings has come up there
 (`docs/hardware/board_notes.md`, open item "How a redraw ends").
 
+**Amended by ADR 0045**: an update from the card no longer stops at a milestone
+that is not shown, so the table's last row, "ADR 0039's rule stays" and the
+consequence about a broken panel below no longer hold.
+
 ## Context
 
 The event loop (`apps/firmware_esp32/main/event_loop.c`) knew two endings for a

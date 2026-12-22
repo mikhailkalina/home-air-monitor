@@ -14,6 +14,7 @@
 
 void *heap_caps_malloc(size_t bytes, uint32_t caps);
 void *heap_caps_aligned_alloc(size_t alignment, size_t bytes, uint32_t caps);
+void heap_caps_free(void *p);
 size_t heap_caps_get_free_size(uint32_t caps);
 
 #endif  // HAC_TESTS_SUPPORT_FAKE_RTOS_ESP_HEAP_CAPS_H

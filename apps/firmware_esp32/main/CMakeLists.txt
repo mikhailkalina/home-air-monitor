@@ -40,6 +40,8 @@ idf_component_register(
         # host from this location (tests/unit/test_fw_image.c).
         fw_update.c
         fw_image.c
+        # The task watchdog over the event loop (docs/adr/0045).
+        hang_watch.c
         # The power probe (docs/adr/0042): compiled into every build, called
         # only under CONFIG_HAC_POWER_PROBE, as epd_calibration.c is.
         # power_probe_plan.c is pure, and tested on the host from this

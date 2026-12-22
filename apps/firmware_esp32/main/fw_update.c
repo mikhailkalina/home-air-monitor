@@ -68,10 +68,12 @@ static fw_update_progress_fn s_progress;
 static void *s_progress_ctx;
 static firmware_update_progress_t s_ui;
 
-static bool show_progress(firmware_update_stage_t stage)
+static void show_progress(firmware_update_stage_t stage)
 {
     s_ui.stage = stage;
-    return s_progress == NULL || s_progress(s_progress_ctx, &s_ui);
+    if (s_progress != NULL) {
+        s_progress(s_progress_ctx, &s_ui);
+    }
 }
 
 const char *fw_update_result_name(fw_update_result_t result)
@@ -154,14 +156,20 @@ void fw_update_boot(const port_log_t *log)
     }
 }
 
-void fw_update_confirm_running(void)
+bool fw_update_unconfirmed(void)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
     esp_ota_img_states_t state;
-    if (running == NULL || esp_ota_get_state_partition(running, &state) != ESP_OK ||
-        state != ESP_OTA_IMG_PENDING_VERIFY) {
+    return running != NULL && esp_ota_get_state_partition(running, &state) == ESP_OK &&
+           state == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
+void fw_update_confirm_running(void)
+{
+    if (!fw_update_unconfirmed()) {
         return;
     }
+    const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
     const log_field_t fields[] = {
         log_str("partition", running->label),
@@ -236,11 +244,10 @@ static fw_update_result_t finish(fw_update_result_t result, const char *step, es
             break;
     }
     if (result != FW_UPDATE_RESULT_NONE) {
-        // Even a failure before writing is visible and unlocks touch. Once
-        // the boot slot is selected, a display failure must not stop restart.
-        (void)show_progress(result == FW_UPDATE_RESULT_INSTALLED ? FIRMWARE_UPDATE_RESTARTING
-                            : result == FW_UPDATE_RESULT_REFUSED ? FIRMWARE_UPDATE_REFUSED
-                                                                 : FIRMWARE_UPDATE_FAILED);
+        // Even a failure before writing is visible and unlocks touch.
+        show_progress(result == FW_UPDATE_RESULT_INSTALLED ? FIRMWARE_UPDATE_RESTARTING
+                      : result == FW_UPDATE_RESULT_REFUSED ? FIRMWARE_UPDATE_REFUSED
+                                                           : FIRMWARE_UPDATE_FAILED);
     }
     return result;
 }
@@ -264,10 +271,8 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
     s_progress_ctx = progress_ctx;
     memset(&s_ui, 0, sizeof(s_ui));
     s_ui.total_bytes = s_last.file_bytes;
-    // The screen and touch lock are acknowledged before any flash erase.
-    if (!show_progress(FIRMWARE_UPDATE_CHECKING)) {
-        return finish(FW_UPDATE_RESULT_FAILED, "display", ESP_FAIL, start);
-    }
+    // The screen and its touch lock come before any flash erase.
+    show_progress(FIRMWARE_UPDATE_CHECKING);
     const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
     if (slot != NULL) {
         (void)snprintf(s_last.slot, sizeof(s_last.slot), "%s", slot->label);
@@ -305,11 +310,7 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
     port_log_write(s_log, LOG_LEVEL_INFO, TAG, "firmware on the card: installing", starting,
                    sizeof(starting) / sizeof(starting[0]));
 
-    if (!show_progress(FIRMWARE_UPDATE_WRITING)) {
-        (void)fclose(f);
-        heap_caps_free(buf);
-        return finish(FW_UPDATE_RESULT_FAILED, "display", ESP_FAIL, start);
-    }
+    show_progress(FIRMWARE_UPDATE_WRITING);
 
     // Erased as it is written, a sector ahead, rather than in one stretch
     // of seconds before the first byte.
@@ -324,7 +325,7 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
     }
     size_t since_yield = 0u;
     bool read_failed = false;
-    bool display_failed = false;
+    esp_err_t read_errno = ESP_OK;
     uint32_t next_percent = PROGRESS_STEP_PERCENT;
     while (n > 0u) {
         err = esp_ota_write(ota, buf, n);
@@ -334,10 +335,7 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
         s_ui.written_bytes += n;
         const uint32_t percent = firmware_update_percent(&s_ui);
         if (percent >= next_percent) {
-            if (!show_progress(FIRMWARE_UPDATE_WRITING)) {
-                display_failed = true;
-                break;
-            }
+            show_progress(FIRMWARE_UPDATE_WRITING);
             next_percent = (percent / PROGRESS_STEP_PERCENT + 1u) * PROGRESS_STEP_PERCENT;
         }
         since_yield += n;
@@ -348,26 +346,18 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
         n = fread(buf, 1u, CHUNK_BYTES, f);
         if (n == 0u && ferror(f)) {
             read_failed = true;
+            read_errno = (esp_err_t)errno;
         }
     }
     (void)fclose(f);
     heap_caps_free(buf);
-    if (err != ESP_OK || read_failed || display_failed) {
+    if (err != ESP_OK || read_failed) {
         (void)esp_ota_abort(ota);
-        return finish(FW_UPDATE_RESULT_FAILED,
-                      display_failed ? "display"
-                      : read_failed  ? "read"
-                                     : "write",
-                      display_failed ? ESP_FAIL
-                      : read_failed  ? (esp_err_t)errno
-                                     : err,
-                      start);
+        return finish(FW_UPDATE_RESULT_FAILED, read_failed ? "read" : "write",
+                      read_failed ? read_errno : err, start);
     }
 
-    if (!show_progress(FIRMWARE_UPDATE_VERIFYING)) {
-        (void)esp_ota_abort(ota);
-        return finish(FW_UPDATE_RESULT_FAILED, "display", ESP_FAIL, start);
-    }
+    show_progress(FIRMWARE_UPDATE_VERIFYING);
 
     // ESP-IDF verifies the whole image here: its checksum and appended hash.
     err = esp_ota_end(ota);
@@ -380,9 +370,7 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
         return finish(FW_UPDATE_RESULT_FAILED, "end", err, start);
     }
 
-    if (!show_progress(FIRMWARE_UPDATE_FINALIZING)) {
-        return finish(FW_UPDATE_RESULT_FAILED, "display", ESP_FAIL, start);
-    }
+    show_progress(FIRMWARE_UPDATE_FINALIZING);
 
     // Deleted before the switch: a file that stayed would install again at
     // the next boot's mount, and again after that.

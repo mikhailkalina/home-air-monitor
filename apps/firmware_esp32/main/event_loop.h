@@ -81,6 +81,14 @@
 extern "C" {
 #endif
 
+// The pump waits no longer than this, whatever its deadlines, so that `alive`
+// (event_loop_deps_t) is called at least this often, and a pass's work.
+#define EVENT_LOOP_LONGEST_WAIT_MS 10000u
+
+// Called on the pump's task as each pass begins: the composition's sign that
+// the pump still turns (hang_watch.h).
+typedef void (*event_loop_alive_fn)(void *ctx);
+
 // Called after every poll with the merged reading: the composition's hook for
 // what belongs to neither the core nor this pump -- handing the measured
 // temperature to the display adapter, logging the sensors' samples.
@@ -125,6 +133,9 @@ typedef struct {
     sensor_manager_t *sensors;  // already sensor_manager_init()-ed, sources added
     const time_zone_t *zone;    // the local time the footer shows
 
+    event_loop_alive_fn alive;  // may be NULL
+    void *alive_ctx;
+
     event_loop_reading_fn on_reading;  // may be NULL
     void *on_reading_ctx;
 
@@ -165,8 +176,8 @@ typedef struct {
 
 // Starts the FreeRTOS task that runs the pump: forever, it polls the sensor
 // manager, steps the reporter, evaluates the policy, renders and flushes when
-// a redraw is due, and sleeps until the earliest of their deadlines (clamped
-// to EVENT_LOOP_MAX_WAIT_MS, so a quiet period still shows in the log).
+// a redraw is due, and sleeps until the earliest of their deadlines, for
+// EVENT_LOOP_LONGEST_WAIT_MS at most.
 //
 // `deps` is copied into the task's own storage; the pointers it carries must
 // outlive the task, which never exits. The sensors are only ever touched from
@@ -175,11 +186,14 @@ typedef struct {
 bool event_loop_start(const event_loop_deps_t *deps, uint32_t stack_bytes, int priority,
                       int core_id);
 
-// The card's task reports an update milestone and waits for one display
-// attempt. The pump remains the only owner of the framebuffer and panel.
-// True only after the new frame reached the glass (or was already shown).
-// Never call from the pump itself. Start the card only after event_loop_start.
-bool event_loop_firmware_update(void *ctx, const firmware_update_progress_t *progress);
+// The card's task reports a milestone of an update, and waits until the pump,
+// which alone owns the framebuffer and the panel, has tried to show it: flash
+// written while the panel is driven spoils the picture. Whether it is shown
+// does not matter to the update (docs/adr/0045-a-hung-firmware-restarts.md),
+// nor does a pump that does not answer: it is waited for once, for 15 s, and
+// after that every milestone is only left for it, until it answers again.
+// Never from the pump itself; the card is started after event_loop_start().
+void event_loop_firmware_update(const firmware_update_progress_t *progress);
 
 // From another task: input is waiting -- the pump looks now rather than at
 // its next deadline. Never waits; a wake that does not fit the queue is

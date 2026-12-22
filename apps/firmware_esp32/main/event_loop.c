@@ -15,11 +15,6 @@
 
 #define EVENT_LOOP_TAG "event_loop"
 
-// No deadline is waited on for longer than this, even when neither the
-// policy nor the sensor manager has one, so the pump still wakes during a
-// quiet period instead of only after minutes of silence.
-#define EVENT_LOOP_MAX_WAIT_MS 60000u
-
 // Backoff after a redraw that failed.
 //
 // Without it the pump spins at the FreeRTOS tick rate: update_policy_commit()
@@ -29,15 +24,21 @@
 // failing full refreshes per minute, each with its own log line, for as long
 // as the board was powered.
 //
-// Doubling from one second to the same ceiling the idle wait uses. A failure
-// that clears itself still recovers within a second; one that does not stops
-// drowning the log and the CPU. Since phase 3c the pump also wakes for the
+// Doubling from one second to a minute. A failure that clears itself still
+// recovers within a second; one that does not stops drowning the log and the
+// CPU. Since phase 3c the pump also wakes for the
 // sensors every few seconds, so the backoff is a point before which no redraw
 // is attempted (redraw_not_before_ms), not merely a longer sleep.
 #define EVENT_LOOP_BACKOFF_FIRST_MS 1000u
+#define EVENT_LOOP_BACKOFF_MAX_MS 60000u
 #define EVENT_LOOP_BACKOFF_MAX_SHIFT 6u
 
 #define EVENT_LOOP_QUEUE_DEPTH 8u
+
+// CHOICE: how long the card's task waits for a milestone of an update to be
+// drawn. A full refresh under way when it is posted and the milestone's own,
+// 3.9 s each at their longest during an update (2026-10-23), fit in twice over.
+#define EVENT_LOOP_MILESTONE_WAIT_MS 15000u
 
 // CHOICE: how often the reporter's counts go to the log, as the hour's: the
 // state messages one by one are DEBUG lines (log_report()), which the card's
@@ -84,7 +85,7 @@ typedef struct {
     QueueHandle_t queue;
     QueueHandle_t update_queue;  // one producer: the card's task
     SemaphoreHandle_t update_done;
-    bool update_ok;  // published before giving update_done
+    bool update_unanswered;  // the card's task's: the last milestone was given up on
     air_reading_t reading;
     bool deferral_logged;
 
@@ -430,7 +431,7 @@ static void tell_first_frame(event_loop_state_t *s, redraw_result_t result)
 }
 
 // The backoff floor after `failures` failed redraws in a row: 0 while things
-// are working, then 1 s doubling to EVENT_LOOP_MAX_WAIT_MS.
+// are working, then 1 s doubling to EVENT_LOOP_BACKOFF_MAX_MS.
 static uint32_t backoff_floor_ms(uint32_t failures)
 {
     if (failures == 0u) {
@@ -442,7 +443,7 @@ static uint32_t backoff_floor_ms(uint32_t failures)
                                : EVENT_LOOP_BACKOFF_MAX_SHIFT;
     const uint32_t floor_ms = EVENT_LOOP_BACKOFF_FIRST_MS << shift;
 
-    return (floor_ms < EVENT_LOOP_MAX_WAIT_MS) ? floor_ms : EVENT_LOOP_MAX_WAIT_MS;
+    return (floor_ms < EVENT_LOOP_BACKOFF_MAX_MS) ? floor_ms : EVENT_LOOP_BACKOFF_MAX_MS;
 }
 
 // When the next redraw may be tried: after a failure, past the backoff.
@@ -466,7 +467,7 @@ static uint32_t wait_ms_until(uint64_t wake_at_ms, uint64_t now_ms)
         return 0u;
     }
     const uint64_t wait = wake_at_ms - now_ms;  // NO_DEADLINE lands here too, and is clamped
-    return (wait < EVENT_LOOP_MAX_WAIT_MS) ? (uint32_t)wait : EVENT_LOOP_MAX_WAIT_MS;
+    return (wait < EVENT_LOOP_LONGEST_WAIT_MS) ? (uint32_t)wait : EVENT_LOOP_LONGEST_WAIT_MS;
 }
 
 // The task's least free stack so far, logged at INFO each time it reaches a
@@ -494,6 +495,10 @@ static void pump_task(void *arg)
     s->stack_free_min_bytes = UINT32_MAX;
 
     for (;;) {
+        if (s->deps.alive != NULL) {
+            s->deps.alive(s->deps.alive_ctx);
+        }
+
         // Progress arrives before touch: queued taps from the old screen
         // must not switch screens while an update is starting or ending.
         firmware_update_progress_t progress;
@@ -509,7 +514,6 @@ static void pump_task(void *arg)
                                               clock->now_ms(clock));
         }
         drain_input(s);
-        bool update_ok = true;
 
         const uint64_t sensors_due = sensor_manager_poll(s->deps.sensors, &s->reading);
 
@@ -565,7 +569,6 @@ static void pump_task(void *arg)
             if (may_redraw && !held) {
                 log_decision(s, &decision, now_ms, held_ms);
                 const redraw_result_t result = redraw(s, &decision, now_ms);
-                update_ok = result != REDRAW_FAILED;
                 pace_redraws(s, result);
                 tell_first_frame(s, result);
                 // What is due now that the redraw is done -- or still due,
@@ -595,10 +598,8 @@ static void pump_task(void *arg)
         }
 
         if (update_pending) {
-            // The updater cannot erase/write the next portion until the
-            // panel is idle. A failure is acknowledged too: it aborts the
-            // update rather than leaving the card's task waiting forever.
-            s->update_ok = update_ok;
+            // The panel is idle, so the updater may erase and write its next
+            // portion -- whether or not the milestone reached the glass.
             (void)xSemaphoreGive(s->update_done);
         }
 
@@ -733,13 +734,18 @@ void event_loop_post_time(void)
     post(PUMP_EVENT_TIME);
 }
 
-// The card is the sole caller, synchronously, so each acknowledgement belongs
-// to exactly this milestone; there is no shared framebuffer or borrowed data.
-bool event_loop_firmware_update(void *ctx, const firmware_update_progress_t *progress)
+// The card's task is the only caller. The queue holds one milestone, and a
+// newer one takes the place of one the pump has not come for.
+void event_loop_firmware_update(const firmware_update_progress_t *progress)
 {
-    (void)ctx;
-    (void)xQueueSend(s_state.update_queue, progress, portMAX_DELAY);
+    event_loop_state_t *s = &s_state;
+    if (xSemaphoreTake(s->update_done, 0) == pdTRUE) {
+        s->update_unanswered = false;  // late, but the pump is back
+    }
+    (void)xQueueOverwrite(s->update_queue, progress);
     post(PUMP_EVENT_UPDATE);
-    (void)xSemaphoreTake(s_state.update_done, portMAX_DELAY);
-    return s_state.update_ok;
+    const TickType_t wait = s->update_unanswered ? 0 : pdMS_TO_TICKS(EVENT_LOOP_MILESTONE_WAIT_MS);
+    if (xSemaphoreTake(s->update_done, wait) != pdTRUE) {
+        s->update_unanswered = true;
+    }
 }
