@@ -28,6 +28,10 @@ container beside it; "Seen in a Home Assistant", at the end). The board's Wi-Fi 
 esp-mqtt adapters, which the text below gives to phase 4c, come in the
 sub-phase after it.
 
+**Amended 2026-12-22**, branch `reliability-fixes` ("Amendment (2026-12-22): a
+session that drops young", at the end): a session has worked once it has held a
+minute, not once "online" went out, and the network's return ends the backoff.
+
 ## Context
 
 ADR 0029 settled what goes over the wire, as pure functions. Phase 4b is who
@@ -92,10 +96,12 @@ offline, connecting, online:
   once after a session that worked drops; after a failed attempt 5 s, doubling
   to 120 s (`REPORT_BACKOFF_*`, the sensor manager's numbers and reasoning);
   an attempt not connected after 10 s is given up (`REPORT_CONNECT_TIMEOUT_MS`,
-  an estimate). A session that ends before it got as far as "online", with
-  the network up, counts as a failed attempt, so an adapter that accepts
-  sessions and refuses everything in them is tried less and less often. The
-  network going is not a failure: the next attempt is when it is back.
+  an estimate). A session that ends within a minute (`REPORT_SESSION_WORKED_MS`),
+  with the network up, counts as a failed attempt, so a broker that accepts
+  sessions and ends them is tried less and less often (*since 2026-12-22*; until
+  then only one that ended before it got as far as "online" did -- the last
+  amendment). The network going is not a failure: the next attempt is when it
+  is back.
 - **Every session starts the same**: the subscription to
   `<discovery prefix>/status`, then "online" on the status topic, then all
   nine discovery configs -- the empty ones too, which remove what the build
@@ -601,9 +607,47 @@ of virtual time at x10, the scale inferred from the intervals, not confirmed. Ne
 stops while both run. So every simulator on a broker needs a `--device-id` of its own; its
 help says so. Nothing else changed: a board's id is its MAC, so two boards cannot fight
 this way, and a reporter that counted a session ending within seconds, with the network
-up, as a failed attempt would only slow the fight, not end it. The second's 1 s a cycle is
+up, as a failed attempt would only slow the fight, not end it (*it does since 2026-12-22*,
+the amendment below). The second's 1 s a cycle is
 again the connect timeout on an attempt the adapter already knew was over.
 
 **Still to see**: a broker with a password, `--mqtt-user` and `HAC_MQTT_PASSWORD` (seen
 only in `tests/cli/simulator_broker.py`); and Home Assistant on its own machine with the
 Mosquitto add-on, the way the board will meet it.
+
+## Amendment (2026-12-22): a session that drops young
+
+Branch `reliability-fixes`, after a review of the code.
+
+**What was wrong.** The backoff was cleared as soon as the adapter accepted "online", and
+accepting is all the port promises: the message is in its queue. So a broker that took every
+session and ended it a moment later was connected to again at once, every time, with no
+backoff at all. Two clients with one id are such a case, each CONNECT ending the other's
+session: two reporters on a real mosquitto opened 24 sessions a second between them, each
+with its nine configs and its state, for as long as both ran. One board alone met the other
+kind on 2026-10-26, when its broker closed seven sessions in eleven minutes, most of them
+within seconds (`docs/hardware/board_notes.md`, "MQTT on the board").
+
+**The rule now.** A session has worked once it has held `REPORT_SESSION_WORKED_MS`, 60 s, a
+keepalive -- a CHOICE. When such a session drops, the next attempt is at once and the backoff
+starts afresh. One that drops sooner, with the network up, is a failed attempt: 5 s, doubling
+to 120 s. How far the session got no longer matters.
+
+**The network's return ends the backoff.** The backoff is there for the broker's sake, and
+an outage of the network says nothing about the broker. The adapter usually sees its session
+drop a moment before the link does (2026-10-23 on the board: `why=dropped`, not
+`why=network`), so a young session cut by the Wi-Fi would otherwise have waited out a backoff
+it had not earned. While the network is down the next attempt is due at once, and goes out
+when it is back.
+
+**What it costs.** After a session that dropped young, a broker that is well again is found
+up to two minutes later, where it was found at once. A restart of the broker is not that case:
+the session it ends has nearly always held a minute.
+
+**Verified on the host** (`tests/unit/test_reporter.c`), each check seen failing without the
+part it holds: a session that held a minute comes back at once; sessions that drop young are
+tried again after 5, 10, 20, 40, 80, 120 and 120 s; the network's return ends the backoff; and
+two reporters with one id on the broker model open 64 sessions in an hour of virtual time,
+where the old rule opened 1,441. They still fight, slowly: one id for each device remains the
+rule. The board has run it (2026-12-22) without a session dropping, so the backoff itself has
+not been seen there.

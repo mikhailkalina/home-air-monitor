@@ -240,6 +240,7 @@ home-air-monitor/
 │   │   ├── adp_display_sdl.c       # 960×540 window at 1:1 + e-paper emulation
 │   │   ├── adp_display_png.c       # headless: dump frames to PNG (for CI)
 │   │   ├── adp_files_dir.c         # port_files over a directory: --record, the contract
+│   │   ├── host_args.c             # numbers on a command line, taken whole or refused
 │   │   ├── adp_input_sdl.c         # mouse/keyboard → touch events
 │   │   ├── adp_input_script.c      # --taps: scripted touches for headless runs
 │   │   ├── adp_net_sim.c           # a link --net-script cuts and restores (ADR 0030)
@@ -313,7 +314,8 @@ home-air-monitor/
 │
 ├── tests/
 │   ├── unit/                       # pure functions: thresholds, JSON, parsers, view_model;
-│   │                               #   the firmware's event loop on a fake FreeRTOS (ADR 0044)
+│   │                               #   the firmware's event loop, card task and log
+│   │                               #   hook on a fake FreeRTOS (ADR 0044)
 │   ├── contract/                   # ★ tests run against ANY implementation of a port
 │   ├── scenario/                   # a full day pushed through the core in seconds
 │   ├── golden/                     # reference PNGs of each screen

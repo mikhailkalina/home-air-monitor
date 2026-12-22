@@ -19,7 +19,10 @@
 static log_ring_t s_ring;
 static bool s_started;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
-static vprintf_like_t s_console;
+// Where a line goes on to: what the hook replaced, which ESP-IDF names only
+// once the hook is in and lines are coming through it. Until then, ESP-IDF's
+// own default.
+static vprintf_like_t s_console = vprintf;
 static esp_log_level_t s_console_level;
 static esp_log_level_t s_file_level;
 static volatile bool s_hold;

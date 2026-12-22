@@ -22,6 +22,10 @@
 // now_ms() and the system time are each read to the millisecond, truncated.
 #define EDGE_UNCERTAINTY_MS 2u
 
+// How far apart the two clocks' millisecond readings of one span can be, each
+// truncated.
+#define CLOCKS_APART_MS 1u
+
 // Steps one call may take through phases that need no waiting.
 #define STEPS_PER_CALL 8u
 
@@ -227,7 +231,14 @@ static uint64_t write_step(rtc_sync_t *s, rtc_sync_note_t *notes, size_t *count)
         s->phase = RTC_SYNC_IDLE;
         return RTC_SYNC_NO_DEADLINE;
     }
-    while (s->clock->wall_ms(s->clock) < s->start_at_ms) {
+    // Bounded by the monotonic clock too: an SNTP answer or time_set, each on a
+    // task of its own, may set the system time back meanwhile, and the event
+    // loop would wait for this second to come round again. The start is wrong
+    // then; the answer begins the sync anew at the loop's next pass, and
+    // time_set aborts it and has written the RTC itself.
+    const uint64_t spin_until = mono + (s->start_at_ms - wall) + CLOCKS_APART_MS;
+    while (s->clock->wall_ms(s->clock) < s->start_at_ms &&
+           s->clock->now_ms(s->clock) < spin_until) {
         s->clock->delay_ms(s->clock, 1u);
     }
     s->started_lo_ms = s->clock->wall_ms(s->clock);

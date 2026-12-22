@@ -155,9 +155,10 @@ typedef struct {
     usb_disk_stats_t usb;  // the last USB disk session, or none (usb.sessions 0)
 } card_writer_status_t;
 
-// From another task (the console): runs `cmd` on the card's task and fills
-// `out`, which must stay valid until the answer comes -- static storage, as
-// the console has. HAL_ERR_TIMEOUT when no answer comes within `timeout_ms`.
+// From another task (the console), one at a time: runs `cmd` on the card's
+// task and fills `out`. HAL_ERR_TIMEOUT when no answer comes within
+// `timeout_ms`; the command still runs once its turn comes, and `out` is
+// filled then, so it must stay valid -- static storage, as the console has.
 hal_status_t card_writer_request(card_writer_cmd_t cmd, card_writer_status_t *out,
                                  uint32_t timeout_ms);
 

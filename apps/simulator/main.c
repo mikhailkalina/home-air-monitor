@@ -114,6 +114,7 @@
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "epd_model.h"
+#include "host_args.h"
 #include "host_time.h"
 #include "i2c_models/bme680_model.h"
 #include "i2c_models/scd41_model.h"
@@ -364,21 +365,24 @@ static bool parse_args(int argc, char **argv, sim_args_t *out)
             out->frames_dir = argv[++i];
         } else if (strcmp(arg, "--time-scale") == 0) {
             TAKE_VALUE("--time-scale");
-            out->time_scale = atof(argv[++i]);
-            if (out->time_scale <= 0.0) {
-                fprintf(stderr, "--time-scale must be greater than 0\n");
+            if (!host_arg_positive(argv[++i], &out->time_scale)) {
+                fprintf(stderr, "--time-scale must be a number greater than 0, not %s\n", argv[i]);
                 return false;
             }
         } else if (strcmp(arg, "--zoom") == 0) {
             TAKE_VALUE("--zoom");
-            out->zoom = (float)atof(argv[++i]);
-            if (out->zoom <= 0.0f) {
-                fprintf(stderr, "--zoom must be greater than 0\n");
+            double zoom = 0.0;
+            if (!host_arg_positive(argv[++i], &zoom)) {
+                fprintf(stderr, "--zoom must be a number greater than 0, not %s\n", argv[i]);
                 return false;
             }
+            out->zoom = (float)zoom;
         } else if (strcmp(arg, "--duration") == 0) {
             TAKE_VALUE("--duration");
-            out->duration_s = (uint32_t)strtoul(argv[++i], NULL, 10);
+            if (!host_arg_u32(argv[++i], &out->duration_s)) {
+                fprintf(stderr, "--duration must be whole seconds, not %s\n", argv[i]);
+                return false;
+            }
             out->duration_set = true;
         } else if (strcmp(arg, "--wall-time") == 0) {
             TAKE_VALUE("--wall-time");

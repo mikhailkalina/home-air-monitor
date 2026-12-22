@@ -25,6 +25,7 @@ add_library(hac_platform_host STATIC
     adp_power_sim.c
     adp_telemetry_loopback.c
     epd_model.c
+    host_args.c
     host_time.c
     i2c_models/bme680_model.c
     i2c_models/gt911_model.c

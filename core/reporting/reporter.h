@@ -5,11 +5,13 @@
 // (docs/adr/0030-telemetry-ports-and-the-reporter.md). It decides everything
 // the ports do not:
 //
-//   * when to connect: whenever the network is up and no session is, at once
-//     after a session that worked drops, then after a backoff that doubles
-//     while attempts fail. An attempt that has not connected within
-//     connect_timeout_ms is given up. The session's last will is "offline",
-//     retained, on the status topic (core/reporting/topics.h).
+//   * when to connect: whenever the network is up and no session is -- at
+//     once when the network is back, or when a session that had worked, held
+//     for session_worked_ms, drops; after a backoff that doubles while
+//     attempts fail or sessions drop sooner than that. An attempt that has
+//     not connected within connect_timeout_ms is given up. The session's last
+//     will is "offline", retained, on the status topic
+//     (core/reporting/topics.h).
 //   * what every session starts with: the subscription to Home Assistant's
 //     status, then "online", then every discovery config (ha_discovery.h) --
 //     the empty ones too, which remove what this build does not provide --
@@ -78,6 +80,7 @@ typedef struct {
     uint32_t connect_timeout_ms;
     uint32_t backoff_first_ms;
     uint32_t backoff_max_ms;
+    uint32_t session_worked_ms;
     uint32_t retry_ms;
     publish_policy_config_t policy;
 } reporter_config_t;
@@ -138,7 +141,8 @@ typedef struct {
     reporter_state_t state;
     uint64_t retry_at_ms;          // OFFLINE: the next attempt, no sooner
     uint64_t attempt_deadline_ms;  // CONNECTING: given up at
-    uint32_t backoff_ms;           // the wait after the next failure; 0 before any
+    uint64_t session_since_ms;     // ONLINE: when it began
+    uint32_t backoff_ms;           // the last wait after a failure; 0 before any
     bool attempt_failure_logged;
 
     // Owed in this session, in this order.
