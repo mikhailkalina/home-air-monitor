@@ -1013,8 +1013,11 @@ only a 15 ms inrush and the rest of the settling passing while the frame renders
 board the same day: 100 ms from the decision to the flush, against 138 and 81 before phase 5a.
 A BSEC call that a redraw makes late is late by 40 ms less, but none is back on time. Most such
 calls are the event loop's timing: in 10 of the card's 40, a partial redraw was decided 1-34 ms
-before BSEC's call was due.
-Still owed (`board_notes.md`, open item "USB sensed and the rail down"): a day
+before BSEC's call was due. So, at the owner's request, a partial redraw now waits for a sensor due
+within `BOARD_EPD_REDRAW_HOLD_MS`, 500 ms in all, before it goes out (ADR 0043, second amendment;
+`apps/firmware_esp32/main/redraw_hold.c`, pure, tested on the host); full refreshes, taps and an
+update's progress never wait; `held_ms` on the `decision` line. Verified on the host, not yet seen
+on the board. Still owed (`board_notes.md`, open item "USB sensed and the rail down"): that, a day
 on USB, the heat against a reference.
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance

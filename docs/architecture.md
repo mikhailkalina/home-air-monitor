@@ -271,6 +271,7 @@ home-air-monitor/
 │   │   │   ├── CMakeLists.txt
 │   │   │   ├── main.c              # composition: adapters → app_core
 │   │   │   ├── event_loop.c        # the FreeRTOS pump
+│   │   │   ├── redraw_hold.c       # ... whether a partial redraw waits for a sensor, pure (ADR 0043)
 │   │   │   ├── card_writer.c       # the task that owns the card: recordings, log, mount (ADR 0024)
 │   │   │   ├── wall_clock.c        # the RTC at boot and time_set: read, judged, written (ADR 0023)
 │   │   │   ├── rtc_sync.c          # the RTC against SNTP by its alarm's tick, set to a second's

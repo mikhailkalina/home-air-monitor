@@ -139,7 +139,46 @@ power-on turns it back on.
 - **A board without G1** shows the gauge's percentage as before. One without
   the rework keeps the rail up as before.
 
+## Second amendment, 2026-12-22: a partial redraw lets a due sensor go first
+
+The early rise made late BSEC calls shorter, not fewer. The card's log of that
+day has 40 of them. Partial redraws made 24, each decided shortly before the
+call was due, and the call waited for the panel. In 10 of the 24 the loop had
+woken for that very call and was 1-34 ms early, because its wait is rounded
+down to the scheduler's ticks.
+
+The owner chose that a partial redraw waits for such a sensor:
+
+- **The rule.** A partial redraw due now waits while the next sensor deadline
+  falls within `BOARD_EPD_REDRAW_HOLD_MS`, 500 ms (a CHOICE), of the moment it
+  first became due. The 500 ms bounds the whole wait: a second sensor inside
+  the same window is waited for too, one past it is not.
+- **What never waits:** full refreshes, so every change of screen by a tap or
+  the timeout; the first frame; a firmware update's progress, whose writer is
+  waiting for the acknowledgement.
+- **Where it is.** The decision is `apps/firmware_esp32/main/redraw_hold.c`,
+  pure and tested on the host. The event loop applies it, because the reason
+  for it is the event loop's: the flush runs on the task that polls the
+  sensors. `core/` and `update_policy` are unchanged, and so is the simulator.
+- **Which sensor it is, the loop does not know.** The sensor manager gives the
+  earliest deadline of all sources, so a redraw also waits for the SCD41,
+  whose timing does not need it. The frame then carries the newer value.
+- **The cost** is a redraw up to half a second later. A model of the two
+  sensors' schedules with decisions at random moments (an ESTIMATE) holds one
+  partial in three, 95 ms on average over all of them. In the same model the
+  share of partials that make BSEC's call late falls from 12 % to under 1 %:
+  what is left is a call due just past the window of a redraw that waited for
+  something else.
+- **In the log,** `held_ms` on each `decision` line, 0 when it did not wait.
+
+Verified on the host; the board is to confirm it (`board_notes.md`, open item
+"USB sensed and the rail down").
+
 ## Not decided here
 
 The battery mode itself, deep sleep and the port's sleeps (5e); battery and
 power source in Home Assistant (5f).
+
+A full refresh still makes BSEC's call late when one falls inside its 1.9 s.
+Waiting the same half second would not clear it. The flush off the event
+loop's task would (ADR 0020, "Timing"); nothing yet shows it is needed.

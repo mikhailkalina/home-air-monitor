@@ -1433,6 +1433,7 @@ void app_main(void)
 #if !CONFIG_HAC_DISPLAY_NULL
     deps.around_redraw = around_redraw;
     deps.around_redraw_ctx = &s_display;
+    deps.redraw_hold_ms = BOARD_EPD_REDRAW_HOLD_MS;
 #endif
     if (!event_loop_start(&deps, EVENT_LOOP_TASK_STACK_BYTES, EVENT_LOOP_TASK_PRIORITY,
                           EVENT_LOOP_TASK_CORE)) {

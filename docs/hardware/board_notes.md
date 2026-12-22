@@ -3764,6 +3764,18 @@ layout settles, not before.
         - 16 came from full refreshes, 15 of them changes of screen.
         - So the early rise makes such a call late by some 40 ms less, and puts
           none back on time.
+      - **A partial redraw now waits for a due sensor.** Built the same day at
+        the owner's request (ADR 0043, second amendment; ELF `37043b951...`),
+        verified on the host only. It waits while a sensor is due within 500
+        ms, and 500 ms in all; full refreshes and taps do not wait. 21 of the
+        24 cases above fall inside that. To see, from the card's `log/` after
+        two or three visits to the diagnostics screen and a day on USB:
+        - `held_ms=` on the `decision` lines, 500 at most plus the
+          sensor's own poll, some tens of ms.
+        - `BSEC called late` after a partial redraw almost gone, against 24 in
+          that log; those after full refreshes as before.
+        - The screen no slower by eye; a tap as quick as before.
+        - No reset, and no new `source failed`.
       - *The RTC*: 11.6 s lost beyond its drift between the landing at 10:43Z and
         the comparison at 11:30Z (`rtc_minus_sntp_ms=-12177`). Between them: the
         test app run by esptool -- its `port_i2c` contract leaves the RTC holding

@@ -141,6 +141,13 @@ typedef struct {
 
     event_loop_redraw_fn around_redraw;  // may be NULL
     void *around_redraw_ctx;
+
+    // How long a partial redraw may wait for a sensor due meanwhile, whose
+    // deadline the flush -- on this task -- would otherwise run over
+    // (redraw_hold.h, docs/adr/0043, second amendment); 0 never. Full
+    // refreshes, so every change of screen, and a firmware update's progress
+    // never wait.
+    uint32_t redraw_hold_ms;
 } event_loop_deps_t;
 
 // Starts the FreeRTOS task that runs the pump: forever, it polls the sensor
