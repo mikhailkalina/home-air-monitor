@@ -119,7 +119,7 @@ hac_apply_warnings(test_fw_image)
 add_test(NAME test_fw_image COMMAND test_fw_image)
 
 # Whether a partial redraw waits for a sensor first (docs/adr/0043, second
-# amendment). event_loop.c, which holds it, is FreeRTOS's and the board's.
+# amendment); event_loop.c, which holds it, has its own test below.
 add_executable(test_redraw_hold
     unit/test_redraw_hold.c
     ${HAC_ROOT}/apps/firmware_esp32/main/redraw_hold.c
@@ -128,6 +128,26 @@ target_include_directories(test_redraw_hold PRIVATE ${HAC_ROOT}/apps/firmware_es
 target_link_libraries(test_redraw_hold PRIVATE hac_test_support)
 hac_apply_warnings(test_redraw_hold)
 add_test(NAME test_redraw_hold COMMAND test_redraw_hold)
+
+# The firmware's event loop itself, over a fake FreeRTOS in virtual time: how a
+# redraw ends, and what follows (docs/adr/0044-how-a-redraw-ends.md).
+find_package(Threads REQUIRED)
+add_executable(test_event_loop
+    unit/test_event_loop.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/event_loop.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/redraw_hold.c
+)
+target_include_directories(test_event_loop PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+)
+target_link_libraries(test_event_loop PRIVATE hac_test_support Threads::Threads)
+hac_apply_warnings(test_event_loop)
+add_test(NAME test_event_loop COMMAND test_event_loop)
+# A loop that wakes at every tick instead of sleeping has hours of them to get
+# through: a failure here, not a wait for ctest's 25 minutes.
+set_tests_properties(test_event_loop PROPERTIES TIMEOUT 60)
 
 add_executable(test_power_probe_plan
     unit/test_power_probe_plan.c
@@ -305,6 +325,13 @@ add_test(NAME simulator_link_flapping
     COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
             -DSCENARIOS=${HAC_ROOT}/scenarios
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_link_flapping.cmake)
+
+# A redraw that draws what the glass shows already is not made again
+# (tests/cli/simulator_unchanged_picture.cmake, docs/adr/0044-how-a-redraw-ends.md).
+add_test(NAME simulator_unchanged_picture
+    COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/simulator_unchanged_picture
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_unchanged_picture.cmake)
 
 # The simulator's two sensor modes on one scenario: replay sources, and both
 # drivers over the fake bus measuring platform/host/scenario_world.c -- each

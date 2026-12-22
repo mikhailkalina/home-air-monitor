@@ -549,6 +549,63 @@ static void a_redraw_for_anything_else_ends_the_offset(void)
     HAC_CHECK_EQ_INT(settles_over(&f, &r, 2u * SETTLE_MS, &first), 0);
 }
 
+// And timed from that frame: an offset the very next reading begins has its
+// own 15 minutes, not what was left of the last one's.
+static void an_offset_right_after_a_redraw_is_timed_from_its_own_start(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
+
+    air_reading_t r = reading_at(&f, 650.0f, 22.0f, 45.0f);
+    uint64_t first = 0u;
+    HAC_CHECK_EQ_INT(settles_over(&f, &r, SETTLE_MS - 60000u, &first), 0);
+    r = reading_at(&f, 650.0f, 22.3f, 45.0f);  // the temperature redraws
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+    update_policy_commit(&f.policy, &r, &d);
+
+    const uint64_t since = f.clock.now_ms + 5000u;
+    r = reading_at(&f, 620.0f, 22.3f, 45.0f);
+    (void)settles_over(&f, &r, SETTLE_MS + 5000u, &first);
+    HAC_CHECK_EQ_U64(first, since + SETTLE_MS);
+}
+
+// 45.6 and 46.3 % both draw "46 %": the redraw for the held offset finds its
+// picture on the glass (docs/adr/0044-how-a-redraw-ends.md). It is not due
+// again -- offsets are measured from 46.3 now -- and it cost nothing: no
+// partial refresh spent, and what moves right after it does not wait out
+// min_redraw_interval_ms as it would after a flush.
+static void a_redraw_already_on_the_glass_is_done_and_costs_nothing(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    f.policy.cfg.min_redraw_interval_ms = UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS;
+    (void)prime(&f, 620.0f, 22.0f, 45.6f);
+
+    air_reading_t r = reading_at(&f, 620.0f, 22.0f, 46.3f);
+    uint64_t first = 0u;
+    HAC_CHECK(settles_over(&f, &r, SETTLE_MS + 5000u, &first) > 0u);
+    update_policy_already_shown(&f.policy, &r);
+    HAC_CHECK_EQ_INT(settles_over(&f, &r, 4u * SETTLE_MS, &first), 0);
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
+    HAC_CHECK_EQ_INT(update_policy_partials_since_full(&f.policy), 0);
+
+    // 0.7 % from 45.6 but 0.1 from 46.3: no offset. As far below it: one.
+    r = reading_at(&f, 620.0f, 22.0f, 46.4f);
+    HAC_CHECK_EQ_INT(settles_over(&f, &r, 2u * SETTLE_MS, &first), 0);
+    r = reading_at(&f, 620.0f, 22.0f, 45.6f);
+    HAC_CHECK(settles_over(&f, &r, SETTLE_MS + 5000u, &first) > 0u);
+
+    update_policy_already_shown(&f.policy, &r);
+    r = reading_at(&f, 700.0f, 22.0f, 45.6f);
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
+}
+
 // settle_after_ms of 0: an offset is never redrawn, and never woken for.
 static void a_settle_interval_of_zero_never_redraws(void)
 {
@@ -1295,6 +1352,10 @@ static void a_request_stays_due_until_a_redraw_reaches_the_panel(void)
     update_policy_evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
+    // Nor does a picture that was there already answer it.
+    update_policy_already_shown(&f.policy, &r);
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
 }
 
 // Taps without pause, each a second after the last full refresh: every one
@@ -1572,6 +1633,8 @@ int main(void)
     HAC_RUN(exactly_half_the_delta_is_no_offset);
     HAC_RUN(each_reading_with_a_delta_settles);
     HAC_RUN(a_redraw_for_anything_else_ends_the_offset);
+    HAC_RUN(an_offset_right_after_a_redraw_is_timed_from_its_own_start);
+    HAC_RUN(a_redraw_already_on_the_glass_is_done_and_costs_nothing);
     HAC_RUN(a_settle_interval_of_zero_never_redraws);
     HAC_RUN(a_reading_going_stale_redraws_once);
     HAC_RUN(a_fresh_unchanged_reading_is_never_redrawn_on_a_timer);

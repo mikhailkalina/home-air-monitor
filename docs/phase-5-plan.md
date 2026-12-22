@@ -163,7 +163,8 @@ USB is still to come (`board_notes.md`, open item "USB sensed and the rail down"
   composition.
 - **No change in behaviour:**
   - the simulator's CLI tests and golden frames unchanged, redraw logs byte for byte;
-  - a host test of the core's loop, which the firmware's never had;
+  - a host test of the core's loop. The firmware's has had one since ADR 0044
+    (`tests/unit/test_event_loop.c`), whose cases go where the code goes;
   - `tests/scenario/` begins here.
 - **On the board:** a day as before, the card's log alike.
 

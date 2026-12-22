@@ -386,9 +386,10 @@ static void every_battery_text_fits(void)
 // The held link is not on this screen (docs/adr/0034): the MQTT line says
 // it. Same facts, only the held link differs -- the same picture, and
 // diag_view_equal() says so, so no redraw is due for it: one due for
-// something the screen does not draw is an empty diff, which the loops skip
-// and try again -- every second until the screen times out, as the first
-// version of the network's lines did (docs/adr/0031).
+// something the screen does not draw renders the frame, raises the panel's
+// rail and finds nothing to flush. The first version of the network's lines
+// had such redraws (docs/adr/0031), then tried again every second until the
+// screen timed out (docs/adr/0044).
 static void the_held_link_is_not_on_the_screen(void)
 {
     static const link_status_t k_links[] = {LINK_UNKNOWN, LINK_NO_WIFI, LINK_NO_BROKER,
