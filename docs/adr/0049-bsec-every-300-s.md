@@ -7,8 +7,8 @@ Date: 2026-12-23
 Accepted; the mode is the owner's decision of 2026-12-22 (`docs/phase-5-plan.md`,
 "What the makers require"). Verified on the host, against Bosch's x86-64 library
 and on the owner's recordings; the board's first evening is in `board_log.md`
-("BSEC every 300 s, its state kept"), and what it showed of the first reading after
-a start is under "Amendment" below. Replaces ADR 0020's "BSEC sets the
+("BSEC every 300 s, its state kept"). Amended 2026-12-24: the first reading after a
+start is made otherwise ("Amendment" below). Replaces ADR 0020's "BSEC sets the
 schedule and the heater" where it names low-power mode, its configuration, and
 its "Timing".
 
@@ -46,11 +46,12 @@ What the library does in this mode, seen on the host (2.6.1.0):
   apart, and give no outputs. The source says "not yet" for these, so the first
   reading comes 3-6 s after a start. After that, 400 C for 1943 ms every 300 s.
 - The accuracy leaves 0 at the second reading, five minutes after a fresh start; on
-  the board at the fourth, after fifteen.
+  the board at the fourth, after fifteen, because of what the conditioning does to the
+  gas resistance there ("Amendment").
 - A call 18 s late is accepted, one 19 s late is not.
 - It takes nothing off the temperature for the sensor's own heat, where at 3 s it
-  took off 0.1 C: at this pace the sensor cools between two measurements. Not so for
-  the first reading after a start ("Amendment").
+  took off 0.1 C: at this pace the sensor cools between two measurements. At the first
+  reading after a start it takes off 1.09 C ("Amendment").
 
 **A measurement that failed is taken again** at the sensor manager's next try, 5 s
 later, for as long as BSEC tolerates a late call. Without that, one bad transfer
@@ -110,18 +111,44 @@ opened window: seen within seconds instead of five minutes later.
   temperature. What that does to the current and to the air around the sensors is to
   be measured on the board.
 
-## Amendment, 2026-12-23: the first reading after a start is wrong
+## Amendment, 2026-12-24: the first reading after a start
 
-Found on the board and then seen in Bosch's library on the host. BSEC's first reading
-after a start has a temperature too low and a humidity too high, by 0.5 C and 2.5 % on
-the board and by 1.09 C and 3.5 % in the host's model, and an IAQ far below the next
-one's. It is so whether BSEC starts fresh or from its state. The second reading, five
-minutes later, has the right temperature and humidity. The likely cause is the
-conditioning measurement 3 s before it, whose warmth BSEC takes off (`board_log.md`,
-"BSEC every 300 s, its state kept").
+Found on the board (`board_log.md`, "BSEC's first reading after a start"). The first
+reading after every start was 0.5 C too low, 2.5 % humidity too high, and its IAQ 50
+where the ones around it had 145 and 106. Every 3 s that would be gone at the next
+reading; every 300 s it stood for five minutes, and nothing moved the number, since the
+SCD41 beside it is still warming up. The burst that conditions the heater 3 s before that
+reading is behind both halves:
 
-Every 3 s this would be gone at the next reading; every 300 s it stands for five
-minutes, and nothing moves the number, since the SCD41 beside it is still warming up.
-**Open, and not decided here**: whether to correct the first reading or to withhold it.
-On a battery it decides more: a BSEC started from its state at every wake would give
-only first readings (`docs/phase-5-plan.md`, 5e).
+- **Temperature and humidity: by BSEC.** It takes off 1.09 C, always, and moves humidity
+  to match: about the warmth of a heater conditioned every 3 s for a quarter of a minute,
+  as in the mode before (1.0 C in the median of 22 recorded starts). A start in this mode
+  has one such burst, which leaves 0.4 C.
+- **IAQ: by the sensor.** Its gas resistance was 12 % above the reading before and 9 %
+  above the next. Given a steady one, the library's IAQ is the same before a restart and
+  after it; given 12 % more, it falls from 160 to 107.
+
+**Temperature and humidity are taken from the measurement before the burst.** The sensor
+converts both before it heats, so that measurement finds it as every later one does,
+cooled for minutes. Bosch's own formula leaves nothing else to take off: the integration
+guide calls the sensor's own heating in this mode negligible. BSEC is still given every
+measurement it asks for, unchanged; only what the source reports differs. The 1.09 C
+themselves are not added back: what a burst leaves differs from start to start, 0.1 to
+0.4 C.
+
+**Gas resistance and IAQ are `VAL_WARMUP` in that reading**, whatever BSEC says of them,
+since nothing has the right ones. So IAQ comes five minutes after a restart and not at
+once, as "warming up" and not as clean air that is not there.
+
+What stays is what the burst's gas does to BSEC's learning, seen on the host with a
+burst like the board's: a fresh start's run-in takes four readings and not two, the
+fifteen minutes the board took; a restored accuracy is medium for a reading or two and
+then high again, as the board's was; and the scale shifts. On the board each of two
+restarts within five hours of a fresh start took some 20 points off the IAQ of the same
+gas resistance. How much, and which way, depends on what BSEC has seen: on the host it
+goes either way, and in a room whose air changes through the day it is gone within a day.
+Only air that never changes keeps it for longer. So it is left as it is.
+
+**On a battery BSEC must not be started at every wake**, or there would be no IAQ at all.
+On the host its whole instance, kept in memory and put back, goes on as if nothing had
+been: one measurement a wake, no burst, the right numbers (`docs/phase-5-plan.md`, 5e).

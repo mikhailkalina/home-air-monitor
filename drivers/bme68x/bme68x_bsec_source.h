@@ -64,6 +64,11 @@
 //                  is not subscribed to, so not even computed. Its breath-VOC
 //                  equivalent, in ppm, is not the VOC index either.
 //
+// The first reading after init() is made otherwise, since the conditioning burst
+// 3 s before it has warmed the sensor and changed its gas element: temperature and
+// humidity are those of the measurement before that burst, gas resistance and IAQ
+// are VAL_WARMUP, whatever BSEC says of them.
+//
 // A die temperature outside the operating range makes all five VAL_ERROR,
 // and that measurement is not handed to BSEC. A bus or sensor failure makes
 // all five VAL_ERROR and abandons the measurement, as in bme68x_source.h;
@@ -169,6 +174,13 @@ typedef struct {
     uint64_t next_read_ms;    // what ready_in_ms() counts down to while measuring
     uint16_t heater_temp_c;   // the heater profile last used, logged on a change
     uint16_t heater_dur_ms;
+
+    // For the first reading since init(): what the sensor measured before its
+    // heater first ran.
+    bool unheated_kept;
+    measurement_f32_t unheated_temperature_c;
+    measurement_f32_t unheated_humidity_rh;
+    bool first_reading_given;
 
     // BSEC's verdicts, logged on a change.
     bool have_accuracy;

@@ -52,6 +52,9 @@
 #define ULP_HEATER_C 400u
 #define ULP_HEATER_MS 1943u
 #define CONDITIONING_CALLS_MAX 2u  // each gives no reading, and BSEC calls again 3 s later
+// The run-in's length where the conditioning burst raises the gas resistance as it
+// does on the board (BURST_GAS): with its last reading the accuracy leaves 0.
+#define READINGS_OF_THE_RUN_IN 4u
 
 #define MINUTE_MS 60000u
 #define HOUR_MS (60u * (uint64_t)MINUTE_MS)
@@ -139,6 +142,15 @@ static bool log_has(const capture_log_t *c, const char *a, const char *b)
 
 // --- the air ---------------------------------------------------------------------
 
+// What a measurement finds of the one some seconds before it, as on the board
+// (board_log.md, "BSEC's first reading after a start"): the heater's burst has
+// left the sensor warmer, its humidity as much lower as that makes it, and the
+// gas element's resistance higher.
+#define BURST_FELT_MS 10000u
+#define BURST_WARMTH_C 0.4f
+#define BURST_HUMIDITY 0.976f
+#define BURST_GAS 1.12f
+
 // A room: steady temperature, humidity and pressure, gas resistance with a
 // little noise, and -- between `polluted_from_ms` and `polluted_until_ms` --
 // at 40 %, as a burst of VOCs would leave it.
@@ -147,6 +159,8 @@ typedef struct {
     uint32_t noise;
     uint64_t polluted_from_ms;
     uint64_t polluted_until_ms;
+    bool measured;
+    uint64_t measured_at_ms;  // the last time
 } room_t;
 
 static float noise(room_t *room)
@@ -163,6 +177,13 @@ static void reading_from_room(void *ctx, uint64_t at_ms, bme680_model_reading_t 
     if (at_ms >= room->polluted_from_ms && at_ms < room->polluted_until_ms) {
         out->gas_resistance_ohm *= 0.4f;
     }
+    if (room->measured && at_ms - room->measured_at_ms < BURST_FELT_MS) {
+        out->temperature_c += BURST_WARMTH_C;
+        out->humidity_rh *= BURST_HUMIDITY;
+        out->gas_resistance_ohm *= BURST_GAS;
+    }
+    room->measured = true;
+    room->measured_at_ms = at_ms;
 }
 
 // --- the rig ---------------------------------------------------------------------
@@ -290,6 +311,13 @@ static hal_status_t read_when_ready(rig_t *r, sensor_source_t *src, sensor_sampl
         status = src->read(src, out);
     }
     return status;
+}
+
+static bool is_the_room_s(const sensor_sample_t *s, const room_t *room)
+{
+    return s->temperature_c.status == VAL_OK && s->humidity_rh.status == VAL_OK &&
+           fabsf(s->temperature_c.value - room->base.temperature_c) < 0.05f &&
+           fabsf(s->humidity_rh.value - room->base.humidity_rh) < 0.2f;
 }
 
 // The sensor manager over the rig's sources, as the firmware composes it.
@@ -460,6 +488,47 @@ static void the_first_measurement_is_bsec_s_conditioning_profile(void)
     HAC_CHECK(now_of(r) < 10000u);
     HAC_CHECK_EQ_INT((int)r->a.sensor.stats.early_reads, 0);
     HAC_CHECK_EQ_INT((int)r->a.sensor.stats.ignored_writes, 0);
+}
+
+static void the_first_reading_after_a_start_is_the_room_s(void)
+{
+    rig_t *r = rig_make();
+    HAC_CHECK_EQ_INT(r->a.src->init(r->a.src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->a.src->start(r->a.src), HAL_OK);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+    HAC_CHECK(r->a.source.measurements > 1u);  // the heater ran before it
+    HAC_CHECK(is_the_room_s(&s, &r->a.room));
+    HAC_CHECK_EQ_F32(s.pressure_hpa.value, r->a.room.base.pressure_hpa, 0.05f);
+    HAC_CHECK_EQ_INT(s.temperature_c.source_id, SOURCE_ID);
+
+    // The ones after it are of their own measurements: the room warms.
+    r->a.room.base.temperature_c += 2.0f;
+    HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+    HAC_CHECK(is_the_room_s(&s, &r->a.room));
+
+    // Started over in another air: this start's first measurement, not the
+    // last one's.
+    r->a.room.base.temperature_c -= 5.0f;
+    r->a.room.base.humidity_rh += 10.0f;
+    advance(r, MINUTE_MS);
+    HAC_CHECK_EQ_INT(r->a.src->init(r->a.src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->a.src->start(r->a.src), HAL_OK);
+    HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+    HAC_CHECK(is_the_room_s(&s, &r->a.room));
+}
+
+static void a_first_measurement_that_failed_leaves_it_to_the_next(void)
+{
+    rig_t *r = rig_make();
+    HAC_CHECK_EQ_INT(r->a.src->init(r->a.src), HAL_OK);
+    r->a.sensor.faults.nack_address = 1u;
+    HAC_CHECK_EQ_INT(r->a.src->start(r->a.src), HAL_ERR_NOT_FOUND);
+    advance(r, 5000u);
+    HAC_CHECK_EQ_INT(r->a.src->start(r->a.src), HAL_OK);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+    HAC_CHECK(is_the_room_s(&s, &r->a.room));
 }
 
 static void after_a_reading_it_waits_for_bsec_s_next_call(void)
@@ -656,11 +725,15 @@ static void a_measurement_that_failed_is_taken_again_while_bsec_would_have_it(vo
     HAC_CHECK_EQ_INT(r->a.src->init(r->a.src), HAL_OK);
     HAC_CHECK_EQ_INT(r->a.src->start(r->a.src), HAL_OK);
     sensor_sample_t s;
-    HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+    for (unsigned i = 1u; i < READINGS_OF_THE_RUN_IN; i++) {
+        HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+    }
     const bme68x_bsec_source_t *source = &r->a.source;
     const uint8_t accuracy = source->iaq_accuracy;
+    HAC_CHECK_EQ_INT(accuracy, 0);
 
-    // The bus fails at BSEC's call, and works again five seconds later.
+    // The bus fails at BSEC's call for the last of them, and works again five
+    // seconds later.
     advance(r, r->a.src->ready_in_ms(r->a.src));
     r->a.sensor.faults.nack_address = 1u;
     HAC_CHECK_EQ_INT(r->a.src->start(r->a.src), HAL_ERR_NOT_FOUND);
@@ -732,6 +805,8 @@ static void init_again_keeps_what_bsec_learnt_since_boot(void)
     HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
     HAC_CHECK(r->a.source.have_accuracy);
     HAC_CHECK_EQ_INT(r->a.source.iaq_accuracy, accuracy);
+    HAC_CHECK(s.iaq.status == VAL_WARMUP);
+    HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
     HAC_CHECK(s.iaq.status == VAL_OK);
     log_dump(&r->log, __func__);
 }
@@ -793,28 +868,39 @@ static void a_restart_keeps_what_bsec_learnt(void)
     HAC_CHECK(accuracy >= 2u);
     const int64_t bsec_ms = (int64_t)now_of(r);
 
-    // Off for ten minutes: the first reading, seconds after the boot, is as good
-    // as the last one before.
+    // Off for ten minutes: at the first reading, seconds after the boot, BSEC has
+    // no run-in to repeat.
     sensor_sample_t s;
     restart(r, 10u * MINUTE_MS, true, &s);
     HAC_CHECK(log_has(&r->log, "sensor ready", "state=restored"));
-    HAC_CHECK_EQ_INT(r->a.source.iaq_accuracy, accuracy);
     HAC_CHECK(r->a.source.run_in_done);
-    HAC_CHECK(s.iaq.status == VAL_OK);
-    HAC_CHECK(s.gas_resistance_ohm.status == VAL_OK);
+    HAC_CHECK(is_the_room_s(&s, &r->a.room));
     HAC_CHECK_EQ_INT(log_count(&r->log, "BSEC called late"), 0);
+    // Its gas resistance is not the room's, right after the heater's burst, so
+    // neither is its IAQ.
+    HAC_CHECK(s.gas_resistance_ohm.status == VAL_WARMUP);
+    HAC_CHECK(s.iaq.status == VAL_WARMUP);
+    HAC_CHECK_EQ_INT(s.iaq.accuracy, ACC_UNRELIABLE);
     // BSEC's time went on by those ten minutes, though the clock began at 0.
     HAC_CHECK(r->a.source.bsec_ahead_ms == bsec_ms + (int64_t)(10u * MINUTE_MS));
 
     // And on: its next call is a period after this one, on the clock's time.
     HAC_CHECK_EQ_U64(r->a.source.next_call_ms, r->a.source.measured_at_ms + HAC_BSEC_PERIOD_MS);
     HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+    HAC_CHECK(s.gas_resistance_ohm.status == VAL_OK);
+    HAC_CHECK(s.iaq.status == VAL_OK);
+    HAC_CHECK(!measurement_low_accuracy(&s.iaq));
+
+    // The burst's gas, beyond what BSEC had seen, took the accuracy down to
+    // medium; it is back with the third reading, as on the board.
+    HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
     HAC_CHECK_EQ_INT(r->a.source.iaq_accuracy, accuracy);
     HAC_CHECK_EQ_INT((int)r->a.source.late_calls, 0);
 
     // A second restart, before anything was stored again: still from the first.
     restart(r, 10u * MINUTE_MS, true, &s);
-    HAC_CHECK_EQ_INT(r->a.source.iaq_accuracy, accuracy);
+    HAC_CHECK(r->a.source.run_in_done);
+    HAC_CHECK(r->a.source.iaq_accuracy >= 2u);
 }
 
 static void after_a_long_gap_or_one_of_unknown_length_bsec_runs_in_again(void)
@@ -830,7 +916,9 @@ static void after_a_long_gap_or_one_of_unknown_length_bsec_runs_in_again(void)
         HAC_CHECK(log_has(&r->log, "sensor ready", "state=restored"));
         HAC_CHECK(!r->a.source.run_in_done);
         HAC_CHECK(s.iaq.status == VAL_WARMUP);
-        HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+        for (unsigned i = 1u; i < READINGS_OF_THE_RUN_IN; i++) {
+            HAC_CHECK_EQ_INT(read_when_ready(r, r->a.src, &s), HAL_OK);
+        }
         HAC_CHECK(r->a.source.run_in_done);
         HAC_CHECK_EQ_INT(r->a.source.iaq_accuracy, accuracy);
     }
@@ -933,6 +1021,8 @@ int main(void)
     HAC_RUN(setup_refuses_a_missing_bus_or_clock);
     HAC_RUN(before_start_nothing_touches_the_sensor);
     HAC_RUN(the_first_measurement_is_bsec_s_conditioning_profile);
+    HAC_RUN(the_first_reading_after_a_start_is_the_room_s);
+    HAC_RUN(a_first_measurement_that_failed_leaves_it_to_the_next);
     HAC_RUN(after_a_reading_it_waits_for_bsec_s_next_call);
     HAC_RUN(bsec_is_never_called_before_its_time);
     HAC_RUN(a_late_call_is_counted_and_logged_with_how_late);

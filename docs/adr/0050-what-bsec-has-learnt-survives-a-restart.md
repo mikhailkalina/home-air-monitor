@@ -21,7 +21,9 @@ What the host's library showed about a state given back:
 - **BSEC judges the gap by its own time.** If its time goes on by a gap of up to ten
   hours, the first reading after a restart has the accuracy of the last one before.
   After two days or more, or if time has gone back, it repeats its run-in and has
-  the accuracy back at the second reading.
+  the accuracy back at the second reading. That is with a steady gas resistance; the
+  board's is higher right after a start, which costs a high accuracy two readings at
+  medium, and a run-in two more readings (ADR 0049, "Amendment").
 - **It takes another configuration's state without a word.** A state from 3 s given
   to 300 s was accepted, with accuracy 3 at once.
 - **It refuses a damaged one** by a checksum of its own.
@@ -53,7 +55,8 @@ needs it, the settings and the sleep of phases 5d and 5e.
 ## Consequences
 
 - **A restart costs at most an hour of learning**, a power cut the same. An update
-  from the card no longer costs the accuracy.
+  from the card no longer costs the accuracy. IAQ itself is back with the second reading,
+  five minutes after the start (ADR 0049, "Amendment").
 - **24 writes a day into NVS**, some 320 bytes of its 24 KB each time: about one
   erase of each sector in three days, against the 100,000 such flash is made for.
 - **A save stops the whole chip** for as long as the flash is written, some tens of

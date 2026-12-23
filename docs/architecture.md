@@ -287,8 +287,8 @@ typedef struct {
     uint64_t last_display_update_ms;
     uint64_t last_publish_ms;
     air_sample_t last_published;      /* for the "changed by N" thresholds */
-    uint8_t  bsec_state[BSEC_STATE_MAX];   /* 180 bytes in BSEC 2.6.1.0 (ADR 0020) */
-    uint16_t bsec_state_len;
+    uint8_t  bsec[BSEC_RETAINED_MAX];  /* its whole instance, 1,296 bytes: from its state alone
+                                          it would start anew at every wake (ADR 0049) */
     uint32_t crc32;
 } persisted_state_t;
 ```
