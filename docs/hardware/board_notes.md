@@ -1523,6 +1523,14 @@ layout settles, not before.
       still 2.4-4 times under 2026-10-18 and 19's 921-1,568 redraws, 44-74 full
       refreshes and 167-292 late calls. IAQ remains three quarters of the
       redraws.
+      **The two temperatures over two months** (2026-10-16 to 12-23, the card's
+      `log/`, 87,327 minutes, the first 20 of each boot left out): BSEC's minus
+      the SCD41's is 0.26 C in the median and -0.06 to 0.64 in 90 % of them. It
+      is no constant: a day's median has been anything from -0.12 to 0.70, and
+      for an hour or more it stood at 0.8-1.0 on five days of October and again
+      on 2026-12-23 (ELF `ac958fcba...`, 0.89 for 80 minutes). Why is not known.
+      So an hour beside a reference gives `HAC_BSEC_DEVICE_HEAT_C` to a few
+      tenths at best; it wants days.
 - [ ] **BSEC's state restarts at every boot.** BSEC learns the room: its
       IAQ accuracy rises from 0 as its background calibration sees the air
       clean and polluted, and its state holds that. Since phase 3d the state

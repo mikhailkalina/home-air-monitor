@@ -897,7 +897,12 @@ the uptime are the state message's own (`mqtt_state_t`). Adding PM2.5 as a trial
 files before and 16 in 8 after; `docs/architecture.md` 4.1 has the steps. No behaviour changes: the
 golden frames, every MQTT message and the simulator's output in four scenarios are those of before.
 Verified on the host; the firmware, its BSEC variant, the probe and calibration images, the test app
-and the slideshow build. Not run on the board.
+and the slideshow build. On the board, 2026-12-23 (the BSEC image of `e0fe120`, ELF `ac958fcba...`;
+the owner's serial log, 82 minutes on USB, which begins 41 s after the boot and so does not name the
+version): as before. No reset, no error; 1,914 rows and 68 state messages in the hour, none lost; 35
+redraws, the partial ones 100 ms from the decision to the flush. The BME680 read 0.9 C above the
+SCD41, more than usual; the BSEC source gives the same numbers with and without the branch, so it is
+not the branch's (`board_notes.md`, open item "BSEC on the board").
 
 ## Cleanup
 

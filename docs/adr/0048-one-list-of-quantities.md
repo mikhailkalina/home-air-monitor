@@ -5,7 +5,8 @@ Date: 2026-12-23
 ## Status
 
 Accepted, at the owner's request after a review of the code. Verified on the
-host; no behaviour changes. Not run on the board.
+host, and run on the board on 2026-12-23 (`docs/history.md`, "One list of what
+the device measures"); no behaviour changes.
 
 ## Context
 
