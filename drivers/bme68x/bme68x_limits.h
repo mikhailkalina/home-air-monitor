@@ -12,15 +12,14 @@
 //              decision
 //   PHYSICS    a constant of nature, with its reference
 //
-// The three ESTIMATEs that shape what the screen shows -- the heater
-// profile, the gas burn-in and the self-heating offset -- are phase 3c's to
-// replace from this unit's readings on the board. A build with BSEC (phase
-// 3d, docs/adr/0020-bsec-iaq.md) does not use them at all: there the BME68x
-// is measured by bme68x_bsec_source.c, with BSEC's heater profile, its
-// run-in status and its heat compensation. That source shares the start-up
-// time, the operating range, the filter, the heater's ambient temperature
-// and the timing CHOICEs below, and keeps its own numbers in
-// bme68x_bsec_limits.h.
+// The three ESTIMATEs that shape what the screen shows are the heater
+// profile, the gas burn-in and the self-heating offset; what the board has
+// said of each so far is at each. A build with BSEC (docs/adr/0020-bsec-iaq.md),
+// which is what the board runs, does not use them at all: there the BME68x is
+// measured by bme68x_bsec_source.c, with BSEC's heater profile, its run-in
+// status and its heat compensation. That source shares the start-up time, the
+// operating range, the filter, the heater's ambient temperature and the timing
+// CHOICEs below, and keeps its own numbers in bme68x_bsec_limits.h.
 //
 // The prefix is HAC_BME68X_, not BME68X_: Bosch's headers own that one
 // (BME68X_MIN_TEMPERATURE, BME68X_PERIOD_POLL, ...), and a name that collides
@@ -32,10 +31,10 @@
 #include "bme68x_defs.h"
 
 // DATASHEET, Table 1: t_startup, the time to first communication after the
-// supply rises. On this board the supply is the switched 3V3 that EPDiy's
-// init raises (docs/hardware/board_notes.md, "Power rails and connectors"),
-// and a driver cannot know how recently that happened, so init() waits this
-// out first. Bosch's soft reset, which init() also issues, waits its own
+// supply rises. A driver cannot know how recently that happened -- on a board
+// that powers the sensor from the switched 3V3, EPDiy's init raises it
+// (docs/hardware/board_notes.md, "Power rails and connectors") -- so init()
+// waits this out first. Bosch's soft reset, which init() also issues, waits its own
 // 10 ms (BME68X_PERIOD_RESET) after it.
 #define HAC_BME68X_POWER_UP_MS 2u
 
@@ -68,12 +67,10 @@
 // quick-start example (3.2.1), whose gas_wait_0 of 0x59 encodes 100 ms
 // exactly. The datasheet says only that "approximately 20-30 ms" bring the
 // plate to temperature (3.3.5) and that typical targets are 200-400 C; it
-// recommends no profile. Replaced in phase 3c, by BSEC's own profile if
-// BSEC is linked, or from this unit's gas readings if it is not. First
-// evidence, 2026-10-16: this unit's first two measurements after init both
-// reported the gas valid and the heater NOT stable -- 300 C was not reached
-// in 100 ms from a cold plate (docs/hardware/board_notes.md, "Checks still
-// to do on the board", item 5). Whether it is once warm is not yet seen.
+// recommends no profile. On the board, 2026-10-16: the heater did not reach
+// 300 C in 100 ms at the first measurement after each init, from a cold plate,
+// and did at every one after it (docs/hardware/board_notes.md, "Phase 3c's
+// measurements"). BSEC brings its own profile.
 #define HAC_BME68X_HEATER_TEMPERATURE_C 300u
 #define HAC_BME68X_HEATER_DURATION_MS 100u
 
@@ -82,8 +79,8 @@
 // before any reading exists. The error it leaves is small: by the
 // datasheet's formula and the model's published calibration
 // (platform/host/i2c_models/bme680_model.h), 5 C of ambient error moves the
-// heater's target by about 1 C of its 300. Replaced in phase 3c, which may
-// feed the measured temperature back before each measurement.
+// heater's target by about 1 C of its 300. To replace, if that ever matters:
+// the measured temperature, fed back before each measurement.
 #define HAC_BME68X_HEATER_AMBIENT_C 25
 
 // ESTIMATE: how long after the first start() following init() gas readings
@@ -91,15 +88,13 @@
 // after its heater starts cycling, and the datasheet gives no figure: BSEC
 // reports its own "run in status" instead (Table 18). 300 s is what
 // Pimoroni's bme680-python example burns in for before trusting the gas
-// reading (examples/indoor-air-quality.py, burn_in_time). On this board a
-// hardware reset power-cycles the sensor, so the burn-in recurs at every
-// such boot; a software reset does not, but the driver cannot tell the two
-// apart and counts it anyway. Replaced in phase 3c from this unit's gas
-// readings after a cold start, by where they stop drifting. First evidence,
-// 2026-10-16: still rising about 1 kOhm a minute at 16 minutes after a power
-// cycle (45.7 -> 57.8 kOhm from 6 to 16 minutes) -- 300 s is far short of
-// settled; how far needs hours (docs/hardware/board_notes.md, open item
-// "Phase 3c's measurements").
+// reading (examples/indoor-air-quality.py, burn_in_time). It starts again
+// with every init(): the driver cannot tell a reset that power-cycled the
+// sensor from one that did not. To replace: where this unit's gas readings
+// stop drifting after a cold start. On 2026-10-16 they were still rising about
+// 1 kOhm a minute 16 minutes after a power cycle (45.7 -> 57.8 kOhm from 6 to
+// 16 minutes), so 300 s is far short of settled; how far needs hours
+// (docs/hardware/board_notes.md, open item "Phase 3c's measurements").
 #define HAC_BME68X_GAS_BURN_IN_MS 300000u
 
 // ESTIMATE: how much warmer the die is than the air around it, subtracted
@@ -111,9 +106,10 @@
 // measurement; at one measurement every 5 s (the SCD4x's pace) that is
 // 0.8 mW on average, and a few hundred K/W from a small breakout to still
 // air makes it a few tenths of a degree. Heat from the board and the
-// enclosure is not in it. Replaced in phase 3c by the difference against a
-// reference thermometer and the SCD41 once both run on the board
-// (docs/requirements.md 13.2), or by BSEC's heat-compensated output.
+// enclosure is not in it. To replace: the difference against a reference
+// thermometer beside the device (docs/requirements.md 13.2), which the board
+// still owes (docs/hardware/board_notes.md, open item "Phase 3c's
+// measurements"); against the SCD41 it read about 0.45 C low, 2026-10-16.
 #define HAC_BME68X_SELF_HEATING_C 0.3f
 
 // PHYSICS: the Magnus formula for the saturation vapour pressure over

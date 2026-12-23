@@ -19,7 +19,7 @@
 //
 // Pure: no FreeRTOS, no ESP-IDF, the lock the caller's; built into the
 // firmware from here and tested on the host from the same file
-// (tests/unit/test_log_ring.c), as duration_stats.c is.
+// (tests/unit/test_log_ring.c).
 
 #ifndef HAC_APPS_FIRMWARE_ESP32_LOG_RING_H
 #define HAC_APPS_FIRMWARE_ESP32_LOG_RING_H

@@ -136,8 +136,9 @@ two never disagree. Carried forward as named constants in
 | USB `D-` / `D+` (the USB-C) | 19 / 20 -- the S3's own USB pins, no bridge: USB-Serial-JTAG (the console, COM17) or USB-OTG (the USB disk, ADR 0036) on its one internal PHY, never both | ESP32-S3 datasheet; every console session since phase 2a |
 | Battery ADC | 14 | `src/utilities.h:32` |
 | microSD `MISO`/`MOSI`/`SCLK`/`CS` -- the card's since phase 3f ("The microSD slot") | 16 / 15 / 11 / 42 | `src/utilities.h:34-37` |
-| Genuinely free | 45, 10 (analog-in only), 48, 39 | `README.MD` "GPIO List" |
+| Free as the board is sold | 45, 10 (analog-in only), 48, 39 | `README.MD` "GPIO List" |
 | ... of them on the 40-pin header | 10 (pin 19, `MOSI`), 39 (pin 24, `CS`) | the v2.4 schematic, read 2026-10-22 ("Connectors") |
+| ... taken since | 10: G1, the USB sense's divider, fitted on this unit (ADR 0043). 39 and 48, with UART0's 44 and 43: the bench image's marker lines, only while a probe runs (ADR 0042) | `BOARD_USB_SENSE_GPIO`, `BOARD_MARKER_D0_GPIO` to `_D3_GPIO` |
 
 Four findings worth carrying forward, because each one corrects or narrows an
 assumption made elsewhere in this repository:
@@ -496,9 +497,9 @@ measured:
   **not on `PWR_EN`** -- no reset, software or hardware, stops it, and
   clearing `PWR_EN` for deep sleep would not either -- and the cell should
   keep it running with the board unpowered, charged through the diode while
-  it is powered. **Seen 2026-10-16**: on this unit the cell is fitted and
-  kept VL clear through more than a minute with no power at all; longer
-  outages are untested ("The RTC on the board" in the open items).
+  it is powered. **Seen since 2026-10-16**: on this unit the cell is fitted and
+  keeps VL clear through cuts of up to 45 hours; two of nineteen cost the clock
+  some 24 minutes all the same (open item "Time from the network on the board").
 - **The backup cell, measured** (the owner, a meter at the cell, 2026-11-22 to
   29): **2.98 V** right after USB was removed, after long on USB; **2.83 V** two
   hours later; **2.57 V** after four days unpowered. Above the "about 2.7 V at
@@ -1782,6 +1783,13 @@ layout settles, not before.
       boot, against 160 ms at most over the three days before; the event
       loop's longest post 35 us all the same -- the card's task waited, nothing
       else did.
+      **Two months of the card, 2026-10-17 to 12-18** (images of phase 3g to the
+      probe's, the card's `log/` and `data/`, analysed locally): 3.14 MB of
+      recordings a day over 48 whole days (3.03-3.20) and 0.73 MB of log a day
+      over 62 (0.36-1.29). So the caps, 1 GiB and 512 MiB, hold about 340 days
+      of recordings and 730 of the log; nothing has been removed by them yet,
+      and the estimates in `record_limits.h` are these figures now. The slowest
+      flush of the two months 395 ms.
       Still to see: a day on a PC and in the simulator, the test app.
 - [x] **The touch panel on the board (phase 3g).** **Done 2026-10-20**:
       every check below seen, the test app's included; one fault found and
@@ -1982,9 +1990,13 @@ layout settles, not before.
         `medium` 234 times; 640 late BSEC calls in 3.3 days. Recording:
         151,323 rows, none dropped, the slowest flush 160 ms, the event loop's
         longest post 38 us.
-- [ ] Whether `BOARD_BATTERY_ADC_GPIO` (GPIO14, ADC2) gives usable readings
-      while Wi-Fi is active. The ESP32-S3 TRM documents ADC2 as unreliable
-      under Wi-Fi; confirm on this board before phase 3/4 tries to read
+- [x] Whether `BOARD_BATTERY_ADC_GPIO` (GPIO14, ADC2) gives usable readings
+      while Wi-Fi is active. **It does**: 57,392 samples, one a minute from
+      2026-11-08 to 12-21 (the card's `log/`), under a firmware that keeps Wi-Fi
+      associated and an MQTT session up, and not one read refused; from one
+      minute to the next `burst_mv` moved by 4 mV in the median and 40 mV at the
+      99th percentile. The history follows. The ESP32-S3 TRM documents ADC2 as
+      unreliable under Wi-Fi; confirm on this board before phase 3/4 tries to read
       battery level during a Wi-Fi window, rather than assuming the divider
       alone is the whole story. **Readable since phase 4e**: the console's
       `vbat` reads it 32 times through ESP-IDF's oneshot driver, which
@@ -3047,6 +3059,13 @@ layout settles, not before.
       after four days unpowered -- not a flat cell. What stops the clock at a
       cut stays open; the logs collect each cut's `rtc_minus_sntp_ms` without
       anyone doing anything (the bench plan, "Other checks").
+      **Nineteen cuts, 2026-10-27 to 12-21** (the card's `log/`, analysed
+      locally; 10-28, 10-31 and 11-04 among them): seventeen cost at most 0.9 s
+      beyond the drift, those of 7 h 37 min, 8 h 36 min and 44 h 45 min too. The
+      other two cost nearly the same: the 23 min 43 s of 10-28, and **24 min 50
+      s in the 9 h 16 min from 2026-11-16 14:45Z**, whose boot again read the
+      RTC as `valid`. So the length of a cut does not decide it; what does is
+      not known.
       Still to see: another temperature; the cold
       boot after `rtc_stop`. The chip's marking: a BM8563 (2026-11-22). Whether the
       measured delay, about 995 ms, should replace the datasheet's 508 as the
@@ -3272,6 +3291,11 @@ layout settles, not before.
         Home Assistant's log says which.
       - Still the owner's to see: Home Assistant's long-term statistics over
         these days (requirements 16's acceptance).
+      **Two months, 2026-10-22 to 12-18** (the card's `log/`, analysed locally):
+      19 sessions lost while the board ran, every one `why=dropped`, back after
+      5.6 s in the median; two were away for more than a minute, the longest 7.7
+      minutes. The Wi-Fi went only in the owner's test of 10-23. Over 44 whole
+      days 1,566 state messages a day (1,405-1,794) and 1,313 heartbeats.
 - [ ] **A change of screen as a full refresh (ADR 0034).** Built 2026-10-22,
       verified on the host only: every change of screen -- a tap, and the
       diagnostics screen's timeout -- is a full refresh, whatever the budget

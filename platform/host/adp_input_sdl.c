@@ -33,7 +33,7 @@ static void fill(adp_input_sdl_t *in, input_event_t *out, input_kind_t kind, int
     out->kind = kind;
     out->x = to_panel(x, in->zoom, in->width);
     out->y = to_panel(y, in->zoom, in->height);
-    out->id = 0u;  // one finger: multi-touch arrives with the GT911 in phase 2
+    out->id = 0u;  // a mouse is one finger; the board's GT911 reports two
     out->ts_ms = (in->clock != NULL) ? in->clock->now_ms(in->clock) : 0u;
 }
 

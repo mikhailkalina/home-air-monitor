@@ -15,8 +15,7 @@
 // time order. The signal strength is fixed (ADP_NET_SIM_DEFAULT_RSSI_DBM),
 // and so are the network's name and the address the link gives
 // (ADP_NET_SIM_DEFAULT_SSID, ADP_NET_SIM_ADDRESS_*), which info() reports as
-// the board's Wi-Fi will (docs/adr/0031-the-network-on-the-screen.md);
-// scenarios/wifi_flapping.csv, a profile with RSSI, is not read yet.
+// the board's Wi-Fi does (docs/adr/0031-the-network-on-the-screen.md).
 //
 // A listener, when set, hears each change of the link with its own time --
 // how the simulator's loopback client loses its connection when the network
@@ -41,9 +40,9 @@ extern "C" {
 // (tests/cli/simulator_link_flapping.cmake).
 #define ADP_NET_SIM_MAX_EVENTS 1024u
 
-// ESTIMATE: an association and an address -- Wi-Fi's handshakes and DHCP on
-// a home network take one to a few seconds. Nothing has measured the
-// board's; phase 4c's Wi-Fi adapter does.
+// CHOICE: an association and an address. The board takes 6.5 to 6.9 s from
+// up() (docs/hardware/board_notes.md, "Wi-Fi on the board"), 2.4 s of it its scan;
+// the scripts and the tests' expected counts are written for this shorter one.
 #define ADP_NET_SIM_CONNECT_MS 3000u
 
 // CHOICE: the signal the simulated link reports: a good one, as

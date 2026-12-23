@@ -724,8 +724,8 @@ static void the_sensor_scd41_fault_scenario_parses(void)
     a_bundled_scenario_file_parses("sensor_scd41_fault.csv", SENS_CAP_CO2);
 }
 
-// battery_drain.csv and wifi_flapping.csv are reserved for a future
-// adp_power_sim / adp_net_sim, not for replay_source: their columns
+// battery_drain.csv and wifi_flapping.csv are a supply's and a link's
+// profiles, which nothing plays yet, and not replay_source's: their columns
 // (battery_percent, net_up, ...) are deliberately outside what a
 // sensor_source_t can report, so loading them here must fail loudly rather
 // than silently produce a source with no fields.

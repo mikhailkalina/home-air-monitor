@@ -6,8 +6,7 @@
 // time after each command during which the sensor must not be addressed; a
 // periodic measurement that makes a new reading available every 5 s; and the
 // five commands it accepts while one runs. The register-file model cannot
-// express any of that, which is why phase 3 starts with this sensor
-// (docs/adr/0015-scd4x-driver.md).
+// express any of that (docs/adr/0015-scd4x-driver.md).
 //
 // It is a second reading of the datasheet, independent of the first: the
 // driver under test is Sensirion's own code (drivers/scd4x/vendor/), and

@@ -62,22 +62,21 @@
 // discard the first single shot after a power cycle. 60 s is one CO2
 // response time (tau63, Table 1); temperature and humidity settle more
 // slowly still (90 s and 120 s), as the sensor's own 15 mA warms its
-// surroundings. On this board every hardware reset power-cycles the sensor
-// (docs/hardware/board_notes.md), so the warm-up recurs at every such boot.
-// Replaced from the first cold-start readings on the board by where the
-// readings stop drifting: phase 3c composes the driver into the firmware,
-// whose once-a-minute sample lines carry them (docs/hardware/board_notes.md,
-// "Checks still to do on the board").
+// surroundings. It starts again with every init(): the driver cannot tell a
+// reset that power-cycled the sensor from one that did not. To replace: where
+// the readings stop drifting after a cold start -- which the firmware's log
+// cannot show, a value in warm-up being withheld; it takes a run with this at
+// 0 (docs/hardware/board_notes.md, open item "Phase 3c's measurements").
 #define SCD4X_WARMUP_MS 60000u
 
 // ESTIMATE: how long past a single shot's 5000 ms a refused address still
 // means "measuring", not "gone". The datasheet's 5000 ms is a maximum, so a
 // sensor still busy after it is out of specification -- but it is the
 // sensor's clock against this board's, and nothing measures how far apart
-// they run. Replaced, like the warm-up, from the board: single shot is phase
-// 5's mode, so by that phase at the latest. Two shots seen so far, both
-// ready at the first read after 5000 ms on this board's clock, so the grace
-// was never needed (the test app, 2026-10-16) -- too few to drop it.
+// they run. Two shots seen in the test app, both ready at the first read after
+// 5000 ms on this board's clock (2026-10-16), so the grace was never needed --
+// too few to drop it. To replace: the battery mode's shots
+// (docs/phase-5-plan.md, 5e).
 #define SCD4X_BUSY_GRACE_MS 1000u
 
 // CHOICE: how soon to ask again after the sensor said "not yet" -- a

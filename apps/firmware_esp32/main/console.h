@@ -2,36 +2,36 @@
 //
 // The serial console: an esp_console REPL on the board's USB-Serial-JTAG
 // port, the same one the log goes to, so whatever terminal shows the boot log
-// can also type commands. Phase 2d's commands:
+// can also type commands. `help` lists them all.
+//
+// The bus (docs/adr/0011-i2c-bus-adapter.md), every line starting "I2C_", so a
+// pasted log can be grepped for the result whatever else the board was logging
+// around it:
 //
 //   i2c_scan     probe every usable address and print what answered beside
 //                what board_config.h expects there
 //   i2c_recover  run the bus-clear procedure (port_i2c's recover()) and print
 //                what it did
 //
-// Every line either command prints starts with "I2C_", so a pasted log can
-// be grepped for the result whatever else the board was logging around it.
-//
-// Phase 3e's and 4f's (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md
-// and its amendment), every line starting "TIME":
+// The clock (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md), every
+// line starting "TIME":
 //
 //   time         the system time in UTC and local time and where it came
-//                from -- or, without one, why not -- and what the RTC holds;
-//                since phase 4f also what SNTP has said (TIME_SNTP lines):
-//                its server, its answers, how far the system time and the
-//                RTC were from the last one, the RTC's drift, the writes
+//                from -- or, without one, why not -- what the RTC holds, and
+//                what SNTP has said (TIME_SNTP lines): its server, its
+//                answers, how far the system time and the RTC were from the
+//                last one, the RTC's drift, the writes
 //   time_set <YYYY-MM-DDTHH:MM:SSZ>
 //                UTC, so summer time leaves nothing ambiguous: writes the RTC
 //                (which clears its VL bit) and sets the system time. In an
 //                image with a network, until SNTP's next answer sets both.
-//   rtc_stop     (phase 4f) the RTC's STOP bit set: it stands still, and a
-//                boot finds no time in it -- for checking that the network
-//                alone gives the time. time_set or SNTP's next answer starts
-//                it again.
+//   rtc_stop     the RTC's STOP bit set: it stands still, and a boot finds no
+//                time in it -- for checking that the network alone gives the
+//                time. time_set or SNTP's next answer starts it again.
 //
-// Phase 3f's (docs/adr/0024-sd-card-recordings-and-debug-log.md), every line
-// starting "SD" or "REC", each answered by the card's own task
-// (card_writer.h), so nothing here waits on the card itself:
+// The card (docs/adr/0024-sd-card-recordings-and-debug-log.md), every line
+// starting "SD", "USB_DISK", "FW" or "REC", each answered by the card's own
+// task (card_writer.h), so nothing here waits on the card itself:
 //
 //   sd           mounted or not -- and why not -- the card, its size and
 //                what is free, and the files in data/ and log/
@@ -53,7 +53,7 @@
 //                rows and bytes since boot and what was dropped, the log
 //                file's, and what the card costs the event loop
 //
-// Phase 3g's (docs/adr/0025-touch-input-gt911.md), every line starting
+// The touch panel (docs/adr/0025-touch-input-gt911.md), every line starting
 // "TOUCH":
 //
 //   touch        the controller: found or not, its address, product ID,
@@ -67,8 +67,8 @@
 //   touch_wake   the wake pulse on INT -- or, for a controller never found,
 //                a whole init() again
 //
-// Phase 4e's (docs/adr/0032-wifi-on-the-board.md), every line starting
-// "WIFI":
+// Wi-Fi (docs/adr/0032-wifi-on-the-board.md), every line starting "WIFI", and
+// the battery's ADC, which it shares, every line starting "VBAT":
 //
 //   wifi         the station: its state, the network's name, the signal, the
 //                address and the gateway, the access point it joined; how
@@ -80,8 +80,7 @@
 //                battery's millivolts -- whether it reads at all with Wi-Fi
 //                up (docs/hardware/board_notes.md, open item on GPIO14)
 //
-// Phase 4g's (docs/adr/0033-mqtt-on-the-board.md), every line starting
-// "MQTT":
+// MQTT (docs/adr/0033-mqtt-on-the-board.md), every line starting "MQTT":
 //
 //   mqtt         the session: its state and why the last one ended, the
 //                broker and the user (never the password); what was
@@ -91,6 +90,14 @@
 //                ring, bytes in esp-mqtt's outbox; sessions, attempts and
 //                failures since boot; the event loop's longest call into the
 //                port, and the two tasks' stacks
+//
+// The firmware itself:
+//
+//   restart      a software reset, the card's files closed first
+//   hang [update]
+//                the event loop stops, now or in the next update's first boot,
+//                and the watchdog restarts the board
+//                (docs/adr/0045-a-hung-firmware-restarts.md)
 
 #ifndef HAC_APPS_FIRMWARE_ESP32_CONSOLE_H
 #define HAC_APPS_FIRMWARE_ESP32_CONSOLE_H

@@ -2,9 +2,8 @@
 //
 // Every number the board's Wi-Fi station runs on (phase 4e,
 // docs/adr/0032-wifi-on-the-board.md): the decisions' in adp_net_pure.h, the
-// adapter's in adp_net.c. None is measured yet; each says what it is and
-// which board check gives it a measured value (docs/hardware/board_notes.md,
-// open item "Wi-Fi on the board").
+// adapter's in adp_net.c. What the board has shown of them is in
+// docs/hardware/board_notes.md, open item "Wi-Fi on the board".
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_ADP_NET_LIMITS_H
 #define HAC_PLATFORM_ESP32_T5S3_ADP_NET_LIMITS_H
@@ -18,14 +17,12 @@
 #define ADP_NET_BACKOFF_FIRST_MS 1000u
 #define ADP_NET_BACKOFF_MAX_MS 30000u
 
-// ESTIMATE: an attempt -- the scan, the association, the handshake and
-// DHCP's address -- takes a few seconds on a home network; the radio's start
-// (esp_wifi_start() and its STA_START event) takes well under one. Either
-// given up past this. Generous on purpose: what it catches is an attempt that
-// stopped answering, DHCP above all, which lwIP otherwise retries for ever.
-// The board's `adp_net: up ... took_ms=` lines replace it: the first two,
-// 2026-10-21, 6.7 and 6.9 s from up() -- the scan 2.4 s, association 1 s,
-// DHCP 3.3 s (docs/hardware/board_notes.md, "Wi-Fi on the board").
+// CHOICE: an attempt, and the radio's start, are given up past this. An
+// attempt that succeeds takes 6.5 to 6.9 s on the board -- the scan 2.4 s,
+// association 1 s, DHCP 3.3 s -- and the radio's start (esp_wifi_start() and
+// its STA_START event) some 50 ms. Generous on purpose: what it catches is an
+// attempt that stopped answering, DHCP above all, which lwIP otherwise retries
+// for ever.
 #define ADP_NET_ATTEMPT_TIMEOUT_MS 30000u
 
 // CHOICE: how often the adapter's task reads the signal strength while the

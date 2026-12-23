@@ -64,10 +64,10 @@
 // half a second.
 #define ADP_MQTT_IDLE_POLL_MS 1000u
 
-// ESP-IDF's defaults for esp-mqtt's own task, kept: ESTIMATE until the
-// board's first session -- its stack's low-water mark, which the adapter
-// measures from inside the task's event handler (`mqtt` at the console, and
-// the "memory with a session" line).
+// ESP-IDF's defaults for esp-mqtt's own task, kept. The board has left 3,864
+// bytes of the stack unused at the least in two months (its low-water mark,
+// which the adapter measures from inside the task's event handler: `mqtt` at
+// the console, and the "memory with a session" line).
 #define ADP_MQTT_TASK_STACK_BYTES 6144u
 #define ADP_MQTT_TASK_PRIORITY 5
 

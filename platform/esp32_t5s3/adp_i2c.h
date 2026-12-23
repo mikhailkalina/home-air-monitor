@@ -23,9 +23,9 @@
 //     the controller's clear-bus feature, which the driver runs only when its
 //     own state says so and never reports on (see the ADR).
 //
-// Thread-safe: the console task (the i2c_scan command) and, from phase 3, the
-// event loop both reach this bus, so every call holds a mutex for its
-// duration -- waiting for it out of the same deadline.
+// Thread-safe: the event loop (the sensors, the RTC), the touch task and the
+// console all reach this bus, so every call holds a mutex for its duration --
+// waiting for it out of the same deadline.
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_ADP_I2C_H
 #define HAC_PLATFORM_ESP32_T5S3_ADP_I2C_H
@@ -44,8 +44,8 @@ extern "C" {
 
 // Driver device handles kept open, one per address talked to. A ninth
 // address evicts the oldest handle -- a malloc and a free, not an error.
-// The board carries an RTC and a touch controller and phase 3 adds two
-// sensors, so in normal use nothing is ever evicted.
+// The bus carries four -- the RTC, the touch controller and the two sensors --
+// so in normal use nothing is ever evicted.
 #define ADP_I2C_MAX_DEVICES 8u
 
 typedef struct {

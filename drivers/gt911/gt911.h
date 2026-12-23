@@ -38,9 +38,9 @@
 // assignments", "Connectors"): it runs from VDD3V3, which firmware cannot
 // switch, and its reset is a pull-up with no line to the ESP32. So nothing
 // resets it but a power cycle, its address is whatever it latched at
-// power-up (0x5D seen, 0x14 the other), and a GT911 a previous firmware put
-// to sleep is still asleep after an ESP32 reset. gt911_init() therefore
-// wakes it before anything else.
+// power-up -- 0x5D as a rule, 0x14 now and then -- and a GT911 a previous
+// firmware put to sleep is still asleep after an ESP32 reset. gt911_init()
+// therefore wakes it before anything else.
 //
 // INT is two things: the controller's interrupt output, and the host's way
 // to wake it. The driver drives it only through gt911_int_line_t -- the
@@ -116,10 +116,10 @@ extern "C" {
 // The datasheet: from the sleep command to a wake pulse, longer than 58 ms.
 #define GT911_SLEEP_TO_WAKE_MS 58u
 
-// ESTIMATE: how long after a wake pulse before the first transfer. The
+// CHOICE: how long after a wake pulse before the first transfer. The
 // datasheet gives no figure; 50 ms is how long Linux's driver holds the
-// line after one. The board's first wake replaces it (the boot log's `gt911:
-// found` line says how many attempts it took).
+// line after one. Enough on the board: the controller answered the first
+// attempt after every wake, from a real sleep too (2026-10-20).
 #define GT911_WAKE_SETTLE_MS 50u
 
 // CHOICE: how long init() keeps probing for the controller -- both

@@ -33,8 +33,9 @@
 // and 1,597 messages a day, 8 % and 11 % over the heartbeat's 1,440, nearly
 // all for IAQ; Home Assistant's IAQ more than 10 from the air 0.02 % of the
 // time, against 1 % with the heartbeat alone. Half these deltas cost three
-// times the extra messages and gain little. To replace: the board's own days
-// with its broker, and how Home Assistant's database grows with them.
+// times the extra messages and gain little. The board, 44 whole days with its
+// broker: 1,405 to 1,794 messages a day, 1,566 on average. To replace: how
+// Home Assistant's database grows with them.
 #define REPORT_CO2_DELTA_PPM 50.0f
 #define REPORT_TEMPERATURE_DELTA_C 0.2f
 #define REPORT_HUMIDITY_DELTA_RH 1.0f
@@ -54,11 +55,12 @@
 // costs nothing more.
 #define REPORT_KEEPALIVE_S 60u
 
-// ESTIMATE: how long a connection attempt may take before it is given up --
-// a TCP handshake and the broker's answer on a home network take tens of
-// milliseconds; a name lookup or a slow broker may take seconds. Nothing has
-// measured it: the board's first sessions do (phase 4g,
-// docs/adr/0033-mqtt-on-the-board.md, whose client gives up after 5 s).
+// CHOICE: how long a connection attempt may take before it is given up. A TCP
+// handshake and the broker's answer took 0.2 s on the board; a name lookup or
+// a slow broker may take seconds. It is waited out whole after an attempt that
+// failed at once, since port_telemetry cannot say that one did: 10 of the 15 s
+// a broker's restart costs (docs/adr/0033-mqtt-on-the-board.md, which weighs
+// that change).
 #define REPORT_CONNECT_TIMEOUT_MS 10000u
 
 // CHOICE: after a failed attempt, the next waits this long, doubling to the

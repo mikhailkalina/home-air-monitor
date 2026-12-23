@@ -61,8 +61,8 @@ extern "C" {
 // Two points are about 8 mV of the cell on the flat middle of a lithium curve.
 // `vbat` saw single reads 11 mV apart at the pin, 22 mV at the cell, beside an
 // idle link (2026-10-21); a burst's mean and a median of bursts are quieter by
-// an amount nothing has measured. To replace: the first discharge run's log,
-// branch phase-5-battery-gauge (docs/hardware/phase-5-bench-plan.md).
+// an amount nothing has measured. To replace: the log of a cell run down to
+// its cut-off, phase 5g (docs/phase-5-plan.md).
 #define BATTERY_GAUGE_DEFAULT_PERCENT_STEP 2u
 
 // CHOICE: how far back inside its limits a voltage must come before it counts

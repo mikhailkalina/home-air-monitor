@@ -32,8 +32,7 @@
 // has the stack for what is left.
 //
 // GPIO47 is not one of the S3's RTC GPIOs (0-21): it cannot wake the chip
-// from deep sleep, only from light sleep -- the vendor's example says as much
-// -- which phase 5 inherits (docs/hardware/board_notes.md).
+// from deep sleep, only from light sleep -- the vendor's example says as much.
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_ADP_INPUT_H
 #define HAC_PLATFORM_ESP32_T5S3_ADP_INPUT_H
@@ -122,8 +121,8 @@ port_input_t *adp_input_port(adp_input_t *a);
 // Who the touch task wakes when it has queued events. May be set at any time.
 void adp_input_set_waker(adp_input_t *a, adp_input_waker_fn fn, void *ctx);
 
-// gt911_input_sleep() / gt911_input_wake(), under the lock: for the console,
-// and phase 5.
+// gt911_input_sleep() / gt911_input_wake(), under the lock: for the console and
+// the power probe, and the battery mode (docs/phase-5-plan.md, 5e).
 hal_status_t adp_input_sleep(adp_input_t *a);
 hal_status_t adp_input_wake(adp_input_t *a);
 

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The battery's divider on GPIO14, read through the ADC. A plain function and
-// no port (docs/adr/0040-a-battery-gauge-from-the-voltage.md): one
-// implementation until the simulator has a battery of its own, phase 5's
-// port_power.
+// The battery's divider on GPIO14, read through the ADC: what adp_power.c, the
+// board's port_power, and the console's vbat read it with
+// (docs/adr/0040-a-battery-gauge-from-the-voltage.md, 0043).
 //
 // GPIO14 is an ADC2 input, which Wi-Fi shares: adc_oneshot_read() tries ESP-IDF's
 // lock and refuses at once with ESP_ERR_TIMEOUT when it is held, and a read
 // itself is a conversion under a spinlock -- nothing here waits, so the event
-// loop may call it between two sensors' deadlines. The board has read it 32 of
-// 32 beside an idle link (docs/hardware/board_notes.md, open item on GPIO14).
+// loop may call it between two sensors' deadlines. The board has not had one
+// read refused, through Wi-Fi's association and MQTT's bursts included
+// (docs/hardware/board_notes.md, open item "The battery gauge on the board").
 //
 // What it reads is the node the cell sits on, not the cell: while PWR_EN is high,
 // Q3 joins that node to the LDO's input, so with USB in and no cell it reads the

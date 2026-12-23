@@ -3,9 +3,9 @@
 // Every number the card's USB disk mode runs on (docs/adr/0036-the-card-as-a-
 // usb-disk.md): the session's in usb_disk_pure.h, the adapter's in usb_disk.c,
 // the card's task's in apps/firmware_esp32/main/card_writer.c, TinyUSB's in
-// tinyusb/tusb_config.h. None is measured yet; each says what it is and which
-// board check gives it a measured value (docs/hardware/board_notes.md, open
-// item "The card as a USB disk").
+// tinyusb/tusb_config.h. All choices; what the board has shown of them, and
+// what it still owes, is in docs/hardware/board_notes.md, open item "The card
+// as a USB disk on the board".
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_USB_DISK_LIMITS_H
 #define HAC_PLATFORM_ESP32_T5S3_USB_DISK_LIMITS_H

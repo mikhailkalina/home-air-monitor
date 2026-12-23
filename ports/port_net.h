@@ -16,9 +16,9 @@
 //                   retry fixes by itself (credentials refused, nothing
 //                   configured). up() again tries again.
 //
-// In phase 4 the composition calls up() once, at start, and the core only
-// reads state(), rssi_dbm() and info(); phase 5's power policy will be the
-// caller of down(). What uses the link -- the MQTT client behind
+// The composition calls up() once, at start, and the core only reads state(),
+// rssi_dbm() and info(); the battery mode (docs/phase-5-plan.md, 5e) will be
+// the caller of down(). What uses the link -- the MQTT client behind
 // port_telemetry -- notices a loss on its own; this port is how the core
 // knows why, the signal strength the state message carries, and the
 // network's name and the device's address the diagnostics screen shows

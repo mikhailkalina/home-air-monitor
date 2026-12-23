@@ -6,10 +6,6 @@
 // `dst` terminated, and returns the new length; one that ran out of room
 // returns `cap`, which is how a caller tells that the text did not fit --
 // neither a recording nor a message is ever written half.
-//
-// Moved here from core/recording/record_text.h in phase 4a, when the MQTT
-// payload came to need the same fixed-point numbers
-// (docs/adr/0029-mqtt-topics-payload-and-discovery.md).
 
 #ifndef HAC_CORE_TEXT_TEXT_APPEND_H
 #define HAC_CORE_TEXT_TEXT_APPEND_H
