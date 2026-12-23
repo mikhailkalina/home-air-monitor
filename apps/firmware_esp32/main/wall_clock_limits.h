@@ -36,8 +36,8 @@
 // spins the rest -- the clock stopped and its time written first, then
 // single milliseconds. On the board a wake comes within a scheduler tick,
 // 10 ms, of its deadline, either side (event_loop.c's wait in ticks); 30 ms
-// of spinning an hour is far inside BSEC's 187 ms tolerance, and the clock
-// stands still for that long at most.
+// of spinning an hour is far inside what BSEC tolerates (HAC_BSEC_LATE_TOLERANCE_MS),
+// and the clock stands still for that long at most.
 #define RTC_SYNC_SPIN_MAX_MS 30u
 
 // CHOICE: the stop and the time's write, two transfers of about a

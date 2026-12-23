@@ -30,7 +30,6 @@
 
 #include "app/link_hold.h"
 #include "app/power_status.h"
-#include "app/redraw_hold.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
 #include "domain/civil_time.h"
@@ -78,10 +77,9 @@ typedef struct {
                      uint64_t now_ms);
     // The link the screen shows is another one, for the `changes`-th time.
     void (*link_changed)(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms);
-    // A redraw begins, after waiting `held_ms` for a sensor; `partials` as in
-    // app_redraw_t, before it.
+    // A redraw begins; `partials` as in app_redraw_t, before it.
     void (*redraw_begins)(void *ctx, const update_decision_t *d, uint32_t partials,
-                          uint32_t held_ms, uint64_t now_ms);
+                          uint64_t now_ms);
     void (*redraw_ended)(void *ctx, const app_redraw_t *r);
     // A full refresh is due and the panel's minimum interval holds it, on a
     // panel that has no partial one: said once, until the next redraw.
@@ -148,18 +146,11 @@ typedef struct {
     update_policy_config_t policy;
     screen_controller_config_t screens;
     link_hold_config_t link;
-
-    // How long a partial redraw may wait for a sensor due meanwhile, whose
-    // deadline the flush, on this thread, would run over (app/redraw_hold.h,
-    // docs/adr/0043, second amendment). 0, the default: it never waits. Full
-    // refreshes, so every change of screen, and an update's progress never do.
-    uint32_t redraw_hold_ms;
 } app_core_config_t;
 
 // Read by a composition for its log or its summary; written here alone.
 typedef struct {
     app_core_deps_t deps;
-    uint32_t redraw_hold_ms;
 
     air_reading_t reading;
     update_policy_t policy;
@@ -170,7 +161,6 @@ typedef struct {
     recorder_event_t events[RECORDER_MAX_SOURCES];
     framebuffer_t glass;  // what the last flush that succeeded put there
 
-    redraw_hold_t hold;
     uint32_t failures;              // redraws failed in a row
     uint64_t redraw_not_before_ms;  // after one: none is tried sooner
     bool deferral_told;

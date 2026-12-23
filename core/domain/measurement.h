@@ -196,9 +196,6 @@ void measurement_apply_age(measurement_f32_t *m, uint64_t now_ms, uint32_t max_a
 // Reset every measurement to VAL_UNAVAILABLE and everything else to unknown.
 void air_reading_init(air_reading_t *r);
 
-// Apply measurement_apply_age() to every measurement in the reading.
-void air_reading_apply_age(air_reading_t *r, uint64_t now_ms, uint32_t max_age_ms);
-
 #ifdef __cplusplus
 }
 #endif

@@ -13,12 +13,16 @@
 #define STEPS_PER_POLL 3u
 
 // The merge's order of preference among statuses (sensor_manager.h).
-#define RANK_NONE (-1)
 #define RANK_UNAVAILABLE 0
 #define RANK_ERROR 1
 #define RANK_WARMUP 2
 #define RANK_STALE 3
 #define RANK_OK 4
+
+// The ends of relative humidity's scale. A sum of two sensors' numbers could
+// leave it.
+#define HUMIDITY_MIN_RH 0.0f
+#define HUMIDITY_MAX_RH 100.0f
 
 const char *sensor_manager_slot_state_name(sensor_slot_state_t state)
 {
@@ -42,6 +46,7 @@ sensor_manager_config_t sensor_manager_config_default(void)
         .max_age_ms = SENSOR_MANAGER_DEFAULT_MAX_AGE_MS,
         .stall_timeout_ms = SENSOR_MANAGER_DEFAULT_STALL_TIMEOUT_MS,
         .failures_before_reinit = SENSOR_MANAGER_DEFAULT_FAILURES_BEFORE_REINIT,
+        .failure_retry_ms = SENSOR_MANAGER_DEFAULT_FAILURE_RETRY_MS,
         .backoff_first_ms = SENSOR_MANAGER_DEFAULT_BACKOFF_FIRST_MS,
         .backoff_max_ms = SENSOR_MANAGER_DEFAULT_BACKOFF_MAX_MS,
         .retry_ms = SENSOR_MANAGER_DEFAULT_RETRY_MS,
@@ -65,7 +70,7 @@ void sensor_manager_init(sensor_manager_t *m, const port_clock_t *clock, const p
     }
 }
 
-static sensor_manager_slot_t *slot_by_id(sensor_manager_t *m, uint8_t id)
+static const sensor_manager_slot_t *slot_by_id(const sensor_manager_t *m, uint8_t id)
 {
     for (size_t i = 0u; i < m->count; ++i) {
         if (m->slots[i].source->id == id) {
@@ -128,6 +133,69 @@ static void log_slot(const sensor_manager_t *m, log_level_t level, const char *m
     port_log_write(m->log, level, LOG_TAG, msg, fields, n);
 }
 
+// --- what the sources say ----------------------------------------------------
+
+// How long to be patient with `slot`, where `limit_ms` is configured: that, or
+// two of the source's own intervals if they are longer.
+static uint32_t patience_ms(const sensor_manager_slot_t *slot, uint32_t limit_ms)
+{
+    const uint32_t two_intervals =
+        (slot->interval_ms > UINT32_MAX / 2u) ? UINT32_MAX : 2u * slot->interval_ms;
+    return (two_intervals > limit_ms) ? two_intervals : limit_ms;
+}
+
+// The source to prefer `index`-th for `quantity`, or NULL if none is named there:
+// by the priority, or in the order added where there is none.
+static const sensor_manager_slot_t *nth_preferred(const sensor_manager_t *m, quantity_t quantity,
+                                                  size_t index)
+{
+    const uint8_t *ids = m->priority[quantity];
+    if (ids[0] == 0u) {
+        return sensor_manager_slot(m, index);
+    }
+    return (ids[index] != 0u) ? slot_by_id(m, ids[index]) : NULL;
+}
+
+// What `slot` last said of `quantity`, aged; VAL_UNAVAILABLE for no slot, or one
+// that does not claim it.
+static measurement_f32_t aged_reading(const sensor_manager_t *m, const sensor_manager_slot_t *slot,
+                                      quantity_t quantity, uint64_t now)
+{
+    if (slot == NULL || !sensor_caps_have(slot->source->caps, quantity)) {
+        return measurement_unavailable();
+    }
+    measurement_f32_t reading = slot->sample.by_quantity[quantity];
+    measurement_apply_age(&reading, now, patience_ms(slot, m->cfg.max_age_ms));
+    return reading;
+}
+
+// The good reading that `quantity` moves with between two of `slot`'s: that of
+// the first source named that is measured more often. VAL_UNAVAILABLE, which has
+// no source, if there is none.
+static measurement_f32_t quicker_reading(const sensor_manager_t *m,
+                                         const sensor_manager_slot_t *slot, quantity_t quantity,
+                                         uint64_t now)
+{
+    for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
+        const sensor_manager_slot_t *other = nth_preferred(m, quantity, i);
+        if (other != NULL && other->interval_ms < slot->interval_ms) {
+            const measurement_f32_t reading = aged_reading(m, other, quantity, now);
+            if (reading.status == VAL_OK) {
+                return reading;
+            }
+        }
+    }
+    return measurement_unavailable();
+}
+
+// `slot` has a new sample: what the quicker sources say at this moment.
+static void note_beside(const sensor_manager_t *m, sensor_manager_slot_t *slot, uint64_t now)
+{
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        slot->beside.by_quantity[q] = quicker_reading(m, slot, (quantity_t)q, now);
+    }
+}
+
 // --- the life cycle ----------------------------------------------------------
 
 static uint64_t now_of(const sensor_manager_t *m)
@@ -147,7 +215,7 @@ static uint64_t backoff_ms(const sensor_manager_t *m, uint32_t attempts)
 static bool stalled(const sensor_manager_t *m, const sensor_manager_slot_t *slot, uint64_t now)
 {
     return slot->in_cycle && now >= slot->cycle_started_ms &&
-           now - slot->cycle_started_ms >= m->cfg.stall_timeout_ms;
+           now - slot->cycle_started_ms >= patience_ms(slot, m->cfg.stall_timeout_ms);
 }
 
 static void note_failure(sensor_manager_t *m, sensor_manager_slot_t *slot, const char *step,
@@ -184,9 +252,9 @@ static void schedule_reinit(sensor_manager_t *m, sensor_manager_slot_t *slot, ui
              sizeof(extra) / sizeof(extra[0]));
 }
 
-// A start() or read() that failed, or a measurement that never came: retry at
-// the next interval, or start the source over once that has happened
-// failures_before_reinit times in a row.
+// A start() or read() that failed, or a measurement that never came: retry soon,
+// or start the source over once that has happened failures_before_reinit times in
+// a row.
 static void fail(sensor_manager_t *m, sensor_manager_slot_t *slot, const char *step,
                  hal_status_t status, uint64_t now)
 {
@@ -196,9 +264,11 @@ static void fail(sensor_manager_t *m, sensor_manager_slot_t *slot, const char *s
         schedule_reinit(m, slot, now);
         return;
     }
-    // A failing source is not asked more often than a working one.
+    // Not more often than a working one, unless that one is slow.
     slot->state = SENSOR_SLOT_IDLE;
-    slot->next_start_ms = now + slot->interval_ms;
+    slot->next_start_ms =
+        now + ((slot->interval_ms < m->cfg.failure_retry_ms) ? slot->interval_ms
+                                                             : m->cfg.failure_retry_ms);
     slot->due_ms = slot->next_start_ms;
 }
 
@@ -281,6 +351,7 @@ static void do_read(sensor_manager_t *m, sensor_manager_slot_t *slot)
 
     if (status == HAL_OK) {
         accept(slot, &sample);
+        note_beside(m, slot, now);
         slot->reads++;
         slot->in_cycle = false;
         slot->consecutive_failures = 0u;
@@ -346,36 +417,38 @@ static int rank_of(value_status_t status)
     }
 }
 
-// Keeps `candidate` if it beats `*best`; ties go to whoever came first.
-static void consider(const sensor_manager_t *m, const sensor_manager_slot_t *slot,
-                     quantity_t quantity, uint64_t now, measurement_f32_t *best, int *best_rank)
+// `reading`, `slot`'s good one, moved by what the quicker source's has changed by
+// since (sensor_manager_poll()).
+static void move_with_quicker(const sensor_manager_t *m, const sensor_manager_slot_t *slot,
+                              quantity_t quantity, uint64_t now, measurement_f32_t *reading)
 {
-    if (slot == NULL || !sensor_caps_have(slot->source->caps, quantity)) {
+    const measurement_f32_t *then = &slot->beside.by_quantity[quantity];
+    const measurement_f32_t since = quicker_reading(m, slot, quantity, now);
+    if (since.status != VAL_OK || since.source_id != then->source_id ||
+        since.ts_ms <= reading->ts_ms) {
         return;
     }
-    measurement_f32_t candidate = slot->sample.by_quantity[quantity];
-    measurement_apply_age(&candidate, now, m->cfg.max_age_ms);
-    const int rank = rank_of(candidate.status);
-    if (rank > *best_rank) {
-        *best = candidate;
-        *best_rank = rank;
+    reading->value += since.value - then->value;
+    reading->ts_ms = since.ts_ms;
+    if (quantity == QUANTITY_HUMIDITY) {
+        reading->value = fminf(fmaxf(reading->value, HUMIDITY_MIN_RH), HUMIDITY_MAX_RH);
     }
 }
 
-static measurement_f32_t merge(sensor_manager_t *m, quantity_t quantity, uint64_t now)
+static measurement_f32_t merge(const sensor_manager_t *m, quantity_t quantity, uint64_t now)
 {
     measurement_f32_t best = measurement_unavailable();
-    int best_rank = RANK_NONE;
-    const uint8_t *ids = m->priority[quantity];
-
-    if (ids[0] != 0u) {
-        for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES && ids[i] != 0u; ++i) {
-            consider(m, slot_by_id(m, ids[i]), quantity, now, &best, &best_rank);
+    const sensor_manager_slot_t *best_slot = NULL;
+    for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
+        const sensor_manager_slot_t *slot = nth_preferred(m, quantity, i);
+        const measurement_f32_t reading = aged_reading(m, slot, quantity, now);
+        if (rank_of(reading.status) > rank_of(best.status)) {  // of equals, the first
+            best = reading;
+            best_slot = slot;
         }
-    } else {
-        for (size_t i = 0u; i < m->count; ++i) {
-            consider(m, &m->slots[i], quantity, now, &best, &best_rank);
-        }
+    }
+    if (best.status == VAL_OK) {
+        move_with_quicker(m, best_slot, quantity, now, &best);
     }
     return best;
 }

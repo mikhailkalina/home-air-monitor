@@ -24,6 +24,9 @@
 //     (sensor_source_t::set_ambient, docs/adr/0018) gets them handed over:
 //     after it is initialised, and again whenever they have moved by more
 //     than a threshold.
+//   * a source may be slow. Its reading is good until the one after its next is
+//     due, however long that is, and between two of them a quantity moves with
+//     a quicker source, where the priority names one (docs/adr/0049).
 //
 // Which source is which is not written here. The composition registers the
 // sources with their ids and says, per quantity, which ids to prefer
@@ -68,20 +71,28 @@ extern "C" {
 // CHOICE: a reading older than this is VAL_STALE (requirements 9.2), and
 // loses the merge to a fresh one from a lower-priority source. Six default
 // intervals: one missed read is not an alarm, a stopped sensor is within half
-// a minute.
+// a minute. A source whose own interval is longer than half of it is given two of
+// those instead: one missed read is no alarm at any pace.
 #define SENSOR_MANAGER_DEFAULT_MAX_AGE_MS 30000u
 
 // CHOICE: a measurement still not delivered this long after the cycle began
 // is a failure, though the source only ever said "not yet" -- a sensor that
 // stopped producing data is otherwise never started over. As long as a
 // reading stays fresh, so what the stalled source measures goes from VAL_STALE to
-// VAL_ERROR rather than straight from VAL_OK.
+// VAL_ERROR rather than straight from VAL_OK; and as long as that for a slow
+// source too.
 #define SENSOR_MANAGER_DEFAULT_STALL_TIMEOUT_MS 30000u
 
 // CHOICE: failures in a row before the source is initialised again. One
 // glitch on a shared bus is retried at the next interval; the third in a row
 // means the sensor is not what the driver thinks it is any more.
 #define SENSOR_MANAGER_DEFAULT_FAILURES_BEFORE_REINIT 3u
+
+// CHOICE: how soon after a failure a source is asked again, if its own interval
+// is longer: a glitch, or a sensor pulled out, must not cost a source measured
+// every five minutes a quarter of an hour. The default interval, so a source at
+// that pace is asked no more often failing than working.
+#define SENSOR_MANAGER_DEFAULT_FAILURE_RETRY_MS SENSOR_MANAGER_DEFAULT_INTERVAL_MS
 
 // CHOICE: the backoff before a re-init, doubling from the first to the
 // ceiling for as long as no reading succeeds. The ceiling trades two costs
@@ -108,6 +119,7 @@ typedef struct {
     uint32_t max_age_ms;
     uint32_t stall_timeout_ms;
     uint32_t failures_before_reinit;  // at least 1
+    uint32_t failure_retry_ms;
     uint32_t backoff_first_ms;
     uint32_t backoff_max_ms;
     uint32_t retry_ms;
@@ -143,6 +155,10 @@ typedef struct {
     // The latest sample, restricted to the source's capabilities, each of them
     // VAL_ERROR after a failure.
     sensor_sample_t sample;
+
+    // As this sample was taken, what the quicker source read that each quantity
+    // moves with until the next one; VAL_UNAVAILABLE where there is none.
+    air_sample_t beside;
 
     // What set_ambient() was last handed since the last init().
     bool ambient_sent;
@@ -198,15 +214,22 @@ hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantit
 //
 // The call takes time -- the drivers wait out their sensors' command times
 // on the clock -- so the values it writes are stamped later than the moment
-// it was called. A caller that ages the reading afterwards
-// (air_reading_apply_age()) must read the clock again first: against the
-// earlier time every fresh value would be "from the future", of unknown age,
-// and stale.
+// it was called. A caller that sets them against the clock afterwards must read
+// it again first: against the earlier time every fresh value would be "from the
+// future", of unknown age.
 //
 // The merge, per quantity: among the sources the priority names (or all, in the
 // order added), the one whose value is best -- VAL_OK, then VAL_STALE (aged
-// with max_age_ms), then VAL_WARMUP, then VAL_ERROR, then VAL_UNAVAILABLE --
-// and of equals the one named first.
+// with max_age_ms, or two intervals of its source), then VAL_WARMUP, then VAL_ERROR, then
+// VAL_UNAVAILABLE -- and of equals the one named first.
+//
+// If that one is VAL_OK and another source named is good too and measured more
+// often, the value moves with the quicker one from its last reading to its next:
+// its own number, plus what the quicker source's has changed by since. The
+// level stays the preferred sensor's, whose id the value keeps; the time is the
+// quicker one's. Two sensors that disagree by half a degree so never alternate
+// on the screen. While the quicker one has no good reading, the last number of
+// the preferred one stands.
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged);
 
 // The slot registered `index`-th, or NULL past the last.

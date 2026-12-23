@@ -191,7 +191,7 @@ rm -f sdkconfig && idf.py reconfigure build && grep CONFIG_HAC_WIFI_SSID sdkconf
 grep CONFIG_HAC_MQTT_BROKER_URI sdkconfig
 
 # Firmware with BSEC2 IAQ, in its own build dir and sdkconfig (ADR 0020); then grep
-# CONFIG_HAC_BSEC out of build-bsec/sdkconfig and bme680_iaq_33v_3s_4d out of the .bin
+# CONFIG_HAC_BSEC out of build-bsec/sdkconfig and bme680_iaq_33v_300s_4d out of the .bin
 cd apps/firmware_esp32 && idf.py -B build-bsec -D SDKCONFIG=build-bsec/sdkconfig \
     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec" build
 cd apps/firmware_esp32/test_app && idf.py -T hac_platform -B build-bsec \
@@ -354,9 +354,10 @@ silent addition.
 
 Done: phases 0 to 4 -- the core and the simulator, the board, the sensors with BSEC, the
 clock, the card, touch, MQTT into Home Assistant -- and, of phase 5 (`docs/phase-5-plan.md`),
-5a, USB sensed and the rail down when idle, and 5b, the loop in the core.
+5a, USB sensed and the rail down when idle, 5b, the loop in the core, and 5c, BSEC every 300 s
+and what it has learnt kept across restarts.
 
-Next: phase 5c, what survives a reboot. What the board still owes is in the open items of
+Next: phase 5d, the battery cycle in the simulator. What the board still owes is in the open items of
 `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over unattended
 days, which are the acceptance of requirements 16, "Phase 3", and the sensors' temperature
 against a reference beside the device.

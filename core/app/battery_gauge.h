@@ -29,8 +29,7 @@
 // A burst the ADC refuses (Wi-Fi holds ADC2) changes nothing: the number stays
 // until no burst has succeeded for max_silence_ms, and then the gauge reports
 // an error. A battery's charge moves over hours, so the number's own age is
-// the gauge's to judge: its time is the time it is read at, which keeps
-// air_reading_apply_age() -- whose limit is the sensors', seconds -- out of it.
+// the gauge's to judge: its time is the time it is read at.
 //
 // Pure: no clock, no allocation, every time and every sample from the caller.
 

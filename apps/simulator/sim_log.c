@@ -44,11 +44,9 @@ static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint6
 
 // `now_ms` is the virtual clock's, so a log can say how long a change took to
 // reach the glass -- as the firmware's own decision line does.
-static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials,
-                          uint32_t held_ms, uint64_t now_ms)
+static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials, uint64_t now_ms)
 {
     sim_log_t *l = ctx;
-    (void)held_ms;  // the simulator's flush takes no time from the sensors: none waits
     l->panel_before_ms = l->panel->simulated_ms_total;
     const char *note = "";
     if (d->full_forced_by_budget) {

@@ -16,6 +16,10 @@ late calls of 0.3-1.6 s, one at every full refresh -- for this rate of
 lateness, "Timing" below needs nothing yet (docs/hardware/board_notes.md,
 open item "BSEC on the board").
 
+**Amended 2026-12-23** by ADR 0049 -- ultra-low-power mode, every 300 s, with the
+configuration `bme680_iaq_33v_300s_4d`; "Timing" below is settled by it -- and by
+ADR 0050: what BSEC has learnt survives a restart.
+
 ## Context
 
 The requirements want an index of air quality from the BME68x (§4.1, §13.3)

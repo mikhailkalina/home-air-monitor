@@ -16,21 +16,22 @@
 #ifndef HAC_DRIVERS_BME68X_BME68X_BSEC_LIMITS_H
 #define HAC_DRIVERS_BME68X_BME68X_BSEC_LIMITS_H
 
-// CHOICE, within BSEC: low-power mode, a measurement every 3 s
-// (BSEC_SAMPLE_RATE_LP, 0.33333 Hz). The configuration cmake/bsec.cmake
-// links is the one for that rate ("_3s_"), and the two must agree. The
-// alternative, ultra-low-power, measures every 300 s: BSEC's IAQ would be as
-// fresh as a five-minute-old reading, and so would temperature and humidity,
-// which come from the same measurement. The composition registers the source
-// with the sensor manager at this interval (docs/adr/0020-bsec-iaq.md).
-#define HAC_BSEC_PERIOD_MS 3000u
+// CHOICE, within BSEC: ultra-low-power mode, a measurement every 300 s
+// (BSEC_SAMPLE_RATE_ULP), the one mode for this sensor's life, on USB as on a
+// battery (docs/adr/0049): Bosch asks that it is not changed, and what BSEC has
+// learnt in one mode is worth nothing in the other. The configuration
+// cmake/bsec.cmake links is the one for that rate ("_300s_"), and the two must
+// agree. The composition registers the source with the sensor manager at this
+// interval.
+#define HAC_BSEC_PERIOD_MS 300000u
 
 // BSEC, integration guide 3.2 and 3.3.4.1: a call of bsec_sensor_control()
-// may come at most 6.25 % of the period after the time BSEC asked for --
-// 187.5 ms in low-power mode -- before BSEC answers
-// BSEC_W_SC_CALL_TIMING_VIOLATION. Kept here only to say what "late" means
-// in the log; the source never decides anything by it.
-#define HAC_BSEC_LATE_TOLERANCE_MS 187u
+// may come at most 6.25 % of the period after the time BSEC asked for before
+// BSEC answers BSEC_W_SC_CALL_TIMING_VIOLATION. MEASURED on the host's library:
+// 18 s late is accepted, 19 s is not. It says what "late" means in the log, and
+// for how long a measurement that failed is still worth taking again for the
+// call that asked for it.
+#define HAC_BSEC_LATE_TOLERANCE_MS 18750u
 
 // MEASURED: one instance of BSEC 2.6.1.0's IAQ solution, in bytes:
 // bsec_get_instance_size_m() on the x86-64 Linux library, and the 1296 bytes
@@ -41,11 +42,19 @@
 // HAL_ERR_NO_MEM if the library linked asks for more.
 #define HAC_BSEC_INSTANCE_BYTES 1296u
 
-// BSEC: BSEC_MAX_STATE_BLOB_SIZE, the most bsec_get_state_m() returns. The
-// source keeps BSEC's state in RAM across a second init() -- a sensor that
-// failed and is started over keeps what BSEC has learnt since boot -- and
-// nowhere else yet (board_log.md, "BSEC's state restarts at every boot").
+// BSEC: BSEC_MAX_STATE_BLOB_SIZE, the most bsec_get_state_m() returns.
 #define HAC_BSEC_STATE_BYTES 180u
+
+// Room for the name of a configuration (HAC_BSEC_CONFIG_NAME, "bme680_iaq_33v_300s_4d")
+// and its terminator, in what is stored of BSEC's state.
+#define HAC_BSEC_CONFIG_NAME_BYTES 32u
+
+// CHOICE: how often BSEC's state is stored: what a restart can cost of its
+// learning at most, against wear of whatever keeps it. An hour is a quarter of
+// a percent of the four days BSEC looks back over. On the board it is 24 writes
+// a day of some 320 bytes into NVS, whose 24 KB of flash, good for 100,000
+// erases a sector (DATASHEET of common NOR flash), then last for centuries.
+#define HAC_BSEC_STATE_SAVE_INTERVAL_MS 3600000u
 
 // ESTIMATE: how much warmer the board and its surroundings keep the sensor
 // than the room, beyond the sensor's own heater -- which BSEC compensates for

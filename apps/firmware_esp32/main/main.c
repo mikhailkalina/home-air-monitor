@@ -47,6 +47,7 @@
 #include "board_button.h"
 #include "board_config.h"
 #include "board_gpio_isr.h"
+#include "board_nvs.h"
 #include "board_power.h"
 
 #include "app/app_core.h"
@@ -177,7 +178,7 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 // The BME68x source this image measures with: the one Bosch's BSEC2 drives,
 // in a build with the library (components/hac_drivers/Kconfig), or the
 // forced-mode one with a heater profile of its own. Never both: they would
-// fight over the sensor. BSEC sets its own pace -- its low-power period,
+// fight over the sensor. BSEC sets its own pace -- its ultra-low-power period,
 // which the sensor manager is told -- where the forced-mode source keeps the
 // SCD4x's.
 #if CONFIG_HAC_BSEC
@@ -535,12 +536,18 @@ static void compose_sensors(board_t *b)
         .id = SCD4X_SOURCE_ID,
         .mode = SCD4X_MODE_PERIODIC,  // USB power (requirements 11.2); single shot is phase 5e's
     };
+#if CONFIG_HAC_BSEC
+    static board_nvs_blob_t s_bsec_state = {.key = "bsec"};
+#endif
     const bme68x_composed_config_t bme68x_cfg = {
         .bus = adp_i2c_port(&b->i2c),
         .clock = b->clock,
         .log = b->log,
         .address = BOARD_BME68X_I2C_ADDRESS,
         .id = BME68X_SOURCE_ID,
+#if CONFIG_HAC_BSEC
+        .store = {.load = board_nvs_load, .save = board_nvs_save, .ctx = &s_bsec_state},
+#endif
     };
     (void)scd4x_source_setup(&b->scd4x, &scd4x_cfg);
 #if CONFIG_HAC_BSEC
@@ -897,10 +904,7 @@ static bool start_loop(board_t *b)
     loop_log_init(&b->loop_log, b->log, &b->sensors, &b->power,
                   adp_power_last_burst(&b->power_adapter));
     const app_core_deps_t deps = core_deps(b);
-    app_core_config_t cfg = app_core_config_default();
-#if !CONFIG_HAC_DISPLAY_NULL
-    cfg.redraw_hold_ms = BOARD_EPD_REDRAW_HOLD_MS;
-#endif
+    const app_core_config_t cfg = app_core_config_default();
     const hal_status_t st = app_core_init(&b->core, &deps, &cfg);
     if (st != HAL_OK) {
         log_status(b->log, "the core did not start: no memory for the glass's frame?", (int64_t)st);

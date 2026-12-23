@@ -163,11 +163,11 @@ static void a_redraw_and_how_it_ended(void)
     (void)setup();
     update_decision_t d = {.action = UPDATE_PARTIAL, .reason = UPDATE_REASON_STATUS};
     app_redraw_t r = {.result = APP_REDRAW_SHOWN, .partials = 2u, .decision = &d};
-    g_core_says.redraw_begins(g_core_says.ctx, &d, 1u, 275u, 182303u);
+    g_core_says.redraw_begins(g_core_says.ctx, &d, 1u, 182303u);
     g_core_says.redraw_ended(g_core_says.ctx, &r);
     fake_esp_log_expect(
         "I event_loop: decision action=partial reason=status partials=1 forced_full=false "
-        "past_budget=false held_ms=275 now_ms=182303\n");
+        "past_budget=false now_ms=182303\n");
 
     r.result = APP_REDRAW_ALREADY_SHOWN;
     g_core_says.redraw_ended(g_core_says.ctx, &r);

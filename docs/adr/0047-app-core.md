@@ -69,7 +69,8 @@ shows of the board's devices.
 
 **The hold for a sensor moved with the loop**, to `core/app/redraw_hold.c`. How
 long it holds is configuration: 500 ms on the board, nothing in the simulator,
-whose flush keeps no sensor waiting. That is as it was.
+whose flush keeps no sensor waiting. That is as it was. (Gone since 2026-12-23:
+no sensor needs it, ADR 0043's second amendment.)
 
 **The composition roots only compose.** `app_main()` is a list of steps in the
 order the board needs them. What was logic in the two files is in modules of its

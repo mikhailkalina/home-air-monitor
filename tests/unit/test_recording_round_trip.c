@@ -134,7 +134,6 @@ static size_t run(const char *co2_path, sensor_caps_t co2_caps, const char *env_
         const uint64_t due = sensor_manager_poll(&m, &reading.air);
         const uint64_t now = port->now_ms(port);
         reading.wall_time_ms = port->wall_ms(port);
-        air_reading_apply_age(&reading, now, cfg.max_age_ms);
         if (record != NULL) {
             recorder_event_t events[SENSOR_MANAGER_MAX_SOURCES];
             const size_t k = recorder_watch(&watch, &m, now, reading.wall_time_ms, events,

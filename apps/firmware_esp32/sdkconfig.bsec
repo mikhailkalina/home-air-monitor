@@ -14,7 +14,7 @@
 # succeeds -- with gas resistance where IAQ should be):
 #
 #   grep CONFIG_HAC_BSEC build-bsec/sdkconfig
-#   strings build-bsec/home_air_monitor.bin | grep bme680_iaq_33v_3s_4d
+#   strings build-bsec/home_air_monitor.bin | grep bme680_iaq_33v_300s_4d
 #
 # The on-target test app takes the same overlay with -D HAC_BSEC=ON
 # (test_app/CMakeLists.txt).

@@ -189,84 +189,6 @@ static void apply_age_is_idempotent_and_never_revives_a_value(void)
     HAC_CHECK(measurement_is_stale(&m, 1000u, MAX_AGE_MS));
 }
 
-// --- the whole reading, driven by the clock port ---------------------------
-
-static void a_dead_sensor_goes_stale_while_a_live_one_stays_fresh(void)
-{
-    fake_clock_t fc;
-    fake_clock_init(&fc);
-    const port_clock_t *clk = fake_clock_port(&fc);
-
-    air_reading_t r;
-    air_reading_init(&r);
-
-    // Both sensors report at t = 10 s.
-    fake_clock_advance(&fc, 10000u);
-    r.air.co2_ppm = measurement_ok(738.0f, clk->now_ms(clk), SRC_SCD41);
-    r.air.temperature_c = measurement_ok(21.5f, clk->now_ms(clk), SRC_BME68X);
-    r.air.humidity_rh = measurement_ok(45.0f, clk->now_ms(clk), SRC_BME68X);
-
-    // Five minutes later the SCD41 has stopped answering; the BME68x has not.
-    fake_clock_advance(&fc, 5u * 60u * 1000u);
-    r.air.temperature_c = measurement_ok(21.7f, clk->now_ms(clk), SRC_BME68X);
-    r.air.humidity_rh = measurement_ok(45.4f, clk->now_ms(clk), SRC_BME68X);
-
-    air_reading_apply_age(&r, clk->now_ms(clk), MAX_AGE_MS);
-
-    HAC_CHECK_EQ_INT(r.air.co2_ppm.status, VAL_STALE);
-    HAC_CHECK_EQ_INT(r.air.temperature_c.status, VAL_OK);
-    HAC_CHECK_EQ_INT(r.air.humidity_rh.status, VAL_OK);
-    HAC_CHECK_EQ_INT(r.air.pressure_hpa.status, VAL_UNAVAILABLE);  // never reported at all
-
-    // The last good CO2 number is still there to display next to the indicator.
-    HAC_CHECK_EQ_F32(r.air.co2_ppm.value, 738.0f, 0.0f);
-    HAC_CHECK_EQ_INT(r.air.co2_ppm.source_id, SRC_SCD41);
-}
-
-static void values_from_before_deep_sleep_do_not_look_fresh_after_it(void)
-{
-    fake_clock_t fc;
-    fake_clock_init(&fc);
-    const port_clock_t *clk = fake_clock_port(&fc);
-
-    air_reading_t r;
-    air_reading_init(&r);
-
-    fake_clock_advance(&fc, 60u * 60u * 1000u);  // an hour of uptime
-    r.air.co2_ppm = measurement_ok(738.0f, clk->now_ms(clk), SRC_SCD41);
-    r.air.temperature_c = measurement_ok(21.5f, clk->now_ms(clk), SRC_BME68X);
-    r.battery_percent = measurement_ok(74.0f, clk->now_ms(clk), 0u);
-
-    // Deep sleep, then a cold boot: the retained reading survives, the
-    // monotonic clock does not.
-    fake_clock_init(&fc);
-    clk = fake_clock_port(&fc);
-    fake_clock_advance(&fc, 120u);  // a little way into the new power cycle
-
-    air_reading_apply_age(&r, clk->now_ms(clk), MAX_AGE_MS);
-
-    HAC_CHECK_EQ_INT(r.air.co2_ppm.status, VAL_STALE);
-    HAC_CHECK_EQ_INT(r.air.temperature_c.status, VAL_STALE);
-    HAC_CHECK_EQ_INT(r.battery_percent.status, VAL_STALE);
-}
-
-static void every_quantity_ages(void)
-{
-    air_reading_t r;
-    air_reading_init(&r);
-    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
-        r.air.by_quantity[q] = measurement_ok(1.0f, 1000u, SRC_BME68X);
-    }
-    air_reading_apply_age(&r, 1000u + MAX_AGE_MS, MAX_AGE_MS);
-    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
-        HAC_CHECK_EQ_INT(r.air.by_quantity[q].status, VAL_OK);
-    }
-    air_reading_apply_age(&r, 1001u + MAX_AGE_MS, MAX_AGE_MS);
-    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
-        HAC_CHECK_EQ_INT(r.air.by_quantity[q].status, VAL_STALE);
-    }
-}
-
 // --- a move ------------------------------------------------------------------
 
 static void a_move_is_strictly_more_than_the_delta_either_way(void)
@@ -374,10 +296,6 @@ int main(void)
     HAC_RUN(statuses_without_a_value_are_never_merely_stale);
     HAC_RUN(apply_age_demotes_ok_and_leaves_everything_else_alone);
     HAC_RUN(apply_age_is_idempotent_and_never_revives_a_value);
-
-    HAC_RUN(a_dead_sensor_goes_stale_while_a_live_one_stays_fresh);
-    HAC_RUN(values_from_before_deep_sleep_do_not_look_fresh_after_it);
-    HAC_RUN(every_quantity_ages);
 
     HAC_RUN(a_move_is_strictly_more_than_the_delta_either_way);
     HAC_RUN(a_number_gained_or_lost_is_not_a_move);

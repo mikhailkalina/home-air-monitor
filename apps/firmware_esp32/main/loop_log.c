@@ -142,10 +142,7 @@ static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint6
 // One line per redraw. No deadline field: it is due now. past_budget marks a
 // partial refresh that goes past the panel's budget while the full one waits
 // for its minimum interval (docs/adr/0019-partials-past-the-budget.md).
-// held_ms is how long a partial redraw waited for a sensor first
-// (core/app/redraw_hold.h).
-static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials,
-                          uint32_t held_ms, uint64_t now_ms)
+static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials, uint64_t now_ms)
 {
     const loop_log_t *l = ctx;
     const log_field_t fields[] = {
@@ -154,7 +151,6 @@ static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partia
         log_u64("partials", partials),
         log_bool("forced_full", d->full_forced_by_budget),
         log_bool("past_budget", d->partial_past_budget),
-        log_u64("held_ms", held_ms),
         log_u64("now_ms", now_ms),
     };
     port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "decision", fields, COUNT_OF(fields));

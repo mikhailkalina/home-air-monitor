@@ -39,7 +39,6 @@
 #define MINUTE_MS 60000u
 #define HOUR_MS 3600000u
 #define CYCLE_MS SENSOR_MANAGER_DEFAULT_INTERVAL_MS
-#define HOLD_MS 500u
 
 static fake_clock_t g_clock;
 static fake_panel_t g_panel;
@@ -64,7 +63,6 @@ static struct {
     hook_t shown;  // the board confirms an updated firmware in this one
     hook_t over;   // and starts the radio in this one
     uint32_t begun;
-    uint32_t held_ms;
     uint32_t ended[APP_REDRAW_FAILED + 1];
     app_redraw_t last;
     uint32_t deferred;
@@ -113,15 +111,13 @@ static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint6
     HAC_CHECK_EQ_INT(changes, g_told.links);
 }
 
-static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials,
-                          uint32_t held_ms, uint64_t now_ms)
+static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials, uint64_t now_ms)
 {
     (void)ctx;
     (void)partials;
     HAC_CHECK(d->action != UPDATE_NONE);
     HAC_CHECK_EQ_U64(now_ms, g_clock.now_ms);
     g_told.begun++;
-    g_told.held_ms = held_ms;
 }
 
 static void redraw_ended(void *ctx, const app_redraw_t *r)
@@ -230,10 +226,9 @@ static app_core_deps_t usual_deps(void)
     return deps;
 }
 
-static void init_core(const app_core_deps_t *deps, uint32_t hold_ms)
+static void init_core(const app_core_deps_t *deps)
 {
-    app_core_config_t cfg = app_core_config_default();
-    cfg.redraw_hold_ms = hold_ms;
+    const app_core_config_t cfg = app_core_config_default();
     HAC_CHECK_EQ_INT(app_core_init(&g_core, deps, &cfg), HAL_OK);
 }
 
@@ -241,7 +236,7 @@ static void start(void)
 {
     make_device();
     const app_core_deps_t deps = usual_deps();
-    init_core(&deps, HOLD_MS);
+    init_core(&deps);
 }
 
 // Steps, and jumps to the deadline each step names, until `end_ms`. A core that
@@ -432,48 +427,6 @@ static void after_a_failed_partial_refresh_the_next_one_is_full(void)
 
 // --- a redraw that waits -----------------------------------------------------------
 
-// The clock is set 200 ms before the sensor's next reading, and the footer's
-// time is due on the glass: flushed at once, it would make the reading late.
-static uint64_t a_redraw_due_just_before_the_sensor(uint32_t hold_ms)
-{
-    make_device();
-    const app_core_deps_t deps = usual_deps();
-    init_core(&deps, hold_ms);
-    run_until(MINUTE_MS + 1u);  // past the reading due on the minute
-    const uint64_t due_ms = sensor_manager_slot(&g_sensors, 0u)->due_ms;
-    run_until(due_ms - 200u);
-    fake_clock_set_wall(&g_clock, 1798000000000u);
-    return due_ms;
-}
-
-static void a_partial_redraw_lets_a_sensor_due_soon_go_first(void)
-{
-    const uint64_t due_ms = a_redraw_due_just_before_the_sensor(HOLD_MS);
-    run_until(due_ms + CYCLE_MS / 2u);
-    HAC_CHECK_EQ_INT(g_panel.partials, 1);
-    HAC_CHECK_EQ_U64(g_room.last_read_ms, due_ms);
-    HAC_CHECK_EQ_U64(g_panel.flush_ms[1], due_ms);
-    HAC_CHECK_EQ_INT(g_told.held_ms, 200);
-}
-
-static void without_a_hold_it_goes_out_at_once(void)
-{
-    const uint64_t due_ms = a_redraw_due_just_before_the_sensor(0u);
-    run_until(due_ms + CYCLE_MS / 2u);
-    HAC_CHECK_EQ_INT(g_panel.partials, 1);
-    HAC_CHECK_EQ_U64(g_panel.flush_ms[1], due_ms - 200u);
-    HAC_CHECK_EQ_INT(g_told.held_ms, 0);
-}
-
-static void a_tap_waits_for_no_sensor(void)
-{
-    const uint64_t due_ms = a_redraw_due_just_before_the_sensor(HOLD_MS);
-    fake_finger_tap(&g_finger, g_clock.now_ms);
-    run_until(due_ms + CYCLE_MS / 2u);
-    HAC_CHECK_EQ_INT(g_panel.fulls, 2);
-    HAC_CHECK_EQ_U64(g_panel.flush_ms[1], due_ms - 200u);
-}
-
 // A panel with no partial mode: past the first frame a change has to wait for
 // the panel's minimum interval, which is said once.
 static void a_deferred_full_refresh_is_told_once(void)
@@ -481,7 +434,7 @@ static void a_deferred_full_refresh_is_told_once(void)
     make_device();
     g_panel.port.max_partial_refreshes_before_full = 0u;
     const app_core_deps_t deps = usual_deps();
-    init_core(&deps, HOLD_MS);
+    init_core(&deps);
     run_until(10u * SECOND_MS);
     g_room.co2_ppm = 700.0f;
     run_until(MINUTE_MS);
@@ -586,7 +539,7 @@ static void the_diagnostics_screen_is_looked_at_and_goes_home_by_itself(void)
 {
     make_device_with(false);
     const app_core_deps_t deps = usual_deps();
-    init_core(&deps, HOLD_MS);
+    init_core(&deps);
     run_until(MINUTE_MS);
     fake_finger_tap(&g_finger, g_clock.now_ms);
     const uint32_t steps = g_steps;
@@ -607,7 +560,7 @@ static void the_compositions_work_runs_at_the_times_it_names(void)
     deps.hooks.work = work;
     // Nothing drawn, so that nothing but the work's own deadline moves the time.
     g_panel.no_framebuffer = true;
-    init_core(&deps, 0u);
+    init_core(&deps);
     run_until(777u * 100u);
     HAC_CHECK_EQ_INT(g_told.works, 100);
 }
@@ -640,7 +593,7 @@ static void the_power_ports_answer_is_on_the_reading(void)
     power_status_init(&power, adp_power_sim_port(&supply), &gauge);
     app_core_deps_t deps = usual_deps();
     deps.power = &power;
-    init_core(&deps, HOLD_MS);
+    init_core(&deps);
     run_until(MINUTE_MS);
     HAC_CHECK_EQ_INT(g_core.reading.power_source, POWER_SOURCE_BATTERY);
     HAC_CHECK_EQ_INT((int)g_core.reading.battery_percent.value, 50);
@@ -690,7 +643,7 @@ static void the_link_reaches_the_screen_once_it_has_held(void)
     make_reporter();
     app_core_deps_t deps = usual_deps();
     deps.reporter = &g_reporter;
-    init_core(&deps, HOLD_MS);
+    init_core(&deps);
 
     run_until(30u * SECOND_MS);
     HAC_CHECK(g_told.states > 0u);
@@ -722,7 +675,7 @@ static void the_reporter_and_the_link_step_at_their_own_times(void)
     make_reporter();
     app_core_deps_t deps = usual_deps();
     deps.reporter = &g_reporter;
-    init_core(&deps, HOLD_MS);
+    init_core(&deps);
     run_until(10u * SECOND_MS);  // the network joined, which wakes the board's loop
     run_until(HOUR_MS);
     HAC_CHECK(g_told.online_at_ms > 0u);
@@ -755,7 +708,7 @@ static void it_runs_with_nothing_but_what_it_requires(void)
     deps.input = NULL;
     memset(&deps.observer, 0, sizeof(deps.observer));
     memset(&deps.hooks, 0, sizeof(deps.hooks));
-    init_core(&deps, HOLD_MS);
+    init_core(&deps);
     HAC_CHECK(!app_core_take_input(&g_core));
     g_panel.failures_left = 1u;
     run_until(MINUTE_MS);
@@ -809,9 +762,6 @@ int main(void)
     HAC_RUN(a_redraw_that_changes_nothing_is_done_at_once);
     HAC_RUN(a_tap_after_such_a_redraw_is_answered_at_once);
     HAC_RUN(after_a_failed_partial_refresh_the_next_one_is_full);
-    HAC_RUN(a_partial_redraw_lets_a_sensor_due_soon_go_first);
-    HAC_RUN(without_a_hold_it_goes_out_at_once);
-    HAC_RUN(a_tap_waits_for_no_sensor);
     HAC_RUN(a_deferred_full_refresh_is_told_once);
     HAC_RUN(a_milestone_is_tried_past_the_backoff_and_drops_what_was_touched);
     HAC_RUN(a_tap_from_before_a_refusal_does_not_dismiss_it);
