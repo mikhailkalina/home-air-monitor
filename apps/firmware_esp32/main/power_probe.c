@@ -43,6 +43,7 @@
 #include "board_markers.h"
 #include "board_power.h"
 #include "card_writer.h"
+#include "frame/framebuffer.h"
 #include "fw_update.h"
 #include "log_ring.h"
 #include "log_tee.h"
@@ -50,7 +51,6 @@
 #include "recording/log_file.h"
 #include "scd4x_source.h"
 #include "ui/fonts/font_dejavu_sans.h"
-#include "ui/framebuffer.h"
 #include "ui/gfx.h"
 #include "ui/view_model.h"
 

@@ -50,8 +50,8 @@
 #ifndef HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
 #define HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
 
+#include "frame/framebuffer.h"
 #include "ui/diagnostics_view.h"
-#include "ui/framebuffer.h"
 
 #ifdef __cplusplus
 extern "C" {

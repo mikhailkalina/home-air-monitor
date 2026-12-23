@@ -5,8 +5,8 @@
 // bounds clipping, and the dirty-rect bookkeeping that gfx.c and, later, a
 // display adapter both rely on.
 
+#include "frame/framebuffer.h"
 #include "hac_test.h"
-#include "ui/framebuffer.h"
 
 // --- sizing ------------------------------------------------------------
 

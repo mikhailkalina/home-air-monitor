@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// core/app/sensor_manager.c over replay sources -- one standing in for the
+// core/sensing/sensor_manager.c over replay sources -- one standing in for the
 // SCD41 (CO2, temperature, humidity), one for the BME68x (temperature,
 // humidity, pressure, gas) -- each wrapped in fault_inject so a test can
 // break it mid-run, on the fake clock, so an hour of backoff costs
@@ -11,7 +11,7 @@
 #error "HAC_TEST_TMP_DIR must be defined by the build (see tests/CMakeLists.txt)"
 #endif
 
-#include "app/sensor_manager.h"
+#include "sensing/sensor_manager.h"
 
 #include <stdio.h>
 #include <string.h>

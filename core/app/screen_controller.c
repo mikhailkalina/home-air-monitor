@@ -4,6 +4,7 @@
 
 #include <string.h>
 
+#include "app/diagnostics_facts.h"
 #include "ui/screen_diagnostics.h"
 #include "ui/screen_home.h"
 #include "ui/view_model.h"
@@ -103,19 +104,23 @@ uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy
     return SCREEN_CONTROLLER_NO_DEADLINE;
 }
 
-static diag_facts_t facts_of(const screen_inputs_t *in)
+// What the diagnostics screen would show now, into sc->pending_diag. The facts
+// are off the stack again before anything is drawn.
+static void build_diagnostics(screen_controller_t *sc, const screen_inputs_t *in)
 {
     diag_facts_t f;
+    memset(&f, 0, sizeof(f));
     f.reading = in->reading;
-    f.sensors = in->sensors;
-    f.recorder = in->recorder;
+    diagnostics_facts_sources(&f, in->sensors);
+    f.recorder =
+        in->recorder.present ? diagnostics_facts_recorder(in->recorder.state) : DIAG_RECORDER_NONE;
     f.clock_source = in->clock_source;
-    f.network = in->network;
+    diagnostics_facts_network(&f, in->network);
     f.now_ms = in->now_ms;
     f.zone = in->zone;
     f.touch = in->touch;
     f.rtc = in->rtc;
-    return f;
+    diag_view_build(&sc->pending_diag, &f);
 }
 
 void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy,
@@ -129,8 +134,7 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
         update_policy_evaluate(policy, in->reading, out);
         return;
     }
-    const diag_facts_t facts = facts_of(in);
-    diag_view_build(&sc->pending_diag, &facts);
+    build_diagnostics(sc, in);
     const bool changed =
         !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
     // A developer's screen: content redraws stay partial without a count limit
@@ -150,8 +154,7 @@ void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const 
         screen_home_render(fb, &vm);
         return;
     }
-    const diag_facts_t facts = facts_of(in);
-    diag_view_build(&sc->pending_diag, &facts);
+    build_diagnostics(sc, in);
     screen_diagnostics_render(fb, &sc->pending_diag);
 }
 

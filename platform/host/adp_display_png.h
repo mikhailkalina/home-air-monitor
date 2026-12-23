@@ -11,9 +11,9 @@
 #include <stdint.h>
 
 #include "epd_model.h"
+#include "frame/framebuffer.h"
 #include "hal_status.h"
 #include "port_display.h"
-#include "ui/framebuffer.h"
 
 #ifdef __cplusplus
 extern "C" {

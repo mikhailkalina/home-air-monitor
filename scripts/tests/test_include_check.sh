@@ -41,14 +41,22 @@ core/app/violations.c #include <time.h>
 core/app/violations.c #include PLATFORM_HEADER
 core/app/violations.c #include<stdio.h>
 core/app/violations.c #include_next <stdint.h>
+core/domain/violations.c #include "app/thing.h"
+core/domain/violations.c #include "port_clock.h"
+core/newcomer/violations.c #include "domain/measurement.h"
+core/newcomer/violations.c #include "newcomer/newcomer.h"
+core/newcomer/violations.c #include "port_clock.h"
+core/recording/violations.c #include "app/thing.h"
 core/ui/font.generated.c #include <stdlib.h>
+core/ui/violations.c #include "app/thing.h"
+core/ui/violations.c #include "recording/recorder.h"
 drivers/somechip/violations.c # include <stdio.h>
 drivers/somechip/violations.c #include "SDL2/SDL.h"
 drivers/somechip/violations.c #include "adp_i2c.h"
 drivers/somechip/violations.c #include "bsec_iaq.h"
 drivers/somechip/violations.c #include "driver/i2c_master.h"
 drivers/somechip/violations.c #include "freertos/FreeRTOS.h"
-drivers/somechip/violations.c #include "ui/framebuffer.h"
+drivers/somechip/violations.c #include "frame/framebuffer.h"
 drivers/somechip/violations.c #include <esp_log.h>
 drivers/somechip/violations.c #include <time.h>
 ports/port_violations.h #include "app/thing.h"

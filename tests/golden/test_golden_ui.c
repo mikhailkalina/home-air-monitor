@@ -15,10 +15,10 @@
 #error "HAC_DUMP_DIR must be defined by the build (see tests/golden/CMakeLists.txt)"
 #endif
 
+#include "frame/framebuffer.h"
 #include "golden_check.h"
 #include "hac_test.h"
 #include "ui/fonts/font_dejavu_sans.h"
-#include "ui/framebuffer.h"
 #include "ui/gfx.h"
 
 #define CARD_WIDTH 200

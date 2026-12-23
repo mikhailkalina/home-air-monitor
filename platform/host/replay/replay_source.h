@@ -64,7 +64,7 @@ extern "C" {
 #endif
 
 // One data field per recognized value column, in the order of
-// core/app/sensor_manager.h's sensor_field_t, whose column names
+// core/sensing/sensor_manager.h's sensor_field_t, whose column names
 // (record_column_name()) the parser reads.
 typedef enum {
     REPLAY_FIELD_TEMPERATURE_C = 0,

@@ -31,6 +31,7 @@ set(HAC_UNIT_TESTS
     test_sensor_manager
     test_view_model
     test_diagnostics_view
+    test_diagnostics_facts
     test_screen_home_layout
     test_screen_diagnostics_layout
     test_adp_clock_virtual
@@ -425,7 +426,7 @@ add_test(NAME simulator_unchanged_picture
 
 # The simulator's two sensor modes on one scenario: replay sources, and both
 # drivers over the fake bus measuring platform/host/scenario_world.c -- each
-# under core/app/sensor_manager.c, which this exercises over real drivers.
+# under core/sensing/sensor_manager.c, which this exercises over real drivers.
 add_executable(test_scenario_world unit/test_scenario_world.c)
 target_link_libraries(test_scenario_world PRIVATE hac_drivers hac_platform_host hac_test_support)
 target_compile_definitions(test_scenario_world PRIVATE

@@ -66,7 +66,6 @@
 
 #include "app/link_hold.h"
 #include "app/screen_controller.h"
-#include "app/sensor_manager.h"
 #include "app/update_policy.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
@@ -75,6 +74,7 @@
 #include "port_input.h"
 #include "port_log.h"
 #include "reporting/reporter.h"
+#include "sensing/sensor_manager.h"
 #include "ui/diagnostics_view.h"
 
 #ifdef __cplusplus

@@ -21,11 +21,11 @@
 
 #include "adp_clock_virtual.h"
 #include "adp_files_dir.h"
-#include "app/sensor_manager.h"
 #include "hac_test.h"
 #include "recording/record_format.h"
 #include "recording/recorder.h"
 #include "replay/replay_source.h"
+#include "sensing/sensor_manager.h"
 
 #define ROOT HAC_TEST_TMP_DIR "/round_trip"
 

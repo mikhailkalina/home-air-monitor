@@ -5,7 +5,8 @@
 #   1. every first-party source file carries an SPDX identifier
 #   2. core/, ports/ and first-party code under drivers/ include only what
 #      their layer may use: an allow-list, so a header nobody thought of is
-#      refused rather than let through
+#      refused rather than let through; and the directories of core/ only
+#      those that come before them, so no circle can form between them
 #   3. no pin or I2C-address literal is hardcoded outside a platform's own
 #      board_config.h
 #
@@ -129,7 +130,13 @@ HAC_LIBC_HEADERS='math.h stdbool.h stddef.h stdint.h string.h'
 # The headers of core/ that ports/ may include: the measurement types
 # port_sensor.h and port_power.h carry, and the framebuffer port_display.h
 # hands over. A port that needs another has the dependency the wrong way round.
-HAC_CORE_HEADERS_FOR_PORTS='domain/measurement.h ui/framebuffer.h'
+HAC_CORE_HEADERS_FOR_PORTS='domain/measurement.h frame/framebuffer.h'
+
+# The directories of core/, with ports/ among them, in the one order they
+# depend in: each may include its own headers and those of the ones before it,
+# never of one after it (docs/adr/0046). ports/ itself takes from core/ only
+# the headers listed above. A new directory needs its place here first.
+HAC_CORE_ORDER='domain text frame ports ui sensing recording reporting app'
 
 # The one header of core/ a driver may include (docs/adr/0014).
 HAC_CORE_HEADERS_FOR_DRIVERS='domain/measurement.h'
@@ -144,23 +151,40 @@ hac_listed() {
     [[ " $2 " == *" $1 "* ]]
 }
 
+# Whether $1 may include $2, both directories of HAC_CORE_ORDER.
+core_may_use() {
+    local dir found=1
+    for dir in $HAC_CORE_ORDER; do
+        [ "$dir" = "$2" ] && found=0
+        [ "$dir" = "$1" ] && return "$found"
+    done
+    return 1
+}
+
 # Whether the file $1 (relative to HAC_ROOT_DIR) may include $3, written in
 # the kind of brackets $2 ('<' or '"'). A quoted header must exist where its
 # layer allows it: "adp_i2c.h" is refused in core/ because neither core/ nor
 # ports/ has one, without this script knowing that name.
 include_allowed() {
-    local file="$1" bracket="$2" name="$3" root="$HAC_ROOT_DIR" chip
+    local file="$1" bracket="$2" name="$3" root="$HAC_ROOT_DIR" chip dir
     if [ "$bracket" = '<' ]; then
         hac_listed "$name" "$HAC_LIBC_HEADERS"
         return
     fi
     # Headers only, and by name: core/../platform/ exists as well.
     [[ "$name" == *.h && "/$name" != */../* ]] || return 1
+    if [[ "$file" == core/* ]]; then
+        dir="${file#core/}"
+        dir="${dir%%/*}"
+        if [ -f "$root/ports/$name" ]; then
+            core_may_use "$dir" ports
+        else
+            [ -f "$root/core/$name" ] && core_may_use "$dir" "${name%%/*}"
+        fi
+        return
+    fi
     [ -f "$root/ports/$name" ] && return 0
     case "$file" in
-        core/*)
-            [ -f "$root/core/$name" ]
-            ;;
         ports/*)
             hac_listed "$name" "$HAC_CORE_HEADERS_FOR_PORTS"
             ;;
@@ -247,7 +271,8 @@ run_checks() {
             printf '%s\n' "$leaks" | sed 's/^/  /'
             echo
             echo "All three layers: ports/*.h and, of the C library, <${HAC_LIBC_HEADERS// />, <}>."
-            echo "core/ also its own headers, by their path from core/ (\"ui/gfx.h\")."
+            echo "core/ also its own headers, by their path from core/ (\"ui/gfx.h\"), each"
+            echo "directory those of itself and of the ones before it: ${HAC_CORE_ORDER// /, }."
             echo "ports/ also, of core/: ${HAC_CORE_HEADERS_FOR_PORTS// /, }."
             echo "drivers/ also their own and vendor/ headers and, of core/: ${HAC_CORE_HEADERS_FOR_DRIVERS// /, }."
             echo "Anything else goes behind a port in ports/, implemented under platform/ --"

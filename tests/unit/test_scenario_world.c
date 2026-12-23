@@ -24,12 +24,12 @@
 
 #include "adp_clock_virtual.h"
 #include "adp_i2c_fake.h"
-#include "app/sensor_manager.h"
 #include "bme68x_limits.h"
 #include "bme68x_source.h"
 #include "hac_test.h"
 #include "replay/replay_source.h"
 #include "scd4x_source.h"
+#include "sensing/sensor_manager.h"
 
 // The sensors' own addresses (SCD4x datasheet Table 8; BME680 datasheet
 // 6.2, SDO high) -- the fake bus knows nothing about the board.

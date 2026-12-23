@@ -10,8 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "frame/framebuffer.h"
 #include "hac_test.h"
-#include "ui/framebuffer.h"
 #include "ui/gfx.h"
 #include "ui/image.h"
 

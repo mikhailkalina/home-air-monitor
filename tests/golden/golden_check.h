@@ -21,7 +21,7 @@
 
 #include <stdbool.h>
 
-#include "ui/framebuffer.h"
+#include "frame/framebuffer.h"
 
 // Compares fb->pixels against `golden_dir`/`name`.bin.
 //

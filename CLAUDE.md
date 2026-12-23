@@ -37,6 +37,9 @@ it does not exit on its own.
   `string`, `math`). Forbidden: `stdio.h`, `time.h`, `malloc`/`free`, `esp_*`, `freertos/*`, `SDL*`.
   `scripts/check_sources.sh` holds `core/`, `ports/` and `drivers/` to allow-lists of headers
   (`docs/architecture.md` 2.1): what is not listed is refused.
+- The directories of `core/` depend one way, `ports/` among them: `domain`, `text`, `frame`,
+  `ports`, `ui`, `sensing`, `recording`, `reporting`, `app`; each includes only itself and the
+  ones before it (ADR 0046, `HAC_CORE_ORDER` in the same script). A new one gets its place first.
 - `ports/` is headers only — no `.c` files, no dependencies.
 - `platform/<name>/` implements the ports and contains no business logic.
 - `drivers/` depend only on `ports/*.h` (bus, clock, log, `port_input.h`, and `port_sensor.h`
@@ -331,7 +334,7 @@ home screen's IAQ cell shows gas resistance while nothing provides IAQ. All veri
 host only. Three estimates in `drivers/bme68x/bme68x_limits.h` — heater profile, gas
 burn-in, self-heating offset — are phase 3c's to replace.
 
-Phase 3c on branch `phase-3c-sensor-manager` (ADR 0017, 0018): `core/app/sensor_manager.c`
+Phase 3c on branch `phase-3c-sensor-manager` (ADR 0017, 0018): `core/sensing/sensor_manager.c`
 drives every `sensor_source_t` through init/start/ready_in_ms/read on its own schedule, merges
 the fields by priorities the composition passes in (temperature and humidity from the BME68x,
 the SCD41 as fallback), marks a failed source's fields `VAL_ERROR` at once, and starts a source
@@ -1068,6 +1071,15 @@ update before its first frame. `fw_update.c` has a host test, `tests/unit/test_f
 beside `test_hang_watch.c`. Verified on the host. On the board, 2026-12-23 (ELF
 `c9eef5f88...`): `hang` restarted it 27 s later, and an update that hung before its first frame
 was rolled back (`board_notes.md`, open item "A hung firmware restarts").
+
+On branch `core-layers` (ADR 0046), from the same review: the directories of `core/` no longer
+depend on each other in circles. The framebuffer is in `core/frame/`, below the ports; the sensor
+manager in `core/sensing/`, beside the recorder and the reporter that use it; the diagnostics
+screen is handed facts of its own types, which `core/app/diagnostics_facts.c` reads out of the
+three. `scripts/check_sources.sh` holds every include in `core/` to one order of the directories,
+with a fixture. No behaviour changes: the golden frames are untouched, and the simulator's logs
+and frames in four scenarios are byte for byte those of before. Verified on the host; the
+firmware, its BSEC variant, the test app and the slideshow build. Not run on the board.
 
 Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
 day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable

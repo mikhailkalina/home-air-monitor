@@ -4,9 +4,9 @@
 
 #include <stdint.h>
 
-#include "app/sensor_manager.h"
 #include "recording/record_format.h"
 #include "reporting/json_writer.h"
+#include "sensing/sensor_manager.h"
 #include "text/text_append.h"
 
 typedef struct {

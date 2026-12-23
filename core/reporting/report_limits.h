@@ -7,7 +7,7 @@
 #ifndef HAC_CORE_REPORTING_REPORT_LIMITS_H
 #define HAC_CORE_REPORTING_REPORT_LIMITS_H
 
-#include "app/sensor_manager.h"
+#include "sensing/sensor_manager.h"
 
 // --- what is published, and when (publish_policy.h) --------------------------
 

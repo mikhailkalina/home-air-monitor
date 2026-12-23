@@ -65,17 +65,18 @@ The core must be able to serialize its state before sleeping and restore it afte
 ### 2.1 Dependency rule (enforced in CI)
 
 1. `core/` depends **only** on `ports/*.h` and a subset of the C standard library (`stdint`, `stdbool`, `stddef`, `string`, `math`). Forbidden: `stdio.h`, `time.h`, `malloc`, `esp_*`, `freertos/*`, `SDL*`.
-2. `ports/` is headers only. Not a single `.c` file. No dependencies at all.
+2. `ports/` is headers only. Not a single `.c` file. Of `core/`, it takes two headers of plain types: `domain/measurement.h` and `frame/framebuffer.h`.
 3. `platform/<name>/` implements the ports. It contains no business logic and calls no core functions other than publishing events.
 4. `drivers/` (BME68x, SCD4x, GT911, EPD) depend only on `ports/*.h` — the bus, the clock, the log, `port_sensor.h` with the domain types it brings (`core/domain/measurement.h`), and `port_input.h` — and therefore build and test on a PC. A driver's `sensor_source_t` wrapper lives beside it in `drivers/`, not in `platform/` (ADR 0014), and so does the GT911's `port_input` implementation (ADR 0025). Vendored code under `drivers/*/vendor/` keeps its own includes.
 5. `apps/<name>/` is the only place where **composition** (wiring) happens: adapters are constructed and handed to the core.
+6. The directories of `core/` depend in one direction, with `ports/` among them: `domain`, `text`, `frame`, `ports`, `ui`, `sensing`, `recording`, `reporting`, `app`. Each includes its own headers and those of the directories before it, never of one after it (ADR 0046). A new directory gets its place in that order first.
 
 Enforced in CI by `scripts/check_sources.sh`, as an allow-list: a header that is not on it is refused, whatever its name.
 
 | Layer | `<...>` | `"..."` |
 |---|---|---|
-| `core/` | `stdint`, `stdbool`, `stddef`, `string`, `math` | its own headers, by their path from `core/`; `ports/*.h` |
-| `ports/` | the same | `ports/*.h`; of `core/`, `domain/measurement.h` and `ui/framebuffer.h` |
+| `core/` | `stdint`, `stdbool`, `stddef`, `string`, `math` | its own headers, by their path from `core/`, in the order of rule 6; `ports/*.h`, but not in `domain/`, `text/` and `frame/` |
+| `ports/` | the same | `ports/*.h`; of `core/`, `domain/measurement.h` and `frame/framebuffer.h` |
 | `drivers/`, outside `vendor/` | the same | `ports/*.h`; its own and its `vendor/` headers; of `core/`, `domain/measurement.h`; the BME68x's, Bosch's BSEC2 |
 
 A quoted header must exist where its layer allows it, so an adapter's header is refused in `core/` without the script knowing its name. `scripts/tests/test_include_check.sh` holds the check to an exact set of violations.
@@ -125,10 +126,15 @@ home-air-monitor/
 │   │   ├── air_quality.h/.c        # IAQ's bands (ADR 0021); the CO₂ bands are still in view_model.h
 │   │   ├── civil_time.h/.c         # date and local time without time.h, the zone a rule (ADR 0023)
 │   │   └── device_state.h/.c       # state that must survive deep sleep
+│   ├── frame/
+│   │   └── framebuffer.h/.c        # platform-neutral buffer (4bpp gray / 1bpp), port_display's too
+│   ├── sensing/
+│   │   └── sensor_manager.h/.c     # polling, source priority, fault tolerance
 │   ├── app/
 │   │   ├── app_core.h/.c           # state machine: event → actions; next_deadline()
-│   │   ├── sensor_manager.h/.c     # polling, source priority, fault tolerance
 │   │   ├── screen_controller.h/.c  # which screen; port_input's consumer (ADR 0025)
+│   │   ├── diagnostics_facts.h/.c  # what the diagnostics screen is handed, from the modules
+│   │   │                           #   that know it (ADR 0046)
 │   │   ├── battery_gauge.h/.c      # millivolts to the status bar's percentage, an estimate (ADR 0040)
 │   │   ├── power_status.h/.c       # port_power into the reading's power fields (ADR 0043)
 │   │   ├── link_hold.h/.c          # the link the status bar shows, once held a minute (ADR 0031)
@@ -137,7 +143,6 @@ home-air-monitor/
 │   │   ├── power_policy.h/.c       # duty cycle: usb_mode / battery_mode
 │   │   └── app_deps.h              # dependency injection struct
 │   ├── ui/
-│   │   ├── framebuffer.h/.c        # platform-neutral buffer (4bpp gray / 1bpp)
 │   │   ├── image.h                 # read-only picture, the source of gfx_blit_image()
 │   │   ├── gfx.h/.c                # primitives: line, rect, blit, glyph
 │   │   ├── fonts/                  # generated bitmap fonts (.c)
@@ -804,7 +809,7 @@ The difference between firmware and simulator lives entirely in **these two file
 
 ### 6.3 Sensor manager and fault tolerance
 
-`core/app/sensor_manager.c` implements §4.3 of the requirements declaratively. The priorities are data, and they are the composition's, not the core's — the core holds no source ids and no sensor names:
+`core/sensing/sensor_manager.c` implements §4.3 of the requirements declaratively. The priorities are data, and they are the composition's, not the core's — the core holds no source ids and no sensor names:
 
 ```c
 /* apps/firmware_esp32/main/main.c, and the same in apps/simulator/main.c */
@@ -921,9 +926,9 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/domain/air_quality.c
     ${HAC_ROOT}/core/domain/civil_time.c
     ${HAC_ROOT}/core/app/app_core.c
-    ${HAC_ROOT}/core/app/sensor_manager.c
     ${HAC_ROOT}/core/app/update_policy.c
-    ${HAC_ROOT}/core/ui/framebuffer.c
+    ${HAC_ROOT}/core/frame/framebuffer.c
+    ${HAC_ROOT}/core/sensing/sensor_manager.c
     # ...
 )
 set(HAC_CORE_INCLUDES ${HAC_ROOT}/core ${HAC_ROOT}/ports)

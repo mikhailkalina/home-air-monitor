@@ -16,7 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "ui/framebuffer.h"
+#include "frame/framebuffer.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -44,9 +44,9 @@
 #include <stdint.h>
 
 #include "domain/civil_time.h"
+#include "frame/framebuffer.h"
 #include "golden_check.h"
 #include "hac_test.h"
-#include "ui/framebuffer.h"
 #include "ui/screen_home.h"
 #include "ui/view_model.h"
 

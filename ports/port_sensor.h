@@ -56,7 +56,7 @@ typedef struct {
 
 typedef struct sensor_source_s sensor_source_t;
 
-// The life cycle the sensor manager (core/app/sensor_manager.h) drives, and
+// The life cycle the sensor manager (core/sensing/sensor_manager.h) drives, and
 // tests/contract/port_sensor_contract.c holds every implementation to:
 //
 //   init()         bring the sensor to a known state. May be called again at

@@ -26,7 +26,7 @@
 // that play the scenario files straight into the core, or the real drivers
 // -- the SCD4x and BME68x code the board runs -- over the fake I2C bus,
 // whose device models measure a room played from the same files
-// (platform/host/scenario_world.h). Either way core/app/sensor_manager.c
+// (platform/host/scenario_world.h). Either way core/sensing/sensor_manager.c
 // drives them, with the ids and priorities given below, as
 // apps/firmware_esp32/main/main.c gives them on the board.
 //
@@ -106,7 +106,6 @@
 #include "app/link_hold.h"
 #include "app/power_status.h"
 #include "app/screen_controller.h"
-#include "app/sensor_manager.h"
 #include "app/update_policy.h"
 #include "bme68x_limits.h"
 #include "bme68x_source.h"
@@ -114,6 +113,7 @@
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "epd_model.h"
+#include "frame/framebuffer.h"
 #include "host_args.h"
 #include "host_time.h"
 #include "i2c_models/bme680_model.h"
@@ -131,7 +131,7 @@
 #include "reporting/topics.h"
 #include "scd4x_source.h"
 #include "scenario_world.h"
-#include "ui/framebuffer.h"
+#include "sensing/sensor_manager.h"
 
 #ifdef HAC_SIM_GUI
 #include "adp_display_sdl.h"

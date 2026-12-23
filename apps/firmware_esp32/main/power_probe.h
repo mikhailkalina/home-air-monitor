@@ -20,7 +20,6 @@
 #include "adp_i2c.h"
 #include "adp_input.h"
 #include "adp_net.h"
-#include "app/sensor_manager.h"
 #include "domain/civil_time.h"
 #include "port_clock.h"
 #include "port_display.h"
@@ -28,6 +27,7 @@
 #include "port_net.h"
 #include "power_probe_plan.h"
 #include "reporting/reporter.h"
+#include "sensing/sensor_manager.h"
 
 #ifdef __cplusplus
 extern "C" {

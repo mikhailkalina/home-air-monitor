@@ -96,7 +96,7 @@ written and needs no change.
 
 ## Buffer layout
 
-`core/ui/framebuffer.c` is dimension-agnostic: `framebuffer_init()` takes
+`core/frame/framebuffer.c` is dimension-agnostic: `framebuffer_init()` takes
 `width` and `height` as runtime arguments, and no panel size is hard-coded
 anywhere in `core/`, `ports/`, `drivers/`, `platform/`, `apps/` or `tests/`.
 Orientation was never a risk to phase 1a for this reason — it lands in

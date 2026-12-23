@@ -62,7 +62,7 @@ static const EpdDisplay_t *const s_panel = &ED047TC1;
 // does exist. An earlier revision of this adapter called epd_draw_base()
 // directly and failed on every flush with EPD_DRAW_LOOKUP_NOT_IMPLEMENTED.
 //
-// This does not duplicate core/ui/framebuffer.c's own diff. The two answer
+// This does not duplicate core/frame/framebuffer.c's own diff. The two answer
 // different questions: framebuffer_diff_dirty_rect() decides *whether and
 // which region* to refresh, which is policy (core/app/update_policy.c acts on
 // it); EPDiy's difference decides *how to drive each pixel inside that

@@ -25,8 +25,8 @@
 // Every row is padded to a whole number of bytes, so `stride` may exceed the
 // minimum bytes needed for `width` pixels.
 
-#ifndef HAC_CORE_UI_FRAMEBUFFER_H
-#define HAC_CORE_UI_FRAMEBUFFER_H
+#ifndef HAC_CORE_FRAME_FRAMEBUFFER_H
+#define HAC_CORE_FRAME_FRAMEBUFFER_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -130,4 +130,4 @@ bool framebuffer_diff_dirty_rect(const framebuffer_t *current, const framebuffer
 }
 #endif
 
-#endif  // HAC_CORE_UI_FRAMEBUFFER_H
+#endif  // HAC_CORE_FRAME_FRAMEBUFFER_H

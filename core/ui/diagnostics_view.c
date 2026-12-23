@@ -48,47 +48,47 @@ static void count_text(char *dst, size_t cap, uint32_t n)
 
 // --- sources -------------------------------------------------------------------------
 
-const char *diag_view_slot_state(const sensor_manager_slot_t *slot)
+const char *diag_view_source_state(diag_source_state_t state)
 {
-    switch (slot->state) {
-        case SENSOR_SLOT_UNINIT:
-            return "starting";
-        case SENSOR_SLOT_BACKOFF:
+    switch (state) {
+        case DIAG_SOURCE_RUNNING:
+            return "running";
+        case DIAG_SOURCE_FAILING:
+            return "failing";
+        case DIAG_SOURCE_RESTARTING:
             return "restarting";
-        case SENSOR_SLOT_IDLE:
-        case SENSOR_SLOT_MEASURING:
+        case DIAG_SOURCE_STARTING:
             break;
     }
-    if (slot->failing) {
-        return "failing";
-    }
-    return slot->ever_ready ? "running" : "starting";
+    return "starting";
 }
 
-static void build_slot(diag_slot_view_t *out, const sensor_manager_slot_t *slot)
+static const char *name_or_unknown(const char *name)
 {
-    const char *name = (slot->source->name != NULL) ? slot->source->name : "?";
-    (void)append(out->name, sizeof(out->name), 0u, name);
-    out->state = diag_view_slot_state(slot);
-    out->trouble = slot->failing || slot->state == SENSOR_SLOT_BACKOFF;
-    count_text(out->failures, sizeof(out->failures), slot->failures);
-    // The first init() is the start; every one after it is a restart.
-    count_text(out->restarts, sizeof(out->restarts), (slot->inits > 0u) ? slot->inits - 1u : 0u);
+    return (name != NULL) ? name : "?";
 }
 
-// The name of the slot whose source produced `m`, or NULL.
-static const char *source_name(const sensor_manager_t *sensors, const measurement_f32_t *m)
+static void build_slot(diag_slot_view_t *out, const diag_source_t *source)
 {
-    if (sensors == NULL || m->status == VAL_UNAVAILABLE || m->source_id == 0u) {
-        return NULL;
+    (void)append(out->name, sizeof(out->name), 0u, name_or_unknown(source->name));
+    out->state = diag_view_source_state(source->state);
+    out->trouble = source->state == DIAG_SOURCE_FAILING || source->state == DIAG_SOURCE_RESTARTING;
+    count_text(out->failures, sizeof(out->failures), source->failures);
+    count_text(out->restarts, sizeof(out->restarts), source->restarts);
+}
+
+// The name of the source that produced `m`, "" when none of them did.
+static const char *source_name(const diag_facts_t *f, const measurement_f32_t *m)
+{
+    if (m->status == VAL_UNAVAILABLE || m->source_id == 0u) {
+        return "";
     }
-    for (size_t i = 0u; i < sensors->count; ++i) {
-        const sensor_source_t *src = sensors->slots[i].source;
-        if (src != NULL && src->id == m->source_id) {
-            return (src->name != NULL) ? src->name : "?";
+    for (size_t i = 0u; i < f->source_count && i < DIAG_MAX_SLOTS; ++i) {
+        if (f->sources[i].id == m->source_id) {
+            return name_or_unknown(f->sources[i].name);
         }
     }
-    return NULL;
+    return "";
 }
 
 // --- readings ------------------------------------------------------------------------
@@ -113,33 +113,34 @@ static const char *status_word(value_status_t status)
 }
 
 static void build_field(diag_field_view_t *out, const char *label, const measurement_f32_t *m,
-                        const sensor_manager_t *sensors)
+                        const diag_facts_t *f)
 {
     out->label = label;
     out->status = status_word(m->status);
     out->accuracy = measurement_accuracy_name(m->accuracy);  // "-" when not reported
-    const char *src = source_name(sensors, m);
-    (void)append(out->source, sizeof(out->source), 0u, (src != NULL) ? src : "");
+    (void)append(out->source, sizeof(out->source), 0u, source_name(f, m));
     out->trouble = m->status == VAL_ERROR || (m->status == VAL_OK && measurement_low_accuracy(m));
 }
 
 // --- the rest ----------------------------------------------------------------------
 
-static const char *recorder_word(recorder_state_t state)
+static const char *recorder_word(diag_recorder_state_t state)
 {
     switch (state) {
-        case RECORDER_WAITING:
+        case DIAG_RECORDER_WAITING:
             return "waiting";
-        case RECORDER_ON:
+        case DIAG_RECORDER_ON:
             return "on";
-        case RECORDER_NO_MEDIUM:
+        case DIAG_RECORDER_NO_MEDIUM:
             return "no medium";
-        case RECORDER_FULL:
+        case DIAG_RECORDER_FULL:
             return "full";
-        case RECORDER_FAILED:
+        case DIAG_RECORDER_FAILED:
+            return "failed";
+        case DIAG_RECORDER_NONE:
             break;
     }
-    return "failed";
+    return "off";
 }
 
 // --- the devices beside the sensors --------------------------------------------------
@@ -318,8 +319,9 @@ static void sent_text(char *dst, size_t cap, uint32_t n)
 }
 
 // When the last state message went, in local time.
-static void last_text(char *dst, size_t cap, const reporter_status_t *n, const diag_facts_t *f)
+static void last_text(char *dst, size_t cap, const diag_facts_t *f)
 {
+    const diag_network_t *n = &f->network;
     const size_t len = text_append_str(dst, cap, 0u, "last ");
     if (!n->published) {
         (void)text_append_str(dst, cap, len, "-");
@@ -338,8 +340,8 @@ static void last_text(char *dst, size_t cap, const reporter_status_t *n, const d
 
 static void build_network(diag_view_t *v, const diag_facts_t *f)
 {
-    const reporter_status_t *n = f->network;
-    v->network_present = n != NULL && n->link != LINK_OFF;
+    const diag_network_t *n = &f->network;
+    v->network_present = n->present;
     if (!v->network_present) {
         v->wifi_state = "off";
         v->broker_state = "off";
@@ -359,37 +361,34 @@ static void build_network(diag_view_t *v, const diag_facts_t *f)
     } else {
         v->wifi_state = "-";  // no network to watch: the reporter takes the link as up
     }
-    v->broker_state = (n->state == REPORTER_ONLINE) ? "online" : "offline";
-    v->broker_trouble = n->state != REPORTER_ONLINE;
+    v->broker_state = n->session ? "online" : "offline";
+    v->broker_trouble = !n->session;
     sent_text(v->sent, sizeof(v->sent), n->state_messages);
     char count[DIAG_COUNT_TEXT_MAX];
     count_text(count, sizeof(count), n->refusals);
     const size_t len = text_append_str(v->refused, sizeof(v->refused), 0u, "refused ");
     (void)text_append_str(v->refused, sizeof(v->refused), len, count);
     v->refused_trouble = n->refusals > 0u;
-    last_text(v->last, sizeof(v->last), n, f);
+    last_text(v->last, sizeof(v->last), f);
 }
 
 void diag_view_build(diag_view_t *v, const diag_facts_t *facts)
 {
     memset(v, 0, sizeof(*v));
     const air_reading_t *r = facts->reading;
-    const sensor_manager_t *sensors = facts->sensors;
 
-    if (sensors != NULL) {
-        for (size_t i = 0u; i < sensors->count && i < DIAG_MAX_SLOTS; ++i) {
-            build_slot(&v->slots[i], &sensors->slots[i]);
-            v->slot_count++;
-        }
+    for (size_t i = 0u; i < facts->source_count && i < DIAG_MAX_SLOTS; ++i) {
+        build_slot(&v->slots[i], &facts->sources[i]);
+        v->slot_count++;
     }
     build_devices(v, facts);
 
-    build_field(&v->fields[DIAG_FIELD_CO2], "CO2", &r->co2_ppm, sensors);
-    build_field(&v->fields[DIAG_FIELD_TEMPERATURE], "Temperature", &r->temperature_c, sensors);
-    build_field(&v->fields[DIAG_FIELD_HUMIDITY], "Humidity", &r->humidity_rh, sensors);
-    build_field(&v->fields[DIAG_FIELD_PRESSURE], "Pressure", &r->pressure_hpa, sensors);
-    build_field(&v->fields[DIAG_FIELD_IAQ], "IAQ", &r->iaq, sensors);
-    build_field(&v->fields[DIAG_FIELD_GAS], "Gas", &r->gas_resistance_ohm, sensors);
+    build_field(&v->fields[DIAG_FIELD_CO2], "CO2", &r->co2_ppm, facts);
+    build_field(&v->fields[DIAG_FIELD_TEMPERATURE], "Temperature", &r->temperature_c, facts);
+    build_field(&v->fields[DIAG_FIELD_HUMIDITY], "Humidity", &r->humidity_rh, facts);
+    build_field(&v->fields[DIAG_FIELD_PRESSURE], "Pressure", &r->pressure_hpa, facts);
+    build_field(&v->fields[DIAG_FIELD_IAQ], "IAQ", &r->iaq, facts);
+    build_field(&v->fields[DIAG_FIELD_GAS], "Gas", &r->gas_resistance_ohm, facts);
 
     v->clock_set = r->wall_time_ms != 0u;
     size_t len = append(v->clock_text, sizeof(v->clock_text), 0u,
@@ -401,15 +400,10 @@ void diag_view_build(diag_view_t *v, const diag_facts_t *facts)
     }
 
     len = append(v->recorder_text, sizeof(v->recorder_text), 0u, "Recording: ");
-    if (!facts->recorder.present) {
-        (void)append(v->recorder_text, sizeof(v->recorder_text), len, "off");
-    } else {
-        (void)append(v->recorder_text, sizeof(v->recorder_text), len,
-                     recorder_word(facts->recorder.state));
-        v->recorder_trouble = facts->recorder.state == RECORDER_NO_MEDIUM ||
-                              facts->recorder.state == RECORDER_FULL ||
-                              facts->recorder.state == RECORDER_FAILED;
-    }
+    (void)append(v->recorder_text, sizeof(v->recorder_text), len, recorder_word(facts->recorder));
+    v->recorder_trouble = facts->recorder == DIAG_RECORDER_NO_MEDIUM ||
+                          facts->recorder == DIAG_RECORDER_FULL ||
+                          facts->recorder == DIAG_RECORDER_FAILED;
 
     build_battery(v, r);
     build_network(v, facts);

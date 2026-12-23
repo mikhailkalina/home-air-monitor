@@ -28,8 +28,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "frame/framebuffer.h"
 #include "port_display.h"
-#include "ui/framebuffer.h"
 
 #ifdef __cplusplus
 extern "C" {

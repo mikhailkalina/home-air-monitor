@@ -10,9 +10,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "frame/framebuffer.h"
 #include "hac_test.h"
 #include "slideshow.h"
-#include "ui/framebuffer.h"
 #include "ui/image.h"
 
 #define MINUTE_MS 60000u
