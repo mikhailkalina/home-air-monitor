@@ -1427,6 +1427,14 @@ runs. The adapter's buffers, about 27 KB, are in PSRAM. Its run-time share --
 two task stacks, esp-mqtt's client and buffers, the socket, the outbox -- is
 an ESTIMATE of 20-25 KB of internal RAM (open item "MQTT on the board").
 
+**The whole firmware, 2026-12-23** (ELF `1e32848a7...`), from its log lines:
+the table in `board_notes.md`. The images that ran before it that day have the
+same to within 400 bytes. The least free internal RAM until the MQTT session,
+over the day's 19 boots that had one: 32,343-37,915 bytes in the 14 ordinary
+ones, and 22,627, 29,511, 31,391, 33,203 and 33,295 in the five that were
+installing an update from the card meanwhile. Why it differs so among those
+five was not looked into.
+
 ## Free PSRAM at runtime
 
 **Measured 2026-10-12, phase 2b**, at the top
@@ -3141,6 +3149,20 @@ image before it, ELF `3beecb2f4...`; the owner's YAT log of 15:09 local):
 - One BSEC call 1 ms over its tolerance (188 ms against 187).
 - The new image booted and confirmed itself at its first frame.
 
+**Two installs of 2026-12-23** (ELF `1e32848a7...`, version `6056317`; the
+card's log and the owner's YAT log of 13:57 local):
+- The image before it installed it. Then it installed itself again, the first
+  run of `fw_update.c` in steps (branch `cleanup`): `took_ms=35045`, against
+  31,694-37,164 in the day's five installs by the code before it.
+- Each time it booted from the other slot as `pending_verify`, confirmed
+  itself at its first frame, 3.6 s after the reset, and found nothing more to
+  install.
+- During the second, BSEC was called late three times, by 589 ms at most. No
+  sensor failure.
+- *Internal RAM* got down to 22,627 bytes free in the first and 29,511 in the
+  second, before the MQTT session: the least of that day ("The memory budget,
+  phase by phase").
+
 Still to see: an older image back into the other slot; a copy
 cut short (`verdict=invalid`); `fw` after an update; the version in Home
 Assistant after one; the install's stack.
@@ -3753,5 +3775,11 @@ a cell connected):
   of the resets.
 - *The loop's stack*: still 3,532 bytes free at its lowest, taps and the
   diagnostics screen included.
+
+**The whole of that day's log, to 12:53Z** (the card's; this image and the two
+after it, ELF `ac958fcba...` and `1e32848a7...`): 6.3 h of running in 13 boots,
+2 h the longest. No reset but by the PC, an update or `hang`; 323 redraws, all
+on the glass, and the rail raised for each but a boot's first. BSEC called late
+nine times outside the updates, seven of them at a full redraw.
 
 Still to see: a day from the card.

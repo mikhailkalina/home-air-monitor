@@ -628,16 +628,17 @@ model made of these).
 
 ## Memory budget
 
-The firmware with BSEC, Wi-Fi and MQTT, 2026-12-23 (ELF `2435df3c4...`), from
+The firmware with BSEC, Wi-Fi and MQTT, 2026-12-23 (ELF `1e32848a7...`), from
 its own log lines. The image is 1.46 MB of the 4 MB app partition.
 
 | At | Internal RAM free | PSRAM free |
 |---|---|---|
-| `app_main()`'s start | 285,419 | 8,058,508 |
-| EPDiy up | 143,443 | 7,021,416 |
-| the station and MQTT set up, the radio off | 73,475 | |
-| the card mounted, every task made | 53,663 | 6,683,632 |
-| an MQTT session up | about 42,000; 31,391 the least seen | 6,682,492 |
+| `app_main()`'s start | 285,611 | 8,058,508 |
+| EPDiy up | 143,635 | 7,021,416 |
+| the station and MQTT set up, the radio off | 73,667 | |
+| the card mounted, every task made | 53,863 | 6,683,376 |
+| an MQTT session up | 42,215 | 6,682,236 |
+| the least until then, over that day's boots | 32,343; 22,627 in one that was installing an update | |
 
 - **Internal RAM is the scarce one.** EPDiy takes 142 KB of it, Wi-Fi about 34
   KB static and 68 at run time, an MQTT session about 10. So whatever is large

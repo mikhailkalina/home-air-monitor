@@ -923,7 +923,16 @@ Verified on the host: the golden frames, every MQTT message and the simulator's 
 scenarios are those of before, and so are the recordings, the log and the redraw decisions over
 random histories. Eight faults put into the new code on purpose went unnoticed at first; there are
 tests for them now. The firmware, its BSEC variant, the probe and calibration images, the test app
-and the slideshow build. Not run on the board.
+and the slideshow build.
+
+On the board, 2026-12-23 (the BSEC image of `6056317`, ELF `1e32848a7...`; the card's log and the
+owner's serial one, 7 and 46 minutes on USB): as before. The image before it installed it from the
+card, then it installed itself again, which is the new `fw_update.c`; both times it confirmed itself
+at its first frame. No reset but those asked for and no new warning; 50 redraws, all on the glass,
+two taps in 1.9 s. Its log has the words of the image before it, but for the first line, which no
+longer names a phase. The card's file has every line of the serial one, except those it reports as
+held off and the last ones before a restart. Not seen: the console's commands, none of which was
+typed, and an update that is refused or cannot be read.
 
 ## The clock's host test, and the board's log
 
@@ -946,3 +955,4 @@ what they were written with.
 
 Verified on the host. The firmware is unchanged: the BSEC image's code and data, built from this
 branch and from `main` before it, are the same to the byte but for the version and the build's time.
+So that image's run on the board, under "Cleanup" above, is this branch's too.
