@@ -424,7 +424,7 @@
 #define BOARD_EPD_CLEAR_ROW_US 50
 
 // CHOICE: the longest a partial redraw waits for a sensor due meanwhile
-// (apps/firmware_esp32/main/redraw_hold.h, docs/adr/0043, second amendment).
+// (core/app/redraw_hold.h, docs/adr/0043, second amendment).
 // About what the screen takes to change: on this panel a partial redraw holds
 // the event loop's task some 0.4 s for a digit and 0.9 s for a whole screen,
 // 0.1 s of it before the panel is driven. Of the 24 BSEC calls that partial

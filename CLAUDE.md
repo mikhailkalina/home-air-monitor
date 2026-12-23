@@ -583,8 +583,8 @@ only): 1,554 and 1,597 messages a day, 8 % and 11 % over the heartbeat's 1,440. 
 `adp_net_sim.c` (`--net-script`), `adp_telemetry_loopback.c` (a broker per MQTT 3.1.1 --
 retained, `+`/`#`, wills on a drop or a takeover, refusals, a stall); the simulator's
 `--telemetry stdout|loopback` and `--device-id`. Both event loops wake at the earliest of the
-sensor manager's, update_policy's and the reporter's deadlines; `app_core` not yet (phase
-5). Verified on the host: both contracts with six broken wrappers each, the reporter on a
+sensor manager's, update_policy's and the reporter's deadlines; `app_core` only since phase
+5b. Verified on the host: both contracts with six broken wrappers each, the reporter on a
 fake clock, a CLI test whose outage leaves the redraw log and the recordings byte-identical.
 The firmware and the test app build with `.reporter = NULL`: nothing is sent from the board.
 
@@ -1025,7 +1025,7 @@ A BSEC call that a redraw makes late is late by 40 ms less, but none is back on 
 calls are the event loop's timing: in 10 of the card's 40, a partial redraw was decided 1-34 ms
 before BSEC's call was due. So, at the owner's request, a partial redraw now waits for a sensor due
 within `BOARD_EPD_REDRAW_HOLD_MS`, 500 ms in all, before it goes out (ADR 0043, second amendment;
-`apps/firmware_esp32/main/redraw_hold.c`, pure, tested on the host); full refreshes, taps and an
+`core/app/redraw_hold.c` since phase 5b, pure, tested on the host); full refreshes, taps and an
 update's progress never wait; `held_ms` on the `decision` line. Seen on the board the
 same day, 3.3 hours: no BSEC call made late by any of 191 partial refreshes, against 22 of 330
 before. And the partial-refresh budget is 10 again, partial refreshes past it stopping at 20
@@ -1086,10 +1086,27 @@ with a fixture. No behaviour changes: the golden frames are untouched, and the s
 and frames in four scenarios are byte for byte those of before. Verified on the host; the
 firmware, its BSEC variant, the test app and the slideshow build. Not run on the board.
 
-Next: the board run of 4e to 4g -- a broker in the overlay, Home Assistant and the acceptance
-day; the board run of phases 3d to 3f, the rest of phase 3c's measurements -- now recordable
-unattended -- and this unit's own figures for the remaining estimates; the rest of the
-simulator's checks in Home Assistant (ADR 0030's amendment).
+Phase 5b on branch `phase-5b-app-core` (ADR 0047): one loop, in the core.
+`core/app/app_core.c` does everything that is due -- the sensors, the reading's age, the
+reporter, the link's hold, the screens, the redraw and how it ended -- and returns when to call
+it again; `event_loop.c` and the simulator's loop only wait. A step takes no event: what happened
+waits in its port, and a step too early changes nothing. It logs nothing: an observer tells each
+composition, which words it (`loop_log.c`, `sim_log.c`), and hooks do the composition's work
+inside a step. Both `main.c` files only compose; what was logic there has modules of its own
+(`screen_facts.c`, `boot_report.c`, `boot_clock.c`; `sim_args.c`, `sim_sensors.c`,
+`sim_telemetry.c`, `sim_panel.c`). `redraw_hold.c` is in `core/app/`: 500 ms on the board, none in
+the simulator. Tests: `tests/unit/test_app_core.c`, and `tests/scenario/test_day.c`, days on a
+fake clock. No behaviour changes: the simulator's output and frames, and the board's loop's log,
+flushes and MQTT over a fake FreeRTOS, are those of before. `app_core_prepare_sleep()` comes with
+5c and 5d. Verified on the host; the firmware, its BSEC variant, the probe and calibration images,
+the test app and the slideshow build. On the board, 2026-12-23 (ELF `2435df3c4...`): two hours as
+before, the boot's lines the same, `hang` restarted it, the loop's stack 272 bytes freer. Still to
+see: a day, taps, USB pulled (`board_notes.md`, open item "The core's loop on the board").
+
+Next: phase 5c, what survives a reboot; the board run of 4e to 4g -- a broker in the overlay,
+Home Assistant and the acceptance day; the board run of phases 3d to 3f, the rest of phase 3c's
+measurements -- now recordable unattended -- and this unit's own figures for the remaining
+estimates; the rest of the simulator's checks in Home Assistant (ADR 0030's amendment).
 
 The phase order is in section 10 of `docs/architecture.md`. Do not run ahead to later phases
 unless asked. Note that phase numbers here refer to those branches; the "phase 2c" named in

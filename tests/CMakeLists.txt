@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-#
-# scenario/ arrives together with app_core (see docs/architecture.md §10).
 
 # Shared harness and fakes. The fake clock lives here rather than under
 # platform/host/ because it is a test double, not an adapter that ships.
 add_library(hac_test_support STATIC
     support/hac_test.c
     support/fake_clock.c
+    support/fake_device.c
 )
 target_include_directories(hac_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(hac_test_support PUBLIC hac_core)  # for ports/ and core/ headers
@@ -23,6 +22,7 @@ set(HAC_UNIT_TESTS
     test_gfx
     test_update_policy
     test_link_hold
+    test_redraw_hold
     test_battery_gauge
     test_power_status
     test_tap
@@ -63,14 +63,23 @@ target_link_libraries(test_fault_inject PRIVATE hac_platform_host)
 target_link_libraries(test_epd_model PRIVATE hac_platform_host)
 
 # The reporter (docs/adr/0030-telemetry-ports-and-the-reporter.md) on a fake
-# clock against the broker model and the simulated network, and the broker
-# model's own behaviour past the port_telemetry contract.
-foreach(test IN ITEMS test_reporter test_telemetry_loopback)
+# clock against the broker model and the simulated network, the broker model's
+# own behaviour past the port_telemetry contract, and the core's loop around the
+# reporter and everything else (docs/adr/0047-app-core.md).
+foreach(test IN ITEMS test_reporter test_telemetry_loopback test_app_core)
     add_executable(${test} unit/${test}.c)
     target_link_libraries(${test} PRIVATE hac_platform_host hac_test_support)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})
 endforeach()
+
+# Days of the device in seconds: the core's loop over the scenario files, held to
+# bounds (docs/architecture.md 9.3).
+add_executable(test_day scenario/test_day.c)
+target_link_libraries(test_day PRIVATE hac_platform_host hac_test_support)
+target_compile_definitions(test_day PRIVATE HAC_SCENARIOS_DIR="${HAC_ROOT}/scenarios")
+hac_apply_warnings(test_day)
+add_test(NAME test_day COMMAND test_day)
 
 # The numbers on the simulator's and the slideshow's command lines, and both
 # refusing one they cannot read (tests/cli/bad_numbers.cmake).
@@ -136,25 +145,14 @@ target_link_libraries(test_fw_image PRIVATE hac_test_support)
 hac_apply_warnings(test_fw_image)
 add_test(NAME test_fw_image COMMAND test_fw_image)
 
-# Whether a partial redraw waits for a sensor first (docs/adr/0043, second
-# amendment); event_loop.c, which holds it, has its own test below.
-add_executable(test_redraw_hold
-    unit/test_redraw_hold.c
-    ${HAC_ROOT}/apps/firmware_esp32/main/redraw_hold.c
-)
-target_include_directories(test_redraw_hold PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
-target_link_libraries(test_redraw_hold PRIVATE hac_test_support)
-hac_apply_warnings(test_redraw_hold)
-add_test(NAME test_redraw_hold COMMAND test_redraw_hold)
-
-# The firmware's event loop itself, over a fake FreeRTOS in virtual time: how a
-# redraw ends, and what follows (docs/adr/0044-how-a-redraw-ends.md).
+# The board's event loop, the task around the core, over a fake FreeRTOS in
+# virtual time: when it wakes, an update waiting for it, a loop that stands still
+# (docs/adr/0045-a-hung-firmware-restarts.md).
 find_package(Threads REQUIRED)
 add_executable(test_event_loop
     unit/test_event_loop.c
     support/fake_rtos/fake_rtos.c
     ${HAC_ROOT}/apps/firmware_esp32/main/event_loop.c
-    ${HAC_ROOT}/apps/firmware_esp32/main/redraw_hold.c
 )
 target_include_directories(test_event_loop PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
@@ -166,6 +164,22 @@ add_test(NAME test_event_loop COMMAND test_event_loop)
 # A loop that wakes at every tick instead of sleeping has hours of them to get
 # through: a failure here, not a wait for ctest's 25 minutes.
 set_tests_properties(test_event_loop PROPERTIES TIMEOUT 60)
+
+# What that loop says in the log, through the board's port_log: the lines as the
+# card holds them (docs/adr/0047-app-core.md).
+add_executable(test_loop_log
+    unit/test_loop_log.c
+    support/fake_rtos/fake_esp_log.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/loop_log.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_log.c
+)
+target_include_directories(test_loop_log PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+target_link_libraries(test_loop_log PRIVATE hac_platform_host)
 
 # The hook that copies the log into that ring, and the board's port_log, under
 # a stand-in for ESP-IDF's logging (support/fake_rtos/esp_log.h).
@@ -233,7 +247,7 @@ target_include_directories(test_fw_update PRIVATE
 )
 target_link_options(test_fw_update PRIVATE -Wl,--wrap=fread -Wl,--wrap=unlink)
 
-foreach(test IN ITEMS test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update)
+foreach(test IN ITEMS test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})
@@ -269,6 +283,20 @@ target_include_directories(test_wall_clock PRIVATE ${HAC_ROOT}/apps/firmware_esp
 target_link_libraries(test_wall_clock PRIVATE hac_drivers hac_platform_host hac_test_support)
 hac_apply_warnings(test_wall_clock)
 add_test(NAME test_wall_clock COMMAND test_wall_clock)
+
+# The board's own devices in the diagnostics screen's words.
+add_executable(test_screen_facts
+    unit/test_screen_facts.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/screen_facts.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/wall_clock.c
+)
+target_include_directories(test_screen_facts PRIVATE
+    ${HAC_ROOT}/apps/firmware_esp32/main
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+target_link_libraries(test_screen_facts PRIVATE hac_drivers hac_platform_host hac_test_support)
+hac_apply_warnings(test_screen_facts)
+add_test(NAME test_screen_facts COMMAND test_screen_facts)
 
 # Phase 4f's RTC against the network's time: the measurement by the RTC's
 # alarm, the aligned write and the drift, in the steps the event loop takes,

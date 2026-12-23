@@ -8,13 +8,12 @@
 // hands its caller today, through update_policy_action_name() and
 // update_policy_reason_name() (core/app/update_policy.h) plus the plain
 // fields of update_decision_t -- an action, a reason, a partial-refresh
-// count, a couple of booleans, a deadline. The app_core designed in
-// docs/architecture.md 6.1 wants the same shape for its event log: an event
-// kind, next_deadline_ms, allow_sleep, a sensor id. Not one of those is
-// prose. port_log carries exactly that: structured fields the adapter
-// renders however it likes -- one ESP_LOGI format string on the device, one
-// line per field on the host -- so the core can log without ever holding a
-// format string or a va_list.
+// count, a couple of booleans, a deadline. What app_core tells its observer
+// (core/app/app_core.h) has the same shape. Not one of those is prose.
+// port_log carries exactly that: structured fields the adapter renders however
+// it likes -- one ESP_LOGI format string on the device, one line per field on
+// the host -- so the core can log without ever holding a format string or a
+// va_list.
 //
 // A caller that does have stdio (an adapter, an app/ composition root) is
 // free to pre-format a whole message and pass zero fields; `msg` and

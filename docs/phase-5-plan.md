@@ -245,6 +245,10 @@ against a reference thermometer, and the glass by eye with the budget of 10
 
 ### 5b: `app_core`
 
+Built 2026-12-23 (ADR 0047), verified on the host and for two hours on the board; the day
+there is to come. It departs from architecture 6.1 in one thing: a step takes no event, since
+what happened waits in its port.
+
 - **What moves.** The orchestration both loops repeat goes into `core/app/app_core.c`:
   the sensor manager, the screen controller, `update_policy`, the reporter, the link's
   hold, the gauge and the recorder's watch. It is event in, actions and the next deadline

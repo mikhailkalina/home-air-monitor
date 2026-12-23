@@ -5,10 +5,20 @@ get_filename_component(HAC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../.. ABSOLUTE)
 idf_component_register(
     SRCS
         main.c
+        # The task that steps the core (core/app/app_core.h), what it says in
+        # the log, and what the diagnostics screen shows of the board: all
+        # three tested on the host from this location, event_loop.c over a
+        # fake FreeRTOS (tests/unit/test_event_loop.c, test_loop_log.c,
+        # test_screen_facts.c).
         event_loop.c
-        # Pure, and tested on the host from this location
-        # (tests/unit/test_redraw_hold.c).
-        redraw_hold.c
+        loop_log.c
+        screen_facts.c
+        # The boot: its report in the log, and the RTC once the bus is up.
+        boot_report.c
+        boot_clock.c
+        # Compiled into every build, called only under
+        # CONFIG_HAC_EPD_TEST_PATTERN.
+        epd_test_pattern.c
         # Compiled into every build, called only under
         # CONFIG_HAC_EPD_CALIBRATION: an unused mode that is never compiled
         # rots unnoticed, and the linker drops it from images that do not

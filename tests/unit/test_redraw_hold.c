@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// apps/firmware_esp32/main/redraw_hold.c, compiled on the host from where the
-// firmware compiles it (see tests/CMakeLists.txt): a partial redraw waits for
-// a sensor due within its window, and never past the window.
+// core/app/redraw_hold.c: a partial redraw waits for a sensor due within its
+// window, and never past the window.
 
-#include "redraw_hold.h"
+#include "app/redraw_hold.h"
 
 #include <stdbool.h>
 #include <stdint.h>

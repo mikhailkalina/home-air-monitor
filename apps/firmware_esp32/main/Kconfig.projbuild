@@ -23,8 +23,8 @@ menu "Home Air Monitor"
         default n
         depends on !HAC_DISPLAY_NULL && !HAC_EPD_CALIBRATION
         help
-            Phase 2b/2c bring-up diagnostic (apps/firmware_esp32/main/main.c,
-            run_epd_test_pattern): before the event loop starts, fill the
+            Phase 2b/2c bring-up diagnostic
+            (apps/firmware_esp32/main/epd_test_pattern.h): before the event loop starts, fill the
             framebuffer solid black and flush it as a full refresh, which this
             backend renders as epd_clear() -- a visible whole-panel cycle to
             white -- followed by a MODE_GC16 redraw. A panel that stays blank

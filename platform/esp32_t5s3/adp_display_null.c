@@ -43,7 +43,7 @@ static hal_status_t null_flush(port_display_t *port, const rect_t *area, refresh
     const rect_t resolved = (area != NULL) ? *area : whole_panel;
 
     // `resolved` is the rect that will actually reach the panel: for a
-    // partial refresh, this is apps/firmware_esp32/main/event_loop.c's
+    // partial refresh, this is core/app/app_core.c's
     // framebuffer_diff_dirty_rect() result against the previous frame, not
     // everything screen_home_render() touched -- that would always be the
     // whole panel, since it redraws unconditionally every time (see the

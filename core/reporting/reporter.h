@@ -35,16 +35,15 @@
 // reporter_status() is what the diagnostics screen shows
 // (docs/adr/0031-the-network-on-the-screen.md).
 //
-// The event loops call reporter_step() after each poll, as they call the
-// recorder's watch, and wake at the deadline it returns among the others'.
-// Not app_core (docs/architecture.md 6.1), which still does not exist: ADR
-// 0030 says why not yet.
+// The core's loop (core/app/app_core.h) calls reporter_step() after each poll,
+// as it calls the recorder's watch, and counts the deadline it returns among
+// the others'.
 //
 // Pure, like the sensor manager: no allocation, no stdio, every time from the
 // caller. It logs what changes -- a session up or lost, attempts failing, a
 // refusal, Home Assistant's birth -- once per change. Each state message is
-// in the step's note (reporter_note_t), which the loops log as they log
-// update_policy's decisions.
+// in the step's note (reporter_note_t), which the compositions log as they
+// log update_policy's decisions.
 
 #ifndef HAC_CORE_REPORTING_REPORTER_H
 #define HAC_CORE_REPORTING_REPORTER_H

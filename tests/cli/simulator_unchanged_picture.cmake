@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # A redraw that draws what the glass shows already is done, not tried again
-# (docs/adr/0044-how-a-redraw-ends.md), in the simulator's loop as in the
-# firmware's (tests/unit/test_event_loop.c). Humidity goes from 45.6 to 46.3 %
-# and stays: over half its delta off for 15 minutes, so a redraw is due, but
-# both draw "46 %", and with no wall clock the footer's time does not move. The
-# loop once took that for a redraw that had not reached the panel, and made it
-# again every second: 1,981 times before the tap below.
+# (docs/adr/0044-how-a-redraw-ends.md), through the whole simulator; the core's
+# own test is tests/unit/test_app_core.c. Humidity goes from 45.6 to 46.3 % and
+# stays: over half its delta off for 15 minutes, so a redraw is due, but both
+# draw "46 %", and with no wall clock the footer's time does not move. The loop
+# once took that for a redraw that had not reached the panel, and made it again
+# every second: 1,981 times before the tap below.
 #
 #   cmake -DSIMULATOR=<path> -DWORK=<dir> -P simulator_unchanged_picture.cmake
 

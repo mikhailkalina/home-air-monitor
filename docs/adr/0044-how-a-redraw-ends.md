@@ -56,7 +56,8 @@ simulator's loop tells the same three apart.
 | Tried again | no | no | after 1 s, doubling to 60 s |
 | A firmware update's milestone (ADR 0039) | shown | shown | not shown: the update stops |
 
-**The first frame has two hooks** (`event_loop.h`):
+**The first frame has two hooks** (`event_loop.h`; since ADR 0047 `app_hooks_t` in
+`core/app/app_core.h`, the second one named `first_redraw_over`):
 
 - `first_frame_shown` is called once, when a frame is on the glass for the first
   time, at whichever attempt that is. The composition confirms an updated
