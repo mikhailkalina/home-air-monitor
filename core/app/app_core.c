@@ -21,7 +21,6 @@ app_core_config_t app_core_config_default(void)
         .policy = update_policy_config_default(),
         .screens = screen_controller_config_default(),
         .link = link_hold_config_default(),
-        .redraw_hold_ms = 0u,
     };
     return cfg;
 }
@@ -38,7 +37,6 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
     }
     memset(c, 0, sizeof(*c));
     c->deps = *deps;
-    c->redraw_hold_ms = cfg->redraw_hold_ms;
     framebuffer_init(&c->glass, deps->glass_pixels, deps->glass_pixels_size, d->width, d->height,
                      d->format);
 
@@ -201,12 +199,11 @@ static void tell_first_redraw(app_core_t *c, app_redraw_result_t result)
     }
 }
 
-static void redraw(app_core_t *c, const update_decision_t *d, uint32_t held_ms, uint64_t now_ms)
+static void redraw(app_core_t *c, const update_decision_t *d, uint64_t now_ms)
 {
     if (c->deps.observer.redraw_begins != NULL) {
         c->deps.observer.redraw_begins(c->deps.observer.ctx, d,
-                                       update_policy_partials_since_full(&c->policy), held_ms,
-                                       now_ms);
+                                       update_policy_partials_since_full(&c->policy), now_ms);
     }
     const app_hooks_t *h = &c->deps.hooks;
     if (h->around_redraw != NULL) {
@@ -222,9 +219,9 @@ static void redraw(app_core_t *c, const update_decision_t *d, uint32_t held_ms, 
     tell_first_redraw(c, result);
 }
 
-// Asks the policy whether a redraw is due, makes it unless it must wait, and
-// returns when to ask again.
-static uint64_t step_redraw(app_core_t *c, uint64_t now_ms, uint64_t sensors_due)
+// Asks the policy whether a redraw is due, makes it unless the last one failed
+// just now, and returns when to ask again.
+static uint64_t step_redraw(app_core_t *c, uint64_t now_ms)
 {
     const screen_inputs_t in = screen_inputs(c, now_ms);
     update_decision_t d;
@@ -236,20 +233,8 @@ static uint64_t step_redraw(app_core_t *c, uint64_t now_ms, uint64_t sensors_due
     c->update_pending = false;
     const bool may_redraw = milestone || now_ms >= c->redraw_not_before_ms;
 
-    // A partial redraw lets a sensor due during it go first: that sensor is
-    // polled at the top of a step, on this thread, which the flush holds. Asked
-    // at every step, so that one a little before the deadline -- a FreeRTOS
-    // wait is rounded down to ticks -- waits on instead of redrawing.
-    const bool held = may_redraw && !milestone && d.action == UPDATE_PARTIAL &&
-                      redraw_hold_step(&c->hold, now_ms, sensors_due, c->redraw_hold_ms);
-    if (held) {
-        const uint64_t until = redraw_hold_until(&c->hold, c->redraw_hold_ms);
-        return (d.next_deadline_ms > until) ? d.next_deadline_ms : until;
-    }
-    const uint32_t held_ms = redraw_hold_end(&c->hold, now_ms);
-
     if (d.action != UPDATE_NONE && may_redraw) {
-        redraw(c, &d, held_ms, now_ms);
+        redraw(c, &d, now_ms);
         // What is due now that it is over -- or still due, if it failed.
         screen_controller_evaluate(&c->screens, &c->policy, &in, &d);
     } else if (d.action == UPDATE_NONE && d.deferred_by_min_interval && !c->deferral_told) {
@@ -323,5 +308,5 @@ uint64_t app_core_step(app_core_t *c)
         due = earlier(due, c->deps.hooks.work(c->deps.hooks.ctx, now_ms));
     }
     due = earlier(due, screen_controller_tick(&c->screens, &c->policy, now_ms));
-    return earlier(due, step_redraw(c, now_ms, sensors_due));
+    return earlier(due, step_redraw(c, now_ms));
 }

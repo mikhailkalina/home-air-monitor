@@ -118,7 +118,7 @@ home-air-monitor/
 │   │                               #   port_telemetry, the messages, the policy (ADR 0029, 0030)
 │   └── app/                        # app_core.c, the loop without the waiting (6.1), and what it
 │                                   #   decides with: update_policy, screen_controller, tap,
-│                                   #   battery_gauge, power_status, link_hold, redraw_hold
+│                                   #   battery_gauge, power_status, link_hold
 │
 ├── drivers/                        # ★ Drivers over port_i2c — they build on a PC too. A sensor's
 │   │                               #   sensor_source_t is *_source.c, its numbers *_limits.h

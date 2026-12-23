@@ -22,7 +22,6 @@ set(HAC_UNIT_TESTS
     test_gfx
     test_update_policy
     test_link_hold
-    test_redraw_hold
     test_battery_gauge
     test_power_status
     test_tap

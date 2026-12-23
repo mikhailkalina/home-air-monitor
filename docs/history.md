@@ -969,6 +969,9 @@ failed is taken again 5 s later. What BSEC has learnt is saved in NVS every hour
 a restart, with BSEC's own time going on by the wall clock, so that it judges the gap itself; a state
 of another configuration, which BSEC would take without a word, is not used.
 
+With that tolerance no sensor needs a redraw to wait for it, so the hold of phase 5a is gone:
+`redraw_hold.c`, its 500 ms and the log's `held_ms`.
+
 The plan had more in this branch: `port_storage`, `persisted_state_t`, the battery's two settings
 and the monotonic clock across a deep sleep. None has a user before the board sleeps, so they are in
 5d and 5e now.

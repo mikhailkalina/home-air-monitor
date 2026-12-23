@@ -26,8 +26,6 @@
 #include "sensing/sensor_manager.h"
 #include "ui/screen_firmware_update.h"
 
-#define REDRAW_HOLD_MS 500u  // the board's
-
 #define TICK_MS 10u
 #define SECOND_MS 1000u
 #define MINUTE_MS 60000u
@@ -105,7 +103,6 @@ static void start_with(bool a_sensor)
         .hooks = {.ctx = &g_panel, .around_redraw = fake_panel_supply},
     };
     app_core_config_t cfg = app_core_config_default();
-    cfg.redraw_hold_ms = REDRAW_HOLD_MS;
     HAC_CHECK_EQ_INT(app_core_init(&g_core, &core, &cfg), HAL_OK);
     const event_loop_deps_t deps = {.core = &g_core, .clock = clock, .alive = sign_of_life};
     HAC_CHECK(event_loop_start(&deps, 8192u, 5, 1));
@@ -222,21 +219,23 @@ static void a_loop_that_stands_still_gives_none(void)
 // --- when the loop runs ------------------------------------------------------
 
 // The clock is set 200 ms before the sensor's next reading, and the footer's
-// time is due on the glass: flushed at once, it would make the reading late.
-static void a_partial_redraw_lets_a_sensor_due_soon_go_first(void)
+// time is due on the glass. The redraw waits for nothing; the reading, which
+// falls into it, is taken as soon as it is over.
+static void the_clock_set_wakes_the_loop_and_the_sensor_is_read_after_the_redraw(void)
 {
     start();
     fake_rtos_run_until(MINUTE_MS);
     const uint64_t due_ms = sensor_manager_slot(&g_sensors, 0u)->due_ms;
-    fake_rtos_run_until(due_ms - 200u);
+    const uint64_t set_ms = due_ms - 200u;
+    fake_rtos_run_until(set_ms);
 
     fake_clock_set_wall(&g_clock, 1798000000000u);
     event_loop_post_time();
     fake_rtos_run_until(due_ms + CYCLE_MS / 2u);
     HAC_CHECK_EQ_INT(g_panel.partials, 1);
-    HAC_CHECK(g_room.last_read_ms >= due_ms && g_room.last_read_ms <= due_ms + TICK_MS);
-    HAC_CHECK(g_panel.flush_ms[1] >= g_room.last_read_ms);
-    HAC_CHECK(g_panel.flush_ms[1] <= g_room.last_read_ms + TICK_MS);
+    HAC_CHECK(g_panel.flush_ms[1] < set_ms + TICK_MS);
+    HAC_CHECK(g_room.last_read_ms >= due_ms);
+    HAC_CHECK(g_room.last_read_ms <= g_panel.flush_ms[1] + FAKE_PANEL_PARTIAL_MS + TICK_MS);
     stop();
 }
 
@@ -288,7 +287,7 @@ int main(void)
     HAC_RUN(a_loop_that_stands_still_holds_an_update_up_only_once);
     HAC_RUN(a_loop_with_nothing_to_do_still_gives_a_sign_of_life);
     HAC_RUN(a_loop_that_stands_still_gives_none);
-    HAC_RUN(a_partial_redraw_lets_a_sensor_due_soon_go_first);
+    HAC_RUN(the_clock_set_wakes_the_loop_and_the_sensor_is_read_after_the_redraw);
     HAC_RUN(a_tap_wakes_the_loop_at_once);
     HAC_RUN(with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone);
     HAC_RUN(a_failing_panel_does_not_keep_the_loop_awake);

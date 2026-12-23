@@ -387,14 +387,4 @@
 #define BOARD_EPD_CLEAR_PUSHES_PER_PHASE 4
 #define BOARD_EPD_CLEAR_ROW_US 50
 
-// CHOICE: the longest a partial redraw waits for a sensor due meanwhile
-// (core/app/redraw_hold.h, docs/adr/0043, second amendment).
-// About what the screen takes to change: on this panel a partial redraw holds
-// the event loop's task some 0.4 s for a digit and 0.9 s for a whole screen,
-// 0.1 s of it before the panel is driven. Of the 24 BSEC calls that partial
-// redraws made late in the card's log of 2026-12-22, 21 were due within this
-// of the decision, the other three 0.52-0.70 s after it. Longer would hold
-// more redraws for those few; a person watching would begin to see it.
-#define BOARD_EPD_REDRAW_HOLD_MS 500u
-
 #endif  // HAC_PLATFORM_ESP32_T5S3_BOARD_CONFIG_H

@@ -904,10 +904,7 @@ static bool start_loop(board_t *b)
     loop_log_init(&b->loop_log, b->log, &b->sensors, &b->power,
                   adp_power_last_burst(&b->power_adapter));
     const app_core_deps_t deps = core_deps(b);
-    app_core_config_t cfg = app_core_config_default();
-#if !CONFIG_HAC_DISPLAY_NULL
-    cfg.redraw_hold_ms = BOARD_EPD_REDRAW_HOLD_MS;
-#endif
+    const app_core_config_t cfg = app_core_config_default();
     const hal_status_t st = app_core_init(&b->core, &deps, &cfg);
     if (st != HAL_OK) {
         log_status(b->log, "the core did not start: no memory for the glass's frame?", (int64_t)st);

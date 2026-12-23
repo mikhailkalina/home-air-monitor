@@ -141,6 +141,11 @@ power-on turns it back on.
 
 ## Second amendment, 2026-12-22: a partial redraw lets a due sensor go first
 
+**Withdrawn 2026-12-23**: a redraw waits for no sensor any more. The reason was BSEC's
+187 ms. Since ADR 0049 BSEC tolerates 18.75 s, and the SCD41's reading never needed the
+wait: it keeps until it is read. `core/app/redraw_hold.c`, `BOARD_EPD_REDRAW_HOLD_MS` and
+the log's `held_ms` are gone. What follows is how it was.
+
 The early rise made late BSEC calls shorter, not fewer. The card's log of that
 day has 40 of them. Partial redraws made 24, each decided shortly before the
 call was due, and the call waited for the panel. In 10 of the 24 the loop had

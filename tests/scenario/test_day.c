@@ -86,12 +86,10 @@ static struct {
     size_t flush_count;
 } g_day;
 
-static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials,
-                          uint32_t held_ms, uint64_t now_ms)
+static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials, uint64_t now_ms)
 {
     (void)ctx;
     (void)partials;
-    (void)held_ms;
     if (d->reason <= UPDATE_REASON_STATUS) {
         g_day.by_reason[d->reason]++;
     }

@@ -90,7 +90,8 @@ opened window: seen within seconds instead of five minutes later.
 ## Consequences
 
 - **No call can be late for a redraw's sake**: the tolerance is ten times a full
-  refresh.
+  refresh. So a partial redraw no longer waits for a sensor first (ADR 0043,
+  second amendment): it goes out as soon as it is decided.
 - **IAQ, pressure and gas resistance are up to five minutes old.** All three change
   slowly or are averages already, and the CO2 beside them stays at 5 s.
 - **About half the redraws**: 163 a day by the deltas on 18 of those days, against
