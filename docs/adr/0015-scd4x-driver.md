@@ -17,6 +17,11 @@ does and does not settle among the ASSUMED items is in
 `docs/hardware/board_notes.md`, open item "What the SCD41 does where its
 datasheet is silent".
 
+**Amended 2026-12-23**: two warm-ups instead of one, 60 s for CO2 and 480 s for
+temperature and humidity. Since ADR 0049 those two move the number on the screen, and
+they were about 1.1 C and 3 % off when the 60 s were over (`board_log.md`, "The SCD41's
+warm-up").
+
 ## Context
 
 Phase 3a brings the first sensor, the SCD41 (true CO2, plus temperature and
@@ -132,8 +137,8 @@ In `drivers/scd4x/scd4x_source.c` (ADR 0014 for why there).
   datasheet's limits. Outside them -- CO2 0 or above 40,000 ppm, temperature
   outside -10..60 C, humidity outside 0..100 %RH -- the field is
   `VAL_ERROR`; 0 ppm is how the sensor says "no CO2 value" (3.11.2). Each
-  field is judged alone. Otherwise `VAL_WARMUP` for `SCD4X_WARMUP_MS` after
-  the first start, else `VAL_OK`.
+  field is judged alone. Otherwise `VAL_WARMUP` after the first start, for
+  `SCD4X_CO2_WARMUP_MS` or `SCD4X_RHT_WARMUP_MS`, else `VAL_OK`.
 - **Failures**: `HAL_ERR_IO` (a refused byte, a bad CRC), `HAL_ERR_NOT_FOUND`
   or `HAL_ERR_TIMEOUT`, with every capability `VAL_ERROR`, logged once per
   streak, and retried no sooner than the sensor's own interval. A sensor that
@@ -144,9 +149,9 @@ In `drivers/scd4x/scd4x_source.c` (ADR 0014 for why there).
   BME68x is phase 3b's.
 
 Every limit is in `drivers/scd4x/scd4x_limits.h`, each marked DATASHEET,
-ESTIMATE or CHOICE. The two estimates: the warm-up (60 s, one CO2 response
-time; the datasheet gives none) and the single-shot grace (1 s); both name
-what replaces them.
+MEASURED, ESTIMATE or CHOICE. The two estimates: CO2's warm-up (60 s, one CO2
+response time; the datasheet gives none) and the single-shot grace (1 s); both
+name what replaces them.
 
 ### Not yet in the firmware
 

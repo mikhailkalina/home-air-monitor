@@ -161,7 +161,7 @@ static void start_and_warm_up(rig_t *r)
 {
     HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
     HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
-    advance(r, SCD4X_WARMUP_MS);
+    advance(r, SCD4X_RHT_WARMUP_MS);
     sensor_sample_t discard;
     (void)r->src->read(r->src, &discard);  // empty the sensor's buffer
 }
@@ -311,15 +311,69 @@ static void readings_are_warmup_first_then_ok(void)
     HAC_CHECK(s.humidity_rh.status == VAL_WARMUP);
     HAC_CHECK_EQ_INT(s.co2_ppm.source_id, SOURCE_ID);
 
-    advance(r, SCD4X_WARMUP_MS);
+    // CO2 is good first; the sensor's own warmth settles more slowly.
+    advance(r, SCD4X_CO2_WARMUP_MS);
     HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
     HAC_CHECK(s.co2_ppm.status == VAL_OK);
     HAC_CHECK_EQ_F32(s.co2_ppm.value, 650.0f, 0.0f);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);
+    HAC_CHECK(s.humidity_rh.status == VAL_WARMUP);
+
+    advance(r, SCD4X_RHT_WARMUP_MS - SCD4X_CO2_WARMUP_MS);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
+    HAC_CHECK(s.humidity_rh.status == VAL_OK);
     HAC_CHECK_EQ_F32(s.temperature_c.value, 21.5f, 0.01f);
     HAC_CHECK_EQ_F32(s.humidity_rh.value, 45.0f, 0.01f);
     HAC_CHECK_EQ_U64(s.co2_ppm.ts_ms, r->clock.now_ms);
     HAC_CHECK(s.pressure_hpa.status == VAL_UNAVAILABLE);
     HAC_CHECK(s.gas_resistance_ohm.status == VAL_UNAVAILABLE);
+    rig_done(r);
+}
+
+static void each_warm_up_ends_at_its_own_time_after_the_first_start(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    const uint64_t started_ms = r->clock.now_ms;
+
+    uint64_t co2_ok_ms = 0u;
+    uint64_t rht_ok_ms = 0u;
+    while (rht_ok_ms == 0u && r->clock.now_ms < started_ms + 2u * SCD4X_RHT_WARMUP_MS) {
+        sensor_sample_t s;
+        HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+        HAC_CHECK(s.temperature_c.status == s.humidity_rh.status);
+        if (co2_ok_ms == 0u && s.co2_ppm.status == VAL_OK) {
+            co2_ok_ms = r->clock.now_ms;
+        }
+        if (s.temperature_c.status == VAL_OK) {
+            rht_ok_ms = r->clock.now_ms;
+        }
+    }
+    // The first reading at or after the end, so within one interval of it.
+    HAC_CHECK(co2_ok_ms >= started_ms + SCD4X_CO2_WARMUP_MS);
+    HAC_CHECK(co2_ok_ms <= started_ms + SCD4X_CO2_WARMUP_MS + 2u * SCD4X_PERIODIC_INTERVAL_MS);
+    HAC_CHECK(rht_ok_ms >= started_ms + SCD4X_RHT_WARMUP_MS);
+    HAC_CHECK(rht_ok_ms <= started_ms + SCD4X_RHT_WARMUP_MS + 2u * SCD4X_PERIODIC_INTERVAL_MS);
+    rig_done(r);
+}
+
+static void a_sensor_started_over_warms_up_again(void)
+{
+    // As the sensor manager does with one that stopped answering.
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    start_and_warm_up(r);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
+
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_WARMUP);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);
+    HAC_CHECK(s.humidity_rh.status == VAL_WARMUP);
     rig_done(r);
 }
 
@@ -611,7 +665,9 @@ static void suspend_stops_periodic_measurement_and_start_resumes_it(void)
     HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
     HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
     HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
-    HAC_CHECK(s.co2_ppm.status == VAL_OK);  // the warm-up is counted once, from the first start
+    // The warm-ups are counted once, from the first start.
+    HAC_CHECK(s.co2_ppm.status == VAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
     rig_done(r);
 }
 
@@ -683,6 +739,8 @@ int main(void)
     HAC_RUN(an_scd40_is_refused_single_shot_mode_but_measures_periodically);
     HAC_RUN(only_one_source_can_hold_the_hal);
     HAC_RUN(readings_are_warmup_first_then_ok);
+    HAC_RUN(each_warm_up_ends_at_its_own_time_after_the_first_start);
+    HAC_RUN(a_sensor_started_over_warms_up_again);
     HAC_RUN(a_sensor_with_nothing_new_is_not_ready);
     HAC_RUN(a_read_header_refused_after_the_command_is_not_yet_not_gone);
     HAC_RUN(a_bad_crc_is_an_io_error_and_every_field_an_error);

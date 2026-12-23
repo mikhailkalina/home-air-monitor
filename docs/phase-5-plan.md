@@ -214,11 +214,11 @@ Read 2026-12-23 in Sensirion's SCD4x datasheet (v1.7, April 2025) and its Sensor
   again at every wake. And its readings are `VAL_WARMUP` for the minute after, so a battery would
   never show CO2. `init()` is for a loss of power and a failure. A change from USB to battery
   needs only the periodic measurement stopped (500 ms).
-- **After a start its temperature is 0.4-0.7 C too high** and takes some four minutes to settle,
-  longer than the 60 s of `SCD4X_WARMUP_MS`: ten starts of 2026-12-23 in periodic mode, against
-  the BME680 beside it. Whether the stop, `reinit` or the board's own start does it is not known.
-  A change between USB and battery must not put it on the screen: there temperature and humidity
-  may move with the SCD41 again only from the BME680's next reading.
+- **After a start its temperature and humidity are off for minutes** in periodic mode, by 1 C and
+  3 % at first, as its warmth settles; the driver withholds them for 8 (`SCD4X_RHT_WARMUP_MS`).
+  A change between USB and battery changes its warmth too, without an `init()`. It must not reach
+  the screen: there temperature and humidity may move with the SCD41 again only once it has
+  settled in the new mode.
 - **The self-calibration's scaling.** Both periods (44 hours at first, 156 after, multiples of
   4) count every single shot as 5 minutes. At 341 shots a day instead of 288, 156 hours are
   written as 184; at one every 10 minutes, as 80. The setting is kept in the sensor's RAM and

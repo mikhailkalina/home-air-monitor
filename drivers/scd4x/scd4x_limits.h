@@ -6,6 +6,7 @@
 //
 //   DATASHEET  Sensirion SCD4x datasheet, version 1.7, April 2025, with the
 //              table or section it is in
+//   MEASURED   on this project's board, with when
 //   ESTIMATE   no source gives it; a reasoned guess, naming what replaces it
 //   CHOICE     not a property of the sensor at all, but this driver's own
 //              decision
@@ -56,18 +57,25 @@
 #define SCD4X_AMBIENT_PRESSURE_MIN_HPA 700.0f
 #define SCD4X_AMBIENT_PRESSURE_MAX_HPA 1200.0f
 
-// ESTIMATE: how long after the first start() following init() readings are
-// reported as VAL_WARMUP rather than VAL_OK. The datasheet gives no warm-up
-// for periodic measurement, and version 1.6 removed its earlier advice to
-// discard the first single shot after a power cycle. 60 s is one CO2
-// response time (tau63, Table 1); temperature and humidity settle more
-// slowly still (90 s and 120 s), as the sensor's own 15 mA warms its
-// surroundings. It starts again with every init(): the driver cannot tell a
-// reset that power-cycled the sensor from one that did not. To replace: where
-// the readings stop drifting after a cold start -- which the firmware's log
-// cannot show, a value in warm-up being withheld; it takes a run with this at
-// 0 (docs/hardware/board_log.md, "Phase 3c's measurements").
-#define SCD4X_WARMUP_MS 60000u
+// How long after the first start() following init() a reading is VAL_WARMUP
+// rather than VAL_OK. The datasheet gives no warm-up for periodic measurement.
+// CO2 is good long before temperature and humidity, so each has its own. Both
+// start again with every init(): the driver cannot tell a sensor that was
+// without power from one that was not.
+
+// ESTIMATE: one CO2 response time (tau63, Table 1). In 16 recorded starts the
+// first CO2 shown after it went on without a step into the ones that followed.
+// To replace: a run with this at 0, from a cold start.
+#define SCD4X_CO2_WARMUP_MS 60000u
+
+// MEASURED, 14 starts of 2026-11-03 to 12-13 in periodic mode, against the
+// BME680 beside it (docs/hardware/board_log.md, "The SCD41's warm-up"): what
+// the sensor takes off for its own warmth is that of a settled one. After 12
+// minutes or more without power it reads 1.1 C low and 3 % RH high at first,
+// 0.5 C low at four minutes, and at eight is within 0.2 C, what redraws the
+// screen, in five starts of seven. After a mere reset it starts 1 C high and is
+// there in three.
+#define SCD4X_RHT_WARMUP_MS 480000u
 
 // ESTIMATE: how long past a single shot's 5000 ms a refused address still
 // means "measuring", not "gone". The datasheet's 5000 ms is a maximum, so a

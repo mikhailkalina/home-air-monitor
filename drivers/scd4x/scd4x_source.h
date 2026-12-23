@@ -34,9 +34,10 @@
 //
 //   HAL_OK             CO2, temperature and humidity, each with its own
 //                      status: VAL_ERROR outside the datasheet's range
-//                      (scd4x_limits.h), else VAL_WARMUP for SCD4X_WARMUP_MS
-//                      after the first start(), else VAL_OK. Every other
-//                      field VAL_UNAVAILABLE.
+//                      (scd4x_limits.h), else VAL_WARMUP after the first
+//                      start(), CO2 for SCD4X_CO2_WARMUP_MS, temperature and
+//                      humidity for SCD4X_RHT_WARMUP_MS, else VAL_OK. Every
+//                      other field VAL_UNAVAILABLE.
 //   HAL_ERR_NOT_READY  untouched: nothing new yet; ask again after
 //                      ready_in_ms().
 //   anything else      CO2, temperature and humidity VAL_ERROR: the bus or the
@@ -106,8 +107,8 @@ typedef struct {
 
     bool initialized;
     bool measuring;  // periodic: running; single shot: a shot not yet collected
-    bool warmup_started;
-    uint64_t warmup_until_ms;
+    bool started;    // since init(); the warm-ups count from first_start_ms
+    uint64_t first_start_ms;
     uint64_t next_read_ms;   // what ready_in_ms() counts down to
     uint64_t busy_until_ms;  // single shot: not to be addressed before this
     bool failing;            // the last read failed; logged once per streak

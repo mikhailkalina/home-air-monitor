@@ -3873,6 +3873,7 @@ card's log and the owner's YAT log, 17:21-19:12Z, 1 h 50 min in one boot, on USB
   not show it, by the code and by the log, which has no redraw for it: the BME680's first
   reading comes while the SCD41 is still `warmup`, and nothing moves until the second. It
   would show for up to five minutes if the SCD41 alone were started over after a failure.
+  Longer recordings show more: "The SCD41's warm-up" below.
 - *Everything else* as before: no warning or error but the touch's three lines of every boot,
   no reset, MQTT's one session, 62 states in the hour, no row dropped; the RTC -19.8 ppm,
   landed within 4 ms.
@@ -3890,3 +3891,40 @@ PC's terminal after the USB disk; the card's log, 99 s of the new boot):
 
 Still to see: an update from the card and a power cut with a state kept; a full redraw on one
 of BSEC's calls; `high`, and a day.
+
+## The SCD41's warm-up (ADR 0015)
+
+**From the card's recordings, 2026-12-23.** The SCD41's temperature and humidity against the
+BME680's, whose heater then ran every 3 s, at the 14 starts of 2026-11-03 to 12-13 that were
+recorded for 21 minutes or more; each start against its own difference 18-25 minutes in. The
+first minute is missing: the driver withheld it. All on the switched rail, as the sensors were
+wired then. Two kinds, by how long nothing had been recorded before:
+
+| After the start | 70 s | 2 min | 4 min | 6 min | 8 min | 10 min |
+|---|---|---|---|---|---|---|
+| 12 min or more without power, 7 starts: T, median | -1.10 | -0.95 | -0.49 | -0.27 | -0.18 | -0.14 |
+| ... humidity, median | +3.4 | +4.1 | +3.4 | +2.3 | +1.7 | +1.4 |
+| A reset, or some minutes, 7 starts: T, median | +1.04 | +0.37 | -0.06 | -0.03 | +0.00 | +0.02 |
+| ... humidity, median | -2.2 | -0.8 | -0.1 | +0.1 | +0.0 | +0.2 |
+
+- *Why*, as an inference: the sensor takes a fixed 4 C off its temperature for its own warmth.
+  Cold, it has not that warmth yet and reads low. What makes it read high after a reset is not
+  known; the ten starts of 2026-12-23, with its power kept, did the same by 0.4-0.7 C at two
+  minutes.
+- *CO2* did not do it: the first number after 60 s went on without a step into the next minutes'.
+- *What it did to the screen*, since temperature and humidity move with the SCD41 between two of
+  BSEC's readings (ADR 0049), by the same recordings put through that rule:
+
+  | Worst error until 15 minutes in, median | 60 s | 480 s |
+  |---|---|---|
+  | The board started cold | 0.30 C, 1.7 % | 0.16 C, 1.2 % |
+  | The board reset | 0.29 C, 0.6 % | the same |
+  | The SCD41 alone started over, cold / warm | 1.11 / 1.14 C | 0.17 / 0.26 C |
+
+  What is left at 480 s is the room's own movement while nothing follows it. 600 s gave the same.
+- *The change*: temperature and humidity are `warmup` for 480 s, CO2 for 60 s as before. So for
+  the ten minutes after a start the first two stand still between BSEC's readings, where it was
+  five; and with no BME680 they come after 8 minutes instead of one.
+
+**To see on the board**, by its log: `scd4x: sample ... co2_ppm=<n> t_c=warmup rh=warmup` from the
+second minute to the eighth, all three numbers from the ninth; the home screen as before.

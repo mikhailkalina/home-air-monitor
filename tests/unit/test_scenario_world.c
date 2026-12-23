@@ -40,7 +40,7 @@
 #define ENV_ID 2u
 #define INTERVAL_MS 5000u
 
-// Past the SCD4x's warm-up estimate and the BME68x's gas burn-in estimate,
+// Past the warm-up of the SCD4x's CO2 and the BME68x's gas burn-in estimate,
 // with a minute to spare; and short of the environment file's end at
 // 1200 s, where playback jumps back to its first row -- one mode may have
 // read the last moment before the jump and the other the first after it.
@@ -287,7 +287,7 @@ static void the_drivers_warm_up_where_the_replay_does_not(void)
     fake_rig_init(&fake, co2_path, env_path);
 
     run_until(&fake.mgr, &fake.clock, &fake.air, 30000u);
-    HAC_CHECK_EQ_INT(fake.air.co2_ppm.status, VAL_WARMUP);             // SCD4X_WARMUP_MS
+    HAC_CHECK_EQ_INT(fake.air.co2_ppm.status, VAL_WARMUP);             // SCD4X_CO2_WARMUP_MS
     HAC_CHECK_EQ_INT(fake.air.gas_resistance_ohm.status, VAL_WARMUP);  // burn-in
     HAC_CHECK_EQ_INT(fake.air.temperature_c.status, VAL_OK);           // from the BME68x
     HAC_CHECK_EQ_INT(fake.air.pressure_hpa.status, VAL_OK);
