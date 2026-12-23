@@ -6,9 +6,10 @@ Date: 2026-12-23
 
 Accepted; the mode is the owner's decision of 2026-12-22 (`docs/phase-5-plan.md`,
 "What the makers require"). Verified on the host, against Bosch's x86-64 library
-and on the owner's recordings; the board has not run it yet. Replaces ADR 0020's
-"BSEC sets the schedule and the heater" where it names low-power mode, its
-configuration, and its "Timing".
+and on the owner's recordings; the board's first two hours are in `board_log.md`
+("BSEC every 300 s, its state kept"). Replaces ADR 0020's "BSEC sets the
+schedule and the heater" where it names low-power mode, its configuration, and
+its "Timing".
 
 ## Context
 
@@ -43,7 +44,8 @@ What the library does in this mode, seen on the host (2.6.1.0):
 - One or two calls after a start condition the heater at 380 C for a second, 3 s
   apart, and give no outputs. The source says "not yet" for these, so the first
   reading comes 3-6 s after a start. After that, 400 C for 1943 ms every 300 s.
-- The accuracy leaves 0 at the second reading, five minutes after a fresh start.
+- The accuracy leaves 0 at the second reading, five minutes after a fresh start; on
+  the board at the fourth, after fifteen.
 - A call 18 s late is accepted, one 19 s late is not.
 - It takes nothing off the temperature for the sensor's own heat, where at 3 s it
   took off 0.1 C: at this pace the sensor cools between two measurements.

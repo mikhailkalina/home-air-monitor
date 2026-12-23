@@ -296,8 +296,9 @@ what happened waits in its port.
 
 ### 5c: what survives a reboot
 
-Built 2026-12-23 (ADR 0049, 0050), verified on the host; the board has still to run it. It is
-what USB benefits from already. What only a sleeping board needs has moved to 5d and 5e.
+Built 2026-12-23 (ADR 0049, 0050), verified on the host and for two hours and a restart on the
+board; an update, a power cut and a day there are to come. It is what USB benefits from
+already. What only a sleeping board needs has moved to 5d and 5e.
 
 - **BSEC in ULP mode**, on USB as on a battery: the configuration, the source's period and its
   tolerance.

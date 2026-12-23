@@ -981,4 +981,5 @@ lost wall clock, damaged and foreign records; the simulator gives the same bytes
 its sources have one pace. On the owner's recordings the new numbers differ from BSEC's own every 3 s
 by 0.04 C and 0.2 % on average, and there would be half the redraws. Faults put into the sensor
 manager and the BSEC source on purpose were all noticed but two, both guards against what the library
-could not be made to do. The board has not run it yet.
+could not be made to do. The board's first two hours, a restart among them, were as expected
+(`board_log.md`, "BSEC every 300 s, its state kept"); an update, a power cut and a day are to come.

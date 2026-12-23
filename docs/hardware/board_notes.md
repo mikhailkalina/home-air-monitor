@@ -673,15 +673,17 @@ its entry.
   sensors' own difference wanders between -0.1 and 1.0 C. ("BSEC on the board",
   "Phase 3c's measurements", "USB sensed and the rail down")
 - **The SCD41 in outdoor air, and its warm-up**: `SCD4X_WARMUP_MS` is an
-  ESTIMATE until a run with it at 0. ("Phase 3c's measurements")
+  ESTIMATE until a run with it at 0. For temperature and humidity its 60 s are too
+  short: the temperature starts 0.4-0.7 C too high and settles in four to five
+  minutes, which the screen would show if the SCD41 alone were started over.
+  ("Phase 3c's measurements", "BSEC every 300 s, its state kept")
 - **The supply at the BME680 itself**, behind its module's regulator: BSEC's
   configuration assumes 3.3 V, and near 1.8 V would call for another. ("BSEC on
   the board")
 - **Whether 50 is the right boundary** between IAQ's "Excellent" and "Good" in a
   room that rests at 51-53. The owner's (ADR 0021). ("BSEC on the board")
-- **BSEC every 300 s, and its state across a restart**: no call late at a redraw,
-  the accuracy back after a restart and an update, temperature and humidity moving
-  between its readings; and what the slower heater does to the BME680's temperature.
+- **Days of BSEC every 300 s**: its accuracy up to `high`, and kept through an update
+  and a power cut as it was through a restart; no call late at a full redraw.
   ("BSEC every 300 s, its state kept")
 - **What the SCD41 refuses while it is busy**, its address or the command byte:
   `adp_i2c`'s log at DEBUG tells. ("What the SCD41 does where its datasheet is

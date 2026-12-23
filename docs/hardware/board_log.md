@@ -3827,8 +3827,8 @@ Still to see: a day from the card.
 
 ## BSEC every 300 s, its state kept (phase 5c, ADR 0049, 0050)
 
-**Not run yet.** Verified on the host, against Bosch's x86-64 library. What the board
-has to show, by its log:
+Verified on the host, against Bosch's x86-64 library. What the board has to show, by its
+log:
 
 - *A boot*: `sensor ready ... config=bme680_iaq_33v_300s_4d state=fresh` the first
   time; `heater_c=380 heater_ms=1000`, then `heater_c=400 heater_ms=1943`; the first
@@ -3845,3 +3845,48 @@ has to show, by its log:
 - *The BME680 against the SCD41 before and after*: the heater is on a tenth of the
   time, so the level may move by some tenths of a degree.
 - `test_board_nvs.c` in the test app: a blob kept by the board's own NVS.
+
+**First run 2026-12-23** (ELF `e36377d02...`, the BSEC image, installed from the card; the
+card's log and the owner's YAT log, 17:21-19:12Z, 1 h 50 min in one boot, on USB):
+- *The boot*: `state=fresh`, both heater profiles, the first reading 5.0 s after the sensor
+  was ready. The update confirmed itself at the first frame.
+- *IAQ was `warmup` for 15 minutes, not five*: accuracy `low` and `run_in_done=true` came
+  together at the fifth measurement, where the host's library has them at the third. `low`
+  until the end, as it should be: `medium` took the host's room 20 hours.
+- *No `BSEC called late`* in 24 measurements. The two before the restart are the old
+  image's, during the update. No full refresh fell on a call, so that case is still the
+  host's only.
+- *`BSEC state saved`* at 3,606 s; for the restart, see below.
+- *Temperature and humidity between two readings*: the BME680's next number was within
+  0.1 C and 0.5 % of the last one moved with the SCD41, by the log's samples once a minute,
+  but for 0.22 and 0.14 C at two of 21. A fall of humidity by 2.7 % was drawn 62 s before
+  the BME680 measured it.
+- *Redraws*: 7 in the 1 h 40 min after the first ten minutes, none for IAQ; the image
+  before it drew 32 an hour that afternoon, three in four of them for IAQ. IAQ stands near
+  50 while its accuracy is `low`, so the lasting figure is still to come.
+- *The BME680's level fell by half a degree against the SCD41's*: 0.52 C above it in the
+  median of the four hours before, 0.0-0.1 C after the first hour; humidity from 0.3 % below
+  to 1.5 % above. So the heater likely made most of the difference. Which of the two is
+  right is for the reference beside the device to say.
+- *The SCD41's temperature after a start*: 0.4-0.7 C too high at two minutes, 0.1-0.3 at
+  three, settled at four to five, in this boot and in nine others of the day. The screen did
+  not show it, by the code and by the log, which has no redraw for it: the BME680's first
+  reading comes while the SCD41 is still `warmup`, and nothing moves until the second. It
+  would show for up to five minutes if the SCD41 alone were started over after a failure.
+- *Everything else* as before: no warning or error but the touch's three lines of every boot,
+  no reset, MQTT's one session, 62 states in the hour, no row dropped; the RTC -19.8 ppm,
+  landed within 4 ms.
+
+**A restart, the same evening** (the same image, 19:25Z: `previous reset reason=usb`, the
+PC's terminal after the USB disk; the card's log, 99 s of the new boot):
+- *`state=restored`*, and the first reading, 5.0 s after the sensor was ready, had accuracy
+  `medium`, `run_in_done=true` and an IAQ of 16. A fresh start gives `unreliable`, an IAQ of
+  50 and 15 minutes of `warmup`: none of that came.
+- *Why `medium`, when the last state in the log was saved at `low`*: the room had been aired
+  meanwhile (23.2 to 20.9 C, 53 to 44 %, the gas resistance from 746 to 1,024 kOhm), and
+  clean air is what BSEC learns from. Whether it said `medium` already before the restart,
+  or only at this reading, the log cannot tell: the card was lent for the 13 minutes between,
+  a second hourly save among them.
+
+Still to see: an update from the card and a power cut with a state kept; a full redraw on one
+of BSEC's calls; `high`, and a day.
