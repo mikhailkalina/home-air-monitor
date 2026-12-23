@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// apps/firmware_esp32/main/power_probe_plan.c, compiled on the host from where
+// apps/firmware_esp32/main/bench/power_probe_plan.c, compiled on the host from where
 // the firmware compiles it (see tests/CMakeLists.txt): the power probe's
 // programs, what a boot does -- start a run, carry it on, run again a step a
 // boot faulted into, skip one that faulted, or run the usual firmware -- and

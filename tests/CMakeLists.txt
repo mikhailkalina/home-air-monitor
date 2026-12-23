@@ -115,9 +115,9 @@ target_compile_definitions(test_replay_source PRIVATE
 # only by idf.py, so this is the only way its arithmetic gets a host test.
 add_executable(test_duration_stats
     unit/test_duration_stats.c
-    ${HAC_ROOT}/apps/firmware_esp32/main/duration_stats.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/bench/duration_stats.c
 )
-target_include_directories(test_duration_stats PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_include_directories(test_duration_stats PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main/bench)
 target_link_libraries(test_duration_stats PRIVATE hac_test_support)
 hac_apply_warnings(test_duration_stats)
 add_test(NAME test_duration_stats COMMAND test_duration_stats)
@@ -256,9 +256,9 @@ endforeach()
 
 add_executable(test_power_probe_plan
     unit/test_power_probe_plan.c
-    ${HAC_ROOT}/apps/firmware_esp32/main/power_probe_plan.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/bench/power_probe_plan.c
 )
-target_include_directories(test_power_probe_plan PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_include_directories(test_power_probe_plan PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main/bench)
 target_link_libraries(test_power_probe_plan PRIVATE hac_test_support)
 hac_apply_warnings(test_power_probe_plan)
 add_test(NAME test_power_probe_plan COMMAND test_power_probe_plan)

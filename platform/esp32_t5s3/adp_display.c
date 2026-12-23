@@ -355,7 +355,7 @@ static hal_status_t update_and_log(const adp_display_t *d, enum EpdDrawMode draw
 //                        REFRESH_FAST_MONO must therefore have drawn only
 //                        0x0 and 0xF inside `area`. Nothing in the product
 //                        asks for it (update_action_t has no such action);
-//                        apps/firmware_esp32/main/epd_calibration.c does, to
+//                        apps/firmware_esp32/main/bench/epd_calibration.c does, to
 //                        time it, and draws black and white only.
 //
 // POWER. Every path brackets its panel drive with epd_poweron() and

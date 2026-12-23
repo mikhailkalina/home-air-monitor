@@ -16,17 +16,8 @@ idf_component_register(
         # The boot: its report in the log, and the RTC once the bus is up.
         boot_report.c
         boot_clock.c
-        # Compiled into every build, called only under
-        # CONFIG_HAC_EPD_TEST_PATTERN.
-        epd_test_pattern.c
-        # Compiled into every build, called only under
-        # CONFIG_HAC_EPD_CALIBRATION: an unused mode that is never compiled
-        # rots unnoticed, and the linker drops it from images that do not
-        # call it.
-        epd_calibration.c
-        duration_stats.c
         # Pure over port_i2c, and tested on the host from this location
-        # (tests/unit/test_i2c_scan.c) as duration_stats.c is.
+        # (tests/unit/test_i2c_scan.c).
         i2c_scan.c
         # Pure over port_i2c and the PCF8563 driver, and tested on the host
         # from this location (tests/unit/test_wall_clock.c).
@@ -52,12 +43,20 @@ idf_component_register(
         fw_image.c
         # The task watchdog over the event loop (docs/adr/0045).
         hang_watch.c
-        # The power probe (docs/adr/0042): compiled into every build, called
-        # only under CONFIG_HAC_POWER_PROBE, as epd_calibration.c is.
-        # power_probe_plan.c is pure, and tested on the host from this
-        # location (tests/unit/test_power_probe_plan.c).
-        power_probe.c
-        power_probe_plan.c
+        # The bench: what a board is measured with, each called only in an
+        # image built for it -- the bring-up pattern
+        # (CONFIG_HAC_EPD_TEST_PATTERN), the panel's calibration
+        # (CONFIG_HAC_EPD_CALIBRATION, docs/adr/0008) and the power probe
+        # (CONFIG_HAC_POWER_PROBE, docs/adr/0042). Compiled into every build
+        # all the same: a mode that is never compiled rots unnoticed, and the
+        # linker drops it from an image that does not call it.
+        # duration_stats.c and power_probe_plan.c are pure, and tested on the
+        # host from this location.
+        bench/epd_test_pattern.c
+        bench/epd_calibration.c
+        bench/duration_stats.c
+        bench/power_probe.c
+        bench/power_probe_plan.c
     INCLUDE_DIRS .
     REQUIRES hac_core hac_drivers hac_platform hac_contract esp_timer console heap log
              # net_time.c: esp_netif's SNTP, lwIP's esp_sntp.h, the IP event.
@@ -67,7 +66,7 @@ idf_component_register(
              esp_app_format
              # fw_update.c: the OTA slots, the image's header, the partitions.
              app_update bootloader_support esp_partition
-             # power_probe.c: NVS for its run's end, the station's power save,
+             # bench/power_probe.c: NVS for its run's end, the station's power save,
              # automatic light sleep, sleep and pad holds.
              nvs_flash esp_wifi esp_pm esp_hw_support esp_driver_gpio
 )

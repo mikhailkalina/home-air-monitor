@@ -93,7 +93,7 @@ void adp_i2c_lines(adp_i2c_t *a, bool *sda_high, bool *scl_high);
 // --- fault injection: tests/contract/esp32/test_port_i2c_contract.c only ---
 //
 // Compiled into every build and called from none but the test app's; the
-// linker drops them from the firmware image, as main/epd_calibration.c's
+// linker drops them from the firmware image, as main/bench/epd_calibration.c's
 // unused mode is dropped.
 
 // Leaves the bus as a reset in the middle of a read would: bit-bangs START

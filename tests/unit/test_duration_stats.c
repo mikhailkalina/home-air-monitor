@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The statistics the panel calibration mode reports
-// (apps/firmware_esp32/main/duration_stats.c, compiled here unmodified).
+// (apps/firmware_esp32/main/bench/duration_stats.c, compiled here unmodified).
 
 #include "duration_stats.h"
 #include "hac_test.h"

@@ -4,7 +4,7 @@
 // every state and action the firmware could use, each marked on four GPIOs
 // (board_markers.h) and logged, while a Power Profiler Kit II records the
 // current. Compiled into every build, called only under
-// CONFIG_HAC_POWER_PROBE, as epd_calibration.c is.
+// CONFIG_HAC_POWER_PROBE.
 //
 // main.c calls power_probe_early() first of all, power_probe_log_boot() once
 // the log is up, and then, by what the boot decided: the usual firmware with

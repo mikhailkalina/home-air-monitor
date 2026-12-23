@@ -24,7 +24,7 @@ menu "Home Air Monitor"
         depends on !HAC_DISPLAY_NULL && !HAC_EPD_CALIBRATION
         help
             Phase 2b/2c bring-up diagnostic
-            (apps/firmware_esp32/main/epd_test_pattern.h): before the event loop starts, fill the
+            (apps/firmware_esp32/main/bench/epd_test_pattern.h): before the event loop starts, fill the
             framebuffer solid black and flush it as a full refresh, which this
             backend renders as epd_clear() -- a visible whole-panel cycle to
             white -- followed by a MODE_GC16 redraw. A panel that stays blank
@@ -52,7 +52,7 @@ menu "Home Air Monitor"
         default n
         depends on !HAC_DISPLAY_NULL
         help
-            Phase 2c (apps/firmware_esp32/main/epd_calibration.c). Replaces
+            Phase 2c (apps/firmware_esp32/main/bench/epd_calibration.c). Replaces
             the normal firmware: no event loop runs. Instead the board
 
               1. runs a ghosting probe -- one full refresh of screen_home,
@@ -211,7 +211,7 @@ menu "Home Air Monitor"
         default n
         depends on !HAC_DISPLAY_NULL && !HAC_EPD_CALIBRATION
         help
-            A bench image (apps/firmware_esp32/main/power_probe.c,
+            A bench image (apps/firmware_esp32/main/bench/power_probe.c,
             docs/adr/0042-the-power-probe.md, docs/hardware/phase-5-bench-plan.md):
             at a power-on boot -- the cell connected through a Power Profiler
             Kit II -- it runs the usual firmware for a while, then restarts
