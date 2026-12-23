@@ -12,7 +12,7 @@
 // An entity this build does not provide gets an empty config, which removes
 // it from Home Assistant: a device moved between a BSEC build and a plain
 // one leaves no dead entity behind. Nothing measured by the BME68x is ever
-// called CO2 (requirements 13.3): only the co2 entity, fed by SENS_CAP_CO2,
+// called CO2 (requirements 13.3): only the co2 entity, fed by QUANTITY_CO2,
 // the SCD41's, carries the carbon_dioxide class.
 //
 // Per entity rather than HA's device-based discovery (one message for all):

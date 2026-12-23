@@ -34,12 +34,9 @@ static bool ok(const measurement_f32_t *m)
 // other than VAL_OK; a column the file lacks is VAL_UNAVAILABLE.
 static bool row_failed(const sensor_sample_t *s)
 {
-    const measurement_f32_t *fields[] = {
-        &s->temperature_c, &s->humidity_rh, &s->pressure_hpa,       &s->co2_ppm,
-        &s->iaq,           &s->voc_index,   &s->gas_resistance_ohm,
-    };
-    for (size_t i = 0u; i < sizeof(fields) / sizeof(fields[0]); ++i) {
-        if (fields[i]->status != VAL_UNAVAILABLE && fields[i]->status != VAL_OK) {
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        const measurement_f32_t *m = &s->by_quantity[q];
+        if (m->status != VAL_UNAVAILABLE && !ok(m)) {
             return true;
         }
     }

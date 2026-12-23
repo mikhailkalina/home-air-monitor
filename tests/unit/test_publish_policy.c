@@ -13,10 +13,10 @@
 
 #define TS 1000u
 
-static air_reading_t reading(void)
+static air_sample_t reading(void)
 {
-    air_reading_t r;
-    air_reading_init(&r);
+    air_sample_t r;
+    memset(&r, 0, sizeof(r));
     // 0 C: the one value where 0.2 more is exactly the float 0.2, so that a
     // move of exactly the delta can be told from one just past it.
     r.temperature_c = measurement_ok(0.0f, TS, 2u);
@@ -29,7 +29,7 @@ static air_reading_t reading(void)
     return r;
 }
 
-static publish_policy_t committed_at(uint64_t t_ms, const air_reading_t *r)
+static publish_policy_t committed_at(uint64_t t_ms, const air_sample_t *r)
 {
     publish_policy_t p;
     const publish_policy_config_t cfg = publish_policy_config_default();
@@ -38,7 +38,7 @@ static publish_policy_t committed_at(uint64_t t_ms, const air_reading_t *r)
     return p;
 }
 
-static publish_decision_t at(const publish_policy_t *p, const air_reading_t *r, uint64_t t_ms)
+static publish_decision_t at(const publish_policy_t *p, const air_sample_t *r, uint64_t t_ms)
 {
     publish_decision_t d;
     publish_policy_evaluate(p, r, t_ms, &d);
@@ -62,7 +62,7 @@ static void a_session_publishes_at_once(void)
     publish_policy_t p;
     const publish_policy_config_t cfg = publish_policy_config_default();
     publish_policy_init(&p, &cfg);
-    const air_reading_t r = reading();
+    const air_sample_t r = reading();
     publish_decision_t d = at(&p, &r, 0u);
     HAC_CHECK(d.due);
     HAC_CHECK_EQ_INT(d.reason, PUBLISH_REASON_SESSION);
@@ -78,7 +78,7 @@ static void a_session_publishes_at_once(void)
 
 static void nothing_changed_waits_for_the_heartbeat(void)
 {
-    const air_reading_t r = reading();
+    const air_sample_t r = reading();
     const publish_policy_t p = committed_at(10000u, &r);
     publish_decision_t d = at(&p, &r, 10000u + REPORT_HEARTBEAT_MS - 1u);
     HAC_CHECK(!d.due);
@@ -91,49 +91,29 @@ static void nothing_changed_waits_for_the_heartbeat(void)
 }
 
 typedef struct {
-    measurement_f32_t *(*field)(air_reading_t *r);
+    quantity_t quantity;
     float delta;
     publish_reason_t reason;
     const char *name;
 } delta_case_t;
 
-static measurement_f32_t *co2(air_reading_t *r)
-{
-    return &r->co2_ppm;
-}
-static measurement_f32_t *temperature(air_reading_t *r)
-{
-    return &r->temperature_c;
-}
-static measurement_f32_t *humidity(air_reading_t *r)
-{
-    return &r->humidity_rh;
-}
-static measurement_f32_t *pressure(air_reading_t *r)
-{
-    return &r->pressure_hpa;
-}
-static measurement_f32_t *iaq(air_reading_t *r)
-{
-    return &r->iaq;
-}
-
 static void each_value_publishes_past_its_delta_not_at_it(void)
 {
     const delta_case_t cases[] = {
-        {co2, REPORT_CO2_DELTA_PPM, PUBLISH_REASON_CO2, "co2"},
-        {temperature, REPORT_TEMPERATURE_DELTA_C, PUBLISH_REASON_TEMPERATURE, "temperature"},
-        {humidity, REPORT_HUMIDITY_DELTA_RH, PUBLISH_REASON_HUMIDITY, "humidity"},
-        {pressure, REPORT_PRESSURE_DELTA_HPA, PUBLISH_REASON_PRESSURE, "pressure"},
-        {iaq, REPORT_IAQ_DELTA, PUBLISH_REASON_IAQ, "iaq"},
+        {QUANTITY_CO2, REPORT_CO2_DELTA_PPM, PUBLISH_REASON_CO2, "co2"},
+        {QUANTITY_TEMPERATURE, REPORT_TEMPERATURE_DELTA_C, PUBLISH_REASON_TEMPERATURE,
+         "temperature"},
+        {QUANTITY_HUMIDITY, REPORT_HUMIDITY_DELTA_RH, PUBLISH_REASON_HUMIDITY, "humidity"},
+        {QUANTITY_PRESSURE, REPORT_PRESSURE_DELTA_HPA, PUBLISH_REASON_PRESSURE, "pressure"},
+        {QUANTITY_IAQ, REPORT_IAQ_DELTA, PUBLISH_REASON_IAQ, "iaq"},
     };
     const uint64_t t = 10000u + REPORT_MIN_INTERVAL_MS;
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
-        const air_reading_t base = reading();
+        const air_sample_t base = reading();
         const publish_policy_t p = committed_at(10000u, &base);
         for (int sign = -1; sign <= 1; sign += 2) {
-            air_reading_t r = base;
-            measurement_f32_t *m = cases[i].field(&r);
+            air_sample_t r = base;
+            measurement_f32_t *m = &r.by_quantity[cases[i].quantity];
             const float v0 = m->value;
             m->value = v0 + (float)sign * cases[i].delta;
             publish_decision_t d = at(&p, &r, t);
@@ -147,15 +127,12 @@ static void each_value_publishes_past_its_delta_not_at_it(void)
     }
 }
 
-static void gas_resistance_and_the_link_ride_along(void)
+static void gas_resistance_rides_along(void)
 {
-    const air_reading_t base = reading();
+    const air_sample_t base = reading();
     const publish_policy_t p = committed_at(10000u, &base);
-    air_reading_t r = base;
+    air_sample_t r = base;
     r.gas_resistance_ohm.value *= 2.0f;
-    r.wifi_rssi_dbm = -80;
-    r.net_connected = !base.net_connected;
-    r.uptime_s += 3600u;
     r.temperature_c.accuracy = ACC_LOW;  // not in the message: only IAQ's is
     const publish_decision_t d = at(&p, &r, 10000u + REPORT_MIN_INTERVAL_MS);
     HAC_CHECK(!d.due);
@@ -165,28 +142,26 @@ static void gas_resistance_and_the_link_ride_along(void)
 static void every_status_and_iaq_accuracy_publish(void)
 {
     const uint64_t t = 10000u + REPORT_MIN_INTERVAL_MS;
-    const air_reading_t base = reading();
+    const air_sample_t base = reading();
     const publish_policy_t p = committed_at(10000u, &base);
-    measurement_f32_t *(*const fields[])(air_reading_t *) = {co2, temperature, humidity, pressure,
-                                                             iaq};
-    for (size_t i = 0u; i < sizeof(fields) / sizeof(fields[0]); ++i) {
-        air_reading_t r = base;
-        fields[i](&r)->status = VAL_STALE;
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        air_sample_t r = base;
+        r.by_quantity[q].status = VAL_STALE;
         const publish_decision_t d = at(&p, &r, t);
-        HAC_CHECK(d.due && d.reason == PUBLISH_REASON_STATUS);
+        // The VOC index is not in the message: its status publishes nothing.
+        const bool carried = q != (unsigned)QUANTITY_VOC_INDEX;
+        HAC_CHECK(d.due == carried);
+        HAC_CHECK_EQ_INT(d.reason, carried ? PUBLISH_REASON_STATUS : PUBLISH_REASON_NONE);
     }
-    air_reading_t r = base;
-    r.gas_resistance_ohm.status = VAL_ERROR;
-    HAC_CHECK_EQ_INT(at(&p, &r, t).reason, PUBLISH_REASON_STATUS);
 
     // Any step of IAQ's accuracy -- medium and high look alike on the glass,
     // not in the message.
-    r = base;
+    air_sample_t r = base;
     r.iaq.accuracy = ACC_MEDIUM;
     HAC_CHECK_EQ_INT(at(&p, &r, t).reason, PUBLISH_REASON_STATUS);
 
     // A value gained is a status change, not a delta.
-    air_reading_t none = base;
+    air_sample_t none = base;
     none.co2_ppm = measurement_unavailable();
     const publish_policy_t q = committed_at(10000u, &none);
     HAC_CHECK_EQ_INT(at(&q, &base, t).reason, PUBLISH_REASON_STATUS);
@@ -194,9 +169,9 @@ static void every_status_and_iaq_accuracy_publish(void)
 
 static void one_message_per_sensor_cycle(void)
 {
-    const air_reading_t base = reading();
+    const air_sample_t base = reading();
     const publish_policy_t p = committed_at(10000u, &base);
-    air_reading_t r = base;
+    air_sample_t r = base;
     r.co2_ppm.value += 500.0f;
     publish_decision_t d = at(&p, &r, 10000u + 1000u);
     HAC_CHECK(!d.due && d.held_for_interval);
@@ -210,7 +185,7 @@ static void one_message_per_sensor_cycle(void)
 
 static void a_restarted_clock_publishes(void)
 {
-    const air_reading_t r = reading();
+    const air_sample_t r = reading();
     const publish_policy_t p = committed_at(500000u, &r);
     const publish_decision_t d = at(&p, &r, 1000u);
     HAC_CHECK(d.due);
@@ -220,9 +195,9 @@ static void a_restarted_clock_publishes(void)
 static void deltas_count_from_the_last_message_not_the_last_reading(void)
 {
     // A slow drift: each step within the delta, the sum past it.
-    const air_reading_t base = reading();
+    const air_sample_t base = reading();
     publish_policy_t p = committed_at(0u, &base);
-    air_reading_t r = base;
+    air_sample_t r = base;
     uint64_t t = 0u;
     unsigned published = 0u;
     for (unsigned i = 0u; i < 6u; ++i) {
@@ -254,7 +229,7 @@ int main(void)
     HAC_RUN(a_session_publishes_at_once);
     HAC_RUN(nothing_changed_waits_for_the_heartbeat);
     HAC_RUN(each_value_publishes_past_its_delta_not_at_it);
-    HAC_RUN(gas_resistance_and_the_link_ride_along);
+    HAC_RUN(gas_resistance_rides_along);
     HAC_RUN(every_status_and_iaq_accuracy_publish);
     HAC_RUN(one_message_per_sensor_cycle);
     HAC_RUN(a_restarted_clock_publishes);

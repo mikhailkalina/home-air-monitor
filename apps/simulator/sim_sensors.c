@@ -215,12 +215,12 @@ static void set_priorities(sensor_manager_t *m)
     static const uint8_t prefer_env[] = {SIM_ENV_SOURCE_ID, SIM_CO2_SOURCE_ID};
     static const uint8_t only_env[] = {SIM_ENV_SOURCE_ID};
     static const uint8_t only_co2[] = {SIM_CO2_SOURCE_ID};
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_TEMPERATURE, prefer_env, 2u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_HUMIDITY, prefer_env, 2u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_PRESSURE, only_env, 1u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_CO2, only_co2, 1u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_GAS_RESISTANCE, only_env, 1u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_IAQ, only_env, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_TEMPERATURE, prefer_env, 2u);
+    (void)sensor_manager_set_priority(m, QUANTITY_HUMIDITY, prefer_env, 2u);
+    (void)sensor_manager_set_priority(m, QUANTITY_PRESSURE, only_env, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_CO2, only_co2, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_GAS_RESISTANCE, only_env, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_IAQ, only_env, 1u);
 }
 
 void sim_sensors_compose(sensor_manager_t *m, const sim_sensors_rig_t *r, const port_clock_t *clock,

@@ -42,9 +42,9 @@ static air_reading_t reading_at(fixture_t *f, float co2, float temperature, floa
     air_reading_t r;
 
     air_reading_init(&r);
-    r.co2_ppm = measurement_ok(co2, now, 1u);
-    r.temperature_c = measurement_ok(temperature, now, 2u);
-    r.humidity_rh = measurement_ok(humidity, now, 2u);
+    r.air.co2_ppm = measurement_ok(co2, now, 1u);
+    r.air.temperature_c = measurement_ok(temperature, now, 2u);
+    r.air.humidity_rh = measurement_ok(humidity, now, 2u);
     return r;
 }
 
@@ -146,7 +146,7 @@ static void the_pressure_threshold_applies_too(void)
     fixture_t f;
     fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
     air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
-    r.pressure_hpa = measurement_ok(1006.0f, f.clock.now_ms, 2u);
+    r.air.pressure_hpa = measurement_ok(1006.0f, f.clock.now_ms, 2u);
     update_decision_t d;
     update_policy_evaluate(&f.policy, &r, &d);
     update_policy_commit(&f.policy, &r, &d);
@@ -159,7 +159,7 @@ static void the_pressure_threshold_applies_too(void)
                                     UPDATE_REASON_PRESSURE};
     for (size_t i = 0u; i < 4u; ++i) {
         r = reading_at(&f, 620.0f, 22.0f, 45.0f);
-        r.pressure_hpa = measurement_ok(pressures[i], f.clock.now_ms, 2u);
+        r.air.pressure_hpa = measurement_ok(pressures[i], f.clock.now_ms, 2u);
         update_policy_evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.reason, want[i]);
     }
@@ -252,9 +252,9 @@ static void on_usb_the_battery_redraws_nothing_but_the_source_does(void)
 // the sensors have stopped delivering.
 static air_reading_t stale(air_reading_t r)
 {
-    r.co2_ppm.status = VAL_STALE;
-    r.temperature_c.status = VAL_STALE;
-    r.humidity_rh.status = VAL_STALE;
+    r.air.co2_ppm.status = VAL_STALE;
+    r.air.temperature_c.status = VAL_STALE;
+    r.air.humidity_rh.status = VAL_STALE;
     return r;
 }
 
@@ -311,8 +311,8 @@ static void with_no_number_on_the_screen_there_is_no_timer(void)
     fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
     air_reading_t r;
     air_reading_init(&r);
-    r.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
-    r.temperature_c = measurement_status(VAL_ERROR, 0u, 2u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
+    r.air.temperature_c = measurement_status(VAL_ERROR, 0u, 2u);
     update_decision_t d;
     update_policy_evaluate(&f.policy, &r, &d);
     update_policy_commit(&f.policy, &r, &d);
@@ -357,7 +357,7 @@ static void a_status_change_alone_reaches_the_glass(void)
     // Requirements 15.1: the SCD41 failing must be visible even though no
     // number on the screen moved.
     air_reading_t faulted = reading_at(&f, 620.0f, 22.0f, 45.0f);
-    faulted.co2_ppm = measurement_status(VAL_ERROR, f.clock.now_ms, 1u);
+    faulted.air.co2_ppm = measurement_status(VAL_ERROR, f.clock.now_ms, 1u);
 
     update_decision_t d;
     update_policy_evaluate(&f.policy, &faulted, &d);
@@ -366,10 +366,35 @@ static void a_status_change_alone_reaches_the_glass(void)
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
 
+// Of any quantity, the ones without a delta of their own among them.
+static void every_quantitys_status_and_accuracy_mark_redraws(void)
+{
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        fixture_t f;
+        fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+        const air_reading_t shown = prime(&f, 620.0f, 22.0f, 45.0f);
+        fake_clock_advance(&f.clock, 5000u);
+
+        air_reading_t r = shown;
+        r.air.by_quantity[q].status = VAL_ERROR;
+        update_decision_t d;
+        update_policy_evaluate(&f.policy, &r, &d);
+        HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
+
+        r = shown;
+        r.air.by_quantity[q].accuracy = ACC_LOW;
+        update_policy_evaluate(&f.policy, &r, &d);
+        HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
+
+        update_policy_evaluate(&f.policy, &shown, &d);
+        HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
+    }
+}
+
 // The link the status bar shows -- held already, so each change has lasted a
-// minute -- redraws as any status does; the state message's link, which
-// nothing draws, never does (docs/adr/0031-the-network-on-the-screen.md).
-static void the_held_link_redraws_and_the_messages_link_does_not(void)
+// minute -- redraws as any status does
+// (docs/adr/0031-the-network-on-the-screen.md).
+static void a_change_of_the_held_link_redraws(void)
 {
     fixture_t f;
     fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
@@ -386,13 +411,6 @@ static void the_held_link_redraws_and_the_messages_link_does_not(void)
                        link_status_name(k_links[i]), __FILE__, __LINE__);
         update_policy_commit(&f.policy, &r, &d);
     }
-
-    fake_clock_advance(&f.clock, 5000u);
-    r.net_connected = !r.net_connected;
-    r.wifi_rssi_dbm = -80;
-    update_policy_evaluate(&f.policy, &r, &d);
-    HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
-    HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
 
 // --- an offset that persists (docs/adr/0028-redraw-a-persistent-offset.md) --
@@ -494,8 +512,8 @@ static void each_reading_with_a_delta_settles(void)
         fixture_t f;
         fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
         air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
-        r.pressure_hpa = measurement_ok(1006.0f, f.clock.now_ms, 2u);
-        r.iaq = measurement_ok(50.0f, f.clock.now_ms, 2u);
+        r.air.pressure_hpa = measurement_ok(1006.0f, f.clock.now_ms, 2u);
+        r.air.iaq = measurement_ok(50.0f, f.clock.now_ms, 2u);
         r.battery_percent = measurement_ok(80.0f, f.clock.now_ms, 3u);
         update_decision_t d;
         update_policy_evaluate(&f.policy, &r, &d);
@@ -504,19 +522,19 @@ static void each_reading_with_a_delta_settles(void)
         // Three quarters of the delta: an offset, not a redraw of its own.
         switch (field) {
             case 0u:
-                r.co2_ppm.value += 0.75f * UPDATE_POLICY_DEFAULT_CO2_DELTA_PPM;
+                r.air.co2_ppm.value += 0.75f * UPDATE_POLICY_DEFAULT_CO2_DELTA_PPM;
                 break;
             case 1u:
-                r.temperature_c.value += 0.75f * UPDATE_POLICY_DEFAULT_TEMPERATURE_DELTA_C;
+                r.air.temperature_c.value += 0.75f * UPDATE_POLICY_DEFAULT_TEMPERATURE_DELTA_C;
                 break;
             case 2u:
-                r.humidity_rh.value -= 0.75f * UPDATE_POLICY_DEFAULT_HUMIDITY_DELTA_RH;
+                r.air.humidity_rh.value -= 0.75f * UPDATE_POLICY_DEFAULT_HUMIDITY_DELTA_RH;
                 break;
             case 3u:
-                r.pressure_hpa.value -= 0.75f * UPDATE_POLICY_DEFAULT_PRESSURE_DELTA_HPA;
+                r.air.pressure_hpa.value -= 0.75f * UPDATE_POLICY_DEFAULT_PRESSURE_DELTA_HPA;
                 break;
             case 4u:
-                r.iaq.value += 0.75f * UPDATE_POLICY_DEFAULT_IAQ_DELTA;
+                r.air.iaq.value += 0.75f * UPDATE_POLICY_DEFAULT_IAQ_DELTA;
                 break;
             default:
                 r.battery_percent.value -= 0.75f * UPDATE_POLICY_DEFAULT_BATTERY_DELTA_PERCENT;
@@ -627,8 +645,8 @@ static void a_settle_interval_of_zero_never_redraws(void)
 static air_reading_t with_iaq(fixture_t *f, float iaq, value_accuracy_t accuracy)
 {
     air_reading_t r = reading_at(f, 620.0f, 22.0f, 45.0f);
-    r.iaq = measurement_ok(iaq, f->clock.now_ms, 2u);
-    r.iaq.accuracy = accuracy;
+    r.air.iaq = measurement_ok(iaq, f->clock.now_ms, 2u);
+    r.air.iaq.accuracy = accuracy;
     return r;
 }
 
@@ -807,7 +825,7 @@ static void another_fields_redraw_is_the_new_iaq_baseline(void)
 
     // CO2 moves past its delta: the frame now shows "55 Good".
     r = with_iaq(&f, 55.0f, ACC_HIGH);
-    r.co2_ppm.value = 700.0f;
+    r.air.co2_ppm.value = 700.0f;
     update_decision_t d;
     update_policy_evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
@@ -820,7 +838,7 @@ static void another_fields_redraw_is_the_new_iaq_baseline(void)
     const update_reason_t want[] = {UPDATE_REASON_NONE, UPDATE_REASON_NONE, UPDATE_REASON_IAQ};
     for (size_t i = 0u; i < 3u; ++i) {
         r = with_iaq(&f, iaqs[i], ACC_HIGH);
-        r.co2_ppm.value = 700.0f;
+        r.air.co2_ppm.value = 700.0f;
         update_policy_evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.reason, want[i]);
     }
@@ -845,7 +863,7 @@ static void status_and_accuracy_changes_ignore_the_iaq_delta(void)
     fake_clock_advance(&f.clock, 5000u);
 
     r = with_iaq(&f, 50.0f, ACC_MEDIUM);
-    r.iaq = measurement_status(VAL_ERROR, f.clock.now_ms, 2u);
+    r.air.iaq = measurement_status(VAL_ERROR, f.clock.now_ms, 2u);
     update_policy_evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
@@ -878,8 +896,8 @@ static void an_iaq_gaining_its_number_is_a_status_change(void)
     fixture_t f;
     fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
     air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
-    r.iaq = measurement_status(VAL_WARMUP, f.clock.now_ms, 2u);
-    r.iaq.accuracy = ACC_UNRELIABLE;
+    r.air.iaq = measurement_status(VAL_WARMUP, f.clock.now_ms, 2u);
+    r.air.iaq.accuracy = ACC_UNRELIABLE;
     draw(&f, &r);
     fake_clock_advance(&f.clock, 5000u);
 
@@ -1212,7 +1230,7 @@ static void a_status_change_waits_no_longer_than_one_cycle(void)
     air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
 
     fake_clock_advance(&f.clock, 1000u);
-    r.co2_ppm = measurement_status(VAL_ERROR, f.clock.now_ms, 1u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, f.clock.now_ms, 1u);
     update_decision_t d;
     update_policy_evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
@@ -1641,7 +1659,8 @@ int main(void)
     HAC_RUN(with_no_number_on_the_screen_there_is_no_timer);
     HAC_RUN(the_wall_time_becoming_known_redraws_and_its_ticking_does_not);
     HAC_RUN(a_status_change_alone_reaches_the_glass);
-    HAC_RUN(the_held_link_redraws_and_the_messages_link_does_not);
+    HAC_RUN(every_quantitys_status_and_accuracy_mark_redraws);
+    HAC_RUN(a_change_of_the_held_link_redraws);
     HAC_RUN(an_iaq_moving_past_its_delta_redraws_whatever_its_band);
     HAC_RUN(a_change_of_band_alone_does_not_redraw);
     HAC_RUN(an_iaq_trembling_on_a_boundary_never_redraws);

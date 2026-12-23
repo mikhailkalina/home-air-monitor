@@ -260,6 +260,15 @@ static log_field_t value_field(const char *key, const measurement_f32_t *m)
     return (m->status == VAL_OK) ? log_f32(key, m->value) : log_str(key, status_text(m->status));
 }
 
+// What a sample's line says, in its order and by its short names.
+static const struct {
+    quantity_t quantity;
+    const char *key;
+} LOGGED[] = {
+    {QUANTITY_CO2, "co2_ppm"},    {QUANTITY_TEMPERATURE, "t_c"},        {QUANTITY_HUMIDITY, "rh"},
+    {QUANTITY_PRESSURE, "p_hpa"}, {QUANTITY_GAS_RESISTANCE, "gas_ohm"}, {QUANTITY_IAQ, "iaq"},
+};
+
 // One line per source: its own latest sample, whichever field the merge took
 // from it -- so the SCD41's temperature shows beside the BME68x's even while
 // the BME68x's is the one on the screen.
@@ -270,25 +279,13 @@ static void log_samples(const loop_log_t *l)
         if (slot == NULL) {
             return;
         }
-        const sensor_sample_t *s = &slot->sample;
-        const struct {
-            sensor_caps_t cap;
-            const char *key;
-            const measurement_f32_t *value;
-        } values[] = {
-            {SENS_CAP_CO2, "co2_ppm", &s->co2_ppm},
-            {SENS_CAP_TEMPERATURE, "t_c", &s->temperature_c},
-            {SENS_CAP_HUMIDITY, "rh", &s->humidity_rh},
-            {SENS_CAP_PRESSURE, "p_hpa", &s->pressure_hpa},
-            {SENS_CAP_GAS_RES, "gas_ohm", &s->gas_resistance_ohm},
-            {SENS_CAP_IAQ, "iaq", &s->iaq},
-        };
         log_field_t fields[LOG_FIELDS_MAX];
         size_t n = 0u;
         fields[n++] = log_str("state", sensor_manager_slot_state_name(slot->state));
-        for (size_t v = 0u; v < COUNT_OF(values) && n < LOG_FIELDS_MAX; ++v) {
-            if ((slot->source->caps & values[v].cap) != 0u) {
-                fields[n++] = value_field(values[v].key, values[v].value);
+        for (size_t v = 0u; v < COUNT_OF(LOGGED) && n < LOG_FIELDS_MAX; ++v) {
+            const quantity_t q = LOGGED[v].quantity;
+            if (sensor_caps_have(slot->source->caps, q)) {
+                fields[n++] = value_field(LOGGED[v].key, &slot->sample.by_quantity[q]);
             }
         }
         port_log_write(l->log, LOG_LEVEL_INFO, slot->source->name, "sample", fields, n);

@@ -561,12 +561,12 @@ static void compose_sensors(board_t *b)
     static const uint8_t prefer_bme68x[] = {BME68X_SOURCE_ID, SCD4X_SOURCE_ID};
     static const uint8_t only_bme68x[] = {BME68X_SOURCE_ID};
     static const uint8_t only_scd4x[] = {SCD4X_SOURCE_ID};
-    (void)sensor_manager_set_priority(mgr, SENSOR_FIELD_TEMPERATURE, prefer_bme68x, 2u);
-    (void)sensor_manager_set_priority(mgr, SENSOR_FIELD_HUMIDITY, prefer_bme68x, 2u);
-    (void)sensor_manager_set_priority(mgr, SENSOR_FIELD_PRESSURE, only_bme68x, 1u);
-    (void)sensor_manager_set_priority(mgr, SENSOR_FIELD_CO2, only_scd4x, 1u);
-    (void)sensor_manager_set_priority(mgr, SENSOR_FIELD_GAS_RESISTANCE, only_bme68x, 1u);
-    (void)sensor_manager_set_priority(mgr, SENSOR_FIELD_IAQ, only_bme68x, 1u);
+    (void)sensor_manager_set_priority(mgr, QUANTITY_TEMPERATURE, prefer_bme68x, 2u);
+    (void)sensor_manager_set_priority(mgr, QUANTITY_HUMIDITY, prefer_bme68x, 2u);
+    (void)sensor_manager_set_priority(mgr, QUANTITY_PRESSURE, only_bme68x, 1u);
+    (void)sensor_manager_set_priority(mgr, QUANTITY_CO2, only_scd4x, 1u);
+    (void)sensor_manager_set_priority(mgr, QUANTITY_GAS_RESISTANCE, only_bme68x, 1u);
+    (void)sensor_manager_set_priority(mgr, QUANTITY_IAQ, only_bme68x, 1u);
 }
 
 // MQTT, for an image with a network and a broker: the topics from the
@@ -755,8 +755,8 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
     board_t *b = ctx;
     card_writer_post(events, event_count);
 #if !CONFIG_HAC_DISPLAY_NULL
-    adp_display_set_temperature(&b->display_adapter, reading->temperature_c.status == VAL_OK,
-                                reading->temperature_c.value);
+    const measurement_f32_t *t = &reading->air.temperature_c;
+    adp_display_set_temperature(&b->display_adapter, t->status == VAL_OK, t->value);
 #endif
     loop_log_reading(&b->loop_log, reading, now_ms);
 }

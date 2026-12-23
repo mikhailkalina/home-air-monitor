@@ -151,17 +151,6 @@ static hal_status_t send_without_wait(const scd4x_source_t *s, uint16_t command)
     return vendor_status(sensirion_i2c_write_data(s->cfg.address, buffer, n));
 }
 
-static void clear_sample(sensor_sample_t *out)
-{
-    out->temperature_c = measurement_unavailable();
-    out->humidity_rh = measurement_unavailable();
-    out->pressure_hpa = measurement_unavailable();
-    out->co2_ppm = measurement_unavailable();
-    out->iaq = measurement_unavailable();
-    out->voc_index = measurement_unavailable();
-    out->gas_resistance_ohm = measurement_unavailable();
-}
-
 static measurement_f32_t judge(const scd4x_source_t *s, float value, bool in_range, uint64_t now)
 {
     if (!in_range) {
@@ -179,7 +168,7 @@ static void fill_sample(const scd4x_source_t *s, sensor_sample_t *out, uint16_t 
     const float t = (float)(-TEMPERATURE_OFFSET_C + TEMPERATURE_SPAN_C * t_word / TICKS_FULL_SCALE);
     const float rh = (float)(HUMIDITY_SPAN_RH * rh_word / TICKS_FULL_SCALE);
 
-    clear_sample(out);
+    memset(out, 0, sizeof *out);  // what the sensor does not measure: VAL_UNAVAILABLE
     out->co2_ppm = judge(s, (float)co2_word,
                          co2_word >= SCD4X_CO2_MIN_PPM && co2_word <= SCD4X_CO2_MAX_PPM, now);
     out->temperature_c =
@@ -194,10 +183,7 @@ static void fill_sample(const scd4x_source_t *s, sensor_sample_t *out, uint16_t 
 static hal_status_t fail(scd4x_source_t *s, sensor_sample_t *out, hal_status_t status)
 {
     const uint64_t now = now_ms(s);
-    clear_sample(out);
-    out->co2_ppm = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->temperature_c = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->humidity_rh = measurement_status(VAL_ERROR, now, s->cfg.id);
+    sensor_sample_set_status(out, s->port.caps, VAL_ERROR, now, s->cfg.id);
     s->next_read_ms = now + SCD4X_PERIODIC_INTERVAL_MS;
     if (s->cfg.mode == SCD4X_MODE_SINGLE_SHOT) {
         s->measuring = false;  // the shot is lost; the next start() takes another

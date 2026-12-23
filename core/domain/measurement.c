@@ -3,6 +3,7 @@
 #include "domain/measurement.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 // air_reading_init() and every "no data yet" path rely on this: a zero-filled
@@ -11,6 +12,20 @@ _Static_assert(VAL_UNAVAILABLE == 0, "VAL_UNAVAILABLE must be the zero value");
 // ...and as saying nothing about its accuracy, nor about a link.
 _Static_assert(ACC_NOT_REPORTED == 0, "ACC_NOT_REPORTED must be the zero value");
 _Static_assert(LINK_OFF == 0, "LINK_OFF must be the zero value");
+
+// air_sample_t's two views of one measurement: a name's place is its quantity's.
+#define SAME_PLACE(name, quantity)                                                         \
+    _Static_assert(offsetof(air_sample_t, name) == (quantity) * sizeof(measurement_f32_t), \
+                   #name " is not at " #quantity)
+SAME_PLACE(temperature_c, QUANTITY_TEMPERATURE);
+SAME_PLACE(humidity_rh, QUANTITY_HUMIDITY);
+SAME_PLACE(pressure_hpa, QUANTITY_PRESSURE);
+SAME_PLACE(co2_ppm, QUANTITY_CO2);
+SAME_PLACE(iaq, QUANTITY_IAQ);
+SAME_PLACE(voc_index, QUANTITY_VOC_INDEX);
+SAME_PLACE(gas_resistance_ohm, QUANTITY_GAS_RESISTANCE);
+_Static_assert(sizeof(air_sample_t) == QUANTITY_COUNT * sizeof(measurement_f32_t),
+               "air_sample_t names a quantity that quantity_t does not list");
 
 measurement_f32_t measurement_unavailable(void)
 {
@@ -55,6 +70,14 @@ bool measurement_has_value(const measurement_f32_t *m)
 bool measurement_low_accuracy(const measurement_f32_t *m)
 {
     return m->accuracy == ACC_UNRELIABLE || m->accuracy == ACC_LOW;
+}
+
+bool measurement_moved(const measurement_f32_t *now, const measurement_f32_t *then, float delta)
+{
+    if (!measurement_has_value(now) || !measurement_has_value(then)) {
+        return false;
+    }
+    return fabsf(now->value - then->value) > delta;
 }
 
 const char *measurement_accuracy_name(value_accuracy_t accuracy)
@@ -143,13 +166,9 @@ void air_reading_init(air_reading_t *r)
 
 void air_reading_apply_age(air_reading_t *r, uint64_t now_ms, uint32_t max_age_ms)
 {
-    measurement_apply_age(&r->temperature_c, now_ms, max_age_ms);
-    measurement_apply_age(&r->humidity_rh, now_ms, max_age_ms);
-    measurement_apply_age(&r->pressure_hpa, now_ms, max_age_ms);
-    measurement_apply_age(&r->co2_ppm, now_ms, max_age_ms);
-    measurement_apply_age(&r->iaq, now_ms, max_age_ms);
-    measurement_apply_age(&r->voc_index, now_ms, max_age_ms);
-    measurement_apply_age(&r->gas_resistance_ohm, now_ms, max_age_ms);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        measurement_apply_age(&r->air.by_quantity[q], now_ms, max_age_ms);
+    }
     measurement_apply_age(&r->battery_percent, now_ms, max_age_ms);
     measurement_apply_age(&r->battery_mv, now_ms, max_age_ms);
 }

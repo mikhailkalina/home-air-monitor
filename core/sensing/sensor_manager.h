@@ -2,18 +2,18 @@
 //
 // The sensor manager of docs/architecture.md 6.3: it drives every
 // sensor_source_t through its life cycle (ports/port_sensor.h), keeps each
-// source's latest sample, and merges them into the sensor fields of one
-// air_reading_t, a field at a time, by a priority the composition gives it.
+// source's latest sample, and merges them into one air_sample_t, a quantity at
+// a time, by a priority the composition gives it.
 //
 // What it promises (docs/requirements.md 15.1, docs/adr/0017-sensor-manager.md):
 //
 //   * a failing source never stops the others. Each source has its own
 //     schedule, and nothing here waits: init() is the only call that may take
 //     a while, and only as long as the driver's own power-up and reset times.
-//   * a failure is visible. The failing source's fields become VAL_ERROR at
-//     once; where the priority names another source for that field, the
-//     merge takes that one instead, and gives the field back when the first
-//     recovers.
+//   * a failure is visible. What the failing source measures becomes
+//     VAL_ERROR at once; where the priority names another source for a
+//     quantity, the merge takes that one instead, and gives the quantity back
+//     when the first recovers.
 //   * a source that keeps failing is started over. After
 //     failures_before_reinit failures in a row -- a read refused, a start
 //     refused, or a measurement that never arrives -- the manager calls its
@@ -26,9 +26,9 @@
 //     than a threshold.
 //
 // Which source is which is not written here. The composition registers the
-// sources with their ids and says, per field, which ids to prefer
-// (sensor_manager_set_priority()); a field with no priority takes the sources
-// in the order they were added. The core knows that temperature may come
+// sources with their ids and says, per quantity, which ids to prefer
+// (sensor_manager_set_priority()); a quantity with no priority takes the
+// sources in the order they were added. The core knows that temperature may come
 // from two places, not that one of them is a BME68x.
 //
 // Like update_policy, the module is pure: no allocation, no stdio, and every
@@ -74,7 +74,7 @@ extern "C" {
 // CHOICE: a measurement still not delivered this long after the cycle began
 // is a failure, though the source only ever said "not yet" -- a sensor that
 // stopped producing data is otherwise never started over. As long as a
-// reading stays fresh, so the stalled source's fields go from VAL_STALE to
+// reading stays fresh, so what the stalled source measures goes from VAL_STALE to
 // VAL_ERROR rather than straight from VAL_OK.
 #define SENSOR_MANAGER_DEFAULT_STALL_TIMEOUT_MS 30000u
 
@@ -103,18 +103,6 @@ extern "C" {
 // sources that compensate for it again. The SCD4x takes it in whole hPa (its
 // datasheet, 3.7.5), so a smaller step changes nothing it computes.
 #define SENSOR_MANAGER_DEFAULT_PRESSURE_DELTA_HPA 1.0f
-
-// The quantities of sensor_sample_t, for the priorities.
-typedef enum {
-    SENSOR_FIELD_TEMPERATURE = 0,
-    SENSOR_FIELD_HUMIDITY,
-    SENSOR_FIELD_PRESSURE,
-    SENSOR_FIELD_CO2,
-    SENSOR_FIELD_IAQ,
-    SENSOR_FIELD_VOC_INDEX,
-    SENSOR_FIELD_GAS_RESISTANCE,
-    SENSOR_FIELD_COUNT,
-} sensor_field_t;
 
 typedef struct {
     uint32_t max_age_ms;
@@ -152,8 +140,8 @@ typedef struct {
     bool failing;                   // a failure was logged and no read succeeded since
     bool ever_ready;                // init() has succeeded at least once
 
-    // The latest sample, restricted to the source's capabilities, with every
-    // field VAL_ERROR after a failure.
+    // The latest sample, restricted to the source's capabilities, each of them
+    // VAL_ERROR after a failure.
     sensor_sample_t sample;
 
     // What set_ambient() was last handed since the last init().
@@ -174,8 +162,8 @@ typedef struct {
     sensor_manager_slot_t slots[SENSOR_MANAGER_MAX_SOURCES];
     size_t count;
 
-    // Per field: source ids, most preferred first; 0 ends the list.
-    uint8_t priority[SENSOR_FIELD_COUNT][SENSOR_MANAGER_MAX_SOURCES];
+    // Per quantity: source ids, most preferred first; 0 ends the list.
+    uint8_t priority[QUANTITY_COUNT][SENSOR_MANAGER_MAX_SOURCES];
 
     uint64_t next_deadline_ms;
 } sensor_manager_t;
@@ -196,33 +184,32 @@ void sensor_manager_init(sensor_manager_t *m, const port_clock_t *clock, const p
 // registered.
 hal_status_t sensor_manager_add(sensor_manager_t *m, sensor_source_t *source, uint32_t interval_ms);
 
-// Which sources to take `field` from, most preferred first: `count` source
+// Which sources to take `quantity` from, most preferred first: `count` source
 // ids, at most SENSOR_MANAGER_MAX_SOURCES. An id not registered, or whose
 // source lacks the capability, is skipped when the merge runs, so the order
-// may name a source added later. HAL_ERR_INVALID_ARG for an id of 0, a field
+// may name a source added later. HAL_ERR_INVALID_ARG for an id of 0, a quantity
 // out of range or too many ids.
-hal_status_t sensor_manager_set_priority(sensor_manager_t *m, sensor_field_t field,
+hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantity,
                                          const uint8_t *ids, size_t count);
 
 // Calls whatever is due -- init(), start(), read(), set_ambient() -- then
-// writes the merged sensor fields (temperature, humidity, pressure, CO2, IAQ,
-// VOC index, gas resistance) into `reading`, leaving its other fields alone.
-// Returns the point on the clock at which it next needs to be called, and
+// writes the merge of what the sources have into `merged`, every quantity of
+// it. Returns the point on the clock at which it next needs to be called, and
 // never one that has already passed: the caller waits until then, or until
 // something else wakes it. Calling earlier is harmless.
 //
 // The call takes time -- the drivers wait out their sensors' command times
-// on the clock -- so the fields it writes are stamped later than the moment
+// on the clock -- so the values it writes are stamped later than the moment
 // it was called. A caller that ages the reading afterwards
 // (air_reading_apply_age()) must read the clock again first: against the
 // earlier time every fresh value would be "from the future", of unknown age,
 // and stale.
 //
-// The merge, per field: among the sources the priority names (or all, in the
+// The merge, per quantity: among the sources the priority names (or all, in the
 // order added), the one whose value is best -- VAL_OK, then VAL_STALE (aged
 // with max_age_ms), then VAL_WARMUP, then VAL_ERROR, then VAL_UNAVAILABLE --
 // and of equals the one named first.
-uint64_t sensor_manager_poll(sensor_manager_t *m, air_reading_t *reading);
+uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged);
 
 // What sensor_manager_poll() last returned.
 uint64_t sensor_manager_next_deadline(const sensor_manager_t *m);

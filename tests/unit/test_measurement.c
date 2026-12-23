@@ -18,17 +18,30 @@ static void a_zero_filled_reading_is_unavailable_not_zero_valued(void)
     air_reading_t r;
     air_reading_init(&r);
 
-    HAC_CHECK_EQ_INT(r.co2_ppm.status, VAL_UNAVAILABLE);
-    HAC_CHECK_EQ_INT(r.temperature_c.status, VAL_UNAVAILABLE);
+    HAC_CHECK_EQ_INT(r.air.co2_ppm.status, VAL_UNAVAILABLE);
+    HAC_CHECK_EQ_INT(r.air.temperature_c.status, VAL_UNAVAILABLE);
     HAC_CHECK_EQ_INT(r.battery_percent.status, VAL_UNAVAILABLE);
-    HAC_CHECK(!measurement_has_value(&r.co2_ppm));
+    HAC_CHECK(!measurement_has_value(&r.air.co2_ppm));
 
-    HAC_CHECK(!r.net_connected);
     HAC_CHECK_EQ_INT(r.link, LINK_OFF);  // a reading built without a link shows none
     HAC_CHECK_EQ_INT((int)r.power_source, (int)POWER_SOURCE_UNKNOWN);
-    HAC_CHECK_EQ_INT(r.wifi_rssi_dbm, 0);
-    HAC_CHECK_EQ_U64(r.boot_count, 0u);
     HAC_CHECK_EQ_U64(r.wall_time_ms, 0u);
+}
+
+// air_sample_t's names and its quantities are the same measurements. That
+// each name is at its own quantity's place, measurement.c checks when it is
+// compiled.
+static void a_quantity_is_the_same_measurement_by_name_and_by_number(void)
+{
+    air_sample_t air;
+    memset(&air, 0, sizeof(air));
+    air.co2_ppm = measurement_ok(738.0f, 1000u, SRC_SCD41);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        HAC_CHECK_EQ_INT(air.by_quantity[q].status,
+                         (q == (unsigned)QUANTITY_CO2) ? VAL_OK : VAL_UNAVAILABLE);
+    }
+    air.by_quantity[QUANTITY_GAS_RESISTANCE] = measurement_ok(153204.0f, 1000u, SRC_BME68X);
+    HAC_CHECK_EQ_F32(air.gas_resistance_ohm.value, 153204.0f, 0.0f);
 }
 
 static void a_successful_reading_records_value_time_and_source(void)
@@ -189,25 +202,25 @@ static void a_dead_sensor_goes_stale_while_a_live_one_stays_fresh(void)
 
     // Both sensors report at t = 10 s.
     fake_clock_advance(&fc, 10000u);
-    r.co2_ppm = measurement_ok(738.0f, clk->now_ms(clk), SRC_SCD41);
-    r.temperature_c = measurement_ok(21.5f, clk->now_ms(clk), SRC_BME68X);
-    r.humidity_rh = measurement_ok(45.0f, clk->now_ms(clk), SRC_BME68X);
+    r.air.co2_ppm = measurement_ok(738.0f, clk->now_ms(clk), SRC_SCD41);
+    r.air.temperature_c = measurement_ok(21.5f, clk->now_ms(clk), SRC_BME68X);
+    r.air.humidity_rh = measurement_ok(45.0f, clk->now_ms(clk), SRC_BME68X);
 
     // Five minutes later the SCD41 has stopped answering; the BME68x has not.
     fake_clock_advance(&fc, 5u * 60u * 1000u);
-    r.temperature_c = measurement_ok(21.7f, clk->now_ms(clk), SRC_BME68X);
-    r.humidity_rh = measurement_ok(45.4f, clk->now_ms(clk), SRC_BME68X);
+    r.air.temperature_c = measurement_ok(21.7f, clk->now_ms(clk), SRC_BME68X);
+    r.air.humidity_rh = measurement_ok(45.4f, clk->now_ms(clk), SRC_BME68X);
 
     air_reading_apply_age(&r, clk->now_ms(clk), MAX_AGE_MS);
 
-    HAC_CHECK_EQ_INT(r.co2_ppm.status, VAL_STALE);
-    HAC_CHECK_EQ_INT(r.temperature_c.status, VAL_OK);
-    HAC_CHECK_EQ_INT(r.humidity_rh.status, VAL_OK);
-    HAC_CHECK_EQ_INT(r.pressure_hpa.status, VAL_UNAVAILABLE);  // never reported at all
+    HAC_CHECK_EQ_INT(r.air.co2_ppm.status, VAL_STALE);
+    HAC_CHECK_EQ_INT(r.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_INT(r.air.humidity_rh.status, VAL_OK);
+    HAC_CHECK_EQ_INT(r.air.pressure_hpa.status, VAL_UNAVAILABLE);  // never reported at all
 
     // The last good CO2 number is still there to display next to the indicator.
-    HAC_CHECK_EQ_F32(r.co2_ppm.value, 738.0f, 0.0f);
-    HAC_CHECK_EQ_INT(r.co2_ppm.source_id, SRC_SCD41);
+    HAC_CHECK_EQ_F32(r.air.co2_ppm.value, 738.0f, 0.0f);
+    HAC_CHECK_EQ_INT(r.air.co2_ppm.source_id, SRC_SCD41);
 }
 
 static void values_from_before_deep_sleep_do_not_look_fresh_after_it(void)
@@ -220,8 +233,8 @@ static void values_from_before_deep_sleep_do_not_look_fresh_after_it(void)
     air_reading_init(&r);
 
     fake_clock_advance(&fc, 60u * 60u * 1000u);  // an hour of uptime
-    r.co2_ppm = measurement_ok(738.0f, clk->now_ms(clk), SRC_SCD41);
-    r.temperature_c = measurement_ok(21.5f, clk->now_ms(clk), SRC_BME68X);
+    r.air.co2_ppm = measurement_ok(738.0f, clk->now_ms(clk), SRC_SCD41);
+    r.air.temperature_c = measurement_ok(21.5f, clk->now_ms(clk), SRC_BME68X);
     r.battery_percent = measurement_ok(74.0f, clk->now_ms(clk), 0u);
 
     // Deep sleep, then a cold boot: the retained reading survives, the
@@ -232,9 +245,56 @@ static void values_from_before_deep_sleep_do_not_look_fresh_after_it(void)
 
     air_reading_apply_age(&r, clk->now_ms(clk), MAX_AGE_MS);
 
-    HAC_CHECK_EQ_INT(r.co2_ppm.status, VAL_STALE);
-    HAC_CHECK_EQ_INT(r.temperature_c.status, VAL_STALE);
+    HAC_CHECK_EQ_INT(r.air.co2_ppm.status, VAL_STALE);
+    HAC_CHECK_EQ_INT(r.air.temperature_c.status, VAL_STALE);
     HAC_CHECK_EQ_INT(r.battery_percent.status, VAL_STALE);
+}
+
+static void every_quantity_ages(void)
+{
+    air_reading_t r;
+    air_reading_init(&r);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        r.air.by_quantity[q] = measurement_ok(1.0f, 1000u, SRC_BME68X);
+    }
+    air_reading_apply_age(&r, 1000u + MAX_AGE_MS, MAX_AGE_MS);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        HAC_CHECK_EQ_INT(r.air.by_quantity[q].status, VAL_OK);
+    }
+    air_reading_apply_age(&r, 1001u + MAX_AGE_MS, MAX_AGE_MS);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        HAC_CHECK_EQ_INT(r.air.by_quantity[q].status, VAL_STALE);
+    }
+}
+
+// --- a move ------------------------------------------------------------------
+
+static void a_move_is_strictly_more_than_the_delta_either_way(void)
+{
+    const measurement_f32_t then = measurement_ok(800.0f, 1000u, SRC_SCD41);
+    const struct {
+        float value;
+        bool moved;
+    } cases[] = {
+        {800.0f, false}, {850.0f, false}, {750.0f, false}, {850.5f, true}, {749.5f, true},
+    };
+    for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        const measurement_f32_t now = measurement_ok(cases[i].value, 2000u, SRC_SCD41);
+        HAC_CHECK(measurement_moved(&now, &then, 50.0f) == cases[i].moved);
+    }
+    // A stale value is still a number, and compares.
+    measurement_f32_t stale = measurement_ok(900.0f, 2000u, SRC_SCD41);
+    stale.status = VAL_STALE;
+    HAC_CHECK(measurement_moved(&stale, &then, 50.0f));
+}
+
+static void a_number_gained_or_lost_is_not_a_move(void)
+{
+    const measurement_f32_t ok = measurement_ok(800.0f, 1000u, SRC_SCD41);
+    const measurement_f32_t error = measurement_status(VAL_ERROR, 2000u, SRC_SCD41);
+    HAC_CHECK(!measurement_moved(&error, &ok, 50.0f));
+    HAC_CHECK(!measurement_moved(&ok, &error, 50.0f));
+    HAC_CHECK(!measurement_moved(&error, &error, 50.0f));
 }
 
 // --- accuracy ---------------------------------------------------------------
@@ -250,8 +310,8 @@ static void a_measurement_says_nothing_about_its_accuracy_unless_its_source_does
 
     air_reading_t r;
     air_reading_init(&r);
-    HAC_CHECK_EQ_INT(r.iaq.accuracy, ACC_NOT_REPORTED);
-    HAC_CHECK(!measurement_low_accuracy(&r.iaq));
+    HAC_CHECK_EQ_INT(r.air.iaq.accuracy, ACC_NOT_REPORTED);
+    HAC_CHECK(!measurement_low_accuracy(&r.air.iaq));
 }
 
 static void only_an_unreliable_or_low_verdict_is_low_accuracy(void)
@@ -300,6 +360,7 @@ static void every_power_source_has_a_name(void)
 int main(void)
 {
     HAC_RUN(a_zero_filled_reading_is_unavailable_not_zero_valued);
+    HAC_RUN(a_quantity_is_the_same_measurement_by_name_and_by_number);
     HAC_RUN(a_successful_reading_records_value_time_and_source);
     HAC_RUN(a_non_finite_value_is_a_fault_not_a_reading);
     HAC_RUN(a_faulted_reading_carries_no_value);
@@ -316,6 +377,10 @@ int main(void)
 
     HAC_RUN(a_dead_sensor_goes_stale_while_a_live_one_stays_fresh);
     HAC_RUN(values_from_before_deep_sleep_do_not_look_fresh_after_it);
+    HAC_RUN(every_quantity_ages);
+
+    HAC_RUN(a_move_is_strictly_more_than_the_delta_either_way);
+    HAC_RUN(a_number_gained_or_lost_is_not_a_move);
 
     HAC_RUN(a_measurement_says_nothing_about_its_accuracy_unless_its_source_does);
     HAC_RUN(only_an_unreliable_or_low_verdict_is_low_accuracy);

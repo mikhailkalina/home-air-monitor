@@ -26,8 +26,8 @@ typedef enum {
 } attributes_t;
 
 typedef struct {
-    mqtt_value_t value;  // the measurement it shows, or MQTT_VALUE_COUNT
-    const char *key;     // the state message's key, when it is not a measurement
+    quantity_t quantity;  // what a source must measure for it, or QUANTITY_COUNT
+    const char *key;      // the state message's key it shows, when not the quantity's own
     const char *name;
     const char *device_class;  // NULL: none
     const char *unit;          // NULL: none
@@ -40,75 +40,67 @@ typedef struct {
     bool diagnostic;
     bool accuracy_options;  // an enum of the accuracy words
     attributes_t attributes;
-    sensor_caps_t needs;  // the sensor capability that provides it; 0: none
     bool needs_rssi;
 } entity_info_t;
 
 static const entity_info_t ENTITIES[HA_ENTITY_COUNT] = {
-    [HA_ENTITY_TEMPERATURE] = {.value = MQTT_VALUE_TEMPERATURE,
+    [HA_ENTITY_TEMPERATURE] = {.quantity = QUANTITY_TEMPERATURE,
                                .name = "Temperature",
                                .device_class = "temperature",
                                .unit = UNIT_CELSIUS,
                                .state_class = "measurement",
                                .has_precision = true,
                                .precision = 1u,
-                               .attributes = ATTRIBUTES_STATUS,
-                               .needs = SENS_CAP_TEMPERATURE},
-    [HA_ENTITY_HUMIDITY] = {.value = MQTT_VALUE_HUMIDITY,
+                               .attributes = ATTRIBUTES_STATUS},
+    [HA_ENTITY_HUMIDITY] = {.quantity = QUANTITY_HUMIDITY,
                             .name = "Humidity",
                             .device_class = "humidity",
                             .unit = "%",
                             .state_class = "measurement",
                             .has_precision = true,
                             .precision = 0u,
-                            .attributes = ATTRIBUTES_STATUS,
-                            .needs = SENS_CAP_HUMIDITY},
-    [HA_ENTITY_PRESSURE] = {.value = MQTT_VALUE_PRESSURE,
+                            .attributes = ATTRIBUTES_STATUS},
+    [HA_ENTITY_PRESSURE] = {.quantity = QUANTITY_PRESSURE,
                             .name = "Pressure",
                             .device_class = "atmospheric_pressure",
                             .unit = "hPa",
                             .state_class = "measurement",
                             .has_precision = true,
                             .precision = 0u,
-                            .attributes = ATTRIBUTES_STATUS,
-                            .needs = SENS_CAP_PRESSURE},
-    // The SCD41's: SENS_CAP_CO2, which no BME68x source claims.
-    [HA_ENTITY_CO2] = {.value = MQTT_VALUE_CO2,
+                            .attributes = ATTRIBUTES_STATUS},
+    // The SCD41's: no BME68x source claims it.
+    [HA_ENTITY_CO2] = {.quantity = QUANTITY_CO2,
                        .name = "CO2",
                        .device_class = "carbon_dioxide",
                        .unit = "ppm",
                        .state_class = "measurement",
                        .has_precision = true,
                        .precision = 0u,
-                       .attributes = ATTRIBUTES_STATUS,
-                       .needs = SENS_CAP_CO2},
+                       .attributes = ATTRIBUTES_STATUS},
     // BSEC's index, 0-500: HA's Air Quality Index class, unitless.
-    [HA_ENTITY_IAQ] = {.value = MQTT_VALUE_IAQ,
+    [HA_ENTITY_IAQ] = {.quantity = QUANTITY_IAQ,
                        .name = "IAQ",
                        .device_class = "aqi",
                        .state_class = "measurement",
                        .has_precision = true,
                        .precision = 0u,
-                       .attributes = ATTRIBUTES_STATUS_AND_ACCURACY,
-                       .needs = SENS_CAP_IAQ},
+                       .attributes = ATTRIBUTES_STATUS_AND_ACCURACY},
     // No HA class for a resistance; whole ohms, as published.
-    [HA_ENTITY_GAS_RESISTANCE] = {.value = MQTT_VALUE_GAS_RESISTANCE,
+    [HA_ENTITY_GAS_RESISTANCE] = {.quantity = QUANTITY_GAS_RESISTANCE,
                                   .name = "Gas resistance",
                                   .unit = UNIT_OHM,
                                   .state_class = "measurement",
                                   .has_precision = true,
                                   .precision = 0u,
                                   .diagnostic = true,
-                                  .attributes = ATTRIBUTES_STATUS,
-                                  .needs = SENS_CAP_GAS_RES},
-    [HA_ENTITY_IAQ_ACCURACY] = {.value = MQTT_VALUE_COUNT,
+                                  .attributes = ATTRIBUTES_STATUS},
+    [HA_ENTITY_IAQ_ACCURACY] = {.quantity = QUANTITY_IAQ,
                                 .key = MQTT_PAYLOAD_IAQ_ACCURACY_KEY,
                                 .name = "IAQ accuracy",
                                 .device_class = "enum",
                                 .diagnostic = true,
-                                .accuracy_options = true,
-                                .needs = SENS_CAP_IAQ},
-    [HA_ENTITY_RSSI] = {.value = MQTT_VALUE_COUNT,
+                                .accuracy_options = true},
+    [HA_ENTITY_RSSI] = {.quantity = QUANTITY_COUNT,
                         .key = MQTT_PAYLOAD_RSSI_KEY,
                         .name = "Wi-Fi signal",
                         .device_class = "signal_strength",
@@ -120,7 +112,7 @@ static const entity_info_t ENTITIES[HA_ENTITY_COUNT] = {
                         .needs_rssi = true},
     // No state class: a counter of seconds has no statistics worth keeping,
     // and its history shows the reboots.
-    [HA_ENTITY_UPTIME] = {.value = MQTT_VALUE_COUNT,
+    [HA_ENTITY_UPTIME] = {.quantity = QUANTITY_COUNT,
                           .key = MQTT_PAYLOAD_UPTIME_KEY,
                           .name = "Uptime",
                           .device_class = "duration",
@@ -141,7 +133,7 @@ const char *ha_entity_object_id(ha_entity_t entity)
         return NULL;
     }
     const entity_info_t *e = &ENTITIES[entity];
-    return (e->value != MQTT_VALUE_COUNT) ? mqtt_payload_key(e->value) : e->key;
+    return (e->key != NULL) ? e->key : mqtt_payload_key(e->quantity);
 }
 
 static bool usable(const ha_discovery_t *d)
@@ -157,13 +149,10 @@ bool ha_discovery_provides(const ha_discovery_t *d, ha_entity_t entity)
         return false;
     }
     const entity_info_t *e = &ENTITIES[entity];
-    if (e->needs != 0u) {
-        return (d->caps & e->needs) != 0u;
+    if (e->quantity != QUANTITY_COUNT) {
+        return sensor_caps_have(d->caps, e->quantity);
     }
-    if (e->needs_rssi) {
-        return d->has_rssi;
-    }
-    return true;
+    return !e->needs_rssi || d->has_rssi;
 }
 
 size_t ha_discovery_topic(char *dst, size_t cap, const ha_discovery_t *d, ha_entity_t entity)
@@ -215,7 +204,7 @@ static void member_attributes(json_writer_t *w, const entity_info_t *e)
 {
     char tpl[TEMPLATE_MAX];
     size_t len = text_append_str(tpl, sizeof(tpl), 0u, "{{ {'status': ");
-    len = append_value_json(tpl, sizeof(tpl), len, mqtt_payload_status_key(e->value));
+    len = append_value_json(tpl, sizeof(tpl), len, mqtt_payload_status_key(e->quantity));
     if (e->attributes == ATTRIBUTES_STATUS_AND_ACCURACY) {
         len = text_append_str(tpl, sizeof(tpl), len, ", 'accuracy': ");
         len = append_value_json(tpl, sizeof(tpl), len, MQTT_PAYLOAD_IAQ_ACCURACY_KEY);

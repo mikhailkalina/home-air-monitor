@@ -2,7 +2,6 @@
 
 #include "app/update_policy.h"
 
-#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -51,22 +50,6 @@ void update_policy_init(update_policy_t *p, const port_clock_t *clock,
 
 // --- triggers --------------------------------------------------------------
 
-// True when both readings carry a usable number and they differ by strictly
-// more than `threshold`. A quantity that gained or lost its value is not a
-// delta but a status change, and is caught by statuses_differ().
-static bool delta_exceeded(const measurement_f32_t *now, const measurement_f32_t *prev,
-                           float threshold)
-{
-    if (!measurement_has_value(now) || !measurement_has_value(prev)) {
-        return false;
-    }
-    return fabsf(now->value - prev->value) > threshold;
-}
-
-// Whether the screen's accuracy mark would differ (view_model.h): a source's
-// verdict crossing measurement_low_accuracy(). A change within one side of it
-// -- BSEC's IAQ between medium and high, which on the host it does every few
-// minutes -- draws the same and is no reason to spend a partial refresh.
 // Whether the bar draws the battery's percentage: not on USB, where it says
 // "USB" instead (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
 // The percentage compares only between two frames that both draw it: on USB
@@ -82,25 +65,14 @@ static bool batteries_compare(const air_reading_t *a, const air_reading_t *b)
     return battery_shown(a) && battery_shown(b);
 }
 
-static bool accuracy_marks_differ(const air_reading_t *a, const air_reading_t *b)
+// Whether the screen would draw another status, or another accuracy mark
+// (view_model.h): a source's verdict crossing measurement_low_accuracy(). A
+// change within one side of it -- BSEC's IAQ between medium and high, which on
+// the host it does every few minutes -- draws the same and is no reason to
+// spend a partial refresh.
+static bool draws_another_status(const measurement_f32_t *a, const measurement_f32_t *b)
 {
-    const measurement_f32_t *pairs[][2] = {
-        {&a->temperature_c, &b->temperature_c},
-        {&a->humidity_rh, &b->humidity_rh},
-        {&a->pressure_hpa, &b->pressure_hpa},
-        {&a->co2_ppm, &b->co2_ppm},
-        {&a->iaq, &b->iaq},
-        {&a->voc_index, &b->voc_index},
-        {&a->gas_resistance_ohm, &b->gas_resistance_ohm},
-        // Itself against itself where it is not drawn: never a difference.
-        {&a->battery_percent, batteries_compare(a, b) ? &b->battery_percent : &a->battery_percent},
-    };
-    for (size_t i = 0u; i < sizeof(pairs) / sizeof(pairs[0]); ++i) {
-        if (measurement_low_accuracy(pairs[i][0]) != measurement_low_accuracy(pairs[i][1])) {
-            return true;
-        }
-    }
-    return false;
+    return a->status != b->status || measurement_low_accuracy(a) != measurement_low_accuracy(b);
 }
 
 // Whether a wall time is known: the footer's "updated --:--" becomes a time
@@ -112,54 +84,62 @@ static bool wall_time_known(const air_reading_t *r)
     return r->wall_time_ms != 0u;
 }
 
-// Every status the home screen renders, plus the link in its status bar, the
-// accuracy mark and whether the wall time is known. Any of them changing
-// must reach the glass even when no number moved: docs/requirements.md 15.1
+// Every status the home screen renders with its accuracy mark, the link in its
+// status bar and whether the wall time is known. Any of them changing must
+// reach the glass even when no number moved: docs/requirements.md 15.1
 // requires a sensor error to be visible on screen.
 //
 // The link is the held one (core/app/link_hold.h): by the time it changes
-// here it has stayed so for a minute, and a link that flaps never does. The
-// state message's link -- net_connected, the signal -- is not drawn and
-// redraws nothing (docs/adr/0031-the-network-on-the-screen.md). The power
-// source is drawn: USB in the bar's battery place
+// here it has stayed so for a minute, and a link that flaps never does
+// (docs/adr/0031-the-network-on-the-screen.md). The power source is drawn:
+// USB in the bar's battery place
 // (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
 static bool statuses_differ(const air_reading_t *a, const air_reading_t *b)
 {
-    return a->temperature_c.status != b->temperature_c.status ||
-           a->humidity_rh.status != b->humidity_rh.status ||
-           a->pressure_hpa.status != b->pressure_hpa.status ||
-           a->co2_ppm.status != b->co2_ppm.status || a->iaq.status != b->iaq.status ||
-           a->voc_index.status != b->voc_index.status ||
-           a->gas_resistance_ohm.status != b->gas_resistance_ohm.status ||
-           (batteries_compare(a, b) && a->battery_percent.status != b->battery_percent.status) ||
-           a->power_source != b->power_source || a->link != b->link ||
-           accuracy_marks_differ(a, b) || wall_time_known(a) != wall_time_known(b);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        if (draws_another_status(&a->air.by_quantity[q], &b->air.by_quantity[q])) {
+            return true;
+        }
+    }
+    if (batteries_compare(a, b) && draws_another_status(&a->battery_percent, &b->battery_percent)) {
+        return true;
+    }
+    return a->power_source != b->power_source || a->link != b->link ||
+           wall_time_known(a) != wall_time_known(b);
 }
 
 // --- an offset that persists ------------------------------------------------
 
-// A reading with a delta, beside its frame on the glass.
+// A reading with a delta, beside its frame on the glass, and why a redraw for
+// it is due.
 typedef struct {
+    update_reason_t reason;
     const measurement_f32_t *now;
     const measurement_f32_t *drawn;
     float delta;
 } delta_field_t;
 
-// The readings with a delta, in a fixed order: the index of each is its slot
-// in offset_held[] and offset_since_ms[].
+// The readings with a delta, in a fixed order: the first that has moved gives
+// the reason, and the index of each is its slot in offset_held[] and
+// offset_since_ms[].
 static void delta_fields(const update_policy_t *p, const air_reading_t *r,
                          delta_field_t out[UPDATE_POLICY_DELTA_FIELDS])
 {
-    const air_reading_t *f = &p->last_rendered;
+    const air_sample_t *now = &r->air;
+    const air_sample_t *drawn = &p->last_rendered.air;
+    const measurement_f32_t *battery_drawn = &p->last_rendered.battery_percent;
     const delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS] = {
-        {&r->co2_ppm, &f->co2_ppm, p->cfg.co2_delta_ppm},
-        {&r->temperature_c, &f->temperature_c, p->cfg.temperature_delta_c},
-        {&r->humidity_rh, &f->humidity_rh, p->cfg.humidity_delta_rh},
-        {&r->pressure_hpa, &f->pressure_hpa, p->cfg.pressure_delta_hpa},
-        {&r->iaq, &f->iaq, p->cfg.iaq_delta},
+        {UPDATE_REASON_CO2, &now->co2_ppm, &drawn->co2_ppm, p->cfg.co2_delta_ppm},
+        {UPDATE_REASON_TEMPERATURE, &now->temperature_c, &drawn->temperature_c,
+         p->cfg.temperature_delta_c},
+        {UPDATE_REASON_HUMIDITY, &now->humidity_rh, &drawn->humidity_rh, p->cfg.humidity_delta_rh},
+        {UPDATE_REASON_PRESSURE, &now->pressure_hpa, &drawn->pressure_hpa,
+         p->cfg.pressure_delta_hpa},
+        {UPDATE_REASON_IAQ, &now->iaq, &drawn->iaq, p->cfg.iaq_delta},
         // The frame's against itself where it is not drawn: never off.
-        {batteries_compare(r, f) ? &r->battery_percent : &f->battery_percent, &f->battery_percent,
-         p->cfg.battery_delta_percent},
+        {UPDATE_REASON_BATTERY,
+         batteries_compare(r, &p->last_rendered) ? &r->battery_percent : battery_drawn,
+         battery_drawn, p->cfg.battery_delta_percent},
     };
     memcpy(out, fields, sizeof(fields));
 }
@@ -173,8 +153,8 @@ static void observe_offsets(update_policy_t *p, const air_reading_t *reading, ui
     delta_fields(p, reading, fields);
     for (size_t i = 0u; i < UPDATE_POLICY_DELTA_FIELDS; ++i) {
         const bool off = p->have_last_rendered &&
-                         delta_exceeded(fields[i].now, fields[i].drawn,
-                                        fields[i].delta * UPDATE_POLICY_SETTLE_DELTA_FRACTION);
+                         measurement_moved(fields[i].now, fields[i].drawn,
+                                           fields[i].delta * UPDATE_POLICY_SETTLE_DELTA_FRACTION);
         if (!off) {
             p->offset_held[i] = false;
         } else if (!p->offset_held[i] || now_ms < p->offset_since_ms[i]) {
@@ -214,28 +194,12 @@ static update_reason_t due_reason(const update_policy_t *p, const air_reading_t 
     if (p->requested) {
         return UPDATE_REASON_REQUEST;
     }
-    if (delta_exceeded(&reading->co2_ppm, &p->last_rendered.co2_ppm, p->cfg.co2_delta_ppm)) {
-        return UPDATE_REASON_CO2;
-    }
-    if (delta_exceeded(&reading->temperature_c, &p->last_rendered.temperature_c,
-                       p->cfg.temperature_delta_c)) {
-        return UPDATE_REASON_TEMPERATURE;
-    }
-    if (delta_exceeded(&reading->humidity_rh, &p->last_rendered.humidity_rh,
-                       p->cfg.humidity_delta_rh)) {
-        return UPDATE_REASON_HUMIDITY;
-    }
-    if (delta_exceeded(&reading->pressure_hpa, &p->last_rendered.pressure_hpa,
-                       p->cfg.pressure_delta_hpa)) {
-        return UPDATE_REASON_PRESSURE;
-    }
-    if (delta_exceeded(&reading->iaq, &p->last_rendered.iaq, p->cfg.iaq_delta)) {
-        return UPDATE_REASON_IAQ;
-    }
-    if (batteries_compare(reading, &p->last_rendered) &&
-        delta_exceeded(&reading->battery_percent, &p->last_rendered.battery_percent,
-                       p->cfg.battery_delta_percent)) {
-        return UPDATE_REASON_BATTERY;
+    delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS];
+    delta_fields(p, reading, fields);
+    for (size_t i = 0u; i < UPDATE_POLICY_DELTA_FIELDS; ++i) {
+        if (measurement_moved(fields[i].now, fields[i].drawn, fields[i].delta)) {
+            return fields[i].reason;
+        }
     }
     if (statuses_differ(reading, &p->last_rendered)) {
         return UPDATE_REASON_STATUS;

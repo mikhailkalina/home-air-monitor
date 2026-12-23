@@ -57,8 +57,8 @@ static void a_single_row_loads_and_never_loops(void)
 
     HAC_CHECK_EQ_U64(tl.row_count, 1u);
     HAC_CHECK(tl.loop_period_s == 0.0);
-    HAC_CHECK(tl.field_present[REPLAY_FIELD_CO2_PPM]);
-    HAC_CHECK(!tl.field_present[REPLAY_FIELD_TEMPERATURE_C]);
+    HAC_CHECK(tl.field_present[QUANTITY_CO2]);
+    HAC_CHECK(!tl.field_present[QUANTITY_TEMPERATURE]);
 
     replay_timeline_dispose(&tl);
 }
@@ -66,7 +66,7 @@ static void a_single_row_loads_and_never_loops(void)
 static void an_unknown_column_is_rejected(void)
 {
     replay_timeline_t tl;
-    const char *text = "t_offset_s,co2_ppm,pm25_ugm3\n0,620,12\n";
+    const char *text = "t_offset_s,co2_ppm,moon_phase\n0,620,12\n";
     HAC_CHECK_EQ_INT(parse_text(text, &tl), HAL_ERR_INVALID_ARG);
 }
 
@@ -170,9 +170,9 @@ static void a_missing_column_is_unavailable_for_the_whole_file(void)
     const char *text = "t_offset_s,temperature_c,status\n0,21.5,ok\n";
     HAC_CHECK_EQ_INT(parse_text(text, &tl), HAL_OK);
 
-    HAC_CHECK(tl.field_present[REPLAY_FIELD_TEMPERATURE_C]);
-    HAC_CHECK(!tl.field_present[REPLAY_FIELD_HUMIDITY_RH]);
-    HAC_CHECK(!tl.field_present[REPLAY_FIELD_CO2_PPM]);
+    HAC_CHECK(tl.field_present[QUANTITY_TEMPERATURE]);
+    HAC_CHECK(!tl.field_present[QUANTITY_HUMIDITY]);
+    HAC_CHECK(!tl.field_present[QUANTITY_CO2]);
 
     replay_timeline_dispose(&tl);
 }
@@ -197,7 +197,7 @@ static void the_value_columns_keep_their_names(void)
     const char *text = "t_offset_s,temperature_c,humidity_rh,pressure_hpa,co2_ppm,iaq,voc_index,"
                        "gas_res_ohm\n0,1,2,3,4,5,6,7\n";
     HAC_CHECK_EQ_INT(parse_text(text, &tl), HAL_OK);
-    for (unsigned f = 0u; f < (unsigned)REPLAY_FIELD_COUNT; ++f) {
+    for (unsigned f = 0u; f < (unsigned)QUANTITY_COUNT; ++f) {
         HAC_CHECK(tl.field_present[f]);
         HAC_CHECK(tl.rows[0].value[f] == (double)(f + 1u));
     }
@@ -224,9 +224,9 @@ static void a_full_recording_header_parses(void)
         ",,,,unreliable,,\n";
     HAC_CHECK_EQ_INT(parse_text(text, &tl), HAL_OK);
     HAC_CHECK_EQ_U64(tl.row_count, 1u);
-    HAC_CHECK_EQ_INT(tl.rows[0].field_status[REPLAY_FIELD_IAQ], REPLAY_ROW_WARMUP);
-    HAC_CHECK_EQ_INT(tl.rows[0].field_status[REPLAY_FIELD_VOC_INDEX], REPLAY_ROW_UNAVAILABLE);
-    HAC_CHECK_EQ_INT(tl.rows[0].accuracy[REPLAY_FIELD_IAQ], ACC_UNRELIABLE);
+    HAC_CHECK_EQ_INT(tl.rows[0].field_status[QUANTITY_IAQ], REPLAY_ROW_WARMUP);
+    HAC_CHECK_EQ_INT(tl.rows[0].field_status[QUANTITY_VOC_INDEX], REPLAY_ROW_UNAVAILABLE);
+    HAC_CHECK_EQ_INT(tl.rows[0].accuracy[QUANTITY_IAQ], ACC_UNRELIABLE);
     HAC_CHECK_EQ_INT((int)replay_timeline_accuracy_caps(&tl),
                      (int)(SENS_CAP_TEMPERATURE | SENS_CAP_HUMIDITY | SENS_CAP_PRESSURE |
                            SENS_CAP_CO2 | SENS_CAP_IAQ | SENS_CAP_VOC | SENS_CAP_GAS_RES));
@@ -275,9 +275,9 @@ static void a_field_status_overrides_the_row_for_that_field_alone(void)
                        "0,21.5,,ok,warmup\n"   // a warming gas reading beside a valid temperature
                        "5,21.6,150000,ok,\n";  // empty: the row's
     HAC_CHECK_EQ_INT(parse_text(text, &tl), HAL_OK);
-    HAC_CHECK_EQ_INT(tl.rows[0].field_status[REPLAY_FIELD_TEMPERATURE_C], REPLAY_ROW_OK);
-    HAC_CHECK_EQ_INT(tl.rows[0].field_status[REPLAY_FIELD_GAS_RESISTANCE_OHM], REPLAY_ROW_WARMUP);
-    HAC_CHECK_EQ_INT(tl.rows[1].field_status[REPLAY_FIELD_GAS_RESISTANCE_OHM], REPLAY_ROW_OK);
+    HAC_CHECK_EQ_INT(tl.rows[0].field_status[QUANTITY_TEMPERATURE], REPLAY_ROW_OK);
+    HAC_CHECK_EQ_INT(tl.rows[0].field_status[QUANTITY_GAS_RESISTANCE], REPLAY_ROW_WARMUP);
+    HAC_CHECK_EQ_INT(tl.rows[1].field_status[QUANTITY_GAS_RESISTANCE], REPLAY_ROW_OK);
 
     sensor_sample_t s;
     replay_timeline_sample(&tl, 0u, true, 100u, SRC_ID, &s);
@@ -326,11 +326,11 @@ static void every_accuracy_word_is_recognized(void)
                        "9,52,ok,high\n"
                        "12,53,ok,\n";
     HAC_CHECK_EQ_INT(parse_text(text, &tl), HAL_OK);
-    HAC_CHECK_EQ_INT(tl.rows[0].accuracy[REPLAY_FIELD_IAQ], ACC_UNRELIABLE);
-    HAC_CHECK_EQ_INT(tl.rows[1].accuracy[REPLAY_FIELD_IAQ], ACC_LOW);
-    HAC_CHECK_EQ_INT(tl.rows[2].accuracy[REPLAY_FIELD_IAQ], ACC_MEDIUM);
-    HAC_CHECK_EQ_INT(tl.rows[3].accuracy[REPLAY_FIELD_IAQ], ACC_HIGH);
-    HAC_CHECK_EQ_INT(tl.rows[4].accuracy[REPLAY_FIELD_IAQ], ACC_NOT_REPORTED);
+    HAC_CHECK_EQ_INT(tl.rows[0].accuracy[QUANTITY_IAQ], ACC_UNRELIABLE);
+    HAC_CHECK_EQ_INT(tl.rows[1].accuracy[QUANTITY_IAQ], ACC_LOW);
+    HAC_CHECK_EQ_INT(tl.rows[2].accuracy[QUANTITY_IAQ], ACC_MEDIUM);
+    HAC_CHECK_EQ_INT(tl.rows[3].accuracy[QUANTITY_IAQ], ACC_HIGH);
+    HAC_CHECK_EQ_INT(tl.rows[4].accuracy[QUANTITY_IAQ], ACC_NOT_REPORTED);
     HAC_CHECK_EQ_INT((int)replay_timeline_accuracy_caps(&tl), (int)SENS_CAP_IAQ);
     replay_timeline_dispose(&tl);
 

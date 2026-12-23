@@ -383,12 +383,12 @@ void diag_view_build(diag_view_t *v, const diag_facts_t *facts)
     }
     build_devices(v, facts);
 
-    build_field(&v->fields[DIAG_FIELD_CO2], "CO2", &r->co2_ppm, facts);
-    build_field(&v->fields[DIAG_FIELD_TEMPERATURE], "Temperature", &r->temperature_c, facts);
-    build_field(&v->fields[DIAG_FIELD_HUMIDITY], "Humidity", &r->humidity_rh, facts);
-    build_field(&v->fields[DIAG_FIELD_PRESSURE], "Pressure", &r->pressure_hpa, facts);
-    build_field(&v->fields[DIAG_FIELD_IAQ], "IAQ", &r->iaq, facts);
-    build_field(&v->fields[DIAG_FIELD_GAS], "Gas", &r->gas_resistance_ohm, facts);
+    build_field(&v->fields[DIAG_FIELD_CO2], "CO2", &r->air.co2_ppm, facts);
+    build_field(&v->fields[DIAG_FIELD_TEMPERATURE], "Temperature", &r->air.temperature_c, facts);
+    build_field(&v->fields[DIAG_FIELD_HUMIDITY], "Humidity", &r->air.humidity_rh, facts);
+    build_field(&v->fields[DIAG_FIELD_PRESSURE], "Pressure", &r->air.pressure_hpa, facts);
+    build_field(&v->fields[DIAG_FIELD_IAQ], "IAQ", &r->air.iaq, facts);
+    build_field(&v->fields[DIAG_FIELD_GAS], "Gas", &r->air.gas_resistance_ohm, facts);
 
     v->clock_set = r->wall_time_ms != 0u;
     size_t len = append(v->clock_text, sizeof(v->clock_text), 0u,

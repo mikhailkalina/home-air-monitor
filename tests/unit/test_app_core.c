@@ -553,7 +553,7 @@ static void every_sample_and_failure_reaches_the_recorder_once(void)
     run_until(11u * MINUTE_MS);
     HAC_CHECK_EQ_INT(g_room.reads, reads);
     HAC_CHECK(g_told.failed_events >= 3u);
-    HAC_CHECK_EQ_INT(g_core.reading.co2_ppm.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(g_core.reading.air.co2_ppm.status, VAL_ERROR);
 }
 
 // A driver waits out its sensor's commands inside the poll. Aged against the
@@ -563,7 +563,7 @@ static void a_value_is_fresh_however_long_its_reading_took(void)
     start();
     g_room.read_takes_ms = 30u;
     run_until(MINUTE_MS);
-    HAC_CHECK_EQ_INT(g_core.reading.co2_ppm.status, VAL_OK);
+    HAC_CHECK_EQ_INT(g_core.reading.air.co2_ppm.status, VAL_OK);
 }
 
 static void a_value_that_is_not_replaced_goes_stale(void)
@@ -576,7 +576,7 @@ static void a_value_that_is_not_replaced_goes_stale(void)
         (void)app_core_step(&g_core);
         fake_clock_advance(&g_clock, 10u * SECOND_MS);
     }
-    HAC_CHECK_EQ_INT(g_core.reading.co2_ppm.status, VAL_STALE);
+    HAC_CHECK_EQ_INT(g_core.reading.air.co2_ppm.status, VAL_STALE);
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
     HAC_CHECK_EQ_INT(g_panel.flushes, 2);
 }

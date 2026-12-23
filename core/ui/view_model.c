@@ -204,10 +204,9 @@ static void build_gas_field(vm_field_view_t *out, const measurement_f32_t *gas)
 
 // What the IAQ cell shows: IAQ wherever something provides it, else raw gas
 // resistance if something provides that (view_model.h, "The IAQ cell").
-static bool iaq_cell_shows_gas(const air_reading_t *reading)
+static bool iaq_cell_shows_gas(const air_sample_t *air)
 {
-    return reading->iaq.status == VAL_UNAVAILABLE &&
-           reading->gas_resistance_ohm.status != VAL_UNAVAILABLE;
+    return air->iaq.status == VAL_UNAVAILABLE && air->gas_resistance_ohm.status != VAL_UNAVAILABLE;
 }
 
 // --- CO2 band --------------------------------------------------------------
@@ -408,18 +407,19 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
                       const time_zone_t *zone)
 {
     memset(vm, 0, sizeof(*vm));
+    const air_sample_t *air = &reading->air;
 
-    build_field(&vm->fields[VM_FIELD_CO2], &reading->co2_ppm, "CO2", "ppm", 0u);
+    build_field(&vm->fields[VM_FIELD_CO2], &air->co2_ppm, "CO2", "ppm", 0u);
     // No degree sign: the generated fonts cover printable ASCII only.
-    build_field(&vm->fields[VM_FIELD_TEMPERATURE], &reading->temperature_c, "Temperature", "C", 1u);
-    build_field(&vm->fields[VM_FIELD_HUMIDITY], &reading->humidity_rh, "Humidity", "%", 0u);
-    build_field(&vm->fields[VM_FIELD_PRESSURE], &reading->pressure_hpa, "Pressure", "hPa", 0u);
-    const bool gas_shown = iaq_cell_shows_gas(reading);
+    build_field(&vm->fields[VM_FIELD_TEMPERATURE], &air->temperature_c, "Temperature", "C", 1u);
+    build_field(&vm->fields[VM_FIELD_HUMIDITY], &air->humidity_rh, "Humidity", "%", 0u);
+    build_field(&vm->fields[VM_FIELD_PRESSURE], &air->pressure_hpa, "Pressure", "hPa", 0u);
+    const bool gas_shown = iaq_cell_shows_gas(air);
     if (gas_shown) {
-        build_gas_field(&vm->fields[VM_FIELD_IAQ], &reading->gas_resistance_ohm);
+        build_gas_field(&vm->fields[VM_FIELD_IAQ], &air->gas_resistance_ohm);
     } else {
-        vm->iaq_level = air_quality_iaq_level(&reading->iaq);
-        build_field(&vm->fields[VM_FIELD_IAQ], &reading->iaq, "IAQ",
+        vm->iaq_level = air_quality_iaq_level(&air->iaq);
+        build_field(&vm->fields[VM_FIELD_IAQ], &air->iaq, "IAQ",
                     view_model_iaq_level_text(vm->iaq_level), 0u);
     }
     build_field(&vm->battery, &reading->battery_percent, "Battery", "%", 0u);
@@ -435,14 +435,14 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     // The measurement behind each cell, so that the "updated" line and the
     // fault counts below follow the screen.
     const measurement_f32_t *shown[VM_FIELD_COUNT] = {
-        [VM_FIELD_CO2] = &reading->co2_ppm,
-        [VM_FIELD_TEMPERATURE] = &reading->temperature_c,
-        [VM_FIELD_HUMIDITY] = &reading->humidity_rh,
-        [VM_FIELD_PRESSURE] = &reading->pressure_hpa,
-        [VM_FIELD_IAQ] = gas_shown ? &reading->gas_resistance_ohm : &reading->iaq,
+        [VM_FIELD_CO2] = &air->co2_ppm,
+        [VM_FIELD_TEMPERATURE] = &air->temperature_c,
+        [VM_FIELD_HUMIDITY] = &air->humidity_rh,
+        [VM_FIELD_PRESSURE] = &air->pressure_hpa,
+        [VM_FIELD_IAQ] = gas_shown ? &air->gas_resistance_ohm : &air->iaq,
     };
 
-    vm->co2_level = view_model_co2_level(&reading->co2_ppm);
+    vm->co2_level = view_model_co2_level(&air->co2_ppm);
     vm->co2_level_text = view_model_level_text(vm->co2_level);
     vm->co2_warning = (vm->co2_level == VM_LEVEL_POOR || vm->co2_level == VM_LEVEL_VERY_POOR);
 

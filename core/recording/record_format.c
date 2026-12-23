@@ -13,9 +13,8 @@
 #define MS_DIGITS 3u
 
 typedef struct {
-    const char *column;
-    sensor_caps_t cap;
-    // CHOICE: the decimals each field is written with, at or finer than what
+    const char *name;
+    // CHOICE: the decimals each value is written with, at or finer than what
     // the sensors resolve, so a replayed recording shows what the device
     // showed: the BME68x's temperature and humidity to 0.01 (its
     // compensation's own resolution), pressure to 0.001 hPa -- the 0.07 hPa
@@ -23,31 +22,28 @@ typedef struct {
     // CO2 in whole ppm (the SCD4x reports nothing finer), IAQ to 0.01, the
     // VOC index to 0.1, gas resistance in whole ohms.
     unsigned decimals;
-} field_info_t;
+} column_t;
 
-static const field_info_t FIELDS[SENSOR_FIELD_COUNT] = {
-    [SENSOR_FIELD_TEMPERATURE] = {"temperature_c", SENS_CAP_TEMPERATURE, 2u},
-    [SENSOR_FIELD_HUMIDITY] = {"humidity_rh", SENS_CAP_HUMIDITY, 2u},
-    [SENSOR_FIELD_PRESSURE] = {"pressure_hpa", SENS_CAP_PRESSURE, 3u},
-    [SENSOR_FIELD_CO2] = {"co2_ppm", SENS_CAP_CO2, 0u},
-    [SENSOR_FIELD_IAQ] = {"iaq", SENS_CAP_IAQ, 2u},
-    [SENSOR_FIELD_VOC_INDEX] = {"voc_index", SENS_CAP_VOC, 1u},
-    [SENSOR_FIELD_GAS_RESISTANCE] = {"gas_res_ohm", SENS_CAP_GAS_RES, 0u},
+static const column_t COLUMNS[] = {
+    [QUANTITY_TEMPERATURE] = {"temperature_c", 2u},
+    [QUANTITY_HUMIDITY] = {"humidity_rh", 2u},
+    [QUANTITY_PRESSURE] = {"pressure_hpa", 3u},
+    [QUANTITY_CO2] = {"co2_ppm", 0u},
+    [QUANTITY_IAQ] = {"iaq", 2u},
+    [QUANTITY_VOC_INDEX] = {"voc_index", 1u},
+    [QUANTITY_GAS_RESISTANCE] = {"gas_res_ohm", 0u},
 };
+_Static_assert(sizeof(COLUMNS) / sizeof(COLUMNS[0]) == (size_t)QUANTITY_COUNT,
+               "a quantity without a column: a source that measures it could not be recorded");
 
-const char *record_column_name(sensor_field_t field)
+const char *record_column_name(quantity_t quantity)
 {
-    return ((unsigned)field < (unsigned)SENSOR_FIELD_COUNT) ? FIELDS[field].column : NULL;
+    return ((unsigned)quantity < (unsigned)QUANTITY_COUNT) ? COLUMNS[quantity].name : NULL;
 }
 
-unsigned record_decimals(sensor_field_t field)
+unsigned record_decimals(quantity_t quantity)
 {
-    return ((unsigned)field < (unsigned)SENSOR_FIELD_COUNT) ? FIELDS[field].decimals : 0u;
-}
-
-sensor_caps_t record_field_cap(sensor_field_t field)
-{
-    return ((unsigned)field < (unsigned)SENSOR_FIELD_COUNT) ? FIELDS[field].cap : (sensor_caps_t)0;
+    return ((unsigned)quantity < (unsigned)QUANTITY_COUNT) ? COLUMNS[quantity].decimals : 0u;
 }
 
 const char *record_status_word(value_status_t status)
@@ -127,19 +123,14 @@ size_t record_preamble(char *dst, size_t cap, const char *tag, uint8_t source_id
     return text_overflowed(len, cap) ? 0u : len;
 }
 
-static bool claims(sensor_caps_t caps, unsigned f)
+// A column for each claimed quantity: "<name><suffix>".
+static size_t append_columns(char *dst, size_t cap, size_t len, sensor_caps_t caps,
+                             const char *suffix)
 {
-    return (caps & FIELDS[f].cap) != 0u;
-}
-
-// The columns that follow the values, one per claimed field: "<field><suffix>".
-static size_t append_suffixed(char *dst, size_t cap, size_t len, sensor_caps_t caps,
-                              const char *suffix)
-{
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        if (claims(caps, f)) {
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        if (sensor_caps_have(caps, (quantity_t)q)) {
             len = text_append_char(dst, cap, len, ',');
-            len = text_append_str(dst, cap, len, FIELDS[f].column);
+            len = text_append_str(dst, cap, len, COLUMNS[q].name);
             len = text_append_str(dst, cap, len, suffix);
         }
     }
@@ -149,46 +140,21 @@ static size_t append_suffixed(char *dst, size_t cap, size_t len, sensor_caps_t c
 size_t record_header(char *dst, size_t cap, sensor_caps_t caps, sensor_caps_t accuracy_caps)
 {
     size_t len = text_append_str(dst, cap, 0u, "t_offset_s,utc");
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        if (claims(caps, f)) {
-            len = text_append_char(dst, cap, len, ',');
-            len = text_append_str(dst, cap, len, FIELDS[f].column);
-        }
-    }
+    len = append_columns(dst, cap, len, caps, "");
     len = text_append_str(dst, cap, len, ",status");
-    len = append_suffixed(dst, cap, len, caps, "_status");
-    len = append_suffixed(dst, cap, len, (sensor_caps_t)(caps & accuracy_caps), "_acc");
+    len = append_columns(dst, cap, len, caps, "_status");
+    len = append_columns(dst, cap, len, (sensor_caps_t)(caps & accuracy_caps), "_acc");
     len = text_append_char(dst, cap, len, '\n');
     return text_overflowed(len, cap) ? 0u : len;
-}
-
-static const measurement_f32_t *field_of(const sensor_sample_t *s, unsigned f)
-{
-    switch ((sensor_field_t)f) {
-        case SENSOR_FIELD_TEMPERATURE:
-            return &s->temperature_c;
-        case SENSOR_FIELD_HUMIDITY:
-            return &s->humidity_rh;
-        case SENSOR_FIELD_PRESSURE:
-            return &s->pressure_hpa;
-        case SENSOR_FIELD_CO2:
-            return &s->co2_ppm;
-        case SENSOR_FIELD_IAQ:
-            return &s->iaq;
-        case SENSOR_FIELD_VOC_INDEX:
-            return &s->voc_index;
-        case SENSOR_FIELD_GAS_RESISTANCE:
-        default:
-            return &s->gas_resistance_ohm;
-    }
 }
 
 uint64_t record_sample_time_ms(const sensor_sample_t *sample, sensor_caps_t caps)
 {
     uint64_t latest = 0u;
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        if (claims(caps, f) && field_of(sample, f)->ts_ms > latest) {
-            latest = field_of(sample, f)->ts_ms;
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        const uint64_t ts_ms = sample->by_quantity[q].ts_ms;
+        if (sensor_caps_have(caps, (quantity_t)q) && ts_ms > latest) {
+            latest = ts_ms;
         }
     }
     return latest;
@@ -205,40 +171,41 @@ size_t record_row(char *dst, size_t cap, const sensor_sample_t *sample, sensor_c
         len = record_format_utc(dst, cap, len, utc_ms, false);
     }
 
-    // The values; the row's status is the first claimed field's.
+    // The values; the row's status is the first claimed quantity's.
     bool have_row_status = false;
     value_status_t row_status = VAL_UNAVAILABLE;
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        if (!claims(caps, f)) {
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        if (!sensor_caps_have(caps, (quantity_t)q)) {
             continue;
         }
-        const measurement_f32_t *m = field_of(sample, f);
+        const measurement_f32_t *m = &sample->by_quantity[q];
         if (!have_row_status) {
             row_status = m->status;
             have_row_status = true;
         }
         len = text_append_char(dst, cap, len, ',');
         if (measurement_has_value(m)) {
-            len = text_append_fixed(dst, cap, len, (double)m->value, FIELDS[f].decimals);
+            len = text_append_fixed(dst, cap, len, (double)m->value, COLUMNS[q].decimals);
         }
     }
     len = text_append_char(dst, cap, len, ',');
     len = text_append_str(dst, cap, len, record_status_word(row_status));
 
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        if (claims(caps, f)) {
-            const value_status_t status = field_of(sample, f)->status;
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        if (sensor_caps_have(caps, (quantity_t)q)) {
+            const value_status_t status = sample->by_quantity[q].status;
             len = text_append_char(dst, cap, len, ',');
             if (status != row_status) {
                 len = text_append_str(dst, cap, len, record_status_word(status));
             }
         }
     }
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        if (claims(caps, f) && claims(accuracy_caps, f)) {
+    const sensor_caps_t rated = (sensor_caps_t)(caps & accuracy_caps);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        if (sensor_caps_have(rated, (quantity_t)q)) {
+            const value_accuracy_t accuracy = sample->by_quantity[q].accuracy;
             len = text_append_char(dst, cap, len, ',');
-            len =
-                text_append_str(dst, cap, len, record_accuracy_word(field_of(sample, f)->accuracy));
+            len = text_append_str(dst, cap, len, record_accuracy_word(accuracy));
         }
     }
     len = text_append_char(dst, cap, len, '\n');

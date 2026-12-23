@@ -178,10 +178,12 @@ static void a_build_provides_what_its_sources_measure(void)
 static void every_entity_has_its_topic_and_a_distinct_unique_id(void)
 {
     const ha_discovery_t d = discovery((sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS));
-    static const char *const OBJECT_IDS[HA_ENTITY_COUNT] = {
+    static const char *const OBJECT_IDS[] = {
         "temperature",    "humidity",     "pressure", "co2",    "iaq",
         "gas_resistance", "iaq_accuracy", "rssi",     "uptime",
     };
+    _Static_assert(sizeof(OBJECT_IDS) / sizeof(OBJECT_IDS[0]) == (size_t)HA_ENTITY_COUNT,
+                   "an entity whose object id is not written down here");
     for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
         HAC_CHECK(strcmp(ha_entity_object_id((ha_entity_t)e), OBJECT_IDS[e]) == 0);
         char topic[MQTT_TOPIC_MAX];
@@ -202,12 +204,23 @@ static void every_entity_has_its_topic_and_a_distinct_unique_id(void)
         strcat(unique_id, "\"");
         HAC_CHECK(contains(buf, unique_id));
     }
-    // The object ids of the measurements are the state message's keys.
-    HAC_CHECK(strcmp(ha_entity_object_id(HA_ENTITY_GAS_RESISTANCE),
-                     mqtt_payload_key(MQTT_VALUE_GAS_RESISTANCE)) == 0);
     HAC_CHECK(ha_entity_object_id(HA_ENTITY_COUNT) == NULL);
     char topic[MQTT_TOPIC_MAX];
     HAC_CHECK_EQ_U64(ha_discovery_topic(topic, sizeof(topic), &d, HA_ENTITY_COUNT), 0u);
+}
+
+// What the state message carries, Home Assistant is told of, under the same
+// name.
+static void every_quantity_in_the_message_has_an_entity(void)
+{
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        const char *key = mqtt_payload_key((quantity_t)q);
+        bool told = key == NULL;
+        for (unsigned e = 0u; !told && e < (unsigned)HA_ENTITY_COUNT; ++e) {
+            told = strcmp(ha_entity_object_id((ha_entity_t)e), key) == 0;
+        }
+        HAC_CHECK(told);
+    }
 }
 
 // Requirements 13.3: VOC and IAQ are never labelled CO2. Only the co2 entity
@@ -385,11 +398,11 @@ static void the_display_precision_is_the_screens(void)
 {
     air_reading_t r;
     air_reading_init(&r);
-    r.temperature_c = measurement_ok(21.2345f, TS, 2u);
-    r.humidity_rh = measurement_ok(48.2345f, TS, 2u);
-    r.pressure_hpa = measurement_ok(1006.2345f, TS, 2u);
-    r.co2_ppm = measurement_ok(812.2345f, TS, 1u);
-    r.iaq = measurement_ok(51.2345f, TS, 2u);
+    r.air.temperature_c = measurement_ok(21.2345f, TS, 2u);
+    r.air.humidity_rh = measurement_ok(48.2345f, TS, 2u);
+    r.air.pressure_hpa = measurement_ok(1006.2345f, TS, 2u);
+    r.air.co2_ppm = measurement_ok(812.2345f, TS, 1u);
+    r.air.iaq = measurement_ok(51.2345f, TS, 2u);
     view_model_t vm;
     const time_zone_t utc = time_zone_fixed(0);
     view_model_build(&vm, &r, TS, &utc);
@@ -421,6 +434,7 @@ int main(void)
     HAC_RUN(the_diagnostics);
     HAC_RUN(a_build_provides_what_its_sources_measure);
     HAC_RUN(every_entity_has_its_topic_and_a_distinct_unique_id);
+    HAC_RUN(every_quantity_in_the_message_has_an_entity);
     HAC_RUN(nothing_but_the_scd41_is_called_co2);
     HAC_RUN(expiry_is_three_heartbeats);
     HAC_RUN(an_unusable_configuration_is_refused_not_emptied);

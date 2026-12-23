@@ -12,14 +12,14 @@
 //   t_offset_s       seconds since the file's first row, to the millisecond
 //   utc              the row's wall time, YYYY-MM-DDTHH:MM:SSZ; empty while
 //                    the clock is not set (docs/adr/0023)
-//   <field>          the value, with the field's fixed number of decimals,
+//   <quantity>       the value, with the quantity's fixed number of decimals,
 //                    for a status that carries one (ok, stale); else empty
-//   status           the first field's status word
-//   <field>_status   the field's status word where it differs from `status`;
-//                    else empty
-//   <field>_acc      the source's own accuracy verdict (docs/adr/0021):
+//   status           the first quantity's status word
+//   <quantity>_status  the quantity's status word where it differs from
+//                    `status`; else empty
+//   <quantity>_acc   the source's own accuracy verdict (docs/adr/0021):
 //                    unreliable, low, medium, high, or empty for none --
-//                    only for the fields the composition says carry one
+//                    only for the quantities the composition says carry one
 //
 // Everything here is pure: the caller owns the buffer, nothing is allocated,
 // and a row that does not fit is not written at all (0 is returned).
@@ -33,7 +33,6 @@
 
 #include "domain/measurement.h"
 #include "port_sensor.h"
-#include "sensing/sensor_manager.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,21 +42,18 @@ extern "C" {
 #define RECORD_UTC_LEN 20u
 #define RECORD_UTC_MS_LEN 24u
 
-// Room for any header or row this module writes: 3 + 7 x 3 columns, none
-// wider than 24 characters.
+// Room for any header or row this module writes, with every quantity claimed
+// and rated (tests/unit/test_record_format.c holds it).
 #define RECORD_LINE_MAX 512u
 
-// The column of a field's value, as the replay parser reads it:
+// The column of a quantity's value, as the replay parser reads it:
 // "temperature_c", "humidity_rh", "pressure_hpa", "co2_ppm", "iaq",
-// "voc_index", "gas_res_ohm". NULL for a field out of range.
-const char *record_column_name(sensor_field_t field);
+// "voc_index", "gas_res_ohm". NULL for a quantity out of range.
+const char *record_column_name(quantity_t quantity);
 
-// How many decimals a field's values are written with (a CHOICE each, the
+// How many decimals a quantity's values are written with (a CHOICE each, the
 // sensors' resolution or better: record_format.c).
-unsigned record_decimals(sensor_field_t field);
-
-// The SENS_CAP_* bit that claims `field`.
-sensor_caps_t record_field_cap(sensor_field_t field);
+unsigned record_decimals(quantity_t quantity);
 
 // "ok", "warmup", "stale", "error", "unavailable".
 const char *record_status_word(value_status_t status);
@@ -77,16 +73,16 @@ size_t record_format_utc(char *dst, size_t cap, size_t len, uint64_t unix_ms, bo
 size_t record_preamble(char *dst, size_t cap, const char *tag, uint8_t source_id);
 
 // The column header for a source claiming `caps`, with an accuracy column
-// for each field in `accuracy_caps` & `caps`, and its newline.
+// for each quantity in `accuracy_caps` & `caps`, and its newline.
 size_t record_header(char *dst, size_t cap, sensor_caps_t caps, sensor_caps_t accuracy_caps);
 
-// One row, and its newline, for the claimed fields of `sample`.
+// One row, and its newline, for the claimed quantities of `sample`.
 // `t_offset_ms` is the time since the file's first row; `utc_ms` the row's
 // wall time, 0 for none.
 size_t record_row(char *dst, size_t cap, const sensor_sample_t *sample, sensor_caps_t caps,
                   sensor_caps_t accuracy_caps, uint64_t t_offset_ms, uint64_t utc_ms);
 
-// When the sample was taken: the latest acquisition time among the fields
+// When the sample was taken: the latest acquisition time among the quantities
 // `caps` claims, 0 when none carries one.
 uint64_t record_sample_time_ms(const sensor_sample_t *sample, sensor_caps_t caps);
 

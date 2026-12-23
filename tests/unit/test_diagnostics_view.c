@@ -27,11 +27,11 @@ static void setup(void)
     g_sources[0] = (diag_source_t){.name = "scd4x", .id = 1u, .state = DIAG_SOURCE_RUNNING};
     g_sources[1] = (diag_source_t){.name = "bme68x", .id = 2u, .state = DIAG_SOURCE_RUNNING};
     air_reading_init(&g_r);
-    g_r.co2_ppm = measurement_ok(700.0f, 100u, 1u);
-    g_r.temperature_c = measurement_ok(22.0f, 100u, 2u);
-    g_r.humidity_rh = measurement_ok(45.0f, 100u, 2u);
-    g_r.pressure_hpa = measurement_ok(1006.0f, 100u, 2u);
-    g_r.gas_resistance_ohm = measurement_ok(150000.0f, 100u, 2u);
+    g_r.air.co2_ppm = measurement_ok(700.0f, 100u, 1u);
+    g_r.air.temperature_c = measurement_ok(22.0f, 100u, 2u);
+    g_r.air.humidity_rh = measurement_ok(45.0f, 100u, 2u);
+    g_r.air.pressure_hpa = measurement_ok(1006.0f, 100u, 2u);
+    g_r.air.gas_resistance_ohm = measurement_ok(150000.0f, 100u, 2u);
     g_r.wall_time_ms = 1792148862000u;
 }
 
@@ -123,11 +123,11 @@ static void every_reading_with_status_accuracy_and_source(void)
 {
     setup();
     // The fallback at work: the BME68x down, temperature from the SCD41.
-    g_r.temperature_c = measurement_ok(22.4f, 100u, 1u);
-    g_r.humidity_rh = measurement_status(VAL_ERROR, 100u, 2u);
-    g_r.iaq = measurement_ok(55.0f, 100u, 2u);
-    g_r.iaq.accuracy = ACC_LOW;
-    g_r.pressure_hpa = measurement_status(VAL_STALE, 100u, 2u);
+    g_r.air.temperature_c = measurement_ok(22.4f, 100u, 1u);
+    g_r.air.humidity_rh = measurement_status(VAL_ERROR, 100u, 2u);
+    g_r.air.iaq = measurement_ok(55.0f, 100u, 2u);
+    g_r.air.iaq.accuracy = ACC_LOW;
+    g_r.air.pressure_hpa = measurement_status(VAL_STALE, 100u, 2u);
     const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
 
     const diag_field_view_t *f = v.fields;
@@ -145,12 +145,12 @@ static void every_reading_with_status_accuracy_and_source(void)
     HAC_CHECK(strcmp(f[DIAG_FIELD_GAS].label, "Gas") == 0);
 
     // Nothing provides it: no source.
-    g_r.iaq = measurement_unavailable();
+    g_r.air.iaq = measurement_unavailable();
     const diag_view_t w = build(NULL, DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(w.fields[DIAG_FIELD_IAQ].status, "n/a") == 0);
     HAC_CHECK(strcmp(w.fields[DIAG_FIELD_IAQ].source, "") == 0);
     // A source id none of them has.
-    g_r.co2_ppm.source_id = 9u;
+    g_r.air.co2_ppm.source_id = 9u;
     const diag_view_t u = build(NULL, DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(u.fields[DIAG_FIELD_CO2].source, "") == 0);
 }
@@ -189,7 +189,7 @@ static void equal_ignores_what_the_screen_does_not_draw(void)
     const diag_view_t a = build("rtc", DIAG_RECORDER_ON);
     // A new reading, its time, the wall clock moving: none of it drawn, the
     // same picture.
-    g_r.co2_ppm = measurement_ok(735.0f, 5100u, 1u);
+    g_r.air.co2_ppm = measurement_ok(735.0f, 5100u, 1u);
     g_r.wall_time_ms += 5000u;
     const diag_view_t b = build("rtc", DIAG_RECORDER_ON);
     HAC_CHECK(diag_view_equal(&a, &b));
@@ -200,10 +200,10 @@ static void equal_ignores_what_the_screen_does_not_draw(void)
     HAC_CHECK(!diag_view_equal(&a, &c));
     // Nor a status, an accuracy, the recorder, the clock.
     setup();
-    g_r.iaq = measurement_ok(55.0f, 100u, 2u);
-    g_r.iaq.accuracy = ACC_MEDIUM;
+    g_r.air.iaq = measurement_ok(55.0f, 100u, 2u);
+    g_r.air.iaq.accuracy = ACC_MEDIUM;
     const diag_view_t d = build("rtc", DIAG_RECORDER_ON);
-    g_r.iaq.accuracy = ACC_HIGH;
+    g_r.air.iaq.accuracy = ACC_HIGH;
     const diag_view_t e = build("rtc", DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&d, &e));
     HAC_CHECK(!diag_view_equal(&d, &(diag_view_t){0}));

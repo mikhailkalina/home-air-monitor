@@ -166,6 +166,7 @@ static void force_status_overwrites_status_but_keeps_timestamp_and_source(void)
     sensor_sample_t sample;
     HAC_CHECK_EQ_INT(fi.port.read(&fi.port, &sample), HAL_OK);
     HAC_CHECK_EQ_INT(sample.co2_ppm.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(sample.temperature_c.status, VAL_UNAVAILABLE);  // not this source's
     HAC_CHECK_EQ_U64(sample.co2_ppm.ts_ms, 1000u);  // preserved from the real reading
     HAC_CHECK_EQ_INT(sample.co2_ppm.source_id, SRC_ID);
     HAC_CHECK_EQ_INT(dummy.read_count, 1);  // the real driver was still asked

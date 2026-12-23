@@ -68,7 +68,7 @@ static const char ENV_SCENARIO[] =
 
 typedef struct {
     uint64_t t_ms;
-    air_reading_t reading;
+    air_sample_t air;
 } poll_t;
 
 static poll_t s_first[MAX_POLLS];
@@ -90,12 +90,12 @@ static void set_priorities(sensor_manager_t *m)
     static const uint8_t prefer_env[] = {ENV_ID, CO2_ID};
     static const uint8_t only_env[] = {ENV_ID};
     static const uint8_t only_co2[] = {CO2_ID};
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_TEMPERATURE, prefer_env, 2u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_HUMIDITY, prefer_env, 2u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_PRESSURE, only_env, 1u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_CO2, only_co2, 1u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_GAS_RESISTANCE, only_env, 1u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_IAQ, only_env, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_TEMPERATURE, prefer_env, 2u);
+    (void)sensor_manager_set_priority(m, QUANTITY_HUMIDITY, prefer_env, 2u);
+    (void)sensor_manager_set_priority(m, QUANTITY_PRESSURE, only_env, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_CO2, only_co2, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_GAS_RESISTANCE, only_env, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_IAQ, only_env, 1u);
 }
 
 // Plays the two files through the manager for RUN_MS, the recorder writing
@@ -131,7 +131,7 @@ static size_t run(const char *co2_path, sensor_caps_t co2_caps, const char *env_
 
     size_t n = 0u;
     while (clock.now_ms < RUN_MS && n < MAX_POLLS) {
-        const uint64_t due = sensor_manager_poll(&m, &reading);
+        const uint64_t due = sensor_manager_poll(&m, &reading.air);
         const uint64_t now = port->now_ms(port);
         reading.wall_time_ms = port->wall_ms(port);
         air_reading_apply_age(&reading, now, cfg.max_age_ms);
@@ -145,34 +145,13 @@ static size_t run(const char *co2_path, sensor_caps_t co2_caps, const char *env_
             recorder_tick(record, now);
         }
         out[n].t_ms = now;
-        out[n].reading = reading;
+        out[n].air = reading.air;
         n++;
         adp_clock_virtual_advance(&clock, (due > now) ? due - now : 1u);
     }
     replay_source_deinit(&co2);
     replay_source_deinit(&env);
     return n;
-}
-
-static const measurement_f32_t *field_of(const air_reading_t *r, sensor_field_t f)
-{
-    switch (f) {
-        case SENSOR_FIELD_TEMPERATURE:
-            return &r->temperature_c;
-        case SENSOR_FIELD_HUMIDITY:
-            return &r->humidity_rh;
-        case SENSOR_FIELD_PRESSURE:
-            return &r->pressure_hpa;
-        case SENSOR_FIELD_CO2:
-            return &r->co2_ppm;
-        case SENSOR_FIELD_IAQ:
-            return &r->iaq;
-        case SENSOR_FIELD_VOC_INDEX:
-            return &r->voc_index;
-        case SENSOR_FIELD_GAS_RESISTANCE:
-        default:
-            return &r->gas_resistance_ohm;
-    }
 }
 
 // Both runs read through the same parser, so a loss the parser makes in both
@@ -186,7 +165,7 @@ static void the_scenarios_carry_what_the_format_added(const poll_t *polls, size_
     bool co2_error = false;
     bool below_zero = false;
     for (size_t i = 0u; i < n; ++i) {
-        const air_reading_t *r = &polls[i].reading;
+        const air_sample_t *r = &polls[i].air;
         high_iaq = high_iaq || (r->iaq.status == VAL_OK && r->iaq.accuracy == ACC_HIGH);
         unreliable_warmup =
             unreliable_warmup || (r->iaq.status == VAL_WARMUP && r->iaq.accuracy == ACC_UNRELIABLE);
@@ -248,9 +227,9 @@ static void a_recording_replays_the_readings_it_recorded(void)
         if (s_first[i].t_ms + SENSOR_MANAGER_DEFAULT_INTERVAL_MS >= RUN_MS) {
             break;
         }
-        for (unsigned f = 0u; f < SENSOR_FIELD_COUNT; ++f) {
-            const measurement_f32_t *a = field_of(&s_first[i].reading, (sensor_field_t)f);
-            const measurement_f32_t *b = field_of(&s_second[i].reading, (sensor_field_t)f);
+        for (unsigned f = 0u; f < QUANTITY_COUNT; ++f) {
+            const measurement_f32_t *a = &s_first[i].air.by_quantity[f];
+            const measurement_f32_t *b = &s_second[i].air.by_quantity[f];
             const bool same = a->status == b->status && a->accuracy == b->accuracy &&
                               a->source_id == b->source_id;
             if (!same) {
@@ -262,7 +241,7 @@ static void a_recording_replays_the_readings_it_recorded(void)
             HAC_CHECK(same);
             if (a->status == VAL_OK) {
                 const float half =
-                    0.5f / powf(10.0f, (float)record_decimals((sensor_field_t)f)) + 1e-3f;
+                    0.5f / powf(10.0f, (float)record_decimals((quantity_t)f)) + 1e-3f;
                 HAC_CHECK_EQ_F32(b->value, a->value, half * (1.0f + fabsf(a->value) * 1e-6f));
                 values++;
             }

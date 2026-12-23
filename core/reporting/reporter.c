@@ -62,7 +62,6 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps, const rep
     }
 
     publish_policy_init(&r->policy, &cfg->policy);
-    air_reading_init(&r->latest);
     r->state = REPORTER_OFFLINE;
     return HAL_OK;
 }
@@ -321,7 +320,7 @@ static bool send_discovery(reporter_t *r, uint64_t now_ms, reporter_note_t *note
 static void send_state(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
 {
     publish_decision_t d;
-    publish_policy_evaluate(&r->policy, &r->latest, now_ms, &d);
+    publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
     if (!d.due) {
         return;
     }
@@ -337,7 +336,7 @@ static void send_state(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
         refused(r, st, now_ms, note);
         return;
     }
-    publish_policy_commit(&r->policy, &r->latest, now_ms);
+    publish_policy_commit(&r->policy, &r->latest.air, now_ms);
     r->state_messages++;
     r->published = true;
     r->last_published_ms = now_ms;
@@ -393,14 +392,14 @@ static uint64_t next_deadline(const reporter_t *r, uint64_t now_ms)
         return (r->retry_publish_at_ms > now_ms) ? r->retry_publish_at_ms : now_ms;
     }
     publish_decision_t d;
-    publish_policy_evaluate(&r->policy, &r->latest, now_ms, &d);
+    publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
     if (d.due && r->retry_publish_at_ms > now_ms) {
         return r->retry_publish_at_ms;
     }
     return d.next_deadline_ms;
 }
 
-uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now_ms,
+uint64_t reporter_step(reporter_t *r, const air_sample_t *air, uint64_t now_ms,
                        reporter_note_t *note)
 {
     reporter_note_t scratch;
@@ -414,12 +413,10 @@ uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now
         return REPORTER_NO_DEADLINE;  // never initialised
     }
 
-    // The screen's reading, with the network's part -- which the screen's
-    // copy never gets.
-    r->latest = *reading;
-    const bool has_link = r->net != NULL && r->net->state(r->net) == NET_UP;
-    r->latest.net_connected = has_link;
-    r->latest.wifi_rssi_dbm = has_link ? r->net->rssi_dbm(r->net) : (int8_t)PORT_NET_RSSI_NONE;
+    r->latest.air = *air;
+    r->latest.has_rssi = r->net != NULL && r->net->state(r->net) == NET_UP;
+    r->latest.rssi_dbm = r->latest.has_rssi ? r->net->rssi_dbm(r->net) : (int8_t)PORT_NET_RSSI_NONE;
+    r->latest.uptime_s = (uint32_t)(now_ms / MS_PER_S);
 
     drain(r, note);
     advance_session(r, now_ms, note);

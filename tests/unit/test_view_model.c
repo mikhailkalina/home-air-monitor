@@ -33,11 +33,11 @@ static air_reading_t normal_reading(uint64_t ts_ms)
     air_reading_t r;
 
     air_reading_init(&r);
-    r.co2_ppm = measurement_ok(738.0f, ts_ms, 1u);
-    r.temperature_c = measurement_ok(23.44f, ts_ms, 2u);
-    r.humidity_rh = measurement_ok(45.2f, ts_ms, 2u);
-    r.pressure_hpa = measurement_ok(1012.8f, ts_ms, 2u);
-    r.iaq = measurement_ok(84.0f, ts_ms, 2u);
+    r.air.co2_ppm = measurement_ok(738.0f, ts_ms, 1u);
+    r.air.temperature_c = measurement_ok(23.44f, ts_ms, 2u);
+    r.air.humidity_rh = measurement_ok(45.2f, ts_ms, 2u);
+    r.air.pressure_hpa = measurement_ok(1012.8f, ts_ms, 2u);
+    r.air.iaq = measurement_ok(84.0f, ts_ms, 2u);
     r.battery_percent = measurement_ok(87.0f, ts_ms, 3u);
     r.link = LINK_ONLINE;
     return r;
@@ -71,8 +71,8 @@ static void negative_and_rounded_values_format_correctly(void)
     air_reading_t r;
 
     air_reading_init(&r);
-    r.temperature_c = measurement_ok(-4.25f, 0u, 2u);
-    r.humidity_rh = measurement_ok(0.4f, 0u, 2u);
+    r.air.temperature_c = measurement_ok(-4.25f, 0u, 2u);
+    r.air.humidity_rh = measurement_ok(0.4f, 0u, 2u);
     view_model_build(&vm, &r, 0u, &k_utc);
 
     // Half away from zero, and a leading zero rather than a bare point.
@@ -80,7 +80,7 @@ static void negative_and_rounded_values_format_correctly(void)
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_HUMIDITY], "0"));
 
     air_reading_init(&r);
-    r.temperature_c = measurement_ok(0.42f, 0u, 2u);
+    r.air.temperature_c = measurement_ok(0.42f, 0u, 2u);
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_TEMPERATURE], "0.4"));
 }
@@ -100,10 +100,10 @@ static void every_status_has_its_own_treatment(void)
 
         air_reading_init(&r);
         if (statuses[i] == VAL_OK || statuses[i] == VAL_STALE) {
-            r.co2_ppm = measurement_ok(738.0f, 0u, 1u);
-            r.co2_ppm.status = statuses[i];
+            r.air.co2_ppm = measurement_ok(738.0f, 0u, 1u);
+            r.air.co2_ppm.status = statuses[i];
         } else {
-            r.co2_ppm = measurement_status(statuses[i], 0u, 1u);
+            r.air.co2_ppm = measurement_status(statuses[i], 0u, 1u);
         }
         view_model_build(&vm, &r, 0u, &k_utc);
 
@@ -126,21 +126,21 @@ static void every_status_has_its_own_treatment(void)
     air_reading_t r;
 
     air_reading_init(&r);
-    r.co2_ppm = measurement_ok(738.0f, 0u, 1u);
-    r.co2_ppm.status = VAL_STALE;
+    r.air.co2_ppm = measurement_ok(738.0f, 0u, 1u);
+    r.air.co2_ppm.status = VAL_STALE;
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "738"));
     HAC_CHECK(vm.fields[VM_FIELD_CO2].has_value);
     HAC_CHECK(vm.fields[VM_FIELD_CO2].ink != VM_INK_PRIMARY);
 
     air_reading_init(&r);
-    r.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "ERR"));
     HAC_CHECK(!vm.fields[VM_FIELD_CO2].has_value);
 
     air_reading_init(&r);
-    r.co2_ppm = measurement_status(VAL_WARMUP, 0u, 1u);
+    r.air.co2_ppm = measurement_status(VAL_WARMUP, 0u, 1u);
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "warm"));
 
@@ -156,12 +156,12 @@ static void faults_are_counted_and_summarized(void)
     view_model_t vm;
     air_reading_t r = normal_reading(0u);
 
-    r.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK_EQ_INT(vm.error_count, 1);
     HAC_CHECK(strcmp(vm.status_text, "1 sensor error") == 0);
 
-    r.iaq = measurement_status(VAL_ERROR, 0u, 2u);
+    r.air.iaq = measurement_status(VAL_ERROR, 0u, 2u);
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK_EQ_INT(vm.error_count, 2);
     HAC_CHECK(strcmp(vm.status_text, "2 sensor errors") == 0);
@@ -169,17 +169,17 @@ static void faults_are_counted_and_summarized(void)
     // An error outranks a warm-up, which outranks staleness: the summary line
     // reports the worst thing on the screen.
     air_reading_init(&r);
-    r.co2_ppm = measurement_status(VAL_WARMUP, 0u, 1u);
-    r.temperature_c = measurement_ok(22.0f, 0u, 2u);
-    r.temperature_c.status = VAL_STALE;
+    r.air.co2_ppm = measurement_status(VAL_WARMUP, 0u, 1u);
+    r.air.temperature_c = measurement_ok(22.0f, 0u, 2u);
+    r.air.temperature_c.status = VAL_STALE;
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK_EQ_INT(vm.warmup_count, 1);
     HAC_CHECK_EQ_INT(vm.stale_count, 1);
     HAC_CHECK(strcmp(vm.status_text, "sensors warming up") == 0);
 
     air_reading_init(&r);
-    r.temperature_c = measurement_ok(22.0f, 0u, 2u);
-    r.temperature_c.status = VAL_STALE;
+    r.air.temperature_c = measurement_ok(22.0f, 0u, 2u);
+    r.air.temperature_c.status = VAL_STALE;
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK(strcmp(vm.status_text, "data is stale") == 0);
 }
@@ -202,7 +202,7 @@ static void the_co2_band_follows_the_requirements(void)
         air_reading_t r;
 
         air_reading_init(&r);
-        r.co2_ppm = measurement_ok(cases[i].ppm, 0u, 1u);
+        r.air.co2_ppm = measurement_ok(cases[i].ppm, 0u, 1u);
         view_model_build(&vm, &r, 0u, &k_utc);
 
         HAC_CHECK_EQ_INT(vm.co2_level, cases[i].level);
@@ -214,7 +214,7 @@ static void the_co2_band_follows_the_requirements(void)
     view_model_t vm;
     air_reading_t r;
     air_reading_init(&r);
-    r.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
     view_model_build(&vm, &r, 0u, &k_utc);
     HAC_CHECK_EQ_INT(vm.co2_level, VM_LEVEL_UNKNOWN);
     HAC_CHECK(!vm.co2_warning);
@@ -229,8 +229,8 @@ static air_reading_t measured_before(uint64_t now_ms, uint64_t co2_age_ms, uint6
 {
     air_reading_t r;
     air_reading_init(&r);
-    r.co2_ppm = measurement_ok(738.0f, now_ms - co2_age_ms, 1u);
-    r.temperature_c = measurement_ok(22.0f, now_ms - t_age_ms, 2u);
+    r.air.co2_ppm = measurement_ok(738.0f, now_ms - co2_age_ms, 1u);
+    r.air.temperature_c = measurement_ok(22.0f, now_ms - t_age_ms, 2u);
     r.wall_time_ms = WALL_MS;
     return r;
 }
@@ -258,8 +258,8 @@ static void the_update_line_is_when_the_freshest_value_was_measured(void)
 
     // Stale: the same line, an hour back, and nothing in it says "ago".
     r = measured_before(now, 2u * HOUR_MS, HOUR_MS + 10u * MINUTE_MS);
-    r.co2_ppm.status = VAL_STALE;
-    r.temperature_c.status = VAL_STALE;
+    r.air.co2_ppm.status = VAL_STALE;
+    r.air.temperature_c.status = VAL_STALE;
     view_model_build(&vm, &r, now, &vilnius);
     HAC_CHECK(strcmp(vm.updated_text, "12:57") == 0);
 }
@@ -308,8 +308,8 @@ static void an_update_from_an_earlier_day_carries_its_date(void)
 
     // Days back, the day and month are still all it says.
     r = measured_before(now, 3u * 24u * HOUR_MS, 3u * 24u * HOUR_MS);
-    r.co2_ppm.status = VAL_STALE;
-    r.temperature_c.status = VAL_STALE;
+    r.air.co2_ppm.status = VAL_STALE;
+    r.air.temperature_c.status = VAL_STALE;
     view_model_build(&vm, &r, now, &vilnius);
     HAC_CHECK(strcmp(vm.updated_text, "13.10 14:07") == 0);
 }
@@ -349,16 +349,16 @@ static void without_a_time_to_give_the_line_says_so(void)
     HAC_CHECK(!vm.has_updated);
     HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
 
-    r.co2_ppm = measurement_status(VAL_ERROR, now, 1u);  // a failure carries no number
-    r.temperature_c = measurement_status(VAL_WARMUP, now, 2u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, now, 1u);  // a failure carries no number
+    r.air.temperature_c = measurement_status(VAL_WARMUP, now, 2u);
     view_model_build(&vm, &r, now, &vilnius);
     HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
 
     // A value stamped after the wall time was read, or before the clock's
     // origin: its age is unknown, and no time is made up for it.
     r = measured_before(now, 6000u, 6000u);
-    r.co2_ppm.ts_ms = now + 1u;
-    r.temperature_c.ts_ms = now + 1u;
+    r.air.co2_ppm.ts_ms = now + 1u;
+    r.air.temperature_c.ts_ms = now + 1u;
     view_model_build(&vm, &r, now, &vilnius);
     HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
 }
@@ -370,12 +370,12 @@ static void without_a_time_to_give_the_line_says_so(void)
 static air_reading_t without_bsec(float gas_ohm, value_status_t gas_status)
 {
     air_reading_t r = normal_reading(1000u);
-    r.iaq = measurement_unavailable();
+    r.air.iaq = measurement_unavailable();
     if (gas_status == VAL_OK || gas_status == VAL_STALE) {
-        r.gas_resistance_ohm = measurement_ok(gas_ohm, 1000u, 2u);
-        r.gas_resistance_ohm.status = gas_status;
+        r.air.gas_resistance_ohm = measurement_ok(gas_ohm, 1000u, 2u);
+        r.air.gas_resistance_ohm.status = gas_status;
     } else {
-        r.gas_resistance_ohm = measurement_status(gas_status, 1000u, 2u);
+        r.air.gas_resistance_ohm = measurement_status(gas_status, 1000u, 2u);
     }
     return r;
 }
@@ -446,25 +446,25 @@ static void an_iaq_that_is_provided_keeps_the_cell(void)
     air_reading_t r = without_bsec(87000.0f, VAL_OK);
 
     // BSEC is there but not settled, or failing: still IAQ's cell.
-    r.iaq = measurement_status(VAL_WARMUP, 1000u, 2u);
+    r.air.iaq = measurement_status(VAL_WARMUP, 1000u, 2u);
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].label, "IAQ") == 0);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "warm"));
 
-    r.iaq = measurement_status(VAL_ERROR, 1000u, 2u);
+    r.air.iaq = measurement_status(VAL_ERROR, 1000u, 2u);
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "ERR"));
     HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, "") == 0);
 
-    r.iaq = measurement_ok(84.0f, 1000u, 2u);
-    r.gas_resistance_ohm = measurement_status(VAL_ERROR, 1000u, 2u);
+    r.air.iaq = measurement_ok(84.0f, 1000u, 2u);
+    r.air.gas_resistance_ohm = measurement_status(VAL_ERROR, 1000u, 2u);
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "84"));
     HAC_CHECK_EQ_INT(vm.error_count, 0);  // the gas is not on the screen
 
     // Neither: the cell is IAQ's, and says it is not available.
-    r.iaq = measurement_unavailable();
-    r.gas_resistance_ohm = measurement_unavailable();
+    r.air.iaq = measurement_unavailable();
+    r.air.gas_resistance_ohm = measurement_unavailable();
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].label, "IAQ") == 0);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "n/a"));
@@ -477,16 +477,17 @@ static void the_update_line_follows_the_gas_in_the_cell(void)
     view_model_t vm;
     air_reading_t r;
     air_reading_init(&r);
-    r.wall_time_ms = WALL_MS;                                            // 14:07:30
-    r.co2_ppm = measurement_ok(738.0f, now - 2u * HOUR_MS, 1u);          // 12:07:30
-    r.gas_resistance_ohm = measurement_ok(87000.0f, now - HOUR_MS, 2u);  // 13:07:30
-    r.co2_ppm.status = VAL_STALE;
-    r.gas_resistance_ohm.status = VAL_STALE;
+    r.wall_time_ms = WALL_MS;                                                // 14:07:30
+    r.air.co2_ppm = measurement_ok(738.0f, now - 2u * HOUR_MS, 1u);          // 12:07:30
+    r.air.gas_resistance_ohm = measurement_ok(87000.0f, now - HOUR_MS, 2u);  // 13:07:30
+    r.air.co2_ppm.status = VAL_STALE;
+    r.air.gas_resistance_ohm.status = VAL_STALE;
     view_model_build(&vm, &r, now, &vilnius);
     HAC_CHECK(strcmp(vm.updated_text, "13:07") == 0);
 
-    r.iaq = measurement_ok(84.0f, now - 3u * HOUR_MS, 2u);  // now IAQ's cell: the gas is off screen
-    r.iaq.status = VAL_STALE;
+    r.air.iaq =
+        measurement_ok(84.0f, now - 3u * HOUR_MS, 2u);  // now IAQ's cell: the gas is off screen
+    r.air.iaq.status = VAL_STALE;
     view_model_build(&vm, &r, now, &vilnius);
     HAC_CHECK(strcmp(vm.updated_text, "12:07") == 0);
 }
@@ -509,7 +510,7 @@ static void an_iaq_number_has_its_band_under_it(void)
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         view_model_t vm;
         air_reading_t r = normal_reading(1000u);
-        r.iaq = measurement_ok(cases[i].iaq, 1000u, 2u);
+        r.air.iaq = measurement_ok(cases[i].iaq, 1000u, 2u);
         view_model_build(&vm, &r, 1000u, &k_utc);
         HAC_CHECK_EQ_INT(vm.iaq_level, cases[i].level);
         HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, cases[i].text) == 0);
@@ -546,7 +547,7 @@ static void the_band_always_matches_the_number_shown(void)
         const float iaq = (float)step * 0.05f;
         view_model_t vm;
         air_reading_t r = normal_reading(1000u);
-        r.iaq = measurement_ok(iaq, 1000u, 2u);
+        r.air.iaq = measurement_ok(iaq, 1000u, 2u);
         view_model_build(&vm, &r, 1000u, &k_utc);
 
         int shown = 0;
@@ -566,23 +567,23 @@ static void without_an_iaq_number_there_is_no_band(void)
     view_model_t vm;
     air_reading_t r = normal_reading(1000u);
 
-    r.iaq = measurement_status(VAL_WARMUP, 1000u, 2u);
-    r.iaq.accuracy = ACC_UNRELIABLE;
+    r.air.iaq = measurement_status(VAL_WARMUP, 1000u, 2u);
+    r.air.iaq.accuracy = ACC_UNRELIABLE;
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK_EQ_INT(vm.iaq_level, IAQ_LEVEL_UNKNOWN);
     HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, "") == 0);
     HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, VM_MARK_WARMUP);  // not the question mark
 
     // Gas in the cell: its unit, and no IAQ band.
-    r.iaq = measurement_unavailable();
-    r.gas_resistance_ohm = measurement_ok(153000.0f, 1000u, 2u);
+    r.air.iaq = measurement_unavailable();
+    r.air.gas_resistance_ohm = measurement_ok(153000.0f, 1000u, 2u);
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK_EQ_INT(vm.iaq_level, IAQ_LEVEL_UNKNOWN);
     HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, "kOhm") == 0);
 
     // A stale number keeps its band.
-    r.iaq = measurement_ok(128.0f, 1000u, 2u);
-    r.iaq.status = VAL_STALE;
+    r.air.iaq = measurement_ok(128.0f, 1000u, 2u);
+    r.air.iaq.status = VAL_STALE;
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, "Fair") == 0);
 }
@@ -591,7 +592,7 @@ static void a_number_not_yet_calibrated_gets_the_question_mark(void)
 {
     view_model_t vm;
     air_reading_t r = normal_reading(1000u);
-    r.iaq.accuracy = ACC_LOW;
+    r.air.iaq.accuracy = ACC_LOW;
     view_model_build(&vm, &r, 1000u, &k_utc);
 
     const vm_field_view_t *cell = &vm.fields[VM_FIELD_IAQ];
@@ -609,7 +610,7 @@ static void a_calibrated_or_unrated_number_has_no_mark(void)
     for (size_t i = 0u; i < sizeof(accuracies) / sizeof(accuracies[0]); ++i) {
         view_model_t vm;
         air_reading_t r = normal_reading(1000u);
-        r.iaq.accuracy = accuracies[i];
+        r.air.iaq.accuracy = accuracies[i];
         view_model_build(&vm, &r, 1000u, &k_utc);
         HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, VM_MARK_NONE);
         HAC_CHECK_EQ_INT(vm.low_accuracy_count, 0);
@@ -622,21 +623,21 @@ static void worse_news_comes_before_calibration(void)
 {
     view_model_t vm;
     air_reading_t r = normal_reading(1000u);
-    r.iaq.accuracy = ACC_LOW;
+    r.air.iaq.accuracy = ACC_LOW;
 
-    r.iaq.status = VAL_STALE;
+    r.air.iaq.status = VAL_STALE;
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, VM_MARK_STALE);
     HAC_CHECK_EQ_INT(vm.low_accuracy_count, 0);
     HAC_CHECK(strcmp(vm.status_text, "data is stale") == 0);
 
-    r.iaq.status = VAL_OK;
-    r.temperature_c = measurement_status(VAL_WARMUP, 1000u, 2u);
+    r.air.iaq.status = VAL_OK;
+    r.air.temperature_c = measurement_status(VAL_WARMUP, 1000u, 2u);
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, VM_MARK_LOW_ACCURACY);
     HAC_CHECK(strcmp(vm.status_text, "sensors warming up") == 0);
 
-    r.co2_ppm = measurement_status(VAL_ERROR, 1000u, 1u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, 1000u, 1u);
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK(strcmp(vm.status_text, "1 sensor error") == 0);
 }
@@ -645,8 +646,8 @@ static void several_numbers_not_calibrated_are_counted(void)
 {
     view_model_t vm;
     air_reading_t r = normal_reading(1000u);
-    r.iaq.accuracy = ACC_LOW;
-    r.co2_ppm.accuracy = ACC_LOW;
+    r.air.iaq.accuracy = ACC_LOW;
+    r.air.co2_ppm.accuracy = ACC_LOW;
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK_EQ_INT(vm.low_accuracy_count, 2);
     HAC_CHECK(strcmp(vm.status_text, "2 not calibrated") == 0);
@@ -654,8 +655,8 @@ static void several_numbers_not_calibrated_are_counted(void)
 
     // One, under the longest label: the footer's shorter name for it.
     air_reading_init(&r);
-    r.temperature_c = measurement_ok(22.0f, 1000u, 2u);
-    r.temperature_c.accuracy = ACC_LOW;
+    r.air.temperature_c = measurement_ok(22.0f, 1000u, 2u);
+    r.air.temperature_c.accuracy = ACC_LOW;
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK(strcmp(vm.status_text, "Temp. not calibrated") == 0);
     HAC_CHECK(strcmp(vm.fields[VM_FIELD_TEMPERATURE].label, "Temperature") == 0);
@@ -682,8 +683,6 @@ static void the_link_has_a_word_for_each_held_state(void)
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         air_reading_t r = normal_reading(1000u);
         r.link = cases[i].link;
-        // The message's link is not the screen's: it changes nothing here.
-        r.net_connected = (i % 2u) == 0u;
         view_model_t vm;
         view_model_build(&vm, &r, 1000u, &k_utc);
         const char *name = link_status_name(cases[i].link);

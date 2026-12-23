@@ -43,17 +43,6 @@ static void log_failure(const bme68x_source_t *s, const char *msg, const char *s
                    sizeof fields / sizeof fields[0]);
 }
 
-static void clear_sample(sensor_sample_t *out)
-{
-    out->temperature_c = measurement_unavailable();
-    out->humidity_rh = measurement_unavailable();
-    out->pressure_hpa = measurement_unavailable();
-    out->co2_ppm = measurement_unavailable();
-    out->iaq = measurement_unavailable();
-    out->voc_index = measurement_unavailable();
-    out->gas_resistance_ohm = measurement_unavailable();
-}
-
 static bool within(float value, float min, float max)
 {
     return value >= min && value <= max;  // false for NaN, too
@@ -106,7 +95,7 @@ static measurement_f32_t judge_gas(bme68x_source_t *s, const struct bme68x_data 
 static void fill_sample(bme68x_source_t *s, sensor_sample_t *out, const struct bme68x_data *d,
                         uint64_t now)
 {
-    clear_sample(out);
+    memset(out, 0, sizeof *out);  // what the sensor does not measure: VAL_UNAVAILABLE
 
     // Humidity and pressure are compensated with the temperature (t_fine,
     // datasheet 3.3.2-3.3.3), so a temperature outside the operating range
@@ -138,11 +127,7 @@ static hal_status_t fail(bme68x_source_t *s, sensor_sample_t *out, hal_status_t 
                          const char *step)
 {
     const uint64_t now = now_ms(s);
-    clear_sample(out);
-    out->temperature_c = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->humidity_rh = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->pressure_hpa = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->gas_resistance_ohm = measurement_status(VAL_ERROR, now, s->cfg.id);
+    sensor_sample_set_status(out, s->port.caps, VAL_ERROR, now, s->cfg.id);
     s->measuring = false;
     if (!s->failing) {
         log_failure(s, "read failed", step, status);  // once, not every measurement

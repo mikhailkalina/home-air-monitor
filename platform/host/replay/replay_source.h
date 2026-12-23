@@ -63,20 +63,6 @@
 extern "C" {
 #endif
 
-// One data field per recognized value column, in the order of
-// core/sensing/sensor_manager.h's sensor_field_t, whose column names
-// (record_column_name()) the parser reads.
-typedef enum {
-    REPLAY_FIELD_TEMPERATURE_C = 0,
-    REPLAY_FIELD_HUMIDITY_RH,
-    REPLAY_FIELD_PRESSURE_HPA,
-    REPLAY_FIELD_CO2_PPM,
-    REPLAY_FIELD_IAQ,
-    REPLAY_FIELD_VOC_INDEX,
-    REPLAY_FIELD_GAS_RESISTANCE_OHM,
-    REPLAY_FIELD_COUNT,
-} replay_field_t;
-
 // What the `status` column says about an entire row.
 typedef enum {
     REPLAY_ROW_OK = 0,
@@ -90,22 +76,22 @@ typedef enum {
 
 typedef struct {
     double t_offset_s;
-    double value[REPLAY_FIELD_COUNT];  // meaningless where field_status != REPLAY_ROW_OK
-    replay_row_status_t status;        // the `status` column
-    // Per field: the row's status, or the field's own `<field>_status`.
-    replay_row_status_t field_status[REPLAY_FIELD_COUNT];
-    value_accuracy_t accuracy[REPLAY_FIELD_COUNT];  // ACC_NOT_REPORTED without `<field>_acc`
-    uint64_t utc_ms;                                // 0: no `utc` column, or an empty cell
+    replay_row_status_t status;  // the `status` column
+    // A field is a quantity's; by quantity_t.
+    double value[QUANTITY_COUNT];  // meaningless where field_status != REPLAY_ROW_OK
+    replay_row_status_t field_status[QUANTITY_COUNT];  // `<field>_status`, or the row's
+    value_accuracy_t accuracy[QUANTITY_COUNT];         // ACC_NOT_REPORTED without `<field>_acc`
+    uint64_t utc_ms;                                   // 0: no `utc` column, or an empty cell
 } replay_row_t;
 
 // The parsed, in-memory form of a scenario file. Rows are heap-allocated
 // (rows/row_count/row_capacity) so a file's length is the only limit, up to
 // REPLAY_TIMELINE_MAX_ROWS.
 typedef struct {
-    bool field_present[REPLAY_FIELD_COUNT];     // the column existed in the header
-    bool accuracy_present[REPLAY_FIELD_COUNT];  // so did `<field>_acc`
-    bool utc_present;                           // so did `utc`
-    uint64_t first_utc_ms;                      // the first row's `utc`; 0 for none
+    bool field_present[QUANTITY_COUNT];     // the column existed in the header
+    bool accuracy_present[QUANTITY_COUNT];  // so did `<field>_acc`
+    bool utc_present;                       // so did `utc`
+    uint64_t first_utc_ms;                  // the first row's `utc`; 0 for none
     replay_row_t *rows;
     size_t row_count;
     size_t row_capacity;
