@@ -9,7 +9,6 @@
 
 #include "loop_log.h"
 
-#include <stdio.h>
 #include <string.h>
 
 #include "adp_log.h"
@@ -29,7 +28,6 @@
 
 static fake_clock_t g_clock;
 static adp_log_t g_adp_log;
-static char g_lines[4096];  // what was logged since the last expect()
 
 static sensor_manager_t g_sensors;
 static adp_power_sim_t g_supply;
@@ -37,27 +35,6 @@ static power_status_t g_power;
 static board_battery_burst_t g_burst;
 static loop_log_t g_log;
 static app_observer_t g_core_says;
-
-// Keeps "L tag: message", without the time ESP-IDF puts between.
-static int console_vprintf(const char *fmt, va_list args)
-{
-    char line[512];
-    const int n = vsnprintf(line, sizeof(line), fmt, args);
-    const char *after_time = strstr(line, ") ");
-    const size_t used = strlen(g_lines);
-    (void)snprintf(g_lines + used, sizeof(g_lines) - used, "%c %s", line[0],
-                   (after_time != NULL) ? after_time + 2 : line);
-    return n;
-}
-
-static void expect(const char *lines)
-{
-    if (strcmp(g_lines, lines) != 0) {
-        printf("  expected:\n%s  logged:\n%s", lines, g_lines);
-    }
-    HAC_CHECK(strcmp(g_lines, lines) == 0);
-    g_lines[0] = '\0';
-}
 
 // --- two sources as the board's BSEC image has them ----------------------------------
 
@@ -140,7 +117,7 @@ static air_reading_t setup(void)
 
     loop_log_init(&g_log, adp_log_port(&g_adp_log), &g_sensors, &g_power, &g_burst);
     g_core_says = loop_log_observer(&g_log);
-    g_lines[0] = '\0';
+    fake_esp_log_keep();
     return reading;
 }
 
@@ -155,26 +132,28 @@ static void once_a_minute_the_battery_and_each_source(void)
 {
     air_reading_t reading = setup();
     loop_log_reading(&g_log, &reading, 900u);
-    expect("I battery: power source from=unknown to=usb\n"
-           "I battery: sample source=usb state=cell percent=100.000 median_mv=4220.000 "
-           "burst_mv=4214 refused=0 took_us=1267\n" A_MINUTES_SAMPLES);
+    fake_esp_log_expect(
+        "I battery: power source from=unknown to=usb\n"
+        "I battery: sample source=usb state=cell percent=100.000 median_mv=4220.000 "
+        "burst_mv=4214 refused=0 took_us=1267\n" A_MINUTES_SAMPLES);
     loop_log_reading(&g_log, &reading, 900u + MINUTE_MS - 1u);
-    expect("");
+    fake_esp_log_expect("");
     loop_log_reading(&g_log, &reading, 900u + MINUTE_MS);
-    expect("I battery: sample source=usb state=cell percent=100.000 median_mv=4220.000 "
-           "burst_mv=4214 refused=0 took_us=1267\n" A_MINUTES_SAMPLES);
+    fake_esp_log_expect(
+        "I battery: sample source=usb state=cell percent=100.000 median_mv=4220.000 "
+        "burst_mv=4214 refused=0 took_us=1267\n" A_MINUTES_SAMPLES);
 }
 
 static void a_change_of_the_supply_is_logged_when_it_comes(void)
 {
     air_reading_t reading = setup();
     loop_log_reading(&g_log, &reading, 0u);
-    g_lines[0] = '\0';
+    fake_esp_log_keep();
     reading.power_source = POWER_SOURCE_BATTERY;
     loop_log_reading(&g_log, &reading, 1000u);
-    expect("I battery: power source from=usb to=battery\n");
+    fake_esp_log_expect("I battery: power source from=usb to=battery\n");
     loop_log_reading(&g_log, &reading, 2000u);
-    expect("");
+    fake_esp_log_expect("");
 }
 
 // --- the redraws ---------------------------------------------------------------------
@@ -186,22 +165,23 @@ static void a_redraw_and_how_it_ended(void)
     app_redraw_t r = {.result = APP_REDRAW_SHOWN, .partials = 2u, .decision = &d};
     g_core_says.redraw_begins(g_core_says.ctx, &d, 1u, 275u, 182303u);
     g_core_says.redraw_ended(g_core_says.ctx, &r);
-    expect("I event_loop: decision action=partial reason=status partials=1 forced_full=false "
-           "past_budget=false held_ms=275 now_ms=182303\n");
+    fake_esp_log_expect(
+        "I event_loop: decision action=partial reason=status partials=1 forced_full=false "
+        "past_budget=false held_ms=275 now_ms=182303\n");
 
     r.result = APP_REDRAW_ALREADY_SHOWN;
     g_core_says.redraw_ended(g_core_says.ctx, &r);
-    expect("I event_loop: redraw skipped: the glass shows this frame already\n");
+    fake_esp_log_expect("I event_loop: redraw skipped: the glass shows this frame already\n");
 
     r = (app_redraw_t){
         .result = APP_REDRAW_FAILED, .status = HAL_ERR_IO, .failures = 3u, .decision = &d};
     g_core_says.redraw_ended(g_core_says.ctx, &r);
-    expect("E event_loop: flush failed status=2 consecutive_failures=3\n");
+    fake_esp_log_expect("E event_loop: flush failed status=2 consecutive_failures=3\n");
 
     r.status = HAL_OK;
     r.no_framebuffer = true;
     g_core_says.redraw_ended(g_core_says.ctx, &r);
-    expect("E event_loop: get_framebuffer returned NULL; skipping redraw\n");
+    fake_esp_log_expect("E event_loop: get_framebuffer returned NULL; skipping redraw\n");
 }
 
 static void a_change_of_screen_names_who_asked(void)
@@ -209,7 +189,7 @@ static void a_change_of_screen_names_who_asked(void)
     (void)setup();
     const input_event_t up = {.kind = INPUT_TOUCH_UP, .x = 613u, .y = 370u, .ts_ms = 148045u};
     g_core_says.tapped(g_core_says.ctx, &up, SCREEN_DIAGNOSTICS);
-    expect("I event_loop: tap next=diagnostics x=613 y=370 up_ms=148045\n");
+    fake_esp_log_expect("I event_loop: tap next=diagnostics x=613 y=370 up_ms=148045\n");
 
     const update_decision_t d = {.action = UPDATE_FULL, .reason = UPDATE_REASON_REQUEST};
     app_redraw_t r = {
@@ -221,16 +201,19 @@ static void a_change_of_screen_names_who_asked(void)
                    .latency_ms = 1952u},
     };
     g_core_says.redraw_ended(g_core_says.ctx, &r);
-    expect("I event_loop: screen changed screen=diagnostics by=tap latency_ms=1952 action=full "
-           "partials=0\n");
+    fake_esp_log_expect(
+        "I event_loop: screen changed screen=diagnostics by=tap latency_ms=1952 action=full "
+        "partials=0\n");
     r.screen = (screen_redraw_note_t){.screen_changed = true, .screen = SCREEN_HOME};
     g_core_says.redraw_ended(g_core_says.ctx, &r);
-    expect("I event_loop: screen changed screen=home by=timeout latency_ms=0 action=full "
-           "partials=0\n");
+    fake_esp_log_expect(
+        "I event_loop: screen changed screen=home by=timeout latency_ms=0 action=full "
+        "partials=0\n");
     r.screen.screen = SCREEN_FIRMWARE_UPDATE;
     g_core_says.redraw_ended(g_core_says.ctx, &r);
-    expect("I event_loop: screen changed screen=firmware_update by=firmware latency_ms=0 "
-           "action=full partials=0\n");
+    fake_esp_log_expect(
+        "I event_loop: screen changed screen=firmware_update by=firmware latency_ms=0 "
+        "action=full partials=0\n");
 }
 
 static void a_deferral_says_until_when(void)
@@ -239,15 +222,16 @@ static void a_deferral_says_until_when(void)
     const update_decision_t d = {
         .action = UPDATE_NONE, .reason = UPDATE_REASON_CO2, .next_deadline_ms = 61800u};
     g_core_says.redraw_deferred(g_core_says.ctx, &d, 20000u);
-    expect("I event_loop: deferred: panel minimum full-refresh interval not elapsed reason=co2 "
-           "now_ms=20000 next_deadline_abs_ms=61800 next_deadline_in_ms=41800\n");
+    fake_esp_log_expect(
+        "I event_loop: deferred: panel minimum full-refresh interval not elapsed reason=co2 "
+        "now_ms=20000 next_deadline_abs_ms=61800 next_deadline_in_ms=41800\n");
 }
 
 static void the_first_frame(void)
 {
     (void)setup();
     loop_log_first_frame(&g_log, true, 2785u);
-    expect("I event_loop: first frame over now_ms=2785 shown=true\n");
+    fake_esp_log_expect("I event_loop: first frame over now_ms=2785 shown=true\n");
 }
 
 // --- the network ---------------------------------------------------------------------
@@ -259,17 +243,17 @@ static void what_the_reporter_published(void)
     memset(&r, 0, sizeof(r));
     const reporter_note_t quiet = {.session = 1u};
     g_core_says.reported(g_core_says.ctx, &r, &quiet, 1000u);
-    expect("");
+    fake_esp_log_expect("");
 
     const reporter_note_t start = {
         .session = 1u, .online_published = true, .discovery_published = 9u};
     g_core_says.reported(g_core_says.ctx, &r, &start, 18489u);
-    expect("I event_loop: published online=true discovery=9 session=1 now_ms=18489\n");
+    fake_esp_log_expect("I event_loop: published online=true discovery=9 session=1 now_ms=18489\n");
 
     const reporter_note_t state = {
         .session = 1u, .state_published = true, .reason = PUBLISH_REASON_HEARTBEAT};
     g_core_says.reported(g_core_says.ctx, &r, &state, 78489u);
-    expect("");  // a DEBUG line, one a minute: not for the card
+    fake_esp_log_expect("");  // a DEBUG line, one a minute: not for the card
 }
 
 // Differences since the last such line, the first an hour after the first step.
@@ -286,36 +270,38 @@ static void the_hours_counts(void)
     r.state_messages += 63u;
     r.state_by_reason[PUBLISH_REASON_HEARTBEAT] += 56u;
     g_core_says.reported(g_core_says.ctx, &r, &quiet, 1000u + HOUR_MS - 1u);
-    expect("");
+    fake_esp_log_expect("");
     g_core_says.reported(g_core_says.ctx, &r, &quiet, 1000u + HOUR_MS);
-    expect("I event_loop: published in the hour state=63 heartbeats=56 discovery=0 sessions=0 "
-           "lost=0 refused=0\n");
+    fake_esp_log_expect(
+        "I event_loop: published in the hour state=63 heartbeats=56 discovery=0 sessions=0 "
+        "lost=0 refused=0\n");
 
     r.sessions_lost = 1u;
     r.sessions = 2u;
     r.refusals = 4u;
     r.discovery_messages += 9u;
     g_core_says.reported(g_core_says.ctx, &r, &quiet, 1000u + 2u * HOUR_MS + 700u);
-    expect("I event_loop: published in the hour state=0 heartbeats=0 discovery=9 sessions=1 "
-           "lost=1 refused=4\n");
+    fake_esp_log_expect(
+        "I event_loop: published in the hour state=0 heartbeats=0 discovery=9 sessions=1 "
+        "lost=1 refused=4\n");
     // An hour after the line was due, not after it came.
     g_core_says.reported(g_core_says.ctx, &r, &quiet, 1000u + 3u * HOUR_MS);
-    expect("I event_loop: published in the hour state=0 heartbeats=0 discovery=0 sessions=0 "
-           "lost=0 refused=0\n");
+    fake_esp_log_expect(
+        "I event_loop: published in the hour state=0 heartbeats=0 discovery=0 sessions=0 "
+        "lost=0 refused=0\n");
 }
 
 static void the_link_on_the_screen(void)
 {
     (void)setup();
     g_core_says.link_changed(g_core_says.ctx, LINK_ONLINE, 2u, 78552u);
-    expect("I event_loop: link on the screen shown=online changes=2 now_ms=78552\n");
+    fake_esp_log_expect("I event_loop: link on the screen shown=online changes=2 now_ms=78552\n");
 }
 
 int main(void)
 {
     fake_clock_init(&g_clock);
     fake_rtos_start(&g_clock);
-    (void)esp_log_set_vprintf(console_vprintf);
     adp_log_init(&g_adp_log);
     HAC_RUN(once_a_minute_the_battery_and_each_source);
     HAC_RUN(a_change_of_the_supply_is_logged_when_it_comes);

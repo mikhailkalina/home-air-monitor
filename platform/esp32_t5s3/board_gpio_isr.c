@@ -6,6 +6,7 @@
 
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 // The service's interrupt flags (board_gpio_isr.h). Named also because
 // scripts/check_sources.sh reads a bare literal as the first argument of a

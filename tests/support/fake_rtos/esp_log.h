@@ -31,8 +31,18 @@ void fake_esp_log(esp_log_level_t level, const char *tag, const char *fmt, ...)
 #define ESP_LOGI(tag, ...) fake_esp_log(ESP_LOG_INFO, tag, __VA_ARGS__)
 #define ESP_LOGD(tag, ...) fake_esp_log(ESP_LOG_DEBUG, tag, __VA_ARGS__)
 
-// What the test calls: the next esp_log_set_vprintf() finds another task
-// logging `text` the instant the new function is in, before it returns.
+// What the test calls.
+
+// The next esp_log_set_vprintf() finds another task logging `text` the instant
+// the new function is in, before it returns.
 void fake_esp_log_line_at_install(const char *text);
+
+// From here on the lines are kept, none of them printed: "L tag: message" and
+// a newline each, without the time that ESP-IDF puts between.
+void fake_esp_log_keep(void);
+
+// Checks that these lines, and no others, were logged since fake_esp_log_keep()
+// or the last such check.
+void fake_esp_log_expect(const char *lines);
 
 #endif  // HAC_TESTS_SUPPORT_FAKE_RTOS_ESP_LOG_H

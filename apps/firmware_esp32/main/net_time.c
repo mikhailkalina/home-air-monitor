@@ -7,6 +7,7 @@
 #include <sys/time.h>
 
 #include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "esp_err.h"
 #include "esp_event.h"
@@ -317,8 +318,8 @@ hal_status_t net_time_init(const net_time_config_t *cfg)
     rtc_sync_init(&s_t.sync, cfg->bus, cfg->rtc_address, cfg->clock);
     s_t.shown.first_tick_ms = s_t.sync.first_tick_ms;
 
-    // A reset in a sync leaves the alarm armed and INT low: a later arming
-    // would see no edge fall.
+    // A reset in a sync leaves the alarm armed, and INT low from its minute on:
+    // the pull-up's current until the next sync, for good if no answer comes.
     const hal_status_t off = pcf8563_alarm_off(cfg->bus, cfg->rtc_address);
     (void)board_rtc_int_start(cfg->log);
 

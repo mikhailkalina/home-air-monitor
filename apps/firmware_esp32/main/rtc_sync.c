@@ -324,7 +324,7 @@ uint64_t rtc_sync_step(rtc_sync_t *s, const rtc_sync_edge_t *edge, uint64_t now_
                 memset(&t, 0, sizeof(t));
                 const char *why =
                     (edge->count == s->armed_count) ? "no INT edge" : at_edge(s, edge, &t);
-                // INT let go: a later arming must see its edge fall.
+                // INT let go, and no alarm at that minute of every hour to come.
                 (void)pcf8563_alarm_off(s->bus, s->address);
                 if (before) {
                     if (why != NULL) {

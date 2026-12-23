@@ -111,8 +111,7 @@ target_compile_definitions(test_replay_source PRIVATE
 )
 
 # The one pure piece of the firmware's panel calibration mode, compiled from
-# where the firmware compiles it: apps/firmware_esp32/main/ is otherwise built
-# only by idf.py, so this is the only way its arithmetic gets a host test.
+# where the firmware compiles it.
 add_executable(test_duration_stats
     unit/test_duration_stats.c
     ${HAC_ROOT}/apps/firmware_esp32/main/bench/duration_stats.c
@@ -134,8 +133,7 @@ hac_apply_warnings(test_log_ring)
 add_test(NAME test_log_ring COMMAND test_log_ring)
 
 # A firmware file's header and whether the card's update installs it -- no
-# version compared (docs/adr/0037-firmware-from-the-card.md). fw_update.c, which
-# writes it into the other slot, needs ESP-IDF and is the board's to check.
+# version compared (docs/adr/0037-firmware-from-the-card.md).
 add_executable(test_fw_image
     unit/test_fw_image.c
     ${HAC_ROOT}/apps/firmware_esp32/main/fw_image.c
@@ -247,7 +245,30 @@ target_include_directories(test_fw_update PRIVATE
 )
 target_link_options(test_fw_update PRIVATE -Wl,--wrap=fread -Wl,--wrap=unlink)
 
-foreach(test IN ITEMS test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update)
+# Time from the network: ESP-IDF's part played by the test, the RTC its model,
+# the lines those of the board's port_log. The system time is the test's too:
+# the PC's is neither read nor set.
+add_executable(test_net_time
+    unit/test_net_time.c
+    support/fake_rtos/fake_esp_log.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/net_time.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/rtc_sync.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/wall_clock.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_log.c
+)
+target_include_directories(test_net_time PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+target_compile_definitions(test_net_time PRIVATE _DEFAULT_SOURCE)  # settimeofday(), not C11's
+target_link_libraries(test_net_time PRIVATE hac_drivers hac_platform_host)
+target_link_options(test_net_time PRIVATE -Wl,--wrap=gettimeofday -Wl,--wrap=settimeofday)
+
+foreach(test IN ITEMS
+        test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update
+        test_net_time)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})

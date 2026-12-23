@@ -2,43 +2,35 @@
 
 get_filename_component(HAC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../.. ABSOLUTE)
 
+# Tested on the host from this location, by a test of the file's own name in
+# tests/unit/: all but the composition, the boot's two, the console and, of the
+# bench, what drives the board.
 idf_component_register(
     SRCS
         main.c
         # The task that steps the core (core/app/app_core.h), what it says in
-        # the log, and what the diagnostics screen shows of the board: all
-        # three tested on the host from this location, event_loop.c over a
-        # fake FreeRTOS (tests/unit/test_event_loop.c, test_loop_log.c,
-        # test_screen_facts.c).
+        # the log, and what the diagnostics screen shows of the board.
         event_loop.c
         loop_log.c
         screen_facts.c
         # The boot: its report in the log, and the RTC once the bus is up.
         boot_report.c
         boot_clock.c
-        # Pure over port_i2c, and tested on the host from this location
-        # (tests/unit/test_i2c_scan.c).
         i2c_scan.c
-        # Pure over port_i2c and the PCF8563 driver, and tested on the host
-        # from this location (tests/unit/test_wall_clock.c).
         wall_clock.c
         console.c
-        # The microSD card's task and the log's tee into it (phase 3f,
-        # docs/adr/0024). log_ring.c is pure, and tested on the host from
-        # this location (tests/unit/test_log_ring.c).
+        # The microSD card's task and the log's tee into it (docs/adr/0024).
         card_writer.c
         log_ring.c
         log_tee.c
-        # Time from the network (phase 4f, docs/adr/0023's amendment): SNTP,
-        # and the RTC measured and set from it in the event loop's steps.
-        # Linked only into an image with a network: without one nothing calls
-        # net_time_init() or net_time_step(). rtc_sync.c is pure, and tested
-        # on the host from this location (tests/unit/test_rtc_sync.c).
+        # Time from the network (docs/adr/0023's amendment): SNTP, and the RTC
+        # measured and set from it in the event loop's steps. Linked only into
+        # an image with a network: without one nothing calls net_time_init()
+        # or net_time_step().
         net_time.c
         rtc_sync.c
         # Firmware from the card (docs/adr/0037): the update into the other
-        # OTA slot, and the image's header, which is pure and tested on the
-        # host from this location (tests/unit/test_fw_image.c).
+        # OTA slot, and the image's header.
         fw_update.c
         fw_image.c
         # The task watchdog over the event loop (docs/adr/0045).
@@ -50,8 +42,6 @@ idf_component_register(
         # (CONFIG_HAC_POWER_PROBE, docs/adr/0042). Compiled into every build
         # all the same: a mode that is never compiled rots unnoticed, and the
         # linker drops it from an image that does not call it.
-        # duration_stats.c and power_probe_plan.c are pure, and tested on the
-        # host from this location.
         bench/epd_test_pattern.c
         bench/epd_calibration.c
         bench/duration_stats.c

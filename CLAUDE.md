@@ -100,8 +100,7 @@ else will catch it: go through this list before proposing a commit.
 - **Every decision has a test on the host, the glue's too**: the firmware's tasks and queues run
   there over `tests/support/fake_rtos/`. A bug's fix starts with the test that fails without it,
   and a test nobody has seen fail proves nothing: break the code once and look. *Example:*
-  `tests/unit/test_event_loop.c`, `tests/unit/test_card_writer.c`. *Held by* review; `net_time.c`
-  still has none.
+  `tests/unit/test_event_loop.c`, `tests/unit/test_net_time.c`. *Held by* review.
 - **A comment says what holds now** and the code cannot say: why, what is promised to the caller,
   where a number comes from. How it came to be belongs to the ADR and `docs/history.md`. Whoever
   changes a fact looks with `git grep` for what else states it. *Held by* review.
