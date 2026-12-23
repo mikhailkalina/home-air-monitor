@@ -3,7 +3,7 @@
 // Every number the board's Wi-Fi station runs on (phase 4e,
 // docs/adr/0032-wifi-on-the-board.md): the decisions' in adp_net_pure.h, the
 // adapter's in adp_net.c. What the board has shown of them is in
-// docs/hardware/board_notes.md, open item "Wi-Fi on the board".
+// docs/hardware/board_log.md, "Wi-Fi on the board".
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_ADP_NET_LIMITS_H
 #define HAC_PLATFORM_ESP32_T5S3_ADP_NET_LIMITS_H

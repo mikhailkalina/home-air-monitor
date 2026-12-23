@@ -75,7 +75,7 @@ hal_status_t gt911_setup(gt911_t *t, const gt911_config_t *cfg)
 // costs one refused address and nothing else -- above all no error lines.
 // ESP-IDF's I2C driver logs three for every failed data transfer, from the
 // caller's stack; a second of them on app_main's 3.5 KB overflowed it on the
-// board (2026-10-20, docs/hardware/board_notes.md, "The touch panel on the
+// board (2026-10-20, docs/hardware/board_log.md, "The touch panel on the
 // board"). A probe that is refused it does not log at all.
 static hal_status_t probe(gt911_t *t, uint8_t address)
 {

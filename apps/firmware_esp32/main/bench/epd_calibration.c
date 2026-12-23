@@ -62,8 +62,9 @@
 #define CAL_NARROW_W 240u
 #define CAL_SHORT_H 60u
 // The height of the CO2 headline's dirty rectangle in the phase-2b log
-// (docs/hardware/board_notes.md, "Measured with EPDiy"), so one case times
-// the shape the product actually refreshes most.
+// (docs/hardware/board_log.md, "Refresh durations and ghosting,
+// measured"), so one case times the shape the product actually refreshes
+// most.
 #define CAL_HEADLINE_H 228u
 
 // --- ghosting probe --------------------------------------------------------

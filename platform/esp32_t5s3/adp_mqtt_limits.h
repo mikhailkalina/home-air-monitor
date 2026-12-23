@@ -4,7 +4,7 @@
 // docs/adr/0033-mqtt-on-the-board.md): the queues' in adp_mqtt_pure.h, the
 // rest in adp_mqtt.c. Each says whether it is a choice or an estimate, and
 // which board check gives an estimate its measured value
-// (docs/hardware/board_notes.md, open item "MQTT on the board").
+// (docs/hardware/board_log.md, "MQTT on the board").
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_ADP_MQTT_LIMITS_H
 #define HAC_PLATFORM_ESP32_T5S3_ADP_MQTT_LIMITS_H

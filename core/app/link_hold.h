@@ -47,7 +47,7 @@ extern "C" {
 // out 30 to 90 s after the device fell silent (REPORT_KEEPALIVE_S). It bounds
 // what a link can cost the panel: one redraw per minute at most. The board
 // bears it out: of the 19 sessions it lost in two months, 17 were back within
-// the minute (docs/hardware/board_notes.md, "MQTT on the board").
+// the minute (docs/hardware/board_log.md, "MQTT on the board").
 #define LINK_HOLD_DEFAULT_MS 60000u
 
 #define LINK_HOLD_NO_DEADLINE UINT64_MAX

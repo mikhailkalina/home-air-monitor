@@ -43,19 +43,19 @@ set(HAC_BSEC_VERSION "2.6.1.0")
 # BME680 and a BME688. Each part of its name is a decision:
 #
 #   bme680  the part on this board: variant_id 0x00, read back on 2026-10-16
-#           (docs/hardware/board_notes.md, "Which sensor variants are fitted")
+#           (docs/hardware/board_log.md, "Which sensor variants are fitted")
 #   33v     its supply. The module runs from the switched 3V3 rail; what its
 #           own regulator hands the chip has not been measured -- an ESTIMATE,
 #           which matters only to BSEC's self-heating compensation
-#           (board_notes.md, open item "BSEC on the board")
+#           (board_log.md, "BSEC on the board")
 #   3s      low-power mode, a measurement every 3 s: the rate
 #           bme68x_bsec_source.c subscribes at. The two must agree, which is
 #           why both are named only here and there (BSEC warns
 #           BSEC_W_SU_SAMPLERATEMISMATCH otherwise, and init() fails on it)
 #   4d      four days of history for the IAQ's background calibration rather
 #           than 28. BSEC's state restarts at every boot until phase 5 keeps
-#           it (board_notes.md, open item "BSEC's state restarts at every
-#           boot"), so a 28-day window would never fill; revisit with that
+#           it (board_log.md, "BSEC's state restarts at every boot"), so a
+#           28-day window would never fill; revisit with that
 set(HAC_BSEC_CONFIG_NAME "bme680_iaq_33v_3s_4d")
 
 set(HAC_BSEC_ALGO_DIR "${HAC_BSEC_DIR}/algo/bsec_IAQ")

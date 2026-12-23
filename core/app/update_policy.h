@@ -82,7 +82,7 @@ extern "C" {
 // CHOICE: the status bar's percentage, an estimate to begin with
 // (core/app/battery_gauge.h), redraws by itself only past this. Otherwise it
 // is carried along by whatever else redraws, as pressure once was: a still
-// night made eleven redraws in seven hours (board_notes.md, "BSEC on the
+// night made eleven redraws in seven hours (board_log.md, "BSEC on the
 // board"), and the number would lag by as long.
 #define UPDATE_POLICY_DEFAULT_BATTERY_DELTA_PERCENT 5.0f
 

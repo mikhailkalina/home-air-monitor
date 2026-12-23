@@ -78,7 +78,7 @@
 //   vbat         the battery's divider on GPIO14, an ADC2 input that Wi-Fi
 //                shares: 32 reads, how many ADC2 refused, the pin's and the
 //                battery's millivolts -- whether it reads at all with Wi-Fi
-//                up (docs/hardware/board_notes.md, open item on GPIO14)
+//                up (docs/hardware/board_log.md, the entry on GPIO14)
 //
 // MQTT (docs/adr/0033-mqtt-on-the-board.md), every line starting "MQTT":
 //

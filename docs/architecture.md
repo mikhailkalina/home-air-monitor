@@ -174,7 +174,8 @@ home-air-monitor/
 ├── scenarios/                      # ★ data for the simulator
 ├── scripts/                        # check_sources.sh, the layers' guard, and its own tests
 └── docs/                           # this document; adr/, the decisions; hardware/board_notes.md,
-                                    #   the board; history.md, what each branch did
+                                    #   the board as it is, and board_log.md, its runs; history.md,
+                                    #   what each branch did
 ```
 
 Planned, with the phase of section 10 that brings it:

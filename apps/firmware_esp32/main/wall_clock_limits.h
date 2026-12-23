@@ -4,9 +4,8 @@
 // docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md, "Amendment
 // (phase 4f): time from the network"): how rtc_sync.c measures the RTC by
 // its alarm's tick and sets it to a second's start, and how net_time.c asks
-// the network. Each says what it is; docs/hardware/board_notes.md, open item
-// "Time from the network on the board", says which log line gives each its
-// value.
+// the network. Each says what it is; docs/hardware/board_log.md, "Time from
+// the network on the board", says which log line gives each its value.
 
 #ifndef HAC_APPS_FIRMWARE_ESP32_WALL_CLOCK_LIMITS_H
 #define HAC_APPS_FIRMWARE_ESP32_WALL_CLOCK_LIMITS_H
@@ -55,9 +54,9 @@
 // What a learned delay from the start to the first tick must lie within to
 // be believed. The datasheet's is 507.874 ms (pcf8563.h); this board's chip
 // takes about a second, 986-1,000 ms over the starts of 2026-10-22
-// (board_notes.md) -- so a learned delay lands the next write within ±12 ms.
-// Anything outside is a measurement gone wrong, and the last believed value
-// stays.
+// (board_notes.md, "The RTC") -- so a learned delay lands the next write
+// within ±12 ms. Anything outside is a measurement gone wrong, and the last
+// believed value stays.
 #define RTC_SYNC_FIRST_TICK_MIN_MS 100u
 #define RTC_SYNC_FIRST_TICK_MAX_MS 1900u
 

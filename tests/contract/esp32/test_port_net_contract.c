@@ -11,9 +11,10 @@
 // An image without credentials has nothing to join: the case is IGNORED,
 // not failed, and says so. The runner cannot take the access point away, so
 // cut and restore are NULL and the checks that need them are reported as not
-// exercised; the board's own recovery checks are the open item "Wi-Fi on the
-// board" (docs/hardware/board_notes.md). Time is the board's: the run takes
-// about two minutes, most of it the contract's waits while the link is down.
+// exercised; the board's own recovery checks are in
+// docs/hardware/board_log.md, "Wi-Fi on the board". Time is the board's: the
+// run takes about two minutes, most of it the contract's waits while the
+// link is down.
 //
 // The contract runs at the firmware's caller's priority, the event loop's,
 // above the station's task. The test task's own, 1, is below it on the same

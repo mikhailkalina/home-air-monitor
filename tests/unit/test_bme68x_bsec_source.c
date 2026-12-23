@@ -17,7 +17,7 @@
 // What it does not prove: anything about the air. The model hands back the
 // gas resistance it is given, so BSEC's IAQ here is BSEC's answer to made-up
 // numbers. Whether the index means anything on the board is the board's to
-// show (docs/hardware/board_notes.md, open item "BSEC on the board").
+// show (docs/hardware/board_log.md, "BSEC on the board").
 
 #include <math.h>
 #include <stdbool.h>

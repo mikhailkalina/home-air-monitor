@@ -21,6 +21,10 @@ revision, framebuffer orientation, GRAY4 packing, pin assignments, memory budget
 recorded there are settled — use them rather than deciding again. Decisions with lasting
 consequences live in `docs/adr/`; check the existing ones before re-opening a question.
 
+`docs/hardware/board_log.md` has the runs on the board, an entry for each question or change. It is
+not loaded with this file: `grep -n '^## '` lists its entries; read the one of whatever you are about
+to change. A new run goes at the end of its entry, and what it settles into `board_notes.md`.
+
 ## Environment
 
 Development happens in WSL (Ubuntu). ESP-IDF 5.5 lives at `~/esp/esp-idf` and must be
@@ -311,7 +315,7 @@ silent addition.
   belongs there. Check the highest existing number before creating one.
 - Findings that matter later must land in the repository, not only in a reply to me. A caveat
   in a session summary is gone when the session ends: put it in a comment at the code site,
-  in `board_notes.md` open items, or in an ADR.
+  in the open items of `board_notes.md` and their entry in `board_log.md`, or in an ADR.
 - Work happens on a branch per phase and lands through a pull request. `main` stays green.
 - When a task is complete and verified, end by proposing a commit message in a copyable
   block: a subject line under 72 characters in the imperative mood; a blank line; then a
@@ -364,5 +368,5 @@ does.
 
 The phase order is in section 10 of `docs/architecture.md`. Do not run ahead to later phases
 unless asked. Note that phase numbers here refer to those branches; the "phase 2c" named in
-`docs/hardware/board_notes.md` and in the e-paper emulation constants is the panel
-calibration branch.
+`docs/hardware/board_log.md` and in the e-paper emulation constants is the panel calibration
+branch.

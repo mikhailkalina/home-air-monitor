@@ -9,7 +9,7 @@
 // itself is a conversion under a spinlock -- nothing here waits, so the event
 // loop may call it between two sensors' deadlines. The board has not had one
 // read refused, through Wi-Fi's association and MQTT's bursts included
-// (docs/hardware/board_notes.md, open item "The battery gauge on the board").
+// (docs/hardware/board_log.md, "The battery gauge on the board").
 //
 // What it reads is the node the cell sits on, not the cell: while PWR_EN is high,
 // Q3 joins that node to the LDO's input, so with USB in and no cell it reads the

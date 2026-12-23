@@ -64,7 +64,7 @@ extern "C" {
 #define GT911_MODEL_CONFIG_LEN 186u
 
 // What the model reports by default: this board's controller, as its boot
-// log read it on 2026-10-17 (docs/hardware/board_notes.md, "The touch panel
+// log read it on 2026-10-17 (docs/hardware/board_log.md, "The touch panel
 // on the board") -- firmware 0x1060, configuration version 0x42, a portrait
 // frame 540 x 960, two touch points, Module_Switch1 0x05: bits 1:0 = 01, a
 // falling edge. The rest of the configuration area is zeros here, the

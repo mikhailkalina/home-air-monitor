@@ -30,10 +30,10 @@
 // And it finds the controller again. A read that fails means the
 // controller is gone from its address -- on the board a power glitch the
 // ESP32 never saw reset it, and it latched the other address (2026-10-20,
-// docs/hardware/board_notes.md, "The touch panel on the board"). Whatever was
-// down is lifted, and gt911_init() looks for it at both addresses at once;
-// if it is nowhere, again every GT911_INPUT_RETRY_INIT_MS, as after an init
-// that found nothing.
+// docs/hardware/board_log.md, "The touch panel on the board"). Whatever was
+// down is lifted, and gt911_init() looks for it at both addresses at once; if
+// it is nowhere, again every GT911_INPUT_RETRY_INIT_MS, as after an init that
+// found nothing.
 
 #ifndef HAC_DRIVERS_GT911_GT911_INPUT_H
 #define HAC_DRIVERS_GT911_GT911_INPUT_H

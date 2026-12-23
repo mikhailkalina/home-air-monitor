@@ -74,8 +74,8 @@
 // BSEC's multi-instance interface into this source's own instance. Called
 // again -- a failing sensor started over -- it keeps what BSEC has learnt since
 // boot: the state is taken from the instance before BSEC is reset and given
-// back after. Across a reboot nothing is kept yet (board_notes.md, open item
-// "BSEC's state restarts at every boot"): IAQ accuracy starts from 0.
+// back after. Across a reboot nothing is kept yet (board_log.md, "BSEC's state
+// restarts at every boot"): IAQ accuracy starts from 0.
 
 #ifndef HAC_DRIVERS_BME68X_BME68X_BSEC_SOURCE_H
 #define HAC_DRIVERS_BME68X_BME68X_BSEC_SOURCE_H

@@ -26,7 +26,7 @@ extern "C" {
 #endif
 
 // The node on USB with no cell, or a full one: the charger's float, as the
-// board reads it (docs/hardware/board_notes.md, "The battery gauge on the
+// board reads it (docs/hardware/board_log.md, "The battery gauge on the
 // board", 2026-11-22).
 #define ADP_POWER_SIM_USB_MV 4220u
 

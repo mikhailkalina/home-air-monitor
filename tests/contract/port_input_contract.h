@@ -18,7 +18,7 @@
 // A runner that cannot touch the panel -- the board, with nobody's finger
 // on it -- leaves press/drag/lift NULL, and the checks that need a finger
 // are reported as not exercised. The taps are the board check
-// (docs/hardware/board_notes.md, "The touch panel on the board").
+// (docs/hardware/board_log.md, "The touch panel on the board").
 
 #ifndef HAC_TESTS_CONTRACT_PORT_INPUT_CONTRACT_H
 #define HAC_TESTS_CONTRACT_PORT_INPUT_CONTRACT_H

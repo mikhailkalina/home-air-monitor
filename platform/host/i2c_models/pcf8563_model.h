@@ -27,7 +27,7 @@
 //   * VL, bit 7 of 02h, is 1 at power-up (Table 8, "startup value") and
 //     stays until 02h is written with it clear; Control_status_1 is 08h,
 //     TESTC alone (Table 27) -- as this board's chip read before anything
-//     wrote it (docs/hardware/board_notes.md, "The RTC on the board");
+//     wrote it (docs/hardware/board_log.md, "The RTC on the board");
 //   * STOP, bit 5 of 00h, holds the prescaler's upper stages at 0: no tick
 //     while it is set. Released, "the first increment of the time circuits
 //     is between 0.507813 s and 0.507935 s after the STOP bit is released"

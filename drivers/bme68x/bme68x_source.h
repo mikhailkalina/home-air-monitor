@@ -48,7 +48,7 @@
 //
 // Resets. On this board a hardware reset power-cycles the sensor, and a
 // software reset leaves it powered and configured as the last firmware left
-// it (docs/hardware/board_notes.md, the open item on software resets).
+// it (docs/hardware/board_log.md, "What a software reset does to PWR_EN").
 // init() soft-resets it either way -- bme68x_init() begins with that -- so
 // both continue from the sensor's power-on defaults. The first init() also
 // logs the sensor's calibration NVM, in five INFO lines named as the host's

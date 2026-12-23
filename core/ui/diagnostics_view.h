@@ -35,7 +35,7 @@
 //     of their own where they do not ("asleep", "missing", "no time"), the
 //     transfers that failed since boot, and one detail each -- the bus
 //     address the touch controller answers at, which moves between its two
-//     (board_notes.md, "The touch panel on the board"), and the RTC's drift
+//     (board_log.md, "The touch panel on the board"), and the RTC's drift
 //     against the network's time
 //     (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md);
 //   * the battery: the status bar's percentage and the millivolts behind it.

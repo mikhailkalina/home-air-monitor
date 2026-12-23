@@ -24,8 +24,7 @@
 //     legible copy of the guide was at hand when this was written; the map
 //     below is the one every GT9xx driver reads, and the board checks it --
 //     a product ID of "911" read back at 0x8140 is the map's own proof
-//     (docs/hardware/board_notes.md, open item "Touch controller part
-//     number").
+//     (docs/hardware/board_log.md, "Touch controller part number").
 //
 // The configuration area is the vendor's calibration for this panel --
 // sensor channels, thresholds, the resolution, the interrupt's edge. This

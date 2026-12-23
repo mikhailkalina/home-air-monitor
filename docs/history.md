@@ -3,7 +3,8 @@
 One note a branch, from phase 2a on, oldest first: what it did, what was measured, what it
 left to see. Each is as it was written when the branch landed, and is not kept up to date.
 What holds now is in the code, in the ADR the note names, and in
-`docs/hardware/board_notes.md`, whose open items say what the board still owes.
+`docs/hardware/board_notes.md`, whose last section says what the board still owes. What a note
+calls an open item of that file is an entry of `docs/hardware/board_log.md` since 2026-12-23.
 
 The notes were in `CLAUDE.md` until 2026-12-23. That file is read whole at the start of every
 session, and they had grown to four fifths of it.

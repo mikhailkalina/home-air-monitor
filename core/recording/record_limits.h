@@ -2,7 +2,7 @@
 //
 // The recordings' and the debug log's numbers, together
 // (docs/adr/0024-sd-card-recordings-and-debug-log.md). All choices; what they
-// cost was measured on the board (docs/hardware/board_notes.md, "The microSD
+// cost was measured on the board (docs/hardware/board_log.md, "The microSD
 // card on the board").
 
 #ifndef HAC_CORE_RECORDING_RECORD_LIMITS_H

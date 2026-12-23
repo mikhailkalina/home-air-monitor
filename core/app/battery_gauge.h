@@ -72,7 +72,7 @@ extern "C" {
 
 // CHOICE: no good burst for this long and the number is an error. Long enough
 // for any burst of Wi-Fi traffic: the board has read ADC2 32 times of 32 beside
-// an idle link, and traffic is still to be seen (board_notes.md, open item on
+// an idle link, and traffic is still to be seen (board_log.md, the entry on
 // GPIO14).
 #define BATTERY_GAUGE_DEFAULT_MAX_SILENCE_MS 300000u
 

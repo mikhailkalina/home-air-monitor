@@ -160,7 +160,7 @@
 // --- touch panel ------------------------------------------------------------
 // IRQ: src/utilities.h:41.
 //
-// A GT911, by its product ID ("911", 2026-10-17; docs/hardware/board_notes.md,
+// A GT911, by its product ID ("911", 2026-10-17; docs/hardware/board_log.md,
 // "The touch panel on the board"). Not the 0x5A of the reference repository's
 // src/touch.h:10, a header nothing there uses.
 //
@@ -218,11 +218,12 @@
 // How long after EPDiy's init raises PWR_EN, and with it the switched 3V3,
 // before the firmware touches the bus. Sensors that run from that rail hold
 // both lines low until it is up, and touching the bus then ended in a reboot
-// loop (2026-10-15, docs/hardware/board_notes.md). A CHOICE, seen to be enough:
-// the longest power-up time of a part on the rail is the SCD4x's 30 ms (its
-// datasheet, Table 7; the BME68x needs 2 ms), and every boot scan seen since
-// 2026-10-16 found every sensor on the first try. The minimum is not measured;
-// a scope on the rail would give it.
+// loop (2026-10-15, docs/hardware/board_log.md, "A reboot loop when the
+// switched 3V3 comes up"). A CHOICE, seen to be enough: the longest power-up
+// time of a part on the rail is the SCD4x's 30 ms (its datasheet, Table 7; the
+// BME68x needs 2 ms), and every boot scan seen since 2026-10-16 found every
+// sensor on the first try. The minimum is not measured; a scope on the rail
+// would give it.
 #define BOARD_SWITCHED_3V3_SETTLE_MS 50u
 
 // ESTIMATE: the part of a rise of the switched rail that loads VDD3V3 -- the
@@ -232,10 +233,10 @@
 // pump waits this before it renders into the framebuffer, in PSRAM, and the
 // log's ring, also in PSRAM, is held off for as long. Before the rework the chip
 // reset itself at the rise until the log was held off it: PSRAM not riding out
-// the dip is how that reads, not proven (docs/hardware/board_notes.md, "A reboot
+// the dip is how that reads, not proven (docs/hardware/board_log.md, "A reboot
 // loop when the switched 3V3 comes up"). The rework may have made the wait
-// unnecessary, and nothing has tested without. Other tasks are not held.
-// To replace: a scope on VDD3V3 at the rise.
+// unnecessary, and nothing has tested without. Other tasks are not held. To
+// replace: a scope on VDD3V3 at the rise.
 #define BOARD_SWITCHED_3V3_INRUSH_MS 15u
 
 // --- button, battery -------------------------------------------------------
@@ -247,7 +248,7 @@
 // says the reading needs EPD power on (demo.ino:327-330); on this revision it
 // does not, the divider being unswitched. GPIO14 is an ADC2 input on the S3,
 // which ESP-IDF shares with Wi-Fi: no read has been refused on this board
-// beside a link in use (docs/hardware/board_notes.md, "The battery gauge on the
+// beside a link in use (docs/hardware/board_log.md, "The battery gauge on the
 // board").
 #define BOARD_BUTTON_GPIO 21
 #define BOARD_BATTERY_ADC_GPIO 14
@@ -261,9 +262,9 @@
 // divider's 1 %. USB alone was read off the schematic as VBUS less D8 through Q3,
 // above it; measured 2026-11-22 it is 4,226 mV, the charger's float with nothing
 // to charge, so the high limit never tells USB alone from a full cell on USB
-// (docs/hardware/board_notes.md, "The battery gauge on the board"). A running
-// board cannot hold a cell under the low one: VDD3V3 is at the 2.44 V brownout
-// level long before.
+// (docs/hardware/board_log.md, "The battery gauge on the board"). A running board
+// cannot hold a cell under the low one: VDD3V3 is at the 2.44 V brownout level
+// long before.
 #define BOARD_BATTERY_HIGHEST_CELL_MV 4400u
 #define BOARD_BATTERY_LOWEST_CELL_MV 2500u
 

@@ -509,7 +509,7 @@ static void handle(adp_net_t *a, const net_msg_t *m)
                       fields, sizeof(fields) / sizeof(fields[0]));
             if (a->machine.stats.connections == 1u && before != ADP_NET_PHASE_UP) {
                 // What the link costs once it carries traffic
-                // (board_notes.md, "Wi-Fi on the board").
+                // (board_log.md, "Wi-Fi on the board").
                 const log_field_t memory[] = {
                     log_u64("free_internal", heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
                     log_u64("min_free_internal",

@@ -66,7 +66,7 @@
 // reset that power-cycled the sensor from one that did not. To replace: where
 // the readings stop drifting after a cold start -- which the firmware's log
 // cannot show, a value in warm-up being withheld; it takes a run with this at
-// 0 (docs/hardware/board_notes.md, open item "Phase 3c's measurements").
+// 0 (docs/hardware/board_log.md, "Phase 3c's measurements").
 #define SCD4X_WARMUP_MS 60000u
 
 // ESTIMATE: how long past a single shot's 5000 ms a refused address still
