@@ -41,7 +41,7 @@ extern "C" {
 #define ADP_NET_SIM_MAX_EVENTS 1024u
 
 // CHOICE: an association and an address. The board takes 6.5 to 6.9 s from
-// up() (docs/hardware/board_notes.md, "Wi-Fi on the board"), 2.4 s of it its scan;
+// up() (docs/hardware/board_log.md, "Wi-Fi on the board"), 2.4 s of it its scan;
 // the scripts and the tests' expected counts are written for this shorter one.
 #define ADP_NET_SIM_CONNECT_MS 3000u
 

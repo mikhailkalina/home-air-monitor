@@ -174,7 +174,8 @@ home-air-monitor/
 ├── scenarios/                      # ★ data for the simulator
 ├── scripts/                        # check_sources.sh, the layers' guard, and its own tests
 └── docs/                           # this document; adr/, the decisions; hardware/board_notes.md,
-                                    #   the board; history.md, what each branch did
+                                    #   the board as it is, and board_log.md, its runs; history.md,
+                                    #   what each branch did
 ```
 
 Planned, with the phase of section 10 that brings it:
@@ -703,7 +704,7 @@ Built: the display area on the left, with the e-paper emulation. The panels arou
 
 What emulating e-paper physics in the window gives you:
 
-- **Refresh latency**, measured on the panel in phase 2c (ADR 0008): full ≈ 3.3–3.7 s, most of it the flashing clear -- since ADR 0035 the vendor's shorter clear and a draw from white, ≈ 1.8–1.9 s by estimate until the board times it; partial ≈ 0.24 s plus 1.8 ms per row touched — by rows, not by area. It makes it immediately obvious when a redraw strategy leaves the UI feeling sluggish.
+- **Refresh latency**, as measured on the panel (ADR 0008, 0035): full ≈ 1.8 s, most of it the flashing clear; partial ≈ 0.24 s plus 1.8 ms per row touched — by rows, not by area. It makes it immediately obvious when a redraw strategy leaves the UI feeling sluggish.
 - **Ghosting accumulation** across partial refreshes, with a forced full refresh after N of them, reproduces LilyGO's warning about artifacts and irreversible panel damage from prolonged partial refreshing.
 - **A 16-level grey palette** shows at once when a design is unreadable at 4 bpp — before the enclosure is ordered.
 - **Highlighting the flushed region** on each update reveals when a supposedly "partial" update is in fact redrawing the entire screen.

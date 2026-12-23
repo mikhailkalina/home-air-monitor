@@ -132,11 +132,12 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 // lines from inside the call, the deepest thing anything on this task does.
 // 4 KB had 1,408 bytes left at its lowest from its own log lines alone
 // (2026-10-17), less than such a failure needs: app_main's 3.5 KB overflowed
-// on exactly that (2026-10-20, docs/hardware/board_notes.md). Of 6 KB, 2,208
-// left. Above the event loop and the card, so that a finger is read -- and
-// stamped -- when it lands, whatever they are doing; on core 0 beside the card.
-// EPDiy's render tasks outrank everything, on both cores, while a refresh drives
-// the glass: a finger during a full refresh is read between its frames.
+// on exactly that (2026-10-20, docs/hardware/board_log.md, "The touch panel on
+// the board"). Of 6 KB, 2,208 left. Above the event loop and the card, so that a
+// finger is read -- and stamped -- when it lands, whatever they are doing; on
+// core 0 beside the card. EPDiy's render tasks outrank everything, on both
+// cores, while a refresh drives the glass: a finger during a full refresh is
+// read between its frames.
 #define TOUCH_TASK_STACK_BYTES 6144u
 #define TOUCH_TASK_PRIORITY 6
 #define TOUCH_TASK_CORE 0
@@ -377,11 +378,11 @@ static hal_status_t start_display(board_t *b)
 // Called after the switched 3V3 is up, never before: sensors that run from it
 // sit on the bus unpowered until it rises and hold both lines low -- the RTC and
 // the touch controller lose the bus with them, and the scan stops at its first
-// address (2026-10-15, docs/hardware/board_notes.md, open item "A reboot loop
-// when the switched 3V3 comes up"). This unit's have run from VDD3V3 since
-// 2026-12-22 (BOARD_SENSORS_ON_VDD3V3); the order serves both.
-// BOARD_SWITCHED_3V3_SETTLE_MS passes first, and each driver's init() waits its
-// own sensor's power-up time again before its first transfer.
+// address (2026-10-15, docs/hardware/board_log.md, "A reboot loop when the
+// switched 3V3 comes up"). This unit's have run from VDD3V3 since 2026-12-22
+// (BOARD_SENSORS_ON_VDD3V3); the order serves both. BOARD_SWITCHED_3V3_SETTLE_MS
+// passes first, and each driver's init() waits its own sensor's power-up time
+// again before its first transfer.
 //
 // The port_i2c contract suite is deliberately NOT run here, unlike port_clock
 // and port_log above: it hangs and stalls the shared bus on purpose, which
@@ -939,9 +940,9 @@ static void show_update_progress(void *ctx, const firmware_update_progress_t *pr
 // boot resets of 2026-10-16: an image that started the card here still reset
 // at the same point, with nothing of the card running yet -- the log's hook
 // writing PSRAM in the inrush is the reading that fits both images, and
-// log_tee_hold() is its answer (docs/hardware/board_notes.md, open item "A
-// reboot loop when the switched 3V3 comes up"). The log loses only the lines
-// held then, and says how many.
+// log_tee_hold() is its answer (docs/hardware/board_log.md, "A reboot loop
+// when the switched 3V3 comes up"). The log loses only the lines held then,
+// and says how many.
 static void start_card(board_t *b)
 {
     (void)adp_sd_init(&b->sd, b->log);

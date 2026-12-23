@@ -30,10 +30,10 @@
 // And it finds the controller again. A read that fails means the
 // controller is gone from its address -- on the board a power glitch the
 // ESP32 never saw reset it, and it latched the other address (2026-10-20,
-// docs/hardware/board_notes.md, "The touch panel on the board"). Whatever was
-// down is lifted, and gt911_init() looks for it at both addresses at once;
-// if it is nowhere, again every GT911_INPUT_RETRY_INIT_MS, as after an init
-// that found nothing.
+// docs/hardware/board_log.md, "The touch panel on the board"). Whatever was
+// down is lifted, and gt911_init() looks for it at both addresses at once; if
+// it is nowhere, again every GT911_INPUT_RETRY_INIT_MS, as after an init that
+// found nothing.
 
 #ifndef HAC_DRIVERS_GT911_GT911_INPUT_H
 #define HAC_DRIVERS_GT911_GT911_INPUT_H
@@ -54,8 +54,8 @@ extern "C" {
 #endif
 
 // CHOICE: events waiting for the consumer. A tap is two; the event loop may
-// be inside a 3.7 s full refresh, during which a finger dragged across the
-// glass reports a move every GT911_INPUT_MOVE_THRESHOLD_PX. Past this the
+// be inside a full refresh, about 1.9 s, during which a finger dragged across
+// the glass reports a move every GT911_INPUT_MOVE_THRESHOLD_PX. Past this the
 // newest are dropped, and counted.
 #define GT911_INPUT_QUEUE_LEN 32u
 

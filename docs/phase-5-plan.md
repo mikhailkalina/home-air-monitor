@@ -1,12 +1,12 @@
 # Phase 5: power and the battery mode
 
 Written 2026-12-22, after the power probe's three runs (`docs/adr/0042-the-power-probe.md`,
-`docs/hardware/phase-5-bench-plan.md`, `board_notes.md`'s open item "The power probe on the
-board"). `docs/architecture.md` section 10 gives phase 5 as `power_policy`,
-`persisted_state_t`, `adp_power` and cold-boot emulation in the simulator. This file breaks
-that into branches, each ending on the board, and lists the decisions it needs. The
-requirements it answers are 11 ("Power and energy consumption") and the fourth phase of 16:
-"Power profile documented and optimized".
+`docs/hardware/phase-5-bench-plan.md`, `board_log.md`'s "The power probe on the board").
+`docs/architecture.md` section 10 gives phase 5 as `power_policy`, `persisted_state_t`,
+`adp_power` and cold-boot emulation in the simulator. This file breaks that into branches,
+each ending on the board, and lists the decisions it needs. The requirements it answers are
+11 ("Power and energy consumption") and the fourth phase of 16: "Power profile documented
+and optimized".
 
 **Amended 2026-12-22**, after 5a landed (PR #32), with the owner's decisions of that day: a
 measuring interval that can be set, a dynamic mode, and the makers' recommendations taken as
@@ -224,7 +224,7 @@ it serves.
 
 **Landed 2026-12-22** (ADR 0043, PR #32). The board still owes a whole day on USB, the heat
 against a reference thermometer, and the glass by eye with the budget of 10
-(`board_notes.md`, open item "USB sensed and the rail down").
+(`board_log.md`, "USB sensed and the rail down").
 
 - **`ports/port_power.h`.** `source()` (USB or battery, from G1) and `battery()` (the
   gauge's millivolts and percentage) for now. Its board implementation is `adp_power.c`
@@ -279,9 +279,9 @@ what happened waits in its port.
   across sleeps, and in NVS every few hours across a loss of power, weighing flash wear
   against calibration lost. That is useful on USB at once: IAQ's accuracy no longer
   restarts at every update.
-- **`now_ms()` across a deep sleep** (two open items in `board_notes.md`): on the
-  board, from the RTC timer, which runs through deep sleep, not `esp_timer`, which
-  restarts. The `port_clock` contract gains the case.
+- **`now_ms()` across a deep sleep** (an open item in `board_notes.md`): on the board,
+  from the RTC timer, which runs through deep sleep, not `esp_timer`, which restarts.
+  The `port_clock` contract gains the case.
 - **On the board:**
   - no `BSEC called late` line at any redraw, full ones included, and IAQ's accuracy back
     to `high` in ULP;

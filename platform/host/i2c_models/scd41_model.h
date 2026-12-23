@@ -154,9 +154,9 @@ i2c_model_t *scd41_model_port(scd41_model_t *m);
 
 void scd41_model_set_reading(scd41_model_t *m, scd41_model_reading_fn fn, void *ctx);
 
-// Supply removed and restored at `now_ms`, as a hardware reset of this board
-// does (docs/hardware/board_notes.md, "Power rails and connectors"): idle,
-// RAM settings back to what EEPROM holds, the buffer empty.
+// Supply removed and restored at `now_ms`, as RST does to a sensor on the
+// switched 3V3 (docs/hardware/board_notes.md, "The sensor wiring this
+// implies"): idle, RAM settings back to what EEPROM holds, the buffer empty.
 void scd41_model_power_cycle(scd41_model_t *m, uint64_t now_ms);
 
 // Periodic measurement already running, started at `started_ms` -- what an

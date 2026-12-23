@@ -40,8 +40,8 @@
 // BSEC's time, and is as late as that poll. BSEC tolerates 6.25 % of the
 // period, 187 ms; a later call is still answered, and measured, with
 // BSEC_W_SC_CALL_TIMING_VIOLATION. The firmware's event loop can be that late
-// -- a full refresh of the panel holds it for over 3 s -- so each late call is
-// logged at WARN with how late it was and how many there have been, and
+// -- a full refresh of the panel holds it for about 1.9 s -- so each late call
+// is logged at WARN with how late it was and how many there have been, and
 // counted in late_calls (the ADR, "Timing").
 //
 // What read() leaves in `out` on HAL_OK:
@@ -74,8 +74,8 @@
 // BSEC's multi-instance interface into this source's own instance. Called
 // again -- a failing sensor started over -- it keeps what BSEC has learnt since
 // boot: the state is taken from the instance before BSEC is reset and given
-// back after. Across a reboot nothing is kept yet (board_notes.md, open item
-// "BSEC's state restarts at every boot"): IAQ accuracy starts from 0.
+// back after. Across a reboot nothing is kept yet (board_log.md, "BSEC's state
+// restarts at every boot"): IAQ accuracy starts from 0.
 
 #ifndef HAC_DRIVERS_BME68X_BME68X_BSEC_SOURCE_H
 #define HAC_DRIVERS_BME68X_BME68X_BSEC_SOURCE_H

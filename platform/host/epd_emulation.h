@@ -151,7 +151,7 @@
 
 // A GUARD, NOT A MEASUREMENT, and not a measurable one: no stopwatch says how
 // often a panel "tolerates" a full refresh, and the vendor gives no figure.
-// It rate-limits the 3.7 s flashing refresh rather than protecting anything
+// It rate-limits the flashing refresh rather than protecting anything
 // known. No phase is scheduled to replace it; a datasheet figure would.
 #define EPD_SIM_MIN_FULL_REFRESH_INTERVAL_MS 60000u
 
@@ -195,7 +195,7 @@
 // MEASURED by eye on this unit, 2026-10-14, levels 1-10: each level matched
 // against fine mixes of levels 0 and 15 on the level-match chart
 // (apps/slideshow/images/06_level_match.png), in room light from viewing
-// distance; docs/hardware/board_notes.md, "How light each grey level really
+// distance; docs/hardware/board_log.md, "How light each grey level really
 // is", has the readings. Level 1 matched black: it is phase 2c's "levels 0
 // and 1 look identical", and the window now shows it so through this table.
 // Levels 4-10 lie within 3 points of even steps in reflectance; the

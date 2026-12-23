@@ -3,7 +3,8 @@
 One note a branch, from phase 2a on, oldest first: what it did, what was measured, what it
 left to see. Each is as it was written when the branch landed, and is not kept up to date.
 What holds now is in the code, in the ADR the note names, and in
-`docs/hardware/board_notes.md`, whose open items say what the board still owes.
+`docs/hardware/board_notes.md`, whose last section says what the board still owes. What a note
+calls an open item of that file is an entry of `docs/hardware/board_log.md` since 2026-12-23.
 
 The notes were in `CLAUDE.md` until 2026-12-23. That file is read whole at the start of every
 session, and they had grown to four fifths of it.
@@ -922,4 +923,38 @@ Verified on the host: the golden frames, every MQTT message and the simulator's 
 scenarios are those of before, and so are the recordings, the log and the redraw decisions over
 random histories. Eight faults put into the new code on purpose went unnoticed at first; there are
 tests for them now. The firmware, its BSEC variant, the probe and calibration images, the test app
-and the slideshow build. Not run on the board.
+and the slideshow build.
+
+On the board, 2026-12-23 (the BSEC image of `6056317`, ELF `1e32848a7...`; the card's log and the
+owner's serial one, 7 and 46 minutes on USB): as before. The image before it installed it from the
+card, then it installed itself again, which is the new `fw_update.c`; both times it confirmed itself
+at its first frame. No reset but those asked for and no new warning; 50 redraws, all on the glass,
+two taps in 1.9 s. Its log has the words of the image before it, but for the first line, which no
+longer names a phase. The card's file has every line of the serial one, except those it reports as
+held off and the last ones before a restart. In a third run, of ten minutes, the console's `help`
+listed every command, `sd`, `rec`, `fw`, `mqtt`, `vbat` and `i2c_scan` answered, and a mistyped one
+was refused. In a fourth, a copy of the image cut short was refused twice, after it was written, and
+the board ran on. Not seen: an update that cannot be read.
+
+## The clock's host test, and the board's log
+
+On branch `review-leftovers`, the two points that the review's branches left over.
+
+`net_time.c`, the clock from the network, has its host test (`tests/unit/test_net_time.c`), as the
+firmware's other tasks have. The test plays ESP-IDF, the time server and the RTC's interrupt, and
+compares the log's lines whole, since months of the card's logs are read by their names. Of 91
+faults put into the file on purpose it notices 88; the other three are guards that another guard
+doubles. It found nothing wrong with the code, and one thing with its comments: the RTC's alarm is
+switched off to let INT go, not so that a later arming sees its edge.
+
+`docs/hardware/board_notes.md` had grown to 294 KB, and every session loads it. The runs are in
+`docs/hardware/board_log.md` now, word for word, an entry for each question. The notes are 45 KB of
+what holds, written anew from those runs, with a list at the end of what is open, each item naming
+its entries. Held against the runs, some of what the notes and the code's comments said was out of
+date: where the sensors take their power, what the battery's node reads with USB in, how long a full
+refresh takes, how much memory is left. Both say it as it is now. The ADRs and the notes above keep
+what they were written with.
+
+Verified on the host. The firmware is unchanged: the BSEC image's code and data, built from this
+branch and from `main` before it, are the same to the byte but for the version and the build's time.
+So that image's run on the board, under "Cleanup" above, is this branch's too.

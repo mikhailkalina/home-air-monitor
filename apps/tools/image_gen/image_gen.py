@@ -743,7 +743,7 @@ def _draw_digits(out, width, x, y, text, level):
 
 def demo_level_match(width, height):
     """How light each grey level is on the glass, judged by eye
-    (docs/hardware/board_notes.md, "How light each grey level really is").
+    (docs/hardware/board_log.md, "How light each grey level really is").
 
     One row per level, 1 to 14. Across each row, 21 cells dithered from
     levels 0 and 15 -- 0 % white on the left to 100 % on the right, in

@@ -44,8 +44,7 @@
 // BSEC: BSEC_MAX_STATE_BLOB_SIZE, the most bsec_get_state_m() returns. The
 // source keeps BSEC's state in RAM across a second init() -- a sensor that
 // failed and is started over keeps what BSEC has learnt since boot -- and
-// nowhere else yet (board_notes.md, open item "BSEC's state restarts at every
-// boot").
+// nowhere else yet (board_log.md, "BSEC's state restarts at every boot").
 #define HAC_BSEC_STATE_BYTES 180u
 
 // ESTIMATE: how much warmer the board and its surroundings keep the sensor
@@ -53,9 +52,9 @@
 // itself, by its configuration's mode and supply. BSEC subtracts this from its
 // heat-compensated temperature (BSEC_INPUT_HEATSOURCE) and moves humidity to
 // match. Not measured on this board: 0 until the temperature comparison of
-// board_notes.md's open item "Phase 3c's measurements" -- the BME68x beside a
-// reference thermometer -- gives it a value. Bosch's own example uses the
-// offset of its own application board, which is not this one.
+// board_log.md's "Phase 3c's measurements" -- the BME68x beside a reference
+// thermometer -- gives it a value. Bosch's own example uses the offset of its
+// own application board, which is not this one.
 #define HAC_BSEC_DEVICE_HEAT_C 0.0f
 
 #endif  // HAC_DRIVERS_BME68X_BME68X_BSEC_LIMITS_H

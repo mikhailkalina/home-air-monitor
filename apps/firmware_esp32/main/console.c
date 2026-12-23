@@ -317,9 +317,9 @@ static int cmd_time_set(int argc, char **argv)
 // The RTC with no time for a boot to find: its STOP bit set, as a clock
 // that stopped would read ("rtc: stopped"). For the check that a boot with
 // nothing in the RTC still shows the right time once the network answers
-// (docs/hardware/board_notes.md, open item "Time from the network on the
-// board"). The system time is left as it is; time_set, or SNTP's next
-// answer, starts the RTC again.
+// (docs/hardware/board_log.md, "Time from the network on the board"). The
+// system time is left as it is; time_set, or SNTP's next answer, starts
+// the RTC again.
 static int cmd_rtc_stop(int argc, char **argv)
 {
     (void)argc;
@@ -746,9 +746,9 @@ static int cmd_mqtt(int argc, char **argv)
 //
 // The battery's divider on GPIO14, an ADC2 input, which ESP-IDF documents as
 // shared with Wi-Fi: adc_oneshot_read() arbitrates, and refuses a read it
-// cannot make with ESP_ERR_TIMEOUT (docs/hardware/board_notes.md, open item on
-// GPIO14). This answers whether it gives usable readings with Wi-Fi up, and what
-// the node reads -- with USB alone, with a cell -- against a meter; the status
+// cannot make with ESP_ERR_TIMEOUT. This board has not had one refused
+// (docs/hardware/board_notes.md, "Pin assignments"); the command counts them all
+// the same, and prints what the node reads, to hold against a meter. The status
 // bar's percentage comes from the same reader (board_battery.h), in shorter
 // bursts.
 
@@ -863,8 +863,8 @@ static int cmd_fw(int argc, char **argv)
 // A software reset on demand: what a panic or the watchdog would do, minus
 // the fault. The switched 3V3 stays up through it, unlike RST's (seen by its
 // blue LED, 2026-10-16), and the sensors keep their power either way since
-// they moved to VDD3V3 (docs/hardware/board_notes.md): after it the SCD41 is
-// found still measuring.
+// they moved to VDD3V3 (docs/hardware/board_notes.md, "Identification"): after
+// it the SCD41 is found still measuring.
 static int cmd_restart(int argc, char **argv)
 {
     (void)argc;

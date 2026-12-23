@@ -15,9 +15,9 @@
 //   * that task, which reads the controller over the shared bus -- adp_i2c's
 //     mutex shares it with the sensors -- stamps the events with port_clock's
 //     time of the read, and queues them here. The event loop may be inside a
-//     3.7 s full refresh when a finger lands; the events wait in this queue,
-//     with the time they happened, and the task wakes the loop through the
-//     waker the composition gives it (the event loop's own queue);
+//     full refresh when a finger lands; the events wait in this queue, with
+//     the time they happened, and the task wakes the loop through the waker
+//     the composition gives it (the event loop's own queue);
 //   * a mutex between that task and the console's touch_sleep and
 //     touch_wake, which drive the same controller.
 //
@@ -53,7 +53,7 @@ extern "C" {
 #endif
 
 // CHOICE: events between the touch task and the event loop. A full refresh
-// is 3.7 s; a finger dragged through one reports a move every
+// is about 1.9 s; a finger dragged through one reports a move every
 // GT911_INPUT_MOVE_THRESHOLD_PX, so this holds a slow drag across the panel.
 // Past it, the newest are dropped and counted.
 #define ADP_INPUT_QUEUE_LEN 32u

@@ -574,10 +574,10 @@ hal_status_t adp_display_init(adp_display_t *d, uint16_t width, uint16_t height,
         return HAL_ERR_UNSUPPORTED;
     }
 
-    // Both figures board_notes.md's memory budget asks to be observed at
-    // allocation time rather than inferred: which heap the framebuffer came
-    // from, and what EPDiy's own buffers (front, back, difference, the LUT and
-    // the line queues) left behind afterwards.
+    // Observed at allocation time rather than inferred (docs/hardware/
+    // board_notes.md, "Memory budget"): which heap the framebuffer came from,
+    // and what EPDiy's own buffers (front, back, difference, the LUT and the
+    // line queues) left behind afterwards.
     const log_field_t heap_fields[] = {
         log_bool("framebuffer_in_psram", esp_ptr_external_ram(d->pixels)),
         log_u64("framebuffer_bytes", fb_size),

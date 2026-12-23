@@ -18,9 +18,10 @@ typedef struct {
     // the sensors resolve, so a replayed recording shows what the device
     // showed: the BME68x's temperature and humidity to 0.01 (its
     // compensation's own resolution), pressure to 0.001 hPa -- the 0.07 hPa
-    // movements seen when a window closed (board_notes.md) stay readable --
-    // CO2 in whole ppm (the SCD4x reports nothing finer), IAQ to 0.01, the
-    // VOC index to 0.1, gas resistance in whole ohms.
+    // movements seen when a window closed (board_log.md, "Phase 3c's
+    // measurements") stay readable -- CO2 in whole ppm (the SCD4x reports
+    // nothing finer), IAQ to 0.01, the VOC index to 0.1, gas resistance in
+    // whole ohms.
     unsigned decimals;
 } column_t;
 

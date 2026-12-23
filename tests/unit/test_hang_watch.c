@@ -5,7 +5,7 @@
 // (tests/support/fake_rtos/esp_task_wdt.h): one that writes down what it is
 // told, and speaks as ESP-IDF 5.5's esp_task_wdt_print_triggered_tasks() does.
 // That the watchdog bites, and what the bootloader then does, is the board's to
-// show (docs/hardware/board_notes.md).
+// show (docs/hardware/board_log.md, "A hung firmware restarts").
 
 #include "hang_watch.h"
 

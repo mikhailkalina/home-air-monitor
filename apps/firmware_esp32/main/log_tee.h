@@ -62,8 +62,8 @@ uint32_t log_tee_take_dropped(void);
 // EPDiy logs a line within microseconds of raising PWR_EN, the rail's inrush
 // dips VDD3V3, and an octal-PSRAM write in that dip is the best reading of
 // the interrupt-watchdog resets the first phase-3f images met there
-// (docs/hardware/board_notes.md, open item "A reboot loop when the switched
-// 3V3 comes up").
+// (docs/hardware/board_log.md, "A reboot loop when the switched 3V3 comes
+// up").
 void log_tee_hold(bool hold);
 
 // The lines held off the file since the last call.

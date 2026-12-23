@@ -133,9 +133,9 @@ The wiring and the app's settings are the first's; what changes for the owner:
 | 6 | 5 with CLKOUT off | The same, for decision 12 |
 | 7 | 6 with the card taken out | The card's idle current: decision 6 |
 
-**Recorded 2026-12-21** (`board_notes.md`, the probe's open item, second run): all
-but step 4's second window and step 6, each cut by a reset at a rail rise -- the
-run's main finding, with the floors.
+**Recorded 2026-12-21** (`board_log.md`, "The power probe on the board", second
+run): all but step 4's second window and step 6, each cut by a reset at a rail
+rise -- the run's main finding, with the floors.
 
 ## The third recording (about 25 minutes)
 
@@ -158,8 +158,8 @@ wiring and the app's settings are the second's; nothing to do during the run:
 | 3 | Deep sleep, rail down, pins low and held, CLKOUT off, the SCD41 idle | The floor with the sensors on `VDD3V3` |
 | 4 | 3 with the SCD41 powered down | The SCD41's idle current: whether the battery mode powers it down |
 
-**Recorded 2026-12-22** (`board_notes.md`, the probe's open item, third run): every
-step, no fault; 30 rises, not one reset.
+**Recorded 2026-12-22** (`board_log.md`, "The power probe on the board", third
+run): every step, no fault; 30 rises, not one reset.
 
 ## Other checks, and why
 
@@ -228,8 +228,8 @@ hand-taken current reading (all in the recording).
 | 12 | The RTC's CLKOUT off | both recordings | Off at every boot: one register; with the card, at most 0.19 mA on a 1.2 mA floor |
 | 13 | The touch controller on a battery | steps 13, 14 | Asleep between interactions: awake costs 5.0 mA; the button wakes the screen |
 
-The recording's figures and how they were read: `board_notes.md`, open item "The power
-probe on the board", first run.
+The recording's figures and how they were read: `board_log.md`, "The power probe on
+the board", first run.
 
 ## The probe image
 

@@ -28,7 +28,7 @@ void boot_report_contracts(const port_clock_t *clock, const port_log_t *log);
 // app_main()'s least free stack, as it returns: the margin the boot left on the
 // main task's stack, which nothing showed until 128 bytes more of its frame
 // overflowed ESP-IDF's default 3,584 inside EPDiy's init (2026-11-08,
-// docs/hardware/board_notes.md, "The battery gauge on the board").
+// docs/hardware/board_log.md, "The battery gauge on the board").
 void boot_report_main_stack(const port_log_t *log);
 
 #ifdef __cplusplus

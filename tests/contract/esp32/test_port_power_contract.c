@@ -12,8 +12,8 @@
 // checks that change the supply are reported as not exercised, and what the
 // board reads is printed -- USB, and the node's millivolts, the charger's
 // float with or without a cell. Plugging and unplugging is the board check
-// (docs/hardware/board_notes.md, open item "USB sensed and the rail down").
-// No Wi-Fi runs here, so ADC2 is the test's alone.
+// (docs/hardware/board_log.md, "USB sensed and the rail down"). No Wi-Fi
+// runs here, so ADC2 is the test's alone.
 
 #include <stdbool.h>
 #include <stdint.h>

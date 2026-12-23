@@ -7,6 +7,9 @@
 
 #include "freertos/FreeRTOS.h"
 
+#define taskENTER_CRITICAL(lock) fake_spinlock_take(lock)
+#define taskEXIT_CRITICAL(lock) fake_spinlock_give(lock)
+
 typedef struct fake_task *TaskHandle_t;
 typedef void (*TaskFunction_t)(void *arg);
 

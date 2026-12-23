@@ -161,7 +161,7 @@ static bool s_usb;  // G1: VBUS on IO10 at boot
 // The panel's lines from the S3 (board_config.h): the data bus, and the
 // gate clock, start pulse and pixel clock. With the rail down, one of these
 // driving high is the likeliest feed of the 37 mA the survey found flowing
-// (board_notes.md, the probe's first run).
+// (board_log.md, "The power probe on the board", first run).
 static const int k_panel_data_pins[] = {
     BOARD_EPD_D0_GPIO, BOARD_EPD_D1_GPIO, BOARD_EPD_D2_GPIO, BOARD_EPD_D3_GPIO,
     BOARD_EPD_D4_GPIO, BOARD_EPD_D5_GPIO, BOARD_EPD_D6_GPIO, BOARD_EPD_D7_GPIO,
@@ -556,7 +556,7 @@ static void release_bus_pins(void)
     (void)gpio_config(&released);
 }
 
-// Nothing drives the bus while the rail is down (board_notes.md, "A reboot
+// Nothing drives the bus while the rail is down (board_log.md, "A reboot
 // loop when the switched 3V3 comes up"), and nothing touches PSRAM while it
 // comes up (log_tee_hold()).
 static void rail(probe_t *p, bool on)
@@ -597,7 +597,7 @@ static void bus_on(probe_t *p)
 
 // With the rail down a second and the bus let go, the two lines as the pins
 // read them, nothing driving them: sensors on the switched rail, unpowered,
-// clamp both low (board_notes.md, "A reboot loop when the switched 3V3 comes
+// clamp both low (board_log.md, "A reboot loop when the switched 3V3 comes
 // up"); on VDD3V3 the board's pull-ups hold them high.
 static bool sensors_powered(probe_t *p)
 {

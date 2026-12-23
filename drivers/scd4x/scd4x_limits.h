@@ -21,10 +21,10 @@
 #define HAC_DRIVERS_SCD4X_SCD4X_LIMITS_H
 
 // DATASHEET, Table 7: the sensor reaches idle at most 30 ms after its supply
-// rises. On this board the supply is the switched 3V3 that EPDiy's init
-// raises (docs/hardware/board_notes.md, "Power rails and connectors"), and a
-// driver cannot know how recently that happened, so init() waits this out
-// first.
+// rises. A driver cannot know how recently that happened -- on a board that
+// powers the sensor from the switched 3V3, EPDiy's init raises it
+// (docs/hardware/board_notes.md, "The sensor wiring this implies") -- so
+// init() waits this out first.
 #define SCD4X_POWER_UP_MS 30u
 
 // DATASHEET, 3.6.1: the periodic measurement's signal update interval.
@@ -66,7 +66,7 @@
 // reset that power-cycled the sensor from one that did not. To replace: where
 // the readings stop drifting after a cold start -- which the firmware's log
 // cannot show, a value in warm-up being withheld; it takes a run with this at
-// 0 (docs/hardware/board_notes.md, open item "Phase 3c's measurements").
+// 0 (docs/hardware/board_log.md, "Phase 3c's measurements").
 #define SCD4X_WARMUP_MS 60000u
 
 // ESTIMATE: how long past a single shot's 5000 ms a refused address still

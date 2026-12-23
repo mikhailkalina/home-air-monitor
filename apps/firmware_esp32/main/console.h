@@ -77,8 +77,8 @@
 //                the device's name on the network. The password never.
 //   vbat         the battery's divider on GPIO14, an ADC2 input that Wi-Fi
 //                shares: 32 reads, how many ADC2 refused, the pin's and the
-//                battery's millivolts -- whether it reads at all with Wi-Fi
-//                up (docs/hardware/board_notes.md, open item on GPIO14)
+//                battery's millivolts (docs/hardware/board_notes.md, "The
+//                battery path": what they are with USB in)
 //
 // MQTT (docs/adr/0033-mqtt-on-the-board.md), every line starting "MQTT":
 //

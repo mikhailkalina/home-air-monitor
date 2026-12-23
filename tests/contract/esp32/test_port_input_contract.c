@@ -9,14 +9,14 @@
 //
 // Nobody's finger is on the panel: what needs one is reported as not
 // exercised, and the taps are the board check
-// (docs/hardware/board_notes.md, open item "The touch panel on the board").
-// What needs no finger runs: init (the wake pulse, the product ID, the
-// configuration, the interrupt), a non-blocking poll, no events while
-// untouched -- and sleep and wake, phase 5's.
+// (docs/hardware/board_log.md, "The touch panel on the board"). What needs
+// no finger runs: init (the wake pulse, the product ID, the configuration,
+// the interrupt), a non-blocking poll, no events while untouched -- and
+// sleep and wake, phase 5's.
 //
-// The touch controller runs from VDD3V3, but the sensors on the switched
-// 3V3 hold the bus low until PWR_EN is up: the rail first, as in
-// test_port_sensor_contract.c.
+// The touch controller runs from VDD3V3, but sensors on the switched 3V3,
+// where a board as sold has them, hold the bus low until PWR_EN is up: the
+// rail first, as in test_port_sensor_contract.c.
 
 #include <stdbool.h>
 #include <stdint.h>

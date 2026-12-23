@@ -21,6 +21,10 @@ revision, framebuffer orientation, GRAY4 packing, pin assignments, memory budget
 recorded there are settled — use them rather than deciding again. Decisions with lasting
 consequences live in `docs/adr/`; check the existing ones before re-opening a question.
 
+`docs/hardware/board_log.md` has the runs on the board, an entry for each question or change. It is
+not loaded with this file: `grep -n '^## '` lists its entries; read the one of whatever you are about
+to change. A new run goes at the end of its entry, and what it settles into `board_notes.md`.
+
 ## Environment
 
 Development happens in WSL (Ubuntu). ESP-IDF 5.5 lives at `~/esp/esp-idf` and must be
@@ -100,8 +104,7 @@ else will catch it: go through this list before proposing a commit.
 - **Every decision has a test on the host, the glue's too**: the firmware's tasks and queues run
   there over `tests/support/fake_rtos/`. A bug's fix starts with the test that fails without it,
   and a test nobody has seen fail proves nothing: break the code once and look. *Example:*
-  `tests/unit/test_event_loop.c`, `tests/unit/test_card_writer.c`. *Held by* review; `net_time.c`
-  still has none.
+  `tests/unit/test_event_loop.c`, `tests/unit/test_net_time.c`. *Held by* review.
 - **A comment says what holds now** and the code cannot say: why, what is promised to the caller,
   where a number comes from. How it came to be belongs to the ADR and `docs/history.md`. Whoever
   changes a fact looks with `git grep` for what else states it. *Held by* review.
@@ -312,7 +315,7 @@ silent addition.
   belongs there. Check the highest existing number before creating one.
 - Findings that matter later must land in the repository, not only in a reply to me. A caveat
   in a session summary is gone when the session ends: put it in a comment at the code site,
-  in `board_notes.md` open items, or in an ADR.
+  in the open items of `board_notes.md` and their entry in `board_log.md`, or in an ADR.
 - Work happens on a branch per phase and lands through a pull request. `main` stays green.
 - When a task is complete and verified, end by proposing a commit message in a copyable
   block: a subject line under 72 characters in the imperative mood; a blank line; then a
@@ -365,5 +368,5 @@ does.
 
 The phase order is in section 10 of `docs/architecture.md`. Do not run ahead to later phases
 unless asked. Note that phase numbers here refer to those branches; the "phase 2c" named in
-`docs/hardware/board_notes.md` and in the e-paper emulation constants is the panel
-calibration branch.
+`docs/hardware/board_log.md` and in the e-paper emulation constants is the panel calibration
+branch.

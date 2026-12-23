@@ -17,7 +17,7 @@
 // What it does not prove: anything about the air. The model hands back the
 // gas resistance it is given, so BSEC's IAQ here is BSEC's answer to made-up
 // numbers. Whether the index means anything on the board is the board's to
-// show (docs/hardware/board_notes.md, open item "BSEC on the board").
+// show (docs/hardware/board_log.md, "BSEC on the board").
 
 #include <math.h>
 #include <stdbool.h>
@@ -520,8 +520,8 @@ static void a_loop_held_by_full_refreshes_is_late_and_bsec_still_reads(void)
     rig_t *r = rig_make();
     run_t *run = &g_run;
     manager_make(r, run, &r->a);
-    // About one hold of 3.7 s every 100 s -- a full refresh, at most every
-    // 105 s in the firmware (ADR 0019) -- landing where it may.
+    // About one hold of 3.7 s every 100 s -- twice what a full refresh takes
+    // (ADR 0035), and longer than BSEC's period -- landing where it may.
     manager_run(r, run, 20u * 60000u, 67u, 3700u);
 
     // A hold longer than BSEC's period always covers one of its calls, so

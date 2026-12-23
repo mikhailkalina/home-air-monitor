@@ -20,14 +20,14 @@
 // state ends by itself within minutes of each start. 1 to 3 say how far BSEC's
 // background calibration has come -- 1 until it has seen the room's air both
 // clean and polluted, which can take hours or days, and which restarts at
-// every boot while BSEC's state is not kept (board_notes.md, open item "BSEC's
-// state restarts at every boot"). Treating 1 as a warm-up would leave the IAQ
-// cell saying so for most of every day; the index BSEC computes at 1 is real,
-// only not yet scaled to this room. The accuracy itself is logged on every
-// change. It also travels with the value, as value_accuracy_t
-// (core/domain/measurement.h, docs/adr/0021): 0 ACC_UNRELIABLE, 1 ACC_LOW,
-// 2 ACC_MEDIUM, 3 ACC_HIGH, and the screen marks a number at 1 with a
-// question mark and says "IAQ not calibrated".
+// every boot while BSEC's state is not kept (board_log.md, "BSEC's state
+// restarts at every boot"). Treating 1 as a warm-up would leave the IAQ cell
+// saying so for most of every day; the index BSEC computes at 1 is real, only
+// not yet scaled to this room. The accuracy itself is logged on every change.
+// It also travels with the value, as value_accuracy_t
+// (core/domain/measurement.h, docs/adr/0021): 0 ACC_UNRELIABLE, 1 ACC_LOW, 2
+// ACC_MEDIUM, 3 ACC_HIGH, and the screen marks a number at 1 with a question
+// mark and says "IAQ not calibrated".
 //
 // Gas resistance. BSEC passes the raw value through, and reports the gas
 // element's own state in two outputs, its stabilization status and its run-in

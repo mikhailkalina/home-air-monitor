@@ -33,7 +33,7 @@
 // DATASHEET, Table 1: t_startup, the time to first communication after the
 // supply rises. A driver cannot know how recently that happened -- on a board
 // that powers the sensor from the switched 3V3, EPDiy's init raises it
-// (docs/hardware/board_notes.md, "Power rails and connectors") -- so init()
+// (docs/hardware/board_notes.md, "The sensor wiring this implies") -- so init()
 // waits this out first. Bosch's soft reset, which init() also issues, waits its own
 // 10 ms (BME68X_PERIOD_RESET) after it.
 #define HAC_BME68X_POWER_UP_MS 2u
@@ -69,7 +69,7 @@
 // plate to temperature (3.3.5) and that typical targets are 200-400 C; it
 // recommends no profile. On the board, 2026-10-16: the heater did not reach
 // 300 C in 100 ms at the first measurement after each init, from a cold plate,
-// and did at every one after it (docs/hardware/board_notes.md, "Phase 3c's
+// and did at every one after it (docs/hardware/board_log.md, "Phase 3c's
 // measurements"). BSEC brings its own profile.
 #define HAC_BME68X_HEATER_TEMPERATURE_C 300u
 #define HAC_BME68X_HEATER_DURATION_MS 100u
@@ -94,7 +94,7 @@
 // stop drifting after a cold start. On 2026-10-16 they were still rising about
 // 1 kOhm a minute 16 minutes after a power cycle (45.7 -> 57.8 kOhm from 6 to
 // 16 minutes), so 300 s is far short of settled; how far needs hours
-// (docs/hardware/board_notes.md, open item "Phase 3c's measurements").
+// (docs/hardware/board_log.md, "Phase 3c's measurements").
 #define HAC_BME68X_GAS_BURN_IN_MS 300000u
 
 // ESTIMATE: how much warmer the die is than the air around it, subtracted
@@ -108,8 +108,8 @@
 // air makes it a few tenths of a degree. Heat from the board and the
 // enclosure is not in it. To replace: the difference against a reference
 // thermometer beside the device (docs/requirements.md 13.2), which the board
-// still owes (docs/hardware/board_notes.md, open item "Phase 3c's
-// measurements"); against the SCD41 it read about 0.45 C low, 2026-10-16.
+// still owes (docs/hardware/board_log.md, "Phase 3c's measurements");
+// against the SCD41 it read about 0.45 C low, 2026-10-16.
 #define HAC_BME68X_SELF_HEATING_C 0.3f
 
 // PHYSICS: the Magnus formula for the saturation vapour pressure over

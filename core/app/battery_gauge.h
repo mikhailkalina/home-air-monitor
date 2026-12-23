@@ -21,11 +21,10 @@
 //     up to the status bar;
 //   * a judgement on whether this is a cell at all. Outside what a lithium
 //     cell can hold, the voltage is not a state of charge and the screen says
-//     "n/a": above it the divider is reading the supply -- USB, with Q3 joining
-//     the battery node to the LDO's input while PWR_EN is high -- and below it
-//     nothing is connected. With a cell and USB together this cannot tell
-//     charging from anything else, and does not try: it shows what the voltage
-//     says, which reads high while a charger pushes.
+//     "n/a". A voltage inside may still be no cell's: with USB in, this board's
+//     node reads the charger's float, with a full cell and with none, and less
+//     while one charges. No limit tells those apart; the supply does
+//     (power_status.h), and on USB the screen shows no percentage.
 //
 // A burst the ADC refuses (Wi-Fi holds ADC2) changes nothing: the number stays
 // until no burst has succeeded for max_silence_ms, and then the gauge reports
@@ -70,10 +69,9 @@ extern "C" {
 // a number and "n/a", each a redraw.
 #define BATTERY_GAUGE_DEFAULT_LIMIT_HYSTERESIS_MV 100u
 
-// CHOICE: no good burst for this long and the number is an error. Long enough
-// for any burst of Wi-Fi traffic: the board has read ADC2 32 times of 32 beside
-// an idle link, and traffic is still to be seen (board_notes.md, open item on
-// GPIO14).
+// CHOICE: no good burst for this long and the number is an error. Far longer
+// than Wi-Fi's traffic could hold ADC2: the board has not had one read refused
+// (docs/hardware/board_notes.md, "Pin assignments").
 #define BATTERY_GAUGE_DEFAULT_MAX_SILENCE_MS 300000u
 
 // One point of the table: at `mv` the cell holds `percent`.

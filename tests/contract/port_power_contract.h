@@ -18,7 +18,7 @@
 // A runner that cannot change the supply -- the board, on the bench's USB --
 // leaves `set` NULL, and the checks that need it are reported as not
 // exercised. Plugging and unplugging is the board check
-// (docs/hardware/board_notes.md, open item "USB sensed and the rail down").
+// (docs/hardware/board_log.md, "USB sensed and the rail down").
 
 #ifndef HAC_TESTS_CONTRACT_PORT_POWER_CONTRACT_H
 #define HAC_TESTS_CONTRACT_PORT_POWER_CONTRACT_H
@@ -37,7 +37,7 @@ extern "C" {
 #define PORT_POWER_CONTRACT_MAX_SOURCE_MS 2u
 
 // How long one battery_mv() may take: the board's burst is 32 conversions,
-// about 1.3 ms (board_notes.md, "The battery gauge on the board").
+// about 1.3 ms (board_log.md, "The battery gauge on the board").
 #define PORT_POWER_CONTRACT_MAX_READ_MS 20u
 
 // The most a node can read through the board's divider, 2 x 3.3 V; a cell

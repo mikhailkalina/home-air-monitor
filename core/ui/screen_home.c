@@ -243,9 +243,9 @@ static void draw_headline(framebuffer_t *fb, const view_model_t *vm)
     // never moves. The unit used to follow the reading, so every change in
     // its digit count -- 938 to 1002 -- moved it, and a partial refresh
     // drove the letters of each old position: the panel kept them, legible
-    // on greys (docs/hardware/board_notes.md, open item "Residue that
-    // survives full refreshes"). The mark moved with it. Here nothing but
-    // the reading changes when the reading does.
+    // on greys (docs/hardware/board_log.md, "Residue that survives full
+    // refreshes"). The mark moved with it. Here nothing but the reading
+    // changes when the reading does.
     int32_t x = gfx_draw_text(fb, SCREEN_HOME_MARGIN, HEAD_LABEL_BASELINE, label_font, co2->label,
                               ink(fb, VM_INK_SECONDARY));
     x = gfx_draw_text(fb, x + HEAD_GAP, HEAD_LABEL_BASELINE, label_font, co2->unit,
