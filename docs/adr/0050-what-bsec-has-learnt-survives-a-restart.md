@@ -4,9 +4,9 @@ Date: 2026-12-23
 
 ## Status
 
-Accepted. Verified on the host against Bosch's library, and on the board through a
-restart (`board_log.md`, "BSEC every 300 s, its state kept"). Amends
-ADR 0020's "What survives what".
+Accepted. Verified on the host against Bosch's library, and on the board through
+restarts and an update from the card (`board_log.md`, "BSEC every 300 s, its state
+kept"). Amends ADR 0020's "What survives what".
 
 ## Context
 

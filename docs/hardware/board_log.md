@@ -3873,6 +3873,7 @@ card's log and the owner's YAT log, 17:21-19:12Z, 1 h 50 min in one boot, on USB
   not show it, by the code and by the log, which has no redraw for it: the BME680's first
   reading comes while the SCD41 is still `warmup`, and nothing moves until the second. It
   would show for up to five minutes if the SCD41 alone were started over after a failure.
+  Longer recordings show more: "The SCD41's warm-up" below.
 - *Everything else* as before: no warning or error but the touch's three lines of every boot,
   no reset, MQTT's one session, 62 states in the hour, no row dropped; the RTC -19.8 ppm,
   landed within 4 ms.
@@ -3888,5 +3889,92 @@ PC's terminal after the USB disk; the card's log, 99 s of the new boot):
   or only at this reading, the log cannot tell: the card was lent for the 13 minutes between,
   a second hourly save among them.
 
-Still to see: an update from the card and a power cut with a state kept; a full redraw on one
-of BSEC's calls; `high`, and a day.
+**A second restart and an update from the card, the same evening** (the card's log and
+recordings, 19:28-21:39Z; the update to the image of "The SCD41's warm-up" below):
+- *19:28, the PC's terminal again*: `state=restored`, accuracy `low` at the first reading. 5,498 s
+  in that boot, the state saved at 3,606 s, no late call.
+- *21:00, the update*: `state=restored`, `run_in_done=true` at once. The accuracy was `low` until
+  the update and `medium` at the first reading after it; `high`, for the first time in this mode,
+  at the third, 606 s after the start. So it was not only kept, it rose, as after the restart of
+  19:25. Whether the odd first reading below taught BSEC a cleaner air than the room had, the log
+  cannot tell; at 829 kOhm IAQ was 145 before the update and 121-123 after it.
+- *Everything else* as before, for the 38 minutes after the update: no `BSEC called late`, no
+  warning or error but the touch's three lines of every boot, no reset.
+
+**The first reading after a start is off**, found in those recordings:
+
+| | T | Humidity | IAQ | Gas resistance |
+|---|---|---|---|---|
+| The last before the update, 20:58 | 23.20 C | 48.9 % | 145 | 829 kOhm |
+| **The first after it, 21:00** | **22.69 C** | **51.4 %** | **50** | **930 kOhm** |
+| The second, 21:05 | 23.20 C | 48.7 % | 106 | 854 kOhm |
+| The third, 21:10 | 23.19 C | 48.9 % | 120 | 832 kOhm |
+
+- *The room had not moved*: the SCD41 read 23.15 C before the update and 23.15 C at its first
+  number after it. The restarts of 19:25 and 19:28 fit, IAQ 16 and 0 at their first readings, but
+  that room had just been aired.
+- *Bosch's x86-64 library does it too*, in a model's room that stays at 24.30 C, 51.7 % and one
+  gas resistance: 23.21 C and 55.2 % at the first reading, 24.30 C and 51.7 % at every later one,
+  whether BSEC starts fresh or is given its state after 90 s, an hour or twelve. IAQ, after 90 s
+  or an hour: 62.5 at the first, 116.3 at the second.
+- *Why*, as an inference: 3 s before its first 400 C measurement BSEC has one at 380 C, and it
+  takes off the warmth it expects of that, 1.09 C, which is more than this sensor gains. The
+  sensor's raw temperature, which would show it, is not logged.
+- *What it does on USB*: for the first five minutes after every start the screen and Home
+  Assistant have some 0.5 C too little, 2.5 % too much and an air better than it is. Nothing
+  moves the number meanwhile, since the SCD41 is still warming up. Ultra-low-power mode makes it
+  last: every 3 s a wrong first reading would be gone at the next.
+- *What it would do on a battery*: every reading would be a first one, if BSEC starts from its
+  state at every wake. Eight such wakes 300 s apart, on the host: 23.21 C and 55.2 % at all eight.
+
+Still to see: a power cut with a state kept; a full redraw on one of BSEC's calls; a day.
+
+## The SCD41's warm-up (ADR 0015)
+
+**From the card's recordings, 2026-12-23.** The SCD41's temperature and humidity against the
+BME680's, whose heater then ran every 3 s, at the 14 starts of 2026-11-03 to 12-13 that were
+recorded for 21 minutes or more; each start against its own difference 18-25 minutes in. The
+first minute is missing: the driver withheld it. All on the switched rail, as the sensors were
+wired then. Two kinds, by how long nothing had been recorded before:
+
+| After the start | 70 s | 2 min | 4 min | 6 min | 8 min | 10 min |
+|---|---|---|---|---|---|---|
+| 12 min or more without power, 7 starts: T, median | -1.10 | -0.95 | -0.49 | -0.27 | -0.18 | -0.14 |
+| ... humidity, median | +3.4 | +4.1 | +3.4 | +2.3 | +1.7 | +1.4 |
+| A reset, or some minutes, 7 starts: T, median | +1.04 | +0.37 | -0.06 | -0.03 | +0.00 | +0.02 |
+| ... humidity, median | -2.2 | -0.8 | -0.1 | +0.1 | +0.0 | +0.2 |
+
+- *Why*, as an inference: the sensor takes a fixed 4 C off its temperature for its own warmth.
+  Cold, it has not that warmth yet and reads low. What makes it read high after a reset is not
+  known; the ten starts of 2026-12-23, with its power kept, did the same by 0.4-0.7 C at two
+  minutes.
+- *CO2* did not do it: the first number after 60 s went on without a step into the next minutes'.
+- *What it did to the screen*, since temperature and humidity move with the SCD41 between two of
+  BSEC's readings (ADR 0049), by the same recordings put through that rule:
+
+  | Worst error until 15 minutes in, median | 60 s | 480 s |
+  |---|---|---|
+  | The board started cold | 0.30 C, 1.7 % | 0.16 C, 1.2 % |
+  | The board reset | 0.29 C, 0.6 % | the same |
+  | The SCD41 alone started over, cold / warm | 1.11 / 1.14 C | 0.17 / 0.26 C |
+
+  What is left at 480 s is the room's own movement while nothing follows it. 600 s gave the same.
+- *The change*: temperature and humidity are `warmup` for 480 s, CO2 for 60 s as before. So for
+  the ten minutes after a start the first two stand still between BSEC's readings, where it was
+  five; and with no BME680 they come after 8 minutes instead of one.
+
+**To see on the board**, by its log: `scd4x: sample ... co2_ppm=<n> t_c=warmup rh=warmup` from the
+second minute to the eighth, all three numbers from the ninth; the home screen as before.
+
+**On the board, 2026-12-23** (ELF `3279a3fec...`, the BSEC image, installed from the card; 38
+minutes in one boot, on USB; the SCD41 kept its power, so this is the second kind of start):
+- *As designed*: CO2 from 60 s after the start, temperature and humidity from 481 s, by the log's
+  samples and the recording. The first temperature was 23.15 C, and so were the next minutes'.
+- *Once settled the two sensors agree*: the BME680's temperature within 0.02 C of the SCD41's at
+  each of its six readings from the tenth minute on, its humidity 1.5-1.8 % higher.
+- *An airing at minute 37* (the SCD41's humidity 47.7 to 43.7 %, CO2 919 to 762 ppm within two
+  minutes) was drawn as it came: five partial redraws in 65 s, between two of BSEC's readings.
+- *The first five minutes are still wrong*, by the BME680's own first reading: "BSEC every 300 s,
+  its state kept" above.
+
+Still to see: a start from cold, after 12 minutes or more without power.

@@ -701,6 +701,33 @@ static void without_the_quicker_source_the_last_reading_stands(void)
     HAC_CHECK_EQ_F32(q.air.temperature_c.value, 22.5f, VALUE_EPS);
 }
 
+static void a_quicker_source_moves_nothing_while_it_warms_up(void)
+{
+    // As the SCD41 after a start, off by as much as a degree.
+    pair_t p;
+    pair_init(&p);
+    p.quick.says.temperature_c.status = VAL_WARMUP;
+    pair_run_until(&p, 60000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+
+    // Warm, but it was not at the slow one's last reading: nothing to move from.
+    told_says(&p.quick, 23.0f, 40.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS - 1u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+
+    // Started over on its own: the number waits, and then goes on from where the
+    // two stood together.
+    told_says(&p.quick, 24.0f, 40.0f);
+    p.quick.says.temperature_c.status = VAL_WARMUP;
+    pair_run_until(&p, SLOW_INTERVAL_MS + 60000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.status, VAL_OK);
+    told_says(&p.quick, 23.2f, 40.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS + 120000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.7f, VALUE_EPS);
+}
+
 static void a_slow_source_that_fails_is_asked_again_within_seconds(void)
 {
     pair_t p;
@@ -1125,6 +1152,7 @@ int main(void)
     HAC_RUN(between_its_readings_the_value_moves_with_the_quicker_source);
     HAC_RUN(a_sum_of_two_humidities_stays_on_the_scale);
     HAC_RUN(without_the_quicker_source_the_last_reading_stands);
+    HAC_RUN(a_quicker_source_moves_nothing_while_it_warms_up);
     HAC_RUN(a_slow_source_that_fails_is_asked_again_within_seconds);
     HAC_RUN(a_slow_source_may_take_long_over_a_measurement);
     HAC_RUN(the_time_of_a_value_never_goes_back);

@@ -125,12 +125,13 @@ static hal_status_t send_without_wait(const scd4x_source_t *s, uint16_t command)
     return vendor_status(sensirion_i2c_write_data(s->cfg.address, buffer, n));
 }
 
-static measurement_f32_t judge(const scd4x_source_t *s, float value, bool in_range, uint64_t now)
+static measurement_f32_t judge(const scd4x_source_t *s, float value, bool in_range,
+                               uint32_t warmup_ms, uint64_t now)
 {
     if (!in_range) {
         return measurement_status(VAL_ERROR, now, s->cfg.id);
     }
-    if (now < s->warmup_until_ms) {
+    if (now < s->first_start_ms + warmup_ms) {
         return measurement_status(VAL_WARMUP, now, s->cfg.id);
     }
     return measurement_ok(value, now, s->cfg.id);
@@ -143,12 +144,13 @@ static void fill_sample(const scd4x_source_t *s, sensor_sample_t *out, uint16_t 
     const float rh = (float)(HUMIDITY_SPAN_RH * rh_word / TICKS_FULL_SCALE);
 
     memset(out, 0, sizeof *out);  // what the sensor does not measure: VAL_UNAVAILABLE
-    out->co2_ppm = judge(s, (float)co2_word,
-                         co2_word >= SCD4X_CO2_MIN_PPM && co2_word <= SCD4X_CO2_MAX_PPM, now);
-    out->temperature_c =
-        judge(s, t, t >= SCD4X_TEMPERATURE_MIN_C && t <= SCD4X_TEMPERATURE_MAX_C, now);
-    out->humidity_rh =
-        judge(s, rh, rh >= SCD4X_HUMIDITY_MIN_RH && rh <= SCD4X_HUMIDITY_MAX_RH, now);
+    out->co2_ppm =
+        judge(s, (float)co2_word, co2_word >= SCD4X_CO2_MIN_PPM && co2_word <= SCD4X_CO2_MAX_PPM,
+              SCD4X_CO2_WARMUP_MS, now);
+    out->temperature_c = judge(s, t, t >= SCD4X_TEMPERATURE_MIN_C && t <= SCD4X_TEMPERATURE_MAX_C,
+                               SCD4X_RHT_WARMUP_MS, now);
+    out->humidity_rh = judge(s, rh, rh >= SCD4X_HUMIDITY_MIN_RH && rh <= SCD4X_HUMIDITY_MAX_RH,
+                             SCD4X_RHT_WARMUP_MS, now);
 }
 
 // The bus or the sensor failed: every capability VAL_ERROR, and the next
@@ -203,8 +205,8 @@ static hal_status_t src_init(sensor_source_t *self)
     scd4x_source_t *s = self_of(self);
     s->initialized = false;
     s->measuring = false;
-    s->warmup_started = false;
-    s->warmup_until_ms = 0u;
+    s->started = false;
+    s->first_start_ms = 0u;
     s->next_read_ms = 0u;
     s->busy_until_ms = 0u;
     s->failing = false;
@@ -319,9 +321,9 @@ static hal_status_t src_start(sensor_source_t *self)
         s->next_read_ms = s->busy_until_ms;
     }
 
-    if (!s->warmup_started) {
-        s->warmup_started = true;
-        s->warmup_until_ms = now + SCD4X_WARMUP_MS;
+    if (!s->started) {
+        s->started = true;
+        s->first_start_ms = now;
     }
     return HAL_OK;
 }

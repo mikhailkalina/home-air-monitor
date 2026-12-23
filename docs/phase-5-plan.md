@@ -214,11 +214,11 @@ Read 2026-12-23 in Sensirion's SCD4x datasheet (v1.7, April 2025) and its Sensor
   again at every wake. And its readings are `VAL_WARMUP` for the minute after, so a battery would
   never show CO2. `init()` is for a loss of power and a failure. A change from USB to battery
   needs only the periodic measurement stopped (500 ms).
-- **After a start its temperature is 0.4-0.7 C too high** and takes some four minutes to settle,
-  longer than the 60 s of `SCD4X_WARMUP_MS`: ten starts of 2026-12-23 in periodic mode, against
-  the BME680 beside it. Whether the stop, `reinit` or the board's own start does it is not known.
-  A change between USB and battery must not put it on the screen: there temperature and humidity
-  may move with the SCD41 again only from the BME680's next reading.
+- **After a start its temperature and humidity are off for minutes** in periodic mode, by 1 C and
+  3 % at first, as its warmth settles; the driver withholds them for 8 (`SCD4X_RHT_WARMUP_MS`).
+  A change between USB and battery changes its warmth too, without an `init()`. It must not reach
+  the screen: there temperature and humidity may move with the SCD41 again only once it has
+  settled in the new mode.
 - **The self-calibration's scaling.** Both periods (44 hours at first, 156 after, multiples of
   4) count every single shot as 5 minutes. At 341 shots a day instead of 288, 156 hours are
   written as 184; at one every 10 minutes, as 80. The setting is kept in the sensor's RAM and
@@ -296,9 +296,9 @@ what happened waits in its port.
 
 ### 5c: what survives a reboot
 
-Built 2026-12-23 (ADR 0049, 0050), verified on the host and for two hours and a restart on the
-board; an update, a power cut and a day there are to come. It is what USB benefits from
-already. What only a sleeping board needs has moved to 5d and 5e.
+Built 2026-12-23 (ADR 0049, 0050), verified on the host and for an evening on the board, two
+restarts and an update among it; a power cut and a day there are to come. It is what USB benefits
+from already. What only a sleeping board needs has moved to 5d and 5e.
 
 - **BSEC in ULP mode**, on USB as on a battery: the configuration, the source's period and its
   tolerance.
@@ -309,7 +309,9 @@ already. What only a sleeping board needs has moved to 5d and 5e.
 - **On the board:**
   - no `BSEC called late` line at any redraw, full ones included, and IAQ's accuracy back
     to `high` in ULP;
-  - `restart` and an update keep IAQ's accuracy.
+  - `restart` and an update keep IAQ's accuracy: both seen 2026-12-23, and `high` with them.
+- **Left to correct, before 5d**: BSEC's first reading after a start is 0.5 C low, 2.5 % high and
+  its IAQ far too good, and stands for five minutes (ADR 0049, amended).
 
 ### 5d: the battery cycle, in the simulator
 
@@ -358,7 +360,12 @@ already. What only a sleeping board needs has moved to 5d and 5e.
   `esp_timer`, which restarts. The `port_clock` contract gains the case, and the board measures
   it against SNTP and the BM8563.
 - **BSEC across the sleeps**: its state from the retained block at each wake, from NVS only after
-  a loss of power, and nothing else changed; the mode has been ULP since 5c.
+  a loss of power, and nothing else changed; the mode has been ULP since 5c. **As it stands this
+  gives wrong numbers at every wake**: BSEC's first reading after a start is off (ADR 0049,
+  amended), and here each would be a first one, eight of eight on the host. Also each start adds
+  a second at 380 C to the 1.9 s at 400 C, and 3 s before it. To be settled before
+  this phase's code. One way to try: the retained block keeps BSEC's whole instance (1,296 bytes)
+  instead of its state (180), so that a wake goes on with it and does not start it.
 - **A fast join:**
   - the channel and BSSID from the retained block;
   - the lease's time measured;

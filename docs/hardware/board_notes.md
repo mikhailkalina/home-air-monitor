@@ -521,6 +521,15 @@ unconfirmed here) and 100 pF of wiring rise in about 0.6 us -- inside standard
 mode's 1000 ns, twice fast mode's limit. Raise the rate only with the pull-ups
 read off the modules and the rise time seen on a scope.
 
+**After a start the SCD41's temperature and humidity are wrong for minutes**, its CO2
+is not: 1.1 C low and 3 % RH high after twelve minutes or more without power, 1 C
+high after a mere reset. The driver withholds the two for 8 minutes, CO2 for one.
+("The SCD41's warm-up" in the log)
+
+**BSEC's first reading after a start is wrong too**: 0.5 C low, 2.5 % RH high, IAQ 50 where the
+next readings had 106 and 120. The second, five minutes later, is right in temperature and
+humidity. The firmware shows it as it is so far. ("BSEC every 300 s, its state kept" in the log)
+
 **Each driver starts its part over at every `init()`**, whatever the reset was,
 and waits its power-up time before the first transfer. The SCD4x's (30 ms: its
 datasheet v1.7, Table 7, maximum) stops the periodic measurement and
@@ -672,18 +681,19 @@ its entry.
   the air around the sensors (requirements 12). Days, not an hour: the two
   sensors' own difference wanders between -0.1 and 1.0 C. ("BSEC on the board",
   "Phase 3c's measurements", "USB sensed and the rail down")
-- **The SCD41 in outdoor air, and its warm-up**: `SCD4X_WARMUP_MS` is an
-  ESTIMATE until a run with it at 0. For temperature and humidity its 60 s are too
-  short: the temperature starts 0.4-0.7 C too high and settles in four to five
-  minutes, which the screen would show if the SCD41 alone were started over.
-  ("Phase 3c's measurements", "BSEC every 300 s, its state kept")
+- **The SCD41 in outdoor air, and its CO2's warm-up**: `SCD4X_CO2_WARMUP_MS` is an
+  ESTIMATE until a run with it at 0. ("Phase 3c's measurements", "The SCD41's
+  warm-up")
 - **The supply at the BME680 itself**, behind its module's regulator: BSEC's
   configuration assumes 3.3 V, and near 1.8 V would call for another. ("BSEC on
   the board")
 - **Whether 50 is the right boundary** between IAQ's "Excellent" and "Good" in a
   room that rests at 51-53. The owner's (ADR 0021). ("BSEC on the board")
-- **Days of BSEC every 300 s**: its accuracy up to `high`, and kept through an update
-  and a power cut as it was through a restart; no call late at a full redraw.
+- **BSEC's first reading after a start is wrong**, for the five minutes until the next: to be
+  corrected or withheld, and before the battery mode, where each reading would be a first one.
+  ("BSEC every 300 s, its state kept")
+- **Days of BSEC every 300 s**: its accuracy kept through a power cut as it was through
+  restarts and an update; no call late at a full redraw.
   ("BSEC every 300 s, its state kept")
 - **What the SCD41 refuses while it is busy**, its address or the command byte:
   `adp_i2c`'s log at DEBUG tells. ("What the SCD41 does where its datasheet is

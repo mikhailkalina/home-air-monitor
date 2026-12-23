@@ -983,3 +983,17 @@ by 0.04 C and 0.2 % on average, and there would be half the redraws. Faults put 
 manager and the BSEC source on purpose were all noticed but two, both guards against what the library
 could not be made to do. The board's first two hours, a restart among them, were as expected
 (`board_log.md`, "BSEC every 300 s, its state kept"); an update, a power cut and a day are to come.
+
+## The SCD41's warm-up
+
+On branch `scd41-warmup` (ADR 0015, amended). Found in the first log of phase 5c: after a start the
+SCD41's temperature is off by up to a degree and its humidity by 3 %, for minutes, and since that
+phase both move the number on the screen. The one warm-up of 60 s is two now: CO2 keeps it,
+temperature and humidity wait 8 minutes, measured on 14 recorded starts (`board_log.md`, "The
+SCD41's warm-up"). Verified on the host, and on the board after an update from the card; a start
+from cold is still to come.
+
+The same log had something else, which phase 5c brought and this branch leaves: BSEC's first reading
+after every start is wrong for five minutes, in temperature, humidity and IAQ. Bosch's library does
+the same on the host (`board_log.md`, "BSEC every 300 s, its state kept"; ADR 0049, amended). On a
+battery, as planned until now, every reading would be such a one.
