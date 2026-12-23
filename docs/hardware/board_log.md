@@ -3920,6 +3920,9 @@ recordings, 19:28-21:39Z; the update to the image of "The SCD41's warm-up" below
 - *Why*, as an inference: 3 s before its first 400 C measurement BSEC has one at 380 C, and it
   takes off the warmth it expects of that, 1.09 C, which is more than this sensor gains. The
   sensor's raw temperature, which would show it, is not logged.
+- *Corrected 2026-12-24*: the library does it to temperature and humidity only. The IAQ above
+  moved by the noise in the model's gas; without it, it is the same before and after. The warmth
+  and IAQ are explained in "BSEC's first reading after a start" below.
 - *What it does on USB*: for the first five minutes after every start the screen and Home
   Assistant have some 0.5 C too little, 2.5 % too much and an air better than it is. Nothing
   moves the number meanwhile, since the SCD41 is still warming up. Ultra-low-power mode makes it
@@ -3978,3 +3981,55 @@ minutes in one boot, on USB; the SCD41 kept its power, so this is the second kin
   its state kept" above.
 
 Still to see: a start from cold, after 12 minutes or more without power.
+
+## BSEC's first reading after a start (ADR 0049, amended)
+
+**What was wrong** is in "BSEC every 300 s, its state kept": after a start 0.5 C too low, 2.5 % too
+humid, IAQ 50 between 145 and 106, for five minutes. **Why**, 2026-12-24, from the recordings and
+Bosch's x86-64 library:
+
+- *The heater's burst warms the sensor less than BSEC takes off.* In the 3 s mode a start had the
+  burst of 380 C for a second every 3 s, and the recordings have 22 such starts: 2-3 s after the
+  first measurement the sensor read 0.36 C more in the median (0.10-0.41), and at the most within
+  25 s, after four bursts, 1.0 C (0.57-1.32). In the 300 s mode there is one burst, and BSEC takes off
+  1.09 C, at 10, 24 and 35 C alike. The board's 0.5 C is between that and what a burst leaves.
+- *The gas resistance is higher after the burst*: 930 kOhm between 829 and 854 at the update of
+  21:00, and at the restart of 19:28 1,118 before 993, in a room just aired. The library's IAQ falls
+  with it from 160 to 107, and with a steady one stays at 160.
+- *The same burst explains the board's accuracy.* A model whose gas rises by 12 % after a burst has
+  a fresh start at `unreliable` for three readings, so 15 minutes, and a restart at `medium` for two
+  and `high` with the third: both as the board had them on 2026-12-23, and neither without the rise.
+
+**The change**: the first reading after a start has the temperature and humidity of the measurement
+before the burst, and its gas resistance and IAQ are `warmup`.
+
+**Seen on the board**, 2026-12-23 22:14 UTC, at an update from the card (`a15df8e-dirty`, ELF
+`4403e1088`, `state=restored`, confirmed at the first frame):
+
+| | Temperature | Humidity | Gas, kOhm | IAQ |
+|---|---|---|---|---|
+| The last reading before, 22:10 | 23.52 C | 47.41 % | 840 | 118 |
+| The first after, 6.7 s from the start | 23.66 C | 47.49 % | `warmup` | `warmup` |
+| The second, five minutes later | 23.80 C | 46.88 % | 850 | 95 |
+
+- *Temperature and humidity are right from the first reading.* The SCD41 rose by 0.11 C between the
+  last reading and the restart, so 23.63 C was to be expected. The build before had 0.51 C too little
+  and 2.8 % too much at the same place.
+- *The screen* had the temperature 8 s after the start and was next redrawn for one at 15 minutes.
+  IAQ came at five minutes.
+- *BSEC's accuracy* was `medium` at the first reading and `high` at the second.
+- Nothing else: no late call, no warning or error but the bus's three lines of every boot, no reset in
+  the 27 minutes the log goes on.
+
+**A restart shifts IAQ's scale.** At the same 836,963 Ohm IAQ was 121.5 before this restart and 101.4
+after it; at 829 kOhm 145 before the one of 21:00 and 121 after it. Bosch's library on the host, given
+the board's recorded gas from the fresh start of 17:22 on, repeats its IAQ within 1.5 points until
+21:00, and then goes on at 142 where the board fell to 121. The fall needs the two measurements of
+each start to differ from the room as a burst makes them: the second as recorded, the first, which
+nothing logs, 10 % lower by a guess. With those the accuracy goes `medium`, `high` as on the board and
+IAQ falls at both restarts. The numbers do not fit, only the behaviour: 33 and 4 points, from an IAQ
+some 19 too high before. In a made-up room whose gas changes through the day the shift is gone
+within a day; in one that never changes it stays for three days, and after five restarts in a row for
+the two weeks looked at.
+
+**Still to see**: IAQ a day after a restart, back on its scale; and a start after a power cut.

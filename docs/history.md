@@ -997,3 +997,21 @@ The same log had something else, which phase 5c brought and this branch leaves: 
 after every start is wrong for five minutes, in temperature, humidity and IAQ. Bosch's library does
 the same on the host (`board_log.md`, "BSEC every 300 s, its state kept"; ADR 0049, amended). On a
 battery, as planned until now, every reading would be such a one.
+
+## BSEC's first reading after a start
+
+On branch `bsec-first-reading` (ADR 0049, amended). The reading that was wrong for five minutes after
+every start: temperature and humidity come now from the measurement before the burst that conditions
+the heater, and gas resistance and IAQ wait for the second reading. The note above has one thing
+wrong: Bosch's library does the same to temperature and humidity, but not to IAQ, which the sensor's
+own gas resistance moves (`board_log.md`, "BSEC's first reading after a start").
+
+The host's room now warms the sensor and raises its gas after a burst, as the board does, and with
+that the library's accuracy goes the way the board's went: 15 minutes at a fresh start, `medium` and
+then `high` after a restart. For the battery mode it was tried on the host that BSEC goes on with its
+whole instance kept through a sleep, where its state would start it anew at every wake.
+
+Verified on the host: the tests failed before the change, and nine faults put into it on purpose were
+all noticed. On the board, at an update from the card, the first reading was 0.03 C from what the
+SCD41's movement since the last one gave. The run showed one thing more: each restart shifts IAQ's
+scale, there by 20 points, which by the host's library a day of ordinary air undoes.

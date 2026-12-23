@@ -86,7 +86,7 @@ is measured first in 5e, because the dynamic mode below depends on it.
   - the reporter's last state and whether discovery went out;
   - the link's hold;
   - the battery gauge;
-  - BSEC's state (180 bytes);
+  - BSEC's whole instance (1,296 bytes), not its state ("BSEC across the sleeps", 5e);
   - the SCD41's: that it is idle, warmed up and set;
   - the Wi-Fi channel and BSSID.
 
@@ -310,8 +310,9 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
   - no `BSEC called late` line at any redraw, full ones included, and IAQ's accuracy back
     to `high` in ULP;
   - `restart` and an update keep IAQ's accuracy: both seen 2026-12-23, and `high` with them.
-- **Left to correct, before 5d**: BSEC's first reading after a start is 0.5 C low, 2.5 % high and
-  its IAQ far too good, and stands for five minutes (ADR 0049, amended).
+- **Corrected 2026-12-24**: BSEC's first reading after a start was 0.5 C low, 2.5 % high and its
+  IAQ far too good, for five minutes (ADR 0049, amended). Seen right on the board at an update the
+  same night.
 
 ### 5d: the battery cycle, in the simulator
 
@@ -359,13 +360,12 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
 - **`now_ms()` across a deep sleep**: on the board from the RTC timer, which runs through it, not
   `esp_timer`, which restarts. The `port_clock` contract gains the case, and the board measures
   it against SNTP and the BM8563.
-- **BSEC across the sleeps**: its state from the retained block at each wake, from NVS only after
-  a loss of power, and nothing else changed; the mode has been ULP since 5c. **As it stands this
-  gives wrong numbers at every wake**: BSEC's first reading after a start is off (ADR 0049,
-  amended), and here each would be a first one, eight of eight on the host. Also each start adds
-  a second at 380 C to the 1.9 s at 400 C, and 3 s before it. To be settled before
-  this phase's code. One way to try: the retained block keeps BSEC's whole instance (1,296 bytes)
-  instead of its state (180), so that a wake goes on with it and does not start it.
+- **BSEC across the sleeps**: a wake goes on with BSEC's instance from the retained block and does
+  not start it. Started from its state at every wake it would give only first readings, which have
+  no IAQ (ADR 0049, amended), and heat for a second more each time. On the host the instance, put
+  back at another address, went on as if nothing had been: one measurement a wake, the right
+  numbers. So the BSEC source needs, as the SCD41's does, a way to be taken up without `init()`. Its
+  state from NVS stays for a loss of power, and the mode has been ULP since 5c.
 - **A fast join:**
   - the channel and BSSID from the retained block;
   - the lease's time measured;

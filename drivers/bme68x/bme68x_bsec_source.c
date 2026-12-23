@@ -33,6 +33,9 @@ _Static_assert(HAC_BSEC_STATE_BYTES == BSEC_MAX_STATE_BLOB_SIZE,
 #define US_PER_MS 1000u
 #define PA_PER_HPA 100.0f
 
+_Static_assert(
+    (int)(HAC_BSEC_DEVICE_HEAT_C * 100.0f) == 0,
+    "keep_unheated() must take HAC_BSEC_DEVICE_HEAT_C off, humidity with it, as BSEC does");
 _Static_assert(sizeof HAC_BSEC_CONFIG_NAME <= HAC_BSEC_CONFIG_NAME_BYTES,
                "HAC_BSEC_CONFIG_NAME_BYTES must hold the configuration's name");
 
@@ -607,6 +610,13 @@ static void log_verdicts(bme68x_bsec_source_t *s, const outputs_t *o)
     }
 }
 
+static measurement_f32_t humidity(const bme68x_bsec_source_t *s, float rh, uint64_t now)
+{
+    return within(rh, HAC_BME68X_HUMIDITY_MIN_RH, HAC_BME68X_HUMIDITY_MAX_RH)
+               ? measurement_ok(rh, now, s->cfg.id)
+               : measurement_status(VAL_ERROR, now, s->cfg.id);
+}
+
 static void fill_sample(bme68x_bsec_source_t *s, sensor_sample_t *out, const outputs_t *o,
                         bool gas_valid, uint64_t now)
 {
@@ -615,10 +625,8 @@ static void fill_sample(bme68x_bsec_source_t *s, sensor_sample_t *out, const out
 
     out->temperature_c = o->have_temperature ? measurement_ok(o->temperature_c, now, id)
                                              : measurement_status(VAL_ERROR, now, id);
-    out->humidity_rh = (o->have_humidity && within(o->humidity_rh, HAC_BME68X_HUMIDITY_MIN_RH,
-                                                   HAC_BME68X_HUMIDITY_MAX_RH))
-                           ? measurement_ok(o->humidity_rh, now, id)
-                           : measurement_status(VAL_ERROR, now, id);
+    out->humidity_rh = o->have_humidity ? humidity(s, o->humidity_rh, now)
+                                        : measurement_status(VAL_ERROR, now, id);
 
     const float p_hpa = o->pressure_pa / PA_PER_HPA;
     out->pressure_hpa = (o->have_pressure &&
@@ -640,6 +648,41 @@ static void fill_sample(bme68x_bsec_source_t *s, sensor_sample_t *out, const out
     }
 }
 
+// The first measurement since init(): the sensor converts temperature and humidity
+// before it heats, so these are of a sensor nothing has warmed yet.
+static void keep_unheated(bme68x_bsec_source_t *s, const struct bme68x_data *d, uint64_t now)
+{
+    if (s->unheated_kept) {
+        return;
+    }
+    s->unheated_temperature_c = measurement_ok(d->temperature, now, s->cfg.id);
+    s->unheated_humidity_rh = humidity(s, d->humidity, now);
+    s->unheated_kept = true;
+}
+
+// The first reading since init() comes 3 s after the burst that conditions the
+// heater, and only its pressure is the room's (docs/adr/0049, "Amendment"). BSEC
+// takes off the warmth of a heater conditioned for longer, 1.09 C where one burst
+// leaves some 0.4, and moves humidity with it: the measurement before the burst has
+// both right. The burst also leaves the gas resistance too high, by a tenth on the
+// board, and with it IAQ too good; nothing has those two right.
+static void correct_first_reading(bme68x_bsec_source_t *s, sensor_sample_t *out, uint64_t now)
+{
+    if (s->first_reading_given) {
+        return;
+    }
+    s->first_reading_given = true;
+    out->temperature_c = s->unheated_temperature_c;
+    out->humidity_rh = s->unheated_humidity_rh;
+    if (out->gas_resistance_ohm.status == VAL_OK) {
+        out->gas_resistance_ohm = measurement_status(VAL_WARMUP, now, s->cfg.id);
+    }
+    if (out->iaq.status == VAL_OK) {
+        out->iaq = measurement_status(VAL_WARMUP, now, s->cfg.id);
+        out->iaq.accuracy = ACC_UNRELIABLE;
+    }
+}
+
 // The finished measurement handed to BSEC, and its outputs into `out`.
 // HAL_ERR_NOT_READY, `out` untouched, if BSEC has none of it: the measurements
 // that condition the heater after a start give nothing.
@@ -657,6 +700,7 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
         sensor_sample_set_status(out, s->port.caps, VAL_ERROR, now, s->cfg.id);
         return HAL_OK;
     }
+    keep_unheated(s, d, now);
 
     // Gas the sensor did not mark valid is not a reading and is not handed
     // over. Heater stability is not required: Bosch's own integration
@@ -722,6 +766,7 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
     collect_outputs(outputs, n_out, &o);
     log_verdicts(s, &o);
     fill_sample(s, out, &o, gas_valid, now);
+    correct_first_reading(s, out, now);
     if (s->failing) {
         s->failing = false;
         port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "reading again", NULL, 0u);
@@ -751,6 +796,8 @@ static hal_status_t src_init(sensor_source_t *self)
     s->failing = false;
     s->gas_failing = false;
     s->bsec_warning = false;
+    s->unheated_kept = false;
+    s->first_reading_given = false;
     s->chip_id = 0u;
     s->variant_id = 0u;
     bme68x_format_id(0u, s->chip_id_text);
