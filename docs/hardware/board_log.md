@@ -3889,8 +3889,45 @@ PC's terminal after the USB disk; the card's log, 99 s of the new boot):
   or only at this reading, the log cannot tell: the card was lent for the 13 minutes between,
   a second hourly save among them.
 
-Still to see: an update from the card and a power cut with a state kept; a full redraw on one
-of BSEC's calls; `high`, and a day.
+**A second restart and an update from the card, the same evening** (the card's log and
+recordings, 19:28-21:39Z; the update to the image of "The SCD41's warm-up" below):
+- *19:28, the PC's terminal again*: `state=restored`, accuracy `low` at the first reading. 5,498 s
+  in that boot, the state saved at 3,606 s, no late call.
+- *21:00, the update*: `state=restored`, `run_in_done=true` at once. The accuracy was `low` until
+  the update and `medium` at the first reading after it; `high`, for the first time in this mode,
+  at the third, 606 s after the start. So it was not only kept, it rose, as after the restart of
+  19:25. Whether the odd first reading below taught BSEC a cleaner air than the room had, the log
+  cannot tell; at 829 kOhm IAQ was 145 before the update and 121-123 after it.
+- *Everything else* as before, for the 38 minutes after the update: no `BSEC called late`, no
+  warning or error but the touch's three lines of every boot, no reset.
+
+**The first reading after a start is off**, found in those recordings:
+
+| | T | Humidity | IAQ | Gas resistance |
+|---|---|---|---|---|
+| The last before the update, 20:58 | 23.20 C | 48.9 % | 145 | 829 kOhm |
+| **The first after it, 21:00** | **22.69 C** | **51.4 %** | **50** | **930 kOhm** |
+| The second, 21:05 | 23.20 C | 48.7 % | 106 | 854 kOhm |
+| The third, 21:10 | 23.19 C | 48.9 % | 120 | 832 kOhm |
+
+- *The room had not moved*: the SCD41 read 23.15 C before the update and 23.15 C at its first
+  number after it. The restarts of 19:25 and 19:28 fit, IAQ 16 and 0 at their first readings, but
+  that room had just been aired.
+- *Bosch's x86-64 library does it too*, in a model's room that stays at 24.30 C, 51.7 % and one
+  gas resistance: 23.21 C and 55.2 % at the first reading, 24.30 C and 51.7 % at every later one,
+  whether BSEC starts fresh or is given its state after 90 s, an hour or twelve. IAQ, after 90 s
+  or an hour: 62.5 at the first, 116.3 at the second.
+- *Why*, as an inference: 3 s before its first 400 C measurement BSEC has one at 380 C, and it
+  takes off the warmth it expects of that, 1.09 C, which is more than this sensor gains. The
+  sensor's raw temperature, which would show it, is not logged.
+- *What it does on USB*: for the first five minutes after every start the screen and Home
+  Assistant have some 0.5 C too little, 2.5 % too much and an air better than it is. Nothing
+  moves the number meanwhile, since the SCD41 is still warming up. Ultra-low-power mode makes it
+  last: every 3 s a wrong first reading would be gone at the next.
+- *What it would do on a battery*: every reading would be a first one, if BSEC starts from its
+  state at every wake. Eight such wakes 300 s apart, on the host: 23.21 C and 55.2 % at all eight.
+
+Still to see: a power cut with a state kept; a full redraw on one of BSEC's calls; a day.
 
 ## The SCD41's warm-up (ADR 0015)
 
@@ -3928,3 +3965,16 @@ wired then. Two kinds, by how long nothing had been recorded before:
 
 **To see on the board**, by its log: `scd4x: sample ... co2_ppm=<n> t_c=warmup rh=warmup` from the
 second minute to the eighth, all three numbers from the ninth; the home screen as before.
+
+**On the board, 2026-12-23** (ELF `3279a3fec...`, the BSEC image, installed from the card; 38
+minutes in one boot, on USB; the SCD41 kept its power, so this is the second kind of start):
+- *As designed*: CO2 from 60 s after the start, temperature and humidity from 481 s, by the log's
+  samples and the recording. The first temperature was 23.15 C, and so were the next minutes'.
+- *Once settled the two sensors agree*: the BME680's temperature within 0.02 C of the SCD41's at
+  each of its six readings from the tenth minute on, its humidity 1.5-1.8 % higher.
+- *An airing at minute 37* (the SCD41's humidity 47.7 to 43.7 %, CO2 919 to 762 ppm within two
+  minutes) was drawn as it came: five partial redraws in 65 s, between two of BSEC's readings.
+- *The first five minutes are still wrong*, by the BME680's own first reading: "BSEC every 300 s,
+  its state kept" above.
+
+Still to see: a start from cold, after 12 minutes or more without power.

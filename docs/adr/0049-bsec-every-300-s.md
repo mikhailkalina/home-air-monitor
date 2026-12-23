@@ -6,8 +6,9 @@ Date: 2026-12-23
 
 Accepted; the mode is the owner's decision of 2026-12-22 (`docs/phase-5-plan.md`,
 "What the makers require"). Verified on the host, against Bosch's x86-64 library
-and on the owner's recordings; the board's first two hours are in `board_log.md`
-("BSEC every 300 s, its state kept"). Replaces ADR 0020's "BSEC sets the
+and on the owner's recordings; the board's first evening is in `board_log.md`
+("BSEC every 300 s, its state kept"), and what it showed of the first reading after
+a start is under "Amendment" below. Replaces ADR 0020's "BSEC sets the
 schedule and the heater" where it names low-power mode, its configuration, and
 its "Timing".
 
@@ -48,7 +49,8 @@ What the library does in this mode, seen on the host (2.6.1.0):
   the board at the fourth, after fifteen.
 - A call 18 s late is accepted, one 19 s late is not.
 - It takes nothing off the temperature for the sensor's own heat, where at 3 s it
-  took off 0.1 C: at this pace the sensor cools between two measurements.
+  took off 0.1 C: at this pace the sensor cools between two measurements. Not so for
+  the first reading after a start ("Amendment").
 
 **A measurement that failed is taken again** at the sensor manager's next try, 5 s
 later, for as long as BSEC tolerates a late call. Without that, one bad transfer
@@ -107,3 +109,19 @@ opened window: seen within seconds instead of five minutes later.
 - **The heater** is on for 0.65 % of the time instead of 6.6 %, at a higher
   temperature. What that does to the current and to the air around the sensors is to
   be measured on the board.
+
+## Amendment, 2026-12-23: the first reading after a start is wrong
+
+Found on the board and then seen in Bosch's library on the host. BSEC's first reading
+after a start has a temperature too low and a humidity too high, by 0.5 C and 2.5 % on
+the board and by 1.09 C and 3.5 % in the host's model, and an IAQ far below the next
+one's. It is so whether BSEC starts fresh or from its state. The second reading, five
+minutes later, has the right temperature and humidity. The likely cause is the
+conditioning measurement 3 s before it, whose warmth BSEC takes off (`board_log.md`,
+"BSEC every 300 s, its state kept").
+
+Every 3 s this would be gone at the next reading; every 300 s it stands for five
+minutes, and nothing moves the number, since the SCD41 beside it is still warming up.
+**Open, and not decided here**: whether to correct the first reading or to withhold it.
+On a battery it decides more: a BSEC started from its state at every wake would give
+only first readings (`docs/phase-5-plan.md`, 5e).
