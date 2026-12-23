@@ -85,13 +85,6 @@ static hal_status_t png_flush(port_display_t *port, const rect_t *area, refresh_
     return HAL_OK;
 }
 
-static hal_status_t png_power(port_display_t *port, bool on)
-{
-    (void)port;
-    printf("[epd] power %s\n", on ? "on" : "off");
-    return HAL_OK;
-}
-
 hal_status_t adp_display_png_init(adp_display_png_t *d, uint16_t width, uint16_t height,
                                   const char *out_dir)
 {
@@ -145,7 +138,6 @@ hal_status_t adp_display_png_init(adp_display_png_t *d, uint16_t width, uint16_t
     d->port.max_partial_refreshes_before_full = EPD_SIM_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
     d->port.get_framebuffer = png_get_framebuffer;
     d->port.flush = png_flush;
-    d->port.power = png_power;
     d->port.impl = d;
 
     return HAL_OK;

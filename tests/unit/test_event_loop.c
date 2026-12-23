@@ -227,7 +227,7 @@ static void a_partial_redraw_lets_a_sensor_due_soon_go_first(void)
 {
     start();
     fake_rtos_run_until(MINUTE_MS);
-    const uint64_t due_ms = sensor_manager_next_deadline(&g_sensors);
+    const uint64_t due_ms = sensor_manager_slot(&g_sensors, 0u)->due_ms;
     fake_rtos_run_until(due_ms - 200u);
 
     fake_clock_set_wall(&g_clock, 1798000000000u);
@@ -244,7 +244,7 @@ static void a_tap_wakes_the_loop_at_once(void)
 {
     start();
     fake_rtos_run_until(MINUTE_MS);
-    const uint64_t due_ms = sensor_manager_next_deadline(&g_sensors);
+    const uint64_t due_ms = sensor_manager_slot(&g_sensors, 0u)->due_ms;
     fake_rtos_run_until(due_ms - 200u);
 
     tap();

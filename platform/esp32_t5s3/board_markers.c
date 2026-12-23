@@ -51,11 +51,6 @@ esp_err_t board_markers_init(void)
     return err;
 }
 
-bool board_markers_enabled(void)
-{
-    return s_enabled;
-}
-
 void board_marker(board_marker_t line, uint32_t by, bool on)
 {
     if (!s_enabled || (unsigned)line >= BOARD_MARKER_COUNT) {

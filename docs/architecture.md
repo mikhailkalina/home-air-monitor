@@ -95,268 +95,102 @@ The script holds only these three layers to their includes. The modules of `apps
 
 ## 3. Repository layout
 
+Every directory, and in it the files to look for first. What a file does is said at the top of the file; what is planned and not written yet stands below the tree, not in it.
+
 ```
 home-air-monitor/
-├── CMakeLists.txt                  # root: host build (core + drivers + sim + tests)
-├── CMakePresets.json               # host-debug, host-asan, host-release, ci
-├── cmake/
-│   ├── sources_core.cmake          # THE source list for the core, shared by host and IDF
-│   ├── sources_drivers.cmake       # the same for drivers/, vendored code listed apart
-│   ├── sources_contract.cmake      # the shared contract bodies of tests/contract/
-│   ├── image_gen.cmake             # PNG -> C at build time, shared by host and IDF
-│   ├── credentials_idf.cmake       # the Wi-Fi credentials overlay, layered and checked (ADR 0032)
-│   └── warnings.cmake              # -Wall -Wextra -Werror -Wconversion ...
+├── CMakeLists.txt, CMakePresets.json   # the host build: core, drivers, simulator, tests (8)
+├── cmake/                          # sources_core.cmake, sources_drivers.cmake: THE source lists,
+│                                   #   one for the host and ESP-IDF; warnings, BSEC2, credentials
 │
-├── ports/                          # ★ HEADERS ONLY. The platform contract.
-│   ├── hal_status.h
-│   ├── port_clock.h
-│   ├── port_log.h
-│   ├── port_sync.h                 # critical sections / mutex
-│   ├── port_i2c.h
-│   ├── port_display.h
-│   ├── port_input.h
-│   ├── port_net.h                  # the link: state, signal, name and address (ADR 0030, 0031)
-│   ├── port_telemetry.h
-│   ├── port_storage.h
-│   ├── port_files.h                # append-only files on a medium that may not be there (ADR 0024)
-│   ├── port_power.h                # the power source and the battery's millivolts (ADR 0043)
-│   └── port_sensor.h               # sensor_source_t — abstraction ABOVE the drivers
+├── ports/                          # ★ HEADERS ONLY. The platform contract (5)
 │
-├── core/                           # ★ ALL BUSINESS LOGIC. Platform independent.
-│   ├── domain/
-│   │   ├── measurement.h/.c        # quantity_t, the one list of quantities (ADR 0048); a measurement
-│   │   │                           #   of each, its status and age; air_reading_t
-│   │   ├── air_quality.h/.c        # IAQ's bands (ADR 0021); the CO₂ bands are still in view_model.h
-│   │   ├── civil_time.h/.c         # date and local time without time.h, the zone a rule (ADR 0023)
-│   │   └── device_state.h/.c       # state that must survive deep sleep
-│   ├── frame/
-│   │   └── framebuffer.h/.c        # platform-neutral buffer (4bpp gray / 1bpp), port_display's too
-│   ├── sensing/
-│   │   └── sensor_manager.h/.c     # polling, source priority, fault tolerance
-│   ├── app/
-│   │   ├── app_core.h/.c           # the loop without the waiting: a step, and when the next is (ADR 0047)
-│   │   ├── redraw_hold.h/.c        # ... whether a partial redraw waits for a sensor (ADR 0043)
-│   │   ├── screen_controller.h/.c  # which screen; port_input's consumer (ADR 0025)
-│   │   ├── diagnostics_facts.h/.c  # what the diagnostics screen is handed, from the modules
-│   │   │                           #   that know it (ADR 0046)
-│   │   ├── battery_gauge.h/.c      # millivolts to the status bar's percentage, an estimate (ADR 0040)
-│   │   ├── power_status.h/.c       # port_power into the reading's power fields (ADR 0043)
-│   │   ├── link_hold.h/.c          # the link the status bar shows, once held a minute (ADR 0031)
-│   │   ├── tap.h/.c                # what counts as a tap
-│   │   ├── update_policy.h/.c      # display refresh thresholds (publishing's: reporting/, ADR 0030)
-│   │   └── power_policy.h/.c       # duty cycle: usb_mode / battery_mode
-│   ├── ui/
-│   │   ├── image.h                 # read-only picture, the source of gfx_blit_image()
-│   │   ├── gfx.h/.c                # primitives: line, rect, blit, glyph
-│   │   ├── fonts/                  # generated bitmap fonts (.c)
-│   │   ├── view_model.h/.c         # air_reading_t → what actually gets drawn
-│   │   ├── screen_home.c
-│   │   ├── diagnostics_view.h/.c   # the diagnostics screen's view model (ADR 0025)
-│   │   ├── screen_diagnostics.c    # sources, touch and RTC, readings, network, clock,
-│   │   │                           #   battery, recorder; a tap away (ADR 0041)
-│   │   ├── screen_firmware_update.h/.c  # modal progress, stages and byte counts (ADR 0039)
-│   │   ├── screen_status.c
-│   │   ├── screen_error.c
-│   │   └── screen_graphs.c
-│   ├── reporting/                  # what goes over MQTT and when; phases 4a, 4b (ADR 0029, 0030)
-│   │   ├── reporter.h/.c           # the state machine between port_net and port_telemetry
-│   │   ├── publish_policy.h/.c     # when the state goes out: status, deltas, heartbeat
-│   │   ├── report_limits.h         # the heartbeat, the deltas, the session's timings
-│   │   ├── topics.h/.c             # topics from the prefix and device id; QoS and retain
-│   │   ├── json_writer.h/.c        # JSON into the caller's buffer, refused whole if it does not fit
-│   │   ├── mqtt_payload.h/.c       # the air, the signal, the uptime → the state message, null and a
-│   │   │                           #   status when not OK
-│   │   └── ha_discovery.h/.c       # Home Assistant discovery, one config per entity
-│   ├── recording/                  # sensor recordings and the debug log's files (ADR 0024)
-│   │   ├── record_format.h/.c      # a source's sample → one row of the scenario format (§7.1)
-│   │   ├── record_files.h/.c       # file names by local day, the bound, oldest day first
-│   │   ├── recorder.h/.c           # the watch over the sensor manager; rows to files
-│   │   ├── log_file.h/.c           # log lines to log/<day>.log with their UTC time
-│   │   └── record_limits.h         # the flush interval and the caps, estimates
-│   ├── text/
-│   │   └── text_append.h/.c        # text without stdio: integers, fixed point -- recordings, MQTT
-│   └── config/
-│       ├── app_config.h/.c         # defaults + overrides from storage
-│       └── config_parse.c
+├── core/                           # ★ ALL BUSINESS LOGIC, in the order of 2.1, rule 6
+│   ├── domain/                     # what is measured, its status and age (4.1); IAQ's bands
+│   │                               #   (ADR 0021); date and local time without time.h (ADR 0023)
+│   ├── text/                       # text without stdio
+│   ├── frame/                      # the framebuffer, port_display's too
+│   ├── ui/                         # view_model.c, diagnostics_view.c: what is drawn, decided;
+│   │                               #   screen_*.c: drawn, with gfx.c and fonts/, which is generated
+│   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
+│   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024)
+│   ├── reporting/                  # what goes over MQTT and when: reporter.c between port_net and
+│   │                               #   port_telemetry, the messages, the policy (ADR 0029, 0030)
+│   └── app/                        # app_core.c, the loop without the waiting (6.1), and what it
+│                                   #   decides with: update_policy, screen_controller, tap,
+│                                   #   battery_gauge, power_status, link_hold, redraw_hold
 │
-├── drivers/                        # ★ Drivers over port_i2c — they build on a PC too
-│   ├── bme68x/
-│   │   ├── vendor/                 # Bosch BME68x Sensor API, unmodified (ADR 0016)
-│   │   ├── bme68x_hal.c            # Bosch's bus and delay callbacks over port_i2c + port_clock
-│   │   ├── bme68x_common.c         # bring-up and log lines both sources share
-│   │   ├── bme68x_limits.h         # datasheet values, estimates, choices
-│   │   ├── bme68x_source.c         # the BME68x as a sensor_source_t: T, RH, p, raw gas
-│   │   ├── bme68x_bsec_source.c    # ... measured as Bosch's BSEC2 asks, with IAQ; only with
-│   │   │                           #   the library, which is never in the repository (ADR 0020)
-│   │   ├── bme68x_bsec_limits.h    # its numbers: period, instance size, estimates
-│   │   └── bme68x_bsec_status.c    # BSEC's accuracy -> value_status_t, pure, built always
-│   ├── scd4x/
-│   │   ├── vendor/                 # Sensirion embedded-i2c-scd4x, unmodified (ADR 0015)
-│   │   ├── scd4x_hal.c             # Sensirion's HAL over port_i2c + port_clock
-│   │   ├── scd4x_limits.h          # datasheet values, estimates, choices
-│   │   └── scd4x_source.c          # the SCD4x as a sensor_source_t (ADR 0014)
-│   ├── pcf8563/
-│   │   └── pcf8563.h/.c            # the RTC over port_i2c: UTC, BCD, the VL bit; no port (ADR 0023)
-│   ├── gt911/                      # the touch controller (ADR 0025)
-│   │   ├── gt911.h/.c              # over port_i2c: find, name, read, sleep, wake;
-│   │   │                           #   the vendor's configuration read, never written
-│   │   ├── gt911_touch.h/.c        # snapshots to DOWN/MOVE/UP; its frame to the panel's
-│   │   └── gt911_input.h/.c        # port_input over it -- the host runs it on a model
-│   ├── epd_ed047tc1/
-│   └── bq27220/
+├── drivers/                        # ★ Drivers over port_i2c — they build on a PC too. A sensor's
+│   │                               #   sensor_source_t is *_source.c, its numbers *_limits.h
+│   ├── scd4x/                      # CO₂; Sensirion's driver in vendor/, unmodified (ADR 0015)
+│   ├── bme68x/                     # the rest of the air; Bosch's API in vendor/ (ADR 0016), and
+│   │                               #   the source over BSEC2, built only with its archive (ADR 0020)
+│   ├── gt911/                      # touch: the controller, its events, port_input (ADR 0025)
+│   └── pcf8563/                    # the RTC; no port (ADR 0023)
 │
 ├── platform/
-│   ├── esp32_t5s3/
-│   │   ├── board_config.h          # pinout, revision, I²C addresses, panel resolution
-│   │   ├── adp_clock.c
-│   │   ├── adp_i2c.c               # ESP-IDF i2c_master + recovery
-│   │   ├── adp_display.c           # EPDiy / LilyGo-EPD47 backend, PSRAM buffer
-│   │   ├── epd_white_path.c        # ... the partial refresh's mode through white, built from
-│   │   │                           #   EPDiy's GL16 and WHITE_TO_GL16, tested on the host (ADR 0035)
-│   │   ├── adp_input.c             # GT911's interrupt and task → event queue (ADR 0025)
-│   │   ├── adp_net.c               # the Wi-Fi station behind port_net: a task, the driver (ADR 0032)
-│   │   ├── adp_net_pure.c          # ... its decisions -- backoff, timeouts -- tested on the host
-│   │   ├── adp_net_limits.h        # ... and every number they run on
-│   │   ├── adp_mqtt.c              # esp-mqtt behind port_telemetry: a task, the only caller (ADR 0033)
-│   │   ├── adp_mqtt_pure.c         # ... its decisions -- the queues, the session -- tested on the host
-│   │   ├── adp_mqtt_limits.h       # ... and every number they run on
-│   │   ├── adp_storage.c           # NVS + LittleFS
-│   │   ├── adp_power.c             # port_power: G1 on IO10, the cell's divider (ADR 0043);
-│   │   │                           #   deep sleep and RTC memory to come (phase 5e)
-│   │   ├── adp_log.c               # ESP_LOG
-│   │   ├── adp_sd.c                # the microSD card: SD over SPI + FATFS behind port_files (ADR 0024);
-│   │   │                           #   lent, its sectors alone, for the USB disk
-│   │   ├── usb_disk.c              # the card as a USB disk: the PHY from USB-Serial-JTAG to
-│   │   │                           #   TinyUSB's mass storage and back (ADR 0036)
-│   │   ├── usb_disk_pure.c         # ... when the host is done, and the button: tested on the host
-│   │   ├── tinyusb/tusb_config.h   # ... TinyUSB's configuration: one mass-storage interface
-│   │   ├── board_button.c          # the user button on IO21
-│   │   ├── board_battery.c         # the battery's divider on GPIO14, and its table (ADR 0040)
-│   │   ├── board_power.c           # PWR_EN without EPDiy: the sensors' rail (null display, test app)
-│   │   ├── board_rtc_int.c         # the RTC's INT on IO9: each falling edge stamped in an interrupt
-│   │   ├── board_markers.c         # four bench marker lines for a Power Profiler (ADR 0042)
-│   │   └── board_gpio_isr.c        # ESP-IDF's shared GPIO ISR service, installed once
-│   │                               # (no adp_sensors.c: the wrappers are in drivers/, ADR 0014)
-│   │
-│   ├── host/
-│   │   ├── adp_clock_virtual.c     # virtual clock with time acceleration
-│   │   ├── adp_i2c_fake.c          # a bus of I²C device models (for drivers)
-│   │   ├── i2c_models/             # register file; SCD41 command-level model (ADR 0015);
-│   │   │                           #   BME680 register-level model (ADR 0016);
-│   │   │                           #   GT911, 16-bit registers and INT (ADR 0025);
-│   │   │                           #   a PCF8563 that keeps time (ADR 0023, amended)
-│   │   ├── scenario_world.c        # the room the models measure, from the scenario CSVs (ADR 0017)
-│   │   ├── adp_display_sdl.c       # 960×540 window at 1:1 + e-paper emulation
-│   │   ├── adp_display_png.c       # headless: dump frames to PNG (for CI)
-│   │   ├── adp_files_dir.c         # port_files over a directory: --record, the contract
-│   │   ├── host_args.c             # numbers on a command line, taken whole or refused
-│   │   ├── adp_input_sdl.c         # mouse/keyboard → touch events
-│   │   ├── adp_input_script.c      # --taps: scripted touches for headless runs
-│   │   ├── adp_net_sim.c           # a link --net-script cuts and restores (ADR 0030)
-│   │   ├── adp_telemetry_loopback.c  # an MQTT broker in memory and port_telemetry as its
-│   │   │                           #   client: retained, wildcards, wills (ADR 0030)
-│   │   ├── adp_telemetry_mqtt.c    # libmosquitto → a real broker: --broker, a client per
-│   │   │                           #   session, built only when found (ADR 0030, amended)
-│   │   ├── adp_storage_fs.c        # KV in a JSON file, log in CSV
-│   │   ├── adp_power_sim.c         # --power usb|battery:<mv> (ADR 0043); deep sleep
-│   │   │                           #   emulated as a core restart to come (phase 5d)
-│   │   ├── adp_sensors_replay.c    # ★ sensor data replayed from files
-│   │   ├── replay/
-│   │   │   ├── replay_source.c     # parser and playback loop
-│   │   │   └── fault_inject.c      # fault injection
-│   │   └── sim_gui/                # C++17: control panel, sliders, timeline
-│   │
-│   └── posix_headless/             # optional: build for Raspberry Pi / Linux device
+│   ├── esp32_t5s3/                 # the board, over ESP-IDF:
+│   │                               #   board_config.h   every pin, address and panel limit
+│   │                               #   adp_<port>.c     a port implemented; adp_*_limits.h its
+│   │                               #                    numbers
+│   │                               #   *_pure.c         an adapter's decisions, without ESP-IDF
+│   │                               #                    and tested on the host
+│   │                               #   board_*.c        what no port covers: the button, the rail,
+│   │                               #                    the RTC's INT, the battery's divider
+│   │                               #   usb_disk.c       the card lent to a PC (ADR 0036)
+│   │                               #   epd_white_path.c the partial refresh's waveform (ADR 0035)
+│   └── host/                       # the PC: a window or PNG frames, a virtual clock, files,
+│       │                           #   scripted touches and network, a broker model or a real one;
+│       │                           #   epd_emulation.h and epd_model.c, the panel as measured
+│       ├── i2c_models/             # the devices on the fake bus, from their datasheets (5.4)
+│       └── replay/                 # a CSV file as a sensor_source_t (7.1)
 │
-├── apps/
-│   ├── firmware_esp32/             # ESP-IDF project
-│   │   ├── CMakeLists.txt
-│   │   ├── sdkconfig.defaults
-│   │   ├── sdkconfig.calibration*  # overlays for the panel calibration image (ADR 0008)
-│   │   ├── sdkconfig.credentials.example  # Wi-Fi's: copied to the gitignored
-│   │   │                           #   sdkconfig.credentials, layered last (ADR 0032)
-│   │   ├── partitions.csv
-│   │   ├── main/
-│   │   │   ├── CMakeLists.txt
-│   │   │   ├── main.c              # composition: adapters → app_core
-│   │   │   ├── event_loop.c        # the FreeRTOS task that steps the core and waits
-│   │   │   ├── hang_watch.c        # ... and the watchdog that restarts it when it hangs (ADR 0045)
-│   │   │   ├── loop_log.c          # ... and what it says in the log: the core's observer (ADR 0047)
-│   │   │   ├── screen_facts.c      # touch and RTC in the diagnostics screen's words, pure
-│   │   │   ├── boot_report.c       # the boot's log lines: reset, memory, contracts, stack
-│   │   │   ├── boot_clock.c        # the RTC at boot: read into the system time, CLKOUT off
-│   │   │   ├── epd_test_pattern.c  # the bring-up pattern (CONFIG_HAC_EPD_TEST_PATTERN)
-│   │   │   ├── card_writer.c       # the task that owns the card: recordings, log, mount (ADR 0024)
-│   │   │   ├── wall_clock.c        # the RTC at boot and time_set: read, judged, written (ADR 0023)
-│   │   │   ├── rtc_sync.c          # the RTC against SNTP by its alarm's tick, set to a second's
-│   │   │   │                       #   start, its drift: the event loop's steps (ADR 0023, amended)
-│   │   │   ├── net_time.c          # SNTP: the answer on lwIP's task, the rest on the event loop
-│   │   │   ├── log_tee.c           # everything ESP_LOG prints, also into a ring for the card
-│   │   │   ├── fw_update.c         # firmware from the card: the other OTA slot, rollback (ADR 0037)
-│   │   │   ├── fw_image.c          # ... the image's header and the verdict, pure: no version check
-│   │   │   ├── power_probe.c       # the bench image's program: every state, marked (ADR 0042)
-│   │   │   ├── power_probe_plan.c  # ... its steps and a boot's decision, pure
-│   │   │   └── console.c           # the serial console's commands
-│   │   ├── components/             # thin wrappers over core/ drivers/ platform/
-│   │   │   ├── hac_core/CMakeLists.txt
-│   │   │   ├── hac_contract/CMakeLists.txt  # the shared contract bodies
-│   │   │   ├── hac_drivers/CMakeLists.txt
-│   │   │   └── hac_platform/
-│   │   │       ├── CMakeLists.txt
-│   │   │       └── test/CMakeLists.txt     # registers tests/contract/esp32/ for -T
-│   │   └── test_app/               # on-target Unity app: idf.py -T <component> (ADR 0009)
-│   │
-│   ├── simulator/
-│   │   ├── CMakeLists.txt
-│   │   ├── main.c                  # composition and the wait loop
-│   │   ├── sim_args.c              # the command line
-│   │   ├── sim_sensors.c           # replay or the real drivers over device models
-│   │   ├── sim_telemetry.c         # the simulated network; a broker model or a real one
-│   │   ├── sim_panel.c             # the window or PNG frames, and the touches
-│   │   └── sim_log.c               # what a run prints: the core's observer
-│   │
-│   ├── slideshow/                  # test app: a picture a minute (ADR 0012)
-│   │   ├── slideshow.h/.c          # schedule + rendering, shared by both compositions
-│   │   ├── images/                 # panel-ready PNGs (the synthetic test set)
-│   │   ├── host/main.c             # composition: simulator window or PNG frames
-│   │   └── esp32/                  # ESP-IDF project linking ../../firmware_esp32/components
-│   │
-│   ├── photo_frame/                # the slideshow with private photographs (ADR 0012)
-│   │   ├── images/                 # gitignored: the photographs never enter the repository
-│   │   ├── host/CMakeLists.txt     # slideshow's main.c, these pictures, no caption
-│   │   └── esp32/                  # ESP-IDF project, slideshow's main component
-│   │
-│   └── tools/
-│       ├── scenario_gen/           # scenario file generator
-│       ├── font_gen/
-│       └── image_gen/              # photo -> panel-ready PNG -> C (ADR 0012)
+├── apps/                           # compositions: the only place where dependencies are wired
+│   ├── firmware_esp32/             # an ESP-IDF project: sdkconfig.defaults, the overlays over it,
+│   │   │                           #   partitions.csv
+│   │   ├── main/                   # main.c, the composition; event_loop.c, the task that steps the
+│   │   │   │                       #   core and waits; card_writer.c, the card's task; the console,
+│   │   │   │                       #   the update from the card, the clock from the network
+│   │   │   └── bench/              # what measures the board, behind Kconfig symbols of its own
+│   │   ├── components/             # hac_core, hac_drivers, hac_platform, hac_contract: thin
+│   │   │                           #   wrappers over the directories above
+│   │   └── test_app/               # the ports' contracts on the board (ADR 0009)
+│   ├── simulator/                  # main.c, the composition and the wait loop; sim_*.c its parts
+│   ├── slideshow/, photo_frame/    # test apps: a picture a minute (ADR 0012). photo_frame's
+│   │                               #   photographs are private and gitignored
+│   └── tools/                      # font_gen, image_gen: generated files' generators
 │
 ├── tests/
-│   ├── unit/                       # pure functions: thresholds, JSON, parsers, view_model;
-│   │                               #   the firmware's event loop, card task, update,
-│   │                               #   watchdog and log hook on a fake FreeRTOS (ADR 0044)
-│   ├── contract/                   # ★ tests run against ANY implementation of a port
-│   ├── scenario/                   # days pushed through the core in seconds, held to bounds (ADR 0047)
-│   ├── golden/                     # reference PNGs of each screen
-│   └── fuzz/                       # libFuzzer: config and sensor frame parsers
+│   ├── unit/                       # one file per module; the firmware's tasks among them, over the
+│   │                               #   fake FreeRTOS of support/fake_rtos/ (ADR 0044)
+│   ├── contract/                   # ★ run against ANY implementation of a port (9.2); esp32/ holds
+│   │                               #   the board's runners
+│   ├── scenario/                   # days pushed through the core in seconds (9.3)
+│   ├── golden/                     # each screen against its reference frame, a PNG beside each
+│   ├── cli/                        # the simulator from its command line, whole runs
+│   ├── fuzz/                       # libFuzzer: the CSV parser
+│   └── support/                    # the harness and the fakes
 │
 ├── scenarios/                      # ★ data for the simulator
-│   ├── normal_day.csv
-│   ├── co2_spike_meeting.csv
-│   ├── sensor_scd41_fault.csv
-│   ├── battery_drain.csv
-│   └── wifi_flapping.csv
-│
-└── docs/
-    ├── architecture.md             # this document
-    ├── porting_guide.md
-    └── adr/                        # Architecture Decision Records
+├── scripts/                        # check_sources.sh, the layers' guard, and its own tests
+└── docs/                           # this document; adr/, the decisions; hardware/board_notes.md,
+                                    #   the board; history.md, what each branch did
 ```
+
+Planned, with the phase of section 10 that brings it:
+
+| What | When |
+|---|---|
+| `ports/port_storage.h` with its adapters and contract; the state that survives a restart (4.2); `core/config/`, the settings | 5 |
+| `port_power`'s sleeps; `core/app/power_policy.c`, the battery's duty cycle | 5 |
+| A screen with graphs; a touch menu | 6 |
+| A Matter reporter beside MQTT's | 7 |
+| `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 
 Two points deserve emphasis:
 
 - `apps/firmware_esp32/components/hac_core/CMakeLists.txt` contains **no copy of the source list** — it includes the same `cmake/sources_core.cmake`. One list of files feeds both builds, so they cannot drift apart.
-- The simulator is not "a second firmware" but an application that performs composition, exactly like the firmware. `apps/simulator/main.c` is roughly the same length as `apps/firmware_esp32/main/main.c`.
+- The simulator is not "a second firmware" but an application that performs composition, exactly like the firmware.
 
 ---
 
@@ -440,6 +274,8 @@ What this buys directly against the requirements:
 5. The driver, and in the composition the order of its sources.
 
 ### 4.2 State that survives deep sleep
+
+To come with phase 5c (`docs/phase-5-plan.md`):
 
 ```c
 /* core/domain/device_state.h — lives in RTC slow memory on the ESP32 */
@@ -600,7 +436,6 @@ struct port_display_s {
 
     framebuffer_t *(*get_framebuffer)(port_display_t*);
     hal_status_t (*flush)(port_display_t*, const rect_t *area, refresh_mode_t mode);
-    hal_status_t (*power)(port_display_t*, bool on);
     void *impl;
 };
 ```
@@ -613,7 +448,7 @@ A 960×540 buffer at 4 bpp is **253 KB** — it fits in PSRAM on the ESP32-S3 (8
 
 ```c
 /* ports/port_input.h */
-typedef enum { INPUT_TOUCH_DOWN, INPUT_TOUCH_UP, INPUT_TOUCH_MOVE, INPUT_BUTTON } input_kind_t;
+typedef enum { INPUT_TOUCH_DOWN, INPUT_TOUCH_UP, INPUT_TOUCH_MOVE } input_kind_t;
 typedef struct { input_kind_t kind; uint16_t x, y; uint8_t id; uint64_t ts_ms; } input_event_t;
 
 typedef struct port_input_s port_input_t;
@@ -649,7 +484,7 @@ struct port_telemetry_s {
     void *impl;
 };
 
-/* ports/port_storage.h */
+/* ports/port_storage.h -- to come with phase 5c */
 typedef struct port_storage_s port_storage_t;
 struct port_storage_s {
     hal_status_t (*kv_get)(port_storage_t*, const char *k, void *buf, size_t *len);
@@ -833,11 +668,12 @@ Playback engine rules:
 - **A missing column** means `VAL_UNAVAILABLE`, modelling a sensor that is not installed.
 - **Optional columns** (phase 3f, ADR 0024), for what the device records: `utc`, the row's wall time, empty before the clock is set; `<field>_status`, a field's own status where it differs from the row's, so a row can carry a warming gas reading beside a valid temperature -- interpolation then works field by field; `<field>_acc`, the source's accuracy verdict (ADR 0021). A file without them plays exactly as before.
 - **Recordings from the device**: the board writes each sensor source's rows to its microSD card in this format (`data/<day>_scd4x.csv`, `data/<day>_bme68x.csv`, ADR 0024), and `simulator --recording <file>` replays one as the source that recorded it, with its id and priority, so a real day replays through the same merge; `--record <dir>` writes the same files from the simulator. Recording over MQTT, planned here for phase 4 at first, is not needed for that any more.
-- **Alternative sources**: JSONL, and generators (`--generator sine:co2:400:2000:900s`).
 
 Multiple files are supported: `--scenario-co2 a.csv --scenario-env b.csv`. The sources run independently, with their own intervals and their own loop points, which is closer to reality than a single combined file.
 
 ### 7.2 The simulator window
+
+Built: the display area on the left, with the e-paper emulation. The panels around it are a plan: sensors, time, supply and network are set on the command line, and the log goes to the terminal.
 
 ```
 ┌──────────────────────────────────────────────┬─────────────────────────┐
@@ -872,11 +708,11 @@ What emulating e-paper physics in the window gives you:
 - **A 16-level grey palette** shows at once when a design is unreadable at 4 bpp — before the enclosure is ordered.
 - **Highlighting the flushed region** on each update reveals when a supposedly "partial" update is in fact redrawing the entire screen.
 
-Touch: a mouse click becomes `INPUT_TOUCH_DOWN`/`UP` in panel coordinates, with two-point support (Shift+click) to match the GT911.
+Touch: a mouse click becomes `INPUT_TOUCH_DOWN`/`UP` in panel coordinates, one finger where the GT911 reports two.
 
 ### 7.3 Emulating deep sleep
 
-Via the `Force cold boot` button, and automatically whenever the core calls `deep_sleep_ms()`, the simulator:
+To come with the battery cycle (phase 5d, `docs/phase-5-plan.md`). Whenever the core calls `deep_sleep_ms()`, the simulator:
 
 1. captures the retained block,
 2. destroys the core object,
@@ -971,7 +807,7 @@ cmake --preset host-debug && cmake --build build/host-debug
     --time-scale 60 --broker mqtt://localhost:1883
 ```
 
-Firmware: `cd apps/firmware_esp32 && idf.py build flash monitor`.
+Firmware: `cd apps/firmware_esp32 && idf.py build`, then flashed as `CLAUDE.md` says.
 
 ---
 
@@ -985,7 +821,7 @@ Firmware: `cd apps/firmware_esp32 && idf.py build flash monitor`.
 | Golden UI | host | a rendered screen compared against a reference PNG | ms |
 | Contract | host + on-target | that every implementation of a port behaves identically | ms / s |
 | Scenario | host | a day of operation in seconds: the sequence of refreshes, publishes and sleeps | s |
-| Fuzz | host | the scenario CSV parser, MQTT commands, config read from NVS | minutes |
+| Fuzz | host | the scenario CSV parser | minutes |
 | On-target smoke | hardware | I²C, panel timing, current draw, Wi-Fi | minutes |
 
 ### 9.2 Contract tests — the mechanism that makes portability real
@@ -1012,7 +848,7 @@ The same file runs:
 
 This is what makes "it works in the simulator" mean "it will work on hardware". Without contract tests, abstractions inevitably diverge at the edges — NVS key length limits, behaviour on a full partition, I²C error codes.
 
-The suites that exist run that way: `port_clock` and `port_log` at every boot, `port_i2c` and `port_sensor` in the test app, `port_files` against a directory on the host and against the board's microSD card in the test app (ADR 0024), and `port_input` against the GT911 driver over its model, the simulator's scripted taps and its window's mouse on the host and against the real controller in the test app (ADR 0025), and `port_net` and `port_telemetry` against the simulated network and the loopback client of the broker model on the host, and `port_telemetry` against libmosquitto and a private mosquitto broker on the host and in CI (ADR 0030 and its amendment), and `port_net` against the board's Wi-Fi station in the test app when the image has a network to join (ADR 0032), and `port_telemetry` against esp-mqtt and the owner's broker in the test app when the image has one, its network taken away and given back by the station (ADR 0033). Where a runner cannot provoke a condition -- filling a real card takes hours -- the suite says the check was not exercised rather than passing it.
+The suites that exist run that way: `port_clock` and `port_log` at every boot, `port_i2c` and `port_sensor` in the test app, `port_files` against a directory on the host and against the board's microSD card in the test app (ADR 0024), and `port_input` against the GT911 driver over its model, the simulator's scripted taps and its window's mouse on the host and against the real controller in the test app (ADR 0025), and `port_net` and `port_telemetry` against the simulated network and the loopback client of the broker model on the host, and `port_telemetry` against libmosquitto and a private mosquitto broker on the host and in CI (ADR 0030 and its amendment), and `port_net` against the board's Wi-Fi station in the test app when the image has a network to join (ADR 0032), and `port_telemetry` against esp-mqtt and the owner's broker in the test app when the image has one, its network taken away and given back by the station (ADR 0033), and `port_power` against the simulator's supply on the host and the board's in the test app (ADR 0043). Where a runner cannot provoke a condition -- filling a real card takes hours -- the suite says the check was not exercised rather than passing it.
 
 ### 9.3 Scenario tests
 
@@ -1077,9 +913,9 @@ Note that phases 1 and 2 can proceed in parallel with two people: one builds the
 
 ## 11. Porting to a new platform
 
-Checklist (`docs/porting_guide.md`):
+Checklist:
 
-1. Create `platform/<name>/` and implement the ports: `clock`, `log`, `sync`, `display`, `input`, `net`, `telemetry`, `storage`, `power`, plus either `i2c` or ready-made `sensor_source_t` instances.
+1. Create `platform/<name>/` and implement the ports of `ports/`: the clock, the log and the display; touch, the network with telemetry, files and power where the platform has them -- `app_core_deps_t` (6.2) says what may be left out; and either `i2c` or ready-made `sensor_source_t` instances.
 2. Run `tests/contract/` against the new adapters. Until those pass, the platform is not ready.
 3. Create `apps/<name>/main.c` — composition and the wait loop, nothing more.
 4. Add a `board_config.h` with the pinout and panel parameters.

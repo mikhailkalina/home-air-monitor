@@ -191,7 +191,7 @@ static void a_full_refresh_costs_the_clear_plus_its_non_white_rows(void)
 
 // --- how far the model is from the glass -----------------------------------
 //
-// Means measured by apps/firmware_esp32/main/epd_calibration.c on 2026-10-13
+// Means measured by apps/firmware_esp32/main/bench/epd_calibration.c on 2026-10-13
 // (docs/adr/0008-panel-timing.md): ten samples per case for the timing
 // shapes, and the ghosting probe's own partial refreshes of the CO2 headline,
 // whose rectangles are the product's. The model is held to 1 % on all of them.
@@ -241,7 +241,7 @@ static void the_model_is_within_one_percent_of_every_measured_case(void)
 
 // The non-white rows of the frame the calibration run measured screen_home's
 // full refresh on: screen_home as phase 2c drew it, from the very reading the
-// run rendered (apps/firmware_esp32/main/epd_calibration.c, render_home()
+// run rendered (apps/firmware_esp32/main/bench/epd_calibration.c, render_home()
 // with CO2 600 ppm, 22 C, 45 %), as [first, end) ranges. Fixed here because
 // the screen has changed since -- phase 3c's larger fonts (ADR 0019 era) --
 // and the measurement belongs to that frame, not to whatever screen_home

@@ -26,8 +26,7 @@
 
 #include "domain/civil_time.h"
 #include "port_files.h"
-#include "recording/record_files.h"
-#include "recording/recorder.h"
+#include "recording/record_writer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,34 +38,13 @@ extern "C" {
 #define LOG_FILE_BUFFER_BYTES 4096u
 
 typedef struct {
-    port_files_t *files;
-    const time_zone_t *zone;
-    uint32_t flush_interval_ms;
+    record_medium_t medium;
     uint64_t dir_cap_bytes;
-    uint32_t retry_ms;
-
-    port_file_t *file;
-    char path[PORT_FILES_PATH_MAX];
-    char key[RECORD_KEY_MAX];
-    bool unflushed;
-
+    record_file_t out;
     char buf[LOG_FILE_BUFFER_BYTES];
-    size_t buf_len;
-    uint32_t buf_lines;
-
-    recorder_state_t state;  // the recordings' states, with the same meaning
-    hal_status_t last_error;
-    uint64_t retry_at_ms;
-    uint64_t last_flush_ms;
-    bool flush_clock_started;
-    uint32_t undated_seq;  // 0 until an undated file is needed
-
-    uint32_t lost_unreported;  // lines lost since the last note in the file
 
     // Since log_file_init().
-    uint32_t lines_written;
-    uint32_t lines_dropped;
-    uint64_t bytes_written;
+    uint32_t drops_noted;  // of out.lines_dropped, what a file says was lost
     uint32_t files_removed;
 } log_file_t;
 

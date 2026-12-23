@@ -18,8 +18,8 @@ CONFIG_HAC_EPD_CALIBRATION=y
 
 # The calibration run executes on app_main's stack, and its deepest call chain
 # overflowed the default 3584 bytes on the first flush. See
-# CAL_MIN_MAIN_TASK_STACK_BYTES in main/epd_calibration.c for the measured
-# frames; that file refuses to compile a calibration image without this.
+# CAL_MIN_MAIN_TASK_STACK_BYTES in main/bench/epd_calibration.c for the
+# measured frames; that file refuses to compile a calibration image without this.
 #
 # Defaults only fill symbols an sdkconfig does not already hold: an existing
 # build-calibration/sdkconfig from before this line keeps 3584. Delete it and

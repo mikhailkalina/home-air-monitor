@@ -4,13 +4,9 @@
 // LOG_LEVEL_INFO/DEBUG and stderr for LOG_LEVEL_WARN/ERROR, with fields
 // rendered as "key=value" pairs after the message.
 //
-// This is the second port_log implementation CLAUDE.md requires before the
-// port itself is trusted ("a port is created when there are two real
-// implementations" -- docs/architecture.md 12): platform/esp32_t5s3/adp_log.c
-// over ESP_LOG is the first. Nothing in the simulator depends on this yet;
-// it exists so tests/contract/test_port_log_contract.c has a second adapter
-// to run the shared contract against, and so a future host consumer of
-// port_log has somewhere to plug in.
+// The simulator's modules log through it, and tests/contract/
+// test_port_log_contract.c holds it to the contract the board's
+// (platform/esp32_t5s3/adp_log.c, over ESP_LOG) keeps.
 
 #ifndef HAC_PLATFORM_HOST_ADP_LOG_CONSOLE_H
 #define HAC_PLATFORM_HOST_ADP_LOG_CONSOLE_H

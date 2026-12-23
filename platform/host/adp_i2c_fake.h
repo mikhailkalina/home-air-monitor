@@ -46,7 +46,7 @@
 extern "C" {
 #endif
 
-// Enough for every device the board carries plus phase 3's sensors, twice.
+// Enough for every device on the board's bus, twice.
 #define ADP_I2C_FAKE_MAX_DEVICES 8u
 
 // The bus-clear procedure's limit (UM10204 3.1.16): a slave that has not let

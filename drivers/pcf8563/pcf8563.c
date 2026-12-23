@@ -57,7 +57,6 @@
 #define LAST_HOUR 23u
 #define LAST_WEEKDAY 6u
 #define LAST_MONTH 12u
-#define LAST_YEAR_IN_CENTURY 99u
 
 // The chip's own leap-year rule (pcf8563.h): every year divisible by 4.
 // Right for 2000-2099, the only years it represents.
@@ -246,21 +245,4 @@ hal_status_t pcf8563_set(port_i2c_t *bus, uint8_t address, const pcf8563_time_t 
         return status;
     }
     return pcf8563_write_time(bus, address, utc);
-}
-
-const char *pcf8563_verdict_name(pcf8563_verdict_t verdict)
-{
-    switch (verdict) {
-        case PCF8563_TIME_VALID:
-            return "valid";
-        case PCF8563_TIME_NOT_ANSWERING:
-            return "not answering";
-        case PCF8563_TIME_VL_SET:
-            return "VL set";
-        case PCF8563_TIME_STOPPED:
-            return "stopped";
-        case PCF8563_TIME_UNDECODABLE:
-            return "undecodable";
-    }
-    return "?";
 }

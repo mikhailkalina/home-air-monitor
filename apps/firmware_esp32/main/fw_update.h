@@ -25,6 +25,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "esp_partition.h"
+
 #include "fw_image.h"
 #include "port_log.h"
 #include "ui/screen_firmware_update.h"
@@ -86,6 +88,11 @@ bool fw_update_last_attempt(fw_update_attempt_t *out);
 
 // "none", "installed", "refused", "failed".
 const char *fw_update_result_name(fw_update_result_t result);
+
+// What the bootloader holds of the image in a slot: "new", "pending_verify",
+// "valid", "invalid", "aborted", "undefined" -- or "flashed", without an entry
+// in otadata to read.
+const char *fw_update_slot_state_name(const esp_partition_t *slot);
 
 #ifdef __cplusplus
 }

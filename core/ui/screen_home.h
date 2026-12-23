@@ -33,7 +33,6 @@ extern "C" {
 #define SCREEN_HOME_MARGIN 20
 #define SCREEN_HOME_RULE_PX 3
 
-#define SCREEN_HOME_BAR_TOP 0
 #define SCREEN_HOME_BAR_RULE_Y 58
 // The headline's first line, "CO2 ppm" and the CO2 mark: everything in it
 // stays where it is whatever the reading below it says.

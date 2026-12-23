@@ -35,6 +35,23 @@ typedef enum {
     REFRESH_CLEAR,      // clear / panel recovery
 } refresh_mode_t;
 
+// A mode as one word, for log lines. Never NULL.
+static inline const char *refresh_mode_name(refresh_mode_t mode)
+{
+    switch (mode) {
+        case REFRESH_FULL:
+            return "full";
+        case REFRESH_PARTIAL:
+            return "partial";
+        case REFRESH_FAST_MONO:
+            return "fast_mono";
+        case REFRESH_CLEAR:
+            return "clear";
+        default:
+            return "?";
+    }
+}
+
 typedef struct port_display_s port_display_t;
 
 struct port_display_s {
@@ -65,8 +82,6 @@ struct port_display_s {
     // milliseconds on real e-paper, and the simulator emulates that rather
     // than returning instantly, so a chatty refresh strategy is felt on a PC.
     hal_status_t (*flush)(port_display_t *self, const rect_t *area, refresh_mode_t mode);
-
-    hal_status_t (*power)(port_display_t *self, bool on);
 
     void *impl;
 };

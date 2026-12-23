@@ -399,30 +399,30 @@ static void fill_status(card_writer_status_t *out, bool with_free)
     }
 
     const recorder_t *rec = s_w.deps.recorder;
-    out->rec_state = rec->state;
-    out->rec_error = rec->last_error;
+    out->rec_state = rec->medium.state;
+    out->rec_error = rec->medium.last_error;
     out->rec_files_removed = rec->files_removed;
     out->source_count = rec->count;
     for (size_t i = 0u; i < rec->count; ++i) {
         const recorder_source_t *src = &rec->sources[i];
         out->sources[i].id = src->id;
         memcpy(out->sources[i].tag, src->tag, sizeof(out->sources[i].tag));
-        if (src->file != NULL) {
-            memcpy(out->sources[i].path, src->path, sizeof(out->sources[i].path));
+        if (src->out.file != NULL) {
+            memcpy(out->sources[i].path, src->out.path, sizeof(out->sources[i].path));
         }
-        out->sources[i].rows_written = src->rows_written;
-        out->sources[i].rows_dropped = src->rows_dropped;
-        out->sources[i].bytes_written = src->bytes_written;
+        out->sources[i].rows_written = src->out.lines_written;
+        out->sources[i].rows_dropped = src->out.lines_dropped;
+        out->sources[i].bytes_written = src->out.bytes_written;
     }
 
     const log_file_t *lf = s_w.deps.log_file;
-    out->log_state = lf->state;
-    if (lf->file != NULL) {
-        memcpy(out->log_path, lf->path, sizeof(out->log_path));
+    out->log_state = lf->medium.state;
+    if (lf->out.file != NULL) {
+        memcpy(out->log_path, lf->out.path, sizeof(out->log_path));
     }
-    out->log_lines_written = lf->lines_written;
-    out->log_lines_dropped = lf->lines_dropped;
-    out->log_bytes_written = lf->bytes_written;
+    out->log_lines_written = lf->out.lines_written;
+    out->log_lines_dropped = lf->out.lines_dropped;
+    out->log_bytes_written = lf->out.bytes_written;
     const log_ring_t *ring = log_tee_ring();
     if (ring != NULL) {
         out->ring_used = log_ring_used(ring);
@@ -486,8 +486,8 @@ static void log_stats(void)
     const log_field_t fields[] = {
         log_u64("rows", recorder_rows_written(rec)),
         log_u64("rows_dropped", recorder_rows_dropped(rec)),
-        log_u64("log_lines", lf->lines_written),
-        log_u64("log_lines_dropped", lf->lines_dropped),
+        log_u64("log_lines", lf->out.lines_written),
+        log_u64("log_lines_dropped", lf->out.lines_dropped),
         log_u64("slowest_flush_us", s_w.deps.sd->slowest_flush_us),
         log_u64("post_max_us", s_w.post_max_us),
     };
@@ -528,7 +528,7 @@ static void writer_task(void *arg)
     (void)try_mount(true, now);
     note_state(now);
     s_w.next_stats_ms = now + CARD_WRITER_STATS_INTERVAL_MS;
-    s_w.published_rec_state = (uint32_t)s_w.deps.recorder->state;
+    s_w.published_rec_state = (uint32_t)s_w.deps.recorder->medium.state;
     s_w.running = 1u;
 
     for (;;) {
@@ -557,7 +557,7 @@ static void writer_task(void *arg)
         note_state(now);
         drain_log(now, false);
         recorder_tick(s_w.deps.recorder, now);
-        s_w.published_rec_state = (uint32_t)s_w.deps.recorder->state;
+        s_w.published_rec_state = (uint32_t)s_w.deps.recorder->medium.state;
         log_file_tick(s_w.deps.log_file, now);
         if (now >= s_w.next_stats_ms) {
             log_stats();

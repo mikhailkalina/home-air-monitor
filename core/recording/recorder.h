@@ -44,6 +44,7 @@
 #include "port_log.h"
 #include "port_sensor.h"
 #include "recording/record_files.h"
+#include "recording/record_writer.h"
 #include "sensing/sensor_manager.h"
 
 #ifdef __cplusplus
@@ -85,14 +86,6 @@ size_t recorder_watch(recorder_watch_t *w, const sensor_manager_t *m, uint64_t n
 
 // --- the recorder ----------------------------------------------------------------
 
-typedef enum {
-    RECORDER_WAITING = 0,  // nothing to record yet
-    RECORDER_ON,           // writing
-    RECORDER_NO_MEDIUM,    // no medium: rows are dropped until one is there
-    RECORDER_FULL,         // the medium is full: rows are dropped, retried
-    RECORDER_FAILED,       // the medium refused otherwise: rows are dropped, retried
-} recorder_state_t;
-
 typedef struct {
     uint32_t flush_interval_ms;
     uint64_t dir_cap_bytes;
@@ -104,40 +97,20 @@ typedef struct {
     char tag[RECORD_TAG_MAX];
     sensor_caps_t accuracy_caps;  // the fields given a "_acc" column
 
-    port_file_t *file;  // NULL while no file is open
-    char path[PORT_FILES_PATH_MAX];
-    char key[RECORD_KEY_MAX];
+    record_file_t out;  // its file, the rows its lines
+    char buf[RECORDER_BUFFER_BYTES];
     sensor_caps_t file_caps;  // what the open file's header claims
     uint64_t first_row_ms;    // the open file's first row, on the monotonic clock
-    uint64_t file_bytes;      // appended to the open file
-    bool unflushed;           // appended since the last flush
-
-    char buf[RECORDER_BUFFER_BYTES];
-    size_t buf_len;
-    uint32_t buf_rows;
-
-    // Since recorder_init().
-    uint32_t rows_written;  // appended to a file
-    uint32_t rows_dropped;  // lost to a missing, full or failing medium
-    uint64_t bytes_written;
-    uint32_t files_opened;
+    uint32_t files_opened;    // since recorder_init()
 } recorder_source_t;
 
 typedef struct {
-    port_files_t *files;
+    record_medium_t medium;
     const port_log_t *log;  // may be NULL
-    const time_zone_t *zone;
-    recorder_config_t cfg;
+    uint64_t dir_cap_bytes;
 
     recorder_source_t sources[RECORDER_MAX_SOURCES];
     size_t count;
-
-    recorder_state_t state;
-    hal_status_t last_error;  // what put it in its state, HAL_OK while on
-    uint64_t retry_at_ms;     // full or failed: no file is opened before this
-    uint64_t last_flush_ms;
-    bool flush_clock_started;
-    uint32_t undated_seq;  // 0 until an undated file is needed
 
     uint32_t files_removed;  // by the bound, since recorder_init()
     uint64_t bytes_removed;
@@ -182,9 +155,6 @@ void recorder_close(recorder_t *r, uint64_t now_ms);
 uint32_t recorder_rows_written(const recorder_t *r);
 uint32_t recorder_rows_dropped(const recorder_t *r);
 uint64_t recorder_bytes_written(const recorder_t *r);
-
-// "waiting", "on", "no_medium", "full", "failed"; never NULL.
-const char *recorder_state_name(recorder_state_t state);
 
 #ifdef __cplusplus
 }

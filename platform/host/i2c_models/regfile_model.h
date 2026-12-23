@@ -6,9 +6,8 @@
 // pointer; a read returns bytes from the pointer. The pointer advances after
 // each byte and wraps at 256.
 //
-// This was the whole of phase 2d's fake bus; it is now one model among
-// several, and still the one adp_i2c_fake_add_device() attaches, so the
-// port_i2c contract and the bus-scan tests see the same device as before.
+// The model adp_i2c_fake_add_device() attaches: the device the port_i2c contract
+// and the bus-scan tests see.
 
 #ifndef HAC_PLATFORM_HOST_I2C_MODELS_REGFILE_MODEL_H
 #define HAC_PLATFORM_HOST_I2C_MODELS_REGFILE_MODEL_H

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Host runner for port_i2c_contract.c against adp_i2c_fake, the bus the
-// simulator's fake-i2c mode and phase 3's driver tests run on. The on-target
+// simulator's fake-i2c mode and the drivers' tests run on. The on-target
 // runner (tests/contract/esp32/test_port_i2c_contract.c) runs the same body
 // against adp_i2c and the board's RTC; both print one
 // "contract port_i2c <implementation> <check> PASS|FAIL" line per check, so

@@ -23,8 +23,8 @@ green(){ printf '\033[32m%s\033[0m\n' "$*"; }
 
 # Paths holding vendored third-party code. Their original license headers must
 # stay untouched, so they are exempt from every check below, including the
-# pin-literal one: drivers/*/vendor/ will arrive in phase 3 full of raw
-# register addresses that are not this project's pins to name.
+# pin-literal one: drivers/*/vendor/ is full of raw register addresses that
+# are not this project's pins to name.
 EXCLUDE=(
     -not -path './*/third_party/*'
     -not -path './third_party/*'

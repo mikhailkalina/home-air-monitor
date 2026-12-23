@@ -181,9 +181,6 @@ void pcf8563_decode(const uint8_t regs[PCF8563_READ_LEN], pcf8563_reading_t *out
 // day its month does not have, a weekday above 6.
 bool pcf8563_encode(const pcf8563_time_t *utc, uint8_t out[PCF8563_TIME_LEN]);
 
-// "valid", "not answering", "VL set", "stopped", "undecodable"; never NULL.
-const char *pcf8563_verdict_name(pcf8563_verdict_t verdict);
-
 #ifdef __cplusplus
 }
 #endif

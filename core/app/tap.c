@@ -76,8 +76,6 @@ bool tap_feed(tap_t *t, const input_event_t *ev, tap_event_t *out)
             out->up_ms = ev->ts_ms;
             return true;
         }
-        case INPUT_BUTTON:
-            break;
     }
     return false;
 }

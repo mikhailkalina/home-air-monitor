@@ -102,8 +102,6 @@ void epd_model_log(const epd_model_t *m, const epd_flush_t *flush);
 // full refresh because the refresh strategy did not.
 void epd_model_log_summary(const epd_model_t *m);
 
-const char *epd_refresh_mode_name(refresh_mode_t mode);
-
 // A full refresh's duration split into what the glass shows in turn: the
 // clear's flashing (clear_ms), EPDiy's difference pass, during which nothing
 // changes (diff_ms), and the draw from white, when the picture darkens in

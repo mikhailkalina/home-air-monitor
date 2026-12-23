@@ -169,7 +169,17 @@ static struct {
     uint32_t reads;
     uint32_t failing_read;  // counted from 1; 0 for none
     bool cannot_delete;
+    int free_descriptor;  // the lowest, before the update opened anything
 } g_card;
+
+// The lowest file descriptor free: a higher one while a file is open.
+static int free_descriptor(void)
+{
+    const int fd = dup(STDERR_FILENO);
+    HAC_CHECK(fd >= 0);
+    (void)close(fd);
+    return fd;
+}
 
 // Named by the linker (--wrap, tests/CMakeLists.txt).
 size_t __real_fread(void *to, size_t size, size_t n, FILE *f);
@@ -190,8 +200,13 @@ size_t __wrap_fread(void *to, size_t size, size_t n, FILE *f)
     return __real_fread(to, size, n, f);
 }
 
+// FatFs leaves it to its caller never to remove or rename an open file, at the
+// price of the volume (ffconf.h, FF_FS_LOCK, 0 in this firmware).
 int __wrap_unlink(const char *path)
 {
+    if (g_card.update_running) {
+        HAC_CHECK_EQ_INT(free_descriptor(), g_card.free_descriptor);
+    }
     if (g_card.cannot_delete && strcmp(path, IMAGE_PATH) == 0) {
         errno = EROFS;
         return -1;
@@ -307,9 +322,11 @@ static fw_update_result_t g_result;
 static void card_task(void *arg)
 {
     (void)arg;
+    g_card.free_descriptor = free_descriptor();
     g_card.update_running = true;
     g_result = fw_update_from_card(CARD, show, &g_screen);
     g_card.update_running = false;
+    HAC_CHECK_EQ_INT(free_descriptor(), g_card.free_descriptor);
     for (;;) {
         vTaskDelay(portMAX_DELAY);
     }
@@ -452,6 +469,12 @@ static void a_step_that_fails_leaves_the_file_and_the_old_firmware(void)
     g_card.failing_read = 20u;
     check_failed("read", EIO);
     HAC_CHECK(g_flash.aborted);
+
+    // The very first read, too: nothing to judge, so nothing to refuse.
+    fresh_board();
+    g_card.failing_read = 1u;
+    check_failed("read", EIO);
+    HAC_CHECK_EQ_U64(g_flash.begun, 0u);
 
     // Not deletable: installed, it would install again at every boot.
     fresh_board();

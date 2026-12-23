@@ -89,8 +89,8 @@ static void lines_carry_their_utc_time_to_the_millisecond(void)
     HAC_CHECK(strcmp(read_file("log/2026-10-16.log"),
                      "2026-10-16T12:00:00.123Z I (1000) main: one\n"
                      "2026-10-16T12:00:00.623Z W (1500) main: two\n") == 0);
-    HAC_CHECK_EQ_U64(s_lf.lines_written, 2u);
-    HAC_CHECK_EQ_INT(s_lf.state, RECORDER_ON);
+    HAC_CHECK_EQ_U64(s_lf.out.lines_written, 2u);
+    HAC_CHECK_EQ_INT(s_lf.medium.state, RECORDER_ON);
     teardown(20000u);
 }
 
@@ -131,8 +131,8 @@ static void lines_lost_to_a_missing_card_are_said_once_it_is_back(void)
     adp_files_dir_set_present(&s_dir, false);
     line(100u, NOON_UTC, "I (100) a\n");
     line(200u, NOON_UTC + 100u, "I (200) b\n");
-    HAC_CHECK_EQ_INT(s_lf.state, RECORDER_NO_MEDIUM);
-    HAC_CHECK_EQ_U64(s_lf.lines_dropped, 2u);
+    HAC_CHECK_EQ_INT(s_lf.medium.state, RECORDER_NO_MEDIUM);
+    HAC_CHECK_EQ_U64(s_lf.out.lines_dropped, 2u);
 
     adp_files_dir_set_present(&s_dir, true);
     line(300u, NOON_UTC + 200u, "I (300) c\n");
@@ -155,7 +155,7 @@ static void an_overflowing_buffer_is_noted_in_the_file(void)
                      "2026-10-16T12:00:00.000Z I (100) a\n"
                      "2026-10-16T12:00:00.100Z log: 3 lines lost before this one: the log's "
                      "buffer in RAM was full\n") == 0);
-    HAC_CHECK_EQ_U64(s_lf.lines_dropped, 3u);
+    HAC_CHECK_EQ_U64(s_lf.out.lines_dropped, 3u);
     teardown(200u);
 }
 
@@ -165,14 +165,33 @@ static void a_full_card_stops_the_log_until_the_retry(void)
     adp_files_dir_set_limit(&s_dir, 1u);
     line(100u, NOON_UTC, "I (100) a\n");
     log_file_flush(&s_lf, 100u);
-    HAC_CHECK_EQ_INT(s_lf.state, RECORDER_FULL);
+    HAC_CHECK_EQ_INT(s_lf.medium.state, RECORDER_FULL);
     line(200u, NOON_UTC, "I (200) b\n");  // before the retry: lost
     adp_files_dir_set_limit(&s_dir, 0u);
     line(100u + RECORD_RETRY_MS, NOON_UTC, "I (60100) c\n");
     log_file_flush(&s_lf, 100u + RECORD_RETRY_MS);
-    HAC_CHECK_EQ_INT(s_lf.state, RECORDER_ON);
+    HAC_CHECK_EQ_INT(s_lf.medium.state, RECORDER_ON);
     HAC_CHECK(strstr(read_file("log/2026-10-16.log"), "log: 2 lines lost") != NULL);
     teardown(100u + RECORD_RETRY_MS);
+}
+
+// A recording that nothing reached is removed; the day's log holds the earlier
+// boots' lines, whatever this one managed to add.
+static void a_full_card_costs_the_day_nothing_it_already_has(void)
+{
+    setup();
+    line(100u, NOON_UTC, "I (100) main: boot one\n");
+    teardown(100u);
+
+    HAC_CHECK_EQ_INT(adp_files_dir_init(&s_dir, ROOT), HAL_OK);  // no wipe: the same card
+    log_file_init(&s_lf, adp_files_dir_port(&s_dir), &s_zone);
+    adp_files_dir_set_limit(&s_dir, 1u);
+    line(50u, NOON_UTC + 60000u, "I (50) main: boot two\n");
+    log_file_flush(&s_lf, 50u);
+    HAC_CHECK_EQ_INT(s_lf.medium.state, RECORDER_FULL);
+    HAC_CHECK(strcmp(read_file("log/2026-10-16.log"),
+                     "2026-10-16T12:00:00.000Z I (100) main: boot one\n") == 0);
+    teardown(50u);
 }
 
 static void the_log_is_kept_within_its_bound(void)
@@ -200,6 +219,7 @@ int main(void)
     HAC_RUN(lines_lost_to_a_missing_card_are_said_once_it_is_back);
     HAC_RUN(an_overflowing_buffer_is_noted_in_the_file);
     HAC_RUN(a_full_card_stops_the_log_until_the_retry);
+    HAC_RUN(a_full_card_costs_the_day_nothing_it_already_has);
     HAC_RUN(the_log_is_kept_within_its_bound);
     return hac_test_summary();
 }

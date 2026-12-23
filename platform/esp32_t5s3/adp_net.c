@@ -74,10 +74,10 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_station_taken;
 
 // Set by the shutdown handler: the chip is restarting through esp_restart()
-// -- the console's restart, phase 6's OTA; a panic resets without the
-// handlers -- and ESP-IDF's own shutdown handler is about to stop the
-// driver. What the driver says from then on is its stop,
-// not a lost link: nothing is sought again, nothing is logged.
+// -- the console's restart, an update from the card; a panic resets without
+// the handlers -- and ESP-IDF's own shutdown handler is about to stop the
+// driver. What the driver says from then on is its stop, not a lost link:
+// nothing is sought again, nothing is logged.
 static volatile bool s_shutting_down;
 
 typedef enum {
@@ -508,8 +508,8 @@ static void handle(adp_net_t *a, const net_msg_t *m)
             log_write(a, LOG_LEVEL_INFO, (before == ADP_NET_PHASE_UP) ? "address changed" : "up",
                       fields, sizeof(fields) / sizeof(fields[0]));
             if (a->machine.stats.connections == 1u && before != ADP_NET_PHASE_UP) {
-                // What the link costs once it carries traffic: the figure
-                // board_notes.md compares with phase 3g's 176,143.
+                // What the link costs once it carries traffic
+                // (board_notes.md, "Wi-Fi on the board").
                 const log_field_t memory[] = {
                     log_u64("free_internal", heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
                     log_u64("min_free_internal",

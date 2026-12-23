@@ -2,9 +2,9 @@
 //
 // Runtime fault injection layered on top of any sensor_source_t. Where
 // replay_source's CSV `status` column authors a fault into the timeline
-// ahead of time, fault_inject_t is toggled live -- the mechanism behind the
-// simulator's FAULTS panel (docs/architecture.md §7.2) and useful directly
-// from a test that wants to flip a fault mid-run.
+// ahead of time, fault_inject_t is toggled live, by a test that flips a fault
+// mid-run (tests/unit/test_sensor_manager.c). The simulator's FAULTS panel
+// (docs/architecture.md 7.2), which it was written for as well, is not built.
 //
 // It wraps `inner` and forwards every call unmodified except read(), whose
 // behaviour depends on the currently selected fault_kind_t -- and, for

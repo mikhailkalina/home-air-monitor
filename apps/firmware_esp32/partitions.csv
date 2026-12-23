@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Sized for the N16R8 module's 16 MB flash (sdkconfig.defaults:
-# CONFIG_ESPTOOLPY_FLASHSIZE_16MB), with two OTA app slots so phase 5's OTA
-# work has somewhere to land without a partition-table change. There is no
+# CONFIG_ESPTOOLPY_FLASHSIZE_16MB), with two OTA app slots: firmware from the
+# card goes into the one that is not running (docs/adr/0037). There is no
 # factory slot: first boot runs ota_0, exactly as if an OTA update had
 # already happened once. `storage` is spiffs rather than littlefs for
-# subtype-support portability across ESP-IDF versions; nothing in this phase
-# uses it yet.
+# subtype-support portability across ESP-IDF versions; nothing uses it yet.
 #
 # Offsets and sizes below sum to exactly 0x1000000 (16 MiB) from the first
 # data partition onward; each app partition starts on a 0x10000 boundary, as

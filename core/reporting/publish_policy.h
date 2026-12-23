@@ -36,8 +36,6 @@
 extern "C" {
 #endif
 
-#define PUBLISH_POLICY_NO_DEADLINE UINT64_MAX
-
 typedef struct {
     // A value must move by strictly more than its delta to be due; 0 makes
     // any change due.

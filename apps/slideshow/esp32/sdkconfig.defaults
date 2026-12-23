@@ -13,6 +13,7 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../firmware_esp32/partitions.csv"
 
 # The slideshow flushes from app_main, and EPDiy's flush overflowed the
 # default 3584-byte main stack in the calibration image, which does the same
-# (CAL_MIN_MAIN_TASK_STACK_BYTES in apps/firmware_esp32/main/epd_calibration.c).
+# (CAL_MIN_MAIN_TASK_STACK_BYTES in
+# apps/firmware_esp32/main/bench/epd_calibration.c).
 # main/main.c refuses to compile without this.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

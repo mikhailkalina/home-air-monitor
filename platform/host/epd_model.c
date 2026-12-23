@@ -255,29 +255,14 @@ uint8_t epd_level_display_grey(uint8_t level)
     return (uint8_t)((grey >= 255.0f) ? 255.0f : grey);
 }
 
-const char *epd_refresh_mode_name(refresh_mode_t mode)
-{
-    switch (mode) {
-        case REFRESH_FULL:
-            return "full";
-        case REFRESH_PARTIAL:
-            return "partial";
-        case REFRESH_FAST_MONO:
-            return "fast-mono";
-        case REFRESH_CLEAR:
-            return "clear";
-    }
-    return "?";
-}
-
 void epd_model_log(const epd_model_t *m, const epd_flush_t *f)
 {
     char mode[32];
     if (f->forced_full) {
-        snprintf(mode, sizeof(mode), "%s->%s", epd_refresh_mode_name(f->requested),
-                 epd_refresh_mode_name(f->performed));
+        snprintf(mode, sizeof(mode), "%s->%s", refresh_mode_name(f->requested),
+                 refresh_mode_name(f->performed));
     } else {
-        snprintf(mode, sizeof(mode), "%s", epd_refresh_mode_name(f->performed));
+        snprintf(mode, sizeof(mode), "%s", refresh_mode_name(f->performed));
     }
 
     printf("[epd] flush %-5u %-16s rect=%u,%u %ux%u (%u%%) rows=%u/%u %4u ms  partials=%u/%u%s  "

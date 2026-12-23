@@ -440,7 +440,7 @@ static uint64_t a_redraw_due_just_before_the_sensor(uint32_t hold_ms)
     const app_core_deps_t deps = usual_deps();
     init_core(&deps, hold_ms);
     run_until(MINUTE_MS + 1u);  // past the reading due on the minute
-    const uint64_t due_ms = sensor_manager_next_deadline(&g_sensors);
+    const uint64_t due_ms = sensor_manager_slot(&g_sensors, 0u)->due_ms;
     run_until(due_ms - 200u);
     fake_clock_set_wall(&g_clock, 1798000000000u);
     return due_ms;

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Second overlay on top of sdkconfig.calibration: the residue test on its own
-# (run_residue_test() in main/epd_calibration.c) -- no ghosting probe, no
+# (run_residue_test() in main/bench/epd_calibration.c) -- no ghosting probe, no
 # timing. Three ordinary full refreshes and three deep-clean events of two
 # extra REFRESH_CLEARs each, every one ending on a captioned grey ramp.
 #

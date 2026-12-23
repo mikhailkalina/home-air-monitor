@@ -79,13 +79,6 @@ static hal_status_t flush(port_display_t *self, const rect_t *area, refresh_mode
     return HAL_OK;
 }
 
-static hal_status_t power(port_display_t *self, bool on)
-{
-    (void)self;
-    (void)on;
-    return HAL_OK;
-}
-
 void fake_panel_init(fake_panel_t *p, fake_clock_t *clock)
 {
     memset(p, 0, sizeof(*p));
@@ -98,7 +91,6 @@ void fake_panel_init(fake_panel_t *p, fake_clock_t *clock)
     p->port.max_partial_refreshes_before_full = FAKE_PANEL_MAX_PARTIALS;
     p->port.get_framebuffer = get_framebuffer;
     p->port.flush = flush;
-    p->port.power = power;
     p->port.impl = p;
 }
 

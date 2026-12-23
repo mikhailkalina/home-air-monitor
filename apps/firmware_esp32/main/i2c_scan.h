@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A bus scan over port_i2c, and the comparison of what answered against what
-// board_config.h says should be there. Phase 2d's deliverable: the scan that
-// confirms the wiring before any sensor driver exists.
+// board_config.h says should be there: the wiring confirmed without a driver.
 //
 // Pure over the port -- no ESP-IDF, no stdio -- so the host build tests it
-// against platform/host/adp_i2c_fake.c (tests/unit/test_i2c_scan.c), compiled
-// from here as duration_stats.c is. Printing the report, and knowing which
-// addresses to expect, is console.c's job.
+// against platform/host/adp_i2c_fake.c (tests/unit/test_i2c_scan.c). Printing
+// the report, and knowing which addresses to expect, is console.c's job.
 
 #ifndef HAC_APPS_FIRMWARE_ESP32_I2C_SCAN_H
 #define HAC_APPS_FIRMWARE_ESP32_I2C_SCAN_H

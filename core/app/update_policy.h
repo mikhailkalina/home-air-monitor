@@ -46,11 +46,10 @@
 //
 // The thresholds above are the home screen's. A screen that decides itself
 // whether what it would draw has changed says so through
-// update_policy_evaluate_content(), and the panel's rules are the same -- or
-// through update_policy_evaluate_partial_content(), whose content redraws
-// stay partial without a count limit and go out as soon as they are due, not
-// once per sensor cycle: the diagnostics screen's, a developer's screen. Its
-// first frame and screen changes still go out full
+// update_policy_evaluate_partial_content(): its content redraws stay partial
+// without a count limit and go out as soon as they are due, not once per sensor
+// cycle -- the diagnostics screen, a developer's. Its first frame and screen
+// changes still go out full
 // (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
 //
 // The module is pure. It performs no I/O, allocates nothing, and takes every
@@ -262,26 +261,20 @@ void update_policy_init(update_policy_t *p, const port_clock_t *clock,
 void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
                             update_decision_t *out);
 
-// The same decision for a screen that compares what it would draw with what
-// it drew itself: `changed` is a redraw due for UPDATE_REASON_STATUS, under
-// the same interval, budget and panel rules -- or none. A request and the
-// first frame are due as in update_policy_evaluate().
-void update_policy_evaluate_content(const update_policy_t *p, bool changed, update_decision_t *out);
-
-// The same for a screen whose content redraws stay partial, without a count
-// limit or budget-forced full refreshes, and go out at once: not held to
-// min_redraw_interval_ms -- the diagnostics screen, where each change is to be
-// seen as it comes. Requests (screen changes) and the first frame are full. On
-// a panel with no partial mode the normal full-refresh rules apply, the
-// panel's minimum full-refresh interval included, as in
-// update_policy_evaluate_content().
+// The same decision for a screen that compares what it would draw with what it
+// drew itself: `changed` is a redraw due for UPDATE_REASON_STATUS. Its content
+// redraws stay partial, without a count limit or budget-forced full refreshes,
+// and go out at once, not held to min_redraw_interval_ms -- the diagnostics
+// screen, where each change is to be seen as it comes. Requests (screen
+// changes) and the first frame are full, as in update_policy_evaluate(). On a
+// panel with no partial mode every redraw is full, once the panel's minimum
+// full-refresh interval allows it.
 void update_policy_evaluate_partial_content(const update_policy_t *p, bool changed,
                                             update_decision_t *out);
 
 // Update progress, reported at coarse milestones by the application: as
-// partial content, but without waiting for a sensor cycle. The first frame
-// and screen changes are full; a panel without partial mode stays full.
-// These milestone refreshes also bypass the minimum full-refresh interval.
+// partial content, and on a panel with no partial mode full without waiting
+// for the minimum full-refresh interval.
 void update_policy_evaluate_progress(const update_policy_t *p, bool changed,
                                      update_decision_t *out);
 

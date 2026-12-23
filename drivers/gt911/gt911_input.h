@@ -68,11 +68,11 @@ extern "C" {
 // not -- five scan cycles.
 #define GT911_INPUT_POLL_WHILE_DOWN_MS 50u
 
-// ESTIMATE: no report for this long with a finger down, and it has lifted.
+// CHOICE: no report for this long with a finger down, and it has lifted.
 // Twenty-five scan cycles of 10 ms -- the datasheet's slowest normal-mode
 // cycle; the green mode's 40 ms cycle (8.1 b) begins only after seconds with
-// no touch at all. The board's first taps say whether a held finger ever
-// goes this long unreported (`touch` at the console counts timed-out lifts).
+// no touch at all. The board has not needed it: no lift timed out in three
+// days of taps (2026-10-20; `touch` at the console counts them).
 #define GT911_INPUT_LIFT_TIMEOUT_MS 250u
 
 // CHOICE: how often a controller that is not there is looked for again --

@@ -30,6 +30,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/recording/log_file.c
     ${HAC_ROOT}/core/recording/record_files.c
     ${HAC_ROOT}/core/recording/record_format.c
+    ${HAC_ROOT}/core/recording/record_writer.c
     ${HAC_ROOT}/core/recording/recorder.c
     ${HAC_ROOT}/core/reporting/ha_discovery.c
     ${HAC_ROOT}/core/reporting/json_writer.c

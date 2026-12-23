@@ -15,7 +15,7 @@
 // against its charge -- no datasheet's, and not this cell's. The board reads the
 // cell under its own load, so a little low. To replace: this cell's curve from a
 // discharge at the firmware's steady current, where charge left is time left
-// (branch phase-5-battery-gauge, docs/hardware/phase-5-bench-plan.md).
+// (phase 5g, docs/phase-5-plan.md).
 const battery_curve_point_t board_battery_curve[] = {
     {3270u, 0u},  {3610u, 5u},  {3690u, 10u},  {3710u, 15u}, {3730u, 20u}, {3750u, 25u},
     {3770u, 30u}, {3790u, 35u}, {3800u, 40u},  {3820u, 45u}, {3840u, 50u}, {3850u, 55u},

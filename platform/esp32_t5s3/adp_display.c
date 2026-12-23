@@ -172,22 +172,6 @@ static framebuffer_t *adp_get_framebuffer(port_display_t *port)
     return (d->pixels != NULL) ? &d->fb : NULL;
 }
 
-static const char *refresh_mode_name(refresh_mode_t mode)
-{
-    switch (mode) {
-        case REFRESH_FULL:
-            return "full";
-        case REFRESH_PARTIAL:
-            return "partial";
-        case REFRESH_FAST_MONO:
-            return "fast_mono";
-        case REFRESH_CLEAR:
-            return "clear";
-        default:
-            return "?";
-    }
-}
-
 // EpdDrawError is a bitmask of causes, not an ordinal, so the specific ones
 // worth distinguishing are tested before the catch-all. Only the first
 // matching cause reaches the core -- hal_status_t carries one code -- which is
@@ -355,7 +339,7 @@ static hal_status_t update_and_log(const adp_display_t *d, enum EpdDrawMode draw
 //                        REFRESH_FAST_MONO must therefore have drawn only
 //                        0x0 and 0xF inside `area`. Nothing in the product
 //                        asks for it (update_action_t has no such action);
-//                        apps/firmware_esp32/main/epd_calibration.c does, to
+//                        apps/firmware_esp32/main/bench/epd_calibration.c does, to
 //                        time it, and draws black and white only.
 //
 // POWER. Every path brackets its panel drive with epd_poweron() and
@@ -538,30 +522,6 @@ static hal_status_t flush_marked(adp_display_t *d, const rect_t *area, refresh_m
     }
 }
 
-// A pass-through: EPDiy owns the 74HCT4094 rail sequencing and exposes it. No
-// caller uses this today (core/app/app_core.c never calls power()).
-//
-// It does NOT hold the rails up across flushes, and a future caller must not
-// assume it does. epd_poweron() and epd_poweroff() are not reference-counted
-// -- each is a direct call into the board's own sequence (epdiy.c) -- and
-// adp_flush() ends every drive with epd_poweroff(), so a power(true) issued
-// before a flush is undone by the end of it. Keeping the panel powered across
-// a burst of flushes would need adp_flush() to learn about it; nothing needs
-// that yet.
-static hal_status_t adp_power(port_display_t *port, bool on)
-{
-    adp_display_t *d = self_of(port);
-    const log_field_t fields[] = {log_bool("on", on)};
-
-    port_log_write(d->log, LOG_LEVEL_INFO, "adp_display", "power", fields, 1u);
-    if (on) {
-        epd_poweron();
-    } else {
-        epd_poweroff();
-    }
-    return HAL_OK;
-}
-
 hal_status_t adp_display_init(adp_display_t *d, uint16_t width, uint16_t height,
                               const port_log_t *log)
 {
@@ -637,7 +597,6 @@ hal_status_t adp_display_init(adp_display_t *d, uint16_t width, uint16_t height,
     d->port.max_partial_refreshes_before_full = BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
     d->port.get_framebuffer = adp_get_framebuffer;
     d->port.flush = adp_flush;
-    d->port.power = adp_power;
     d->port.impl = d;
 
     return HAL_OK;
@@ -701,15 +660,4 @@ void adp_display_rail_release(adp_display_t *d)
         d->rail_settling = false;
         d->rail_down = true;
     }
-}
-
-uint32_t adp_display_rail_rises(const adp_display_t *d)
-{
-    return d->rail_rises;
-}
-
-void adp_display_deinit(adp_display_t *d)
-{
-    epd_deinit();
-    d->pixels = NULL;
 }

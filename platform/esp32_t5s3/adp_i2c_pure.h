@@ -2,9 +2,8 @@
 //
 // The arithmetic and the decisions platform/esp32_t5s3/adp_i2c.c makes about
 // the ESP-IDF i2c_master driver, kept free of ESP-IDF headers so the host
-// build can test them (tests/unit/test_adp_i2c_pure.c), the way
-// apps/firmware_esp32/main/duration_stats.c is. Everything that has to touch
-// the driver stays in adp_i2c.c.
+// build can test them (tests/unit/test_adp_i2c_pure.c). Everything that has to
+// touch the driver stays in adp_i2c.c.
 //
 // Two driver behaviours, both read from ESP-IDF 5.5's
 // components/esp_driver_i2c/i2c_master.c, make these necessary -- see

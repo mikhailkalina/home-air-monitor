@@ -42,7 +42,8 @@
 
 // EPDiy's flush overflowed the default 3584-byte main stack in the
 // calibration image, which also flushes from app_main
-// (apps/firmware_esp32/main/epd_calibration.c, CAL_MIN_MAIN_TASK_STACK_BYTES).
+// (apps/firmware_esp32/main/bench/epd_calibration.c,
+// CAL_MIN_MAIN_TASK_STACK_BYTES).
 #define SLIDESHOW_MIN_MAIN_TASK_STACK_BYTES 8192
 
 #if CONFIG_ESP_MAIN_TASK_STACK_SIZE < SLIDESHOW_MIN_MAIN_TASK_STACK_BYTES

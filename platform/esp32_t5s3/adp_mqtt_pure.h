@@ -71,7 +71,6 @@ void adp_mqtt_ring_init(adp_mqtt_ring_t *r, uint16_t capacity);
 // The slot to fill, or -1: every slot committed, or one reserved already.
 int adp_mqtt_ring_reserve(adp_mqtt_ring_t *r);
 void adp_mqtt_ring_commit(adp_mqtt_ring_t *r);
-void adp_mqtt_ring_cancel(adp_mqtt_ring_t *r);
 
 // The oldest committed slot, or -1 when none is.
 int adp_mqtt_ring_peek(const adp_mqtt_ring_t *r);
@@ -225,9 +224,6 @@ bool adp_mqtt_subs_take(adp_mqtt_subs_t *subs, uint32_t gen, const char *filter)
 
 // "none", "no connection", "refused", "lost", "network", "not started".
 const char *adp_mqtt_end_name(adp_mqtt_end_t end);
-
-// "idle", "connecting", "connected", "over".
-const char *adp_mqtt_state_name(adp_mqtt_state_t state);
 
 // A CONNACK's return code (MQTT 3.1.1, 3.2.2.3): "accepted", "bad protocol
 // version", "client id rejected", "server unavailable", "bad user name or

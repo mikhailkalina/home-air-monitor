@@ -57,9 +57,7 @@ bool screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
         (sc->screen == SCREEN_FIRMWARE_UPDATE && firmware_update_active(&sc->update))) {
         return false;
     }
-    if (ev->kind != INPUT_BUTTON) {
-        sc->last_touch_ms = ev->ts_ms;
-    }
+    sc->last_touch_ms = ev->ts_ms;
     tap_event_t tap;
     if (!tap_feed(&sc->tap, ev, &tap)) {
         return false;

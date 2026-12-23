@@ -29,12 +29,10 @@ extern "C" {
 
 #define CIVIL_MS_PER_SECOND 1000
 #define CIVIL_MS_PER_MINUTE 60000
-#define CIVIL_MINUTES_PER_DAY 1440
 #define CIVIL_MS_PER_DAY 86400000LL
 
 // civil_time_t.weekday, and time_zone_transition_t.weekday.
 #define CIVIL_SUNDAY 0u
-#define CIVIL_SATURDAY 6u
 
 // The range civil_time_is_valid() accepts. The lower bound is the epoch:
 // nothing here represents an instant before it. The upper bound keeps every
@@ -102,9 +100,9 @@ bool civil_time_parse_iso8601_utc(const char *text, civil_time_t *out);
 
 // One change between standard and summer time, in a given year: the
 // `week`-th `weekday` of `month` (week 1-4, or TIME_ZONE_LAST_WEEK), at
-// `utc_minute` minutes after 00:00 UTC of that day -- negative, or past
-// CIVIL_MINUTES_PER_DAY, for a rule whose local time falls on the UTC day
-// before or after.
+// `utc_minute` minutes after 00:00 UTC of that day -- negative, or past the
+// day's 1440, for a rule whose local time falls on the UTC day before or
+// after.
 typedef struct {
     uint8_t month;
     uint8_t week;

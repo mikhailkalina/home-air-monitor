@@ -74,30 +74,28 @@
 #include "port_sensor.h"
 #include "scd4x_source.h"
 
+#include "bench/epd_calibration.h"
+#include "bench/epd_test_pattern.h"
+#include "bench/power_probe.h"
 #include "boot_clock.h"
 #include "boot_report.h"
 #include "card_writer.h"
 #include "console.h"
-#include "epd_calibration.h"
-#include "epd_test_pattern.h"
 #include "event_loop.h"
 #include "fw_update.h"
 #include "hang_watch.h"
 #include "log_tee.h"
 #include "loop_log.h"
 #include "net_time.h"
-#include "power_probe.h"
 #include "screen_facts.h"
 #include "wall_clock.h"
 
-// Phase 2a's figure was 6144: ~2 KB IDF/vsnprintf baseline, ~400 B
-// view_model_t, ~400 B through the render call chain, doubled. Phase 3c puts
-// both drivers on this task -- Bosch's and Sensirion's calls, the I2C
-// adapter under them -- and logs floats (newlib's float formatting is the
-// deepest thing on this stack), so 8 KB until the board says otherwise:
-// event_loop.c logs the task's free-stack low-water mark at each new low, and
-// this number is revisited from that line rather than kept out of
-// superstition.
+// The stacks below are choices, and each task logs its own low-water mark at
+// every new low: the figures here are the least the board has left unused, from
+// the card's logs to 2026-12-23. Revisit a stack from that line.
+
+// The event loop's: the core's step, with Bosch's and Sensirion's drivers, the
+// I2C adapter, the rendering and log lines with floats on it. 3,260 bytes left.
 #define EVENT_LOOP_TASK_STACK_BYTES 8192u
 
 // The main task's, which runs app_main() and with it EPDiy's init, the deepest
@@ -121,9 +119,10 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 #define EVENT_LOOP_TASK_CORE 1
 
 // The card's task (card_writer.c): FATFS and the SD driver under the
-// recorder's and the log's formatting. 6 KB until its own low-water mark,
-// which it logs, says otherwise. Below the event loop, on the other core:
-// whatever the card makes it wait, the screen and the sensors do not.
+// recorder's and the log's formatting, and an update from the card, the deepest
+// of them. 1,304 bytes left: more before anything else lands on it. Below the
+// event loop, on the other core: whatever the card makes it wait, the screen and
+// the sensors do not.
 #define CARD_WRITER_TASK_STACK_BYTES 6144u
 #define CARD_WRITER_TASK_PRIORITY 3
 #define CARD_WRITER_TASK_CORE 0
@@ -133,20 +132,18 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 // lines from inside the call, the deepest thing anything on this task does.
 // 4 KB had 1,408 bytes left at its lowest from its own log lines alone
 // (2026-10-17), less than such a failure needs: app_main's 3.5 KB overflowed
-// on exactly that (2026-10-20, docs/hardware/board_notes.md). 6 KB until its
-// low-water mark, which it logs, says otherwise. Above the event loop and the
-// card, so that a finger is read -- and stamped -- when it lands, whatever
-// they are doing; on core 0 beside the card. EPDiy's render tasks outrank
-// everything, on both cores, while a refresh drives the glass: a finger
-// during a full refresh is read between its frames.
+// on exactly that (2026-10-20, docs/hardware/board_notes.md). Of 6 KB, 2,208
+// left. Above the event loop and the card, so that a finger is read -- and
+// stamped -- when it lands, whatever they are doing; on core 0 beside the card.
+// EPDiy's render tasks outrank everything, on both cores, while a refresh drives
+// the glass: a finger during a full refresh is read between its frames.
 #define TOUCH_TASK_STACK_BYTES 6144u
 #define TOUCH_TASK_PRIORITY 6
 #define TOUCH_TASK_CORE 0
 
 // The Wi-Fi station's task (adp_net.c): it starts the radio, connects, backs
-// off and logs, with ESP-IDF's driver calls under its log lines. 6 KB, as the
-// touch task's, until its own low-water mark, which it logs, says otherwise.
-// On the protocol core, beside ESP-IDF's own Wi-Fi task (priority 23) and
+// off and logs, with ESP-IDF's driver calls under its log lines. 2,376 bytes
+// left. On the protocol core, beside ESP-IDF's own Wi-Fi task (priority 23) and
 // lwIP's (18, sdkconfig.defaults), below both: it only tells the driver what
 // to do. Above the card, below touch.
 #define NET_TASK_STACK_BYTES 6144u
@@ -155,11 +152,10 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 
 // The MQTT client's task (adp_mqtt.c), the only caller of esp-mqtt: it makes,
 // starts, stops and destroys a client per session and hands it what the
-// reporter published, with its log lines and esp-mqtt's under them. 6 KB, as
-// the station's, until its own low-water mark, which it logs, says
-// otherwise. On the protocol core beside esp-mqtt's own task (5, its
-// default, adp_mqtt_limits.h), below it and level with the station's: it
-// waits for esp-mqtt, never the other way round.
+// reporter published, with its log lines and esp-mqtt's under them. 2,984 bytes
+// left. On the protocol core beside esp-mqtt's own task (5, its default,
+// adp_mqtt_limits.h), below it and level with the station's: it waits for
+// esp-mqtt, never the other way round.
 #define MQTT_TASK_STACK_BYTES 6144u
 #define MQTT_TASK_PRIORITY 4
 #define MQTT_TASK_CORE 0
@@ -312,16 +308,16 @@ static void log_banner(const port_log_t *log)
 {
     port_log_write(log, LOG_LEVEL_INFO, "main",
 #if CONFIG_HAC_DISPLAY_NULL
-                   "phase 4g: null display (CONFIG_HAC_DISPLAY_NULL), PWR_EN raised without "
+                   "null display (CONFIG_HAC_DISPLAY_NULL), PWR_EN raised without "
                    "EPDiy, " SENSORS_TEXT ", the RTC, the microSD card, touch, Wi-Fi, SNTP, MQTT",
 #elif CONFIG_HAC_EPD_CALIBRATION
-                   "phase 2c: panel calibration mode (CONFIG_HAC_EPD_CALIBRATION), no event loop, "
+                   "panel calibration mode (CONFIG_HAC_EPD_CALIBRATION), no event loop, "
                    "no sensors",
 #elif CONFIG_HAC_POWER_PROBE
                    "power probe (CONFIG_HAC_POWER_PROBE): the usual firmware, " SENSORS_TEXT
                    ", and at a power-on a program of states marked for a Power Profiler",
 #else
-                   "phase 4g: EPDiy driving the panel, " SENSORS_TEXT
+                   "EPDiy driving the panel, " SENSORS_TEXT
                    ", the RTC, the microSD card, touch, Wi-Fi, SNTP, MQTT",
 #endif
                    NULL, 0u);
@@ -373,19 +369,19 @@ static hal_status_t start_display(board_t *b)
 }
 
 // The bus, and in the boot log what answers on it beside what board_config.h
-// expects. A bus that fails to come
-// up is logged and the rest of the firmware runs regardless: the sensor
-// manager then finds both sensors failing and keeps retrying them at its
-// backoff, and the console's i2c_recover is the way to retry the bus.
+// expects. A bus that fails to come up is logged and the rest of the firmware
+// runs regardless: the sensor manager then finds both sensors failing and keeps
+// retrying them at its backoff, and the console's i2c_recover is the way to
+// retry the bus.
 //
-// Called after the switched 3V3 is up, never before: the sensors run from
-// it, and until it rises they sit on the bus unpowered and hold both lines
-// low -- the RTC and the touch controller lose the bus with them, and the
-// scan stops at its first address. Seen on the board 2026-10-15
-// (docs/hardware/board_notes.md, open item "A reboot loop when the switched
-// 3V3 comes up"). BOARD_SWITCHED_3V3_SETTLE_MS passes first, and each driver's init() waits its own
-// sensor's power-up time again before its first transfer: 30 ms for the SCD4x (its datasheet, Table
-// 7), 2 ms for the BME68x (Table 1).
+// Called after the switched 3V3 is up, never before: sensors that run from it
+// sit on the bus unpowered until it rises and hold both lines low -- the RTC and
+// the touch controller lose the bus with them, and the scan stops at its first
+// address (2026-10-15, docs/hardware/board_notes.md, open item "A reboot loop
+// when the switched 3V3 comes up"). This unit's have run from VDD3V3 since
+// 2026-12-22 (BOARD_SENSORS_ON_VDD3V3); the order serves both.
+// BOARD_SWITCHED_3V3_SETTLE_MS passes first, and each driver's init() waits its
+// own sensor's power-up time again before its first transfer.
 //
 // The port_i2c contract suite is deliberately NOT run here, unlike port_clock
 // and port_log above: it hangs and stalls the shared bus on purpose, which
@@ -799,8 +795,8 @@ static void around_redraw(void *ctx, bool begins)
 }
 
 // adp_display_rail_idle_off()'s hook: nothing in PSRAM while the rail rises
-// (log_tee_hold(): the octal PSRAM did not ride out the rise's dip before the
-// rework, and phase 5's rule is to keep it so).
+// (log_tee_hold(): before the rework the chip reset itself at the rise until the
+// log was held off it, and nothing has tested without since).
 static void rail_rising(void *ctx, bool rising)
 {
     (void)ctx;

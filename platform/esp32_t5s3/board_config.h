@@ -80,13 +80,13 @@
 //
 // src/ed047tc1.h:48-50 (CONFIG_IDF_TARGET_ESP32S3 block). Its pin 13 (QP5,
 // PWR_EN) also switches the 3V3 rail behind the white 4-pin connector, the
-// blue LED and the panel's high-voltage boost -- which is where phase 3's
-// sensors take their power. EPDiy keeps it set, and a hardware reset clears
-// it: docs/hardware/board_notes.md "Power rails and connectors".
+// blue LED and the panel's high-voltage boost. EPDiy keeps it set, and a
+// hardware reset clears it: docs/hardware/board_notes.md "Power rails and
+// connectors". adp_display.c lowers it between panel drives where
+// BOARD_SENSORS_ON_VDD3V3 allows (below).
 //
 // CFG_STR is GPIO0, the boot-mode strapping pin: driving it is safe once the
-// system has booted, but adp_display_null.c never touches these pins at all
-// (it drives no hardware), so this matters starting in phase 2b.
+// system has booted.
 #define BOARD_EPD_CFG_DATA_GPIO 13
 #define BOARD_EPD_CFG_CLK_GPIO 12
 #define BOARD_EPD_CFG_STR_GPIO 0
@@ -117,11 +117,10 @@
 // A CHOICE, not a measurement: standard mode, 100 kHz. It is what the
 // vendor's S3 examples run the bus at -- examples/demo/demo.ino:219 calls
 // Wire.begin() and nothing anywhere calls setClock(), so Arduino's default
-// applies -- and every device on the bus or planned for phase 3 supports it.
+// applies -- and every device on the bus supports it.
 //
-// Kept in phase 3a, the decision this comment used to defer. Nothing needs
-// the speed: the SCD4x moves about a dozen bytes every 5 s. And nothing yet
-// shows the bus could take 400 kHz: the board's own pull-ups come to about
+// Nothing needs more speed: the SCD4x moves about a dozen bytes every 5 s. And
+// nothing shows the bus could take 400 kHz: the board's own pull-ups come to about
 // 20 kOhm per line (unconfirmed), the modules add theirs, of unknown value,
 // and the sensors hang on wires from the 40-pin header -- fast mode's 300 ns
 // rise time is not something to assume from that
@@ -136,50 +135,41 @@
 #define BOARD_I2C_PROBE_TIMEOUT_MS 20u
 
 // --- RTC ----------------------------------------------------------------------
-// PCF8563, address 0x51 (NXP PCF8563 datasheet: slave address A2h write /
-// A3h read). The vendor's S3 demo probes exactly this address
-// (examples/demo/demo.ino:223, inside the CONFIG_IDF_TARGET_ESP32S3 block at
-// :208). It is the one device on the bus whose address is not in doubt, so
-// it is also the on-target port_i2c contract's known-present slave -- the
-// boot-time scan shows whether it answers before that contract relies on it.
+// PCF8563 by the schematic, a BM8563 with the same address and registers on
+// this unit; address 0x51 (NXP PCF8563 datasheet: slave address A2h write /
+// A3h read). It is also the on-target port_i2c contract's known-present slave.
 #define BOARD_RTC_I2C_ADDRESS 0x51u
 
 // The RTC's own wiring, read from the v2.4 schematic (docs/hardware/
 // board_notes.md, "The RTC"): its VDD is VCC_RTC -- VDD3V3 through a 1N4148
-// (D3), with an MS412FE rechargeable cell behind it -- so it is not on
-// PWR_EN, no reset stops it, and it should keep time with the board
-// unpowered, if the cell is fitted and charged (open item). Its open-drain
-// INT goes to IO9, pulled up to VDD3V3 through 10 kOhm: alarm and timer
-// interrupts. Since phase 4f the alarm marks the RTC's tick there, stamped in
-// an interrupt (board_rtc_int.c); an RTC GPIO, so a wake source for phase 5's
-// deep sleep too.
-// CLKOUT is pulled up and goes nowhere this firmware uses.
+// (D3), with an MS412FE rechargeable cell behind it, fitted on this unit -- so
+// it is not on PWR_EN, no reset stops it, and the cell carries it through a power
+// cut: 45 hours of one, though two in nineteen cost it some 24 minutes, which it
+// does not report. Its open-drain INT goes to IO9, pulled up to VDD3V3 through
+// 10 kOhm: the alarm marks the RTC's tick there, stamped in an interrupt
+// (board_rtc_int.c). An RTC GPIO, so a wake source from deep sleep too.
+// CLKOUT goes nowhere this firmware uses, and into a 10 kOhm pull-up that costs
+// 165 uA while it runs: switched off at every boot (boot_clock.c).
 #define BOARD_RTC_INT_GPIO 9
 
 // An address nothing on this board answers to, for the on-target port_i2c
 // contract's "absent device" checks. 0x08 is the SMBus host address, which no
-// slave on this board -- nor any sensor phase 3 plans -- uses.
+// slave on this board uses.
 #define BOARD_I2C_ABSENT_TEST_ADDRESS 0x08u
 
 // --- touch panel ------------------------------------------------------------
 // IRQ: src/utilities.h:41.
 //
-// Address OBSERVED 2026-10-13 (phase 2d boot scan, docs/hardware/board_notes.md
-// "Touch controller"): a device answers at 0x5D and nothing at 0x5A or 0x14.
-// That is a GT911 that latched INT low as it left reset -- the controller the
-// vendor's own S3 examples drive (examples/touch/touch.ino:31 and
-// examples/demo/demo.ino:32 include TouchDrvGT911.hpp). It replaces the 0x5A
-// this file used to carry, which came from src/touch.h:10 -- a header nothing
-// in the reference repository uses. An address-only probe cannot name the
-// part; reading the GT911's product ID (register 0x8140, "911") can, and is
-// left to whichever phase writes the touch driver.
+// A GT911, by its product ID ("911", 2026-10-17; docs/hardware/board_notes.md,
+// "The touch panel on the board"). Not the 0x5A of the reference repository's
+// src/touch.h:10, a header nothing there uses.
 //
-// A GT911 takes 0x5D or 0x14 from its INT line's level as its reset rises,
-// and on this board reset is a hardware pull-up, so the latch happens at
-// power-up and the vendor probes both (touch.ino:109,113; demo.ino:239,243).
-// Only 0x5D has been seen on this unit. The other stays named so the bus scan
-// keeps reporting it, and so the touch driver can fall back to it as the
-// vendor does.
+// It takes 0x5D or 0x14 from its INT line's level as its reset rises, and on
+// this board reset is a hardware pull-up, so the latch happens at its own
+// power-up, which the ESP32 never sees. Both come up on this unit: 0x5D in
+// some four boots of five, 0x14 in the rest (the card's logs, 2026-10-20 to
+// 12-23). The driver probes both, and so do the vendor's examples
+// (touch.ino:109,113; demo.ino:239,243).
 #define BOARD_TOUCH_IRQ_GPIO 47
 #define BOARD_TOUCH_I2C_ADDRESS 0x5Du      // GT911, INT low at reset
 #define BOARD_TOUCH_ALT_I2C_ADDRESS 0x14u  // GT911, INT high at reset
@@ -188,13 +178,11 @@
 // (drivers/gt911/gt911_touch.h: swapped first, then scaled from the
 // controller's configured resolution, then mirrored).
 //
-// THE VENDOR'S CHOICE, NOT YET SEEN ON THIS UNIT: the vendor's S3 touch
-// example sets the maximum coordinates to EPD_WIDTH x EPD_HEIGHT, swaps X and
-// Y and mirrors Y alone (examples/touch/touch.ino, setSwapXY(true),
-// setMirrorXY(false, true) -- read for that fact only: the repository is
-// GPL-3.0, docs/adr/0007). A finger at each corner settles it: the console's
-// `touch` prints each event raw and mapped (docs/hardware/board_notes.md,
-// open item "The touch panel on the board"). Correct here, and there.
+// The vendor's: its S3 touch example sets the maximum coordinates to EPD_WIDTH
+// x EPD_HEIGHT, swaps X and Y and mirrors Y alone (examples/touch/touch.ino,
+// setSwapXY(true), setMirrorXY(false, true) -- read for that fact only: the
+// repository is GPL-3.0, docs/adr/0007). CONFIRMED on this unit 2026-10-19 by a
+// finger at each corner; the console's `touch` prints each event raw and mapped.
 #define BOARD_TOUCH_SWAP_XY 1
 #define BOARD_TOUCH_MIRROR_X 0
 #define BOARD_TOUCH_MIRROR_Y 1
@@ -206,9 +194,10 @@
 // driver/gpio.h defines, expanded only where that is included.
 #define BOARD_TOUCH_INT_WAKE_DRIVE GPIO_DRIVE_CAP_0
 
-// --- sensors (phase 3) ------------------------------------------------------
-// On the bus through the 40-pin header, powered from the white 4-pin
-// connector's switched 3V3 (docs/hardware/board_notes.md, "Power rails and
+// --- sensors ------------------------------------------------------------------
+// On the bus through the 40-pin header, powered from VDD3V3 on this unit
+// (BOARD_SENSORS_ON_VDD3V3 below), from the white 4-pin connector's switched
+// 3V3 on one not reworked (docs/hardware/board_notes.md, "Power rails and
 // connectors" and "Sensors on the bus").
 //
 // OBSERVED 2026-10-16 (boot scan, ELF SHA256 c59289da4...): both answer --
@@ -226,16 +215,14 @@
 #define BOARD_BME68X_I2C_ADDRESS 0x77u      // SDO high -- this module
 #define BOARD_BME68X_ALT_I2C_ADDRESS 0x76u  // SDO low
 
-// How long after EPDiy's init raises PWR_EN -- and with it the switched 3V3
-// the sensors run from -- before the firmware touches the bus. Until the rail
-// is up, the unpowered sensors hold both lines low, and touching the bus
-// then ended in a reboot loop (2026-10-15, docs/hardware/board_notes.md).
-// An ESTIMATE, now seen to be enough: the longest power-up time of a part on
-// that rail is the SCD4x's 30 ms (its datasheet, Table 7; the BME68x needs
-// 2 ms), and how fast the rail itself rises through Q4 and the modules'
-// regulators is not measured. The boot scan of 2026-10-16, 60 ms after the
-// display adapter's last log line, found every sensor on the first try. The
-// minimum is not measured; a scope on the rail would give it.
+// How long after EPDiy's init raises PWR_EN, and with it the switched 3V3,
+// before the firmware touches the bus. Sensors that run from that rail hold
+// both lines low until it is up, and touching the bus then ended in a reboot
+// loop (2026-10-15, docs/hardware/board_notes.md). A CHOICE, seen to be enough:
+// the longest power-up time of a part on the rail is the SCD4x's 30 ms (its
+// datasheet, Table 7; the BME68x needs 2 ms), and every boot scan seen since
+// 2026-10-16 found every sensor on the first try. The minimum is not measured;
+// a scope on the rail would give it.
 #define BOARD_SWITCHED_3V3_SETTLE_MS 50u
 
 // ESTIMATE: the part of a rise of the switched rail that loads VDD3V3 -- the
@@ -243,9 +230,11 @@
 // for 0.1 ms and 0.4-0.5 A for some 10 ms at the cell, tailing off by 50 ms.
 // Since the rail rises as a redraw is decided (docs/adr/0043, amendment), the
 // pump waits this before it renders into the framebuffer, in PSRAM, and the
-// log's ring, also in PSRAM, is held off for as long: phase 3f's rule that
-// nothing touches PSRAM in the rise's first moments, which the rework may have
-// made unnecessary and nothing has tested without. Other tasks are not held.
+// log's ring, also in PSRAM, is held off for as long. Before the rework the chip
+// reset itself at the rise until the log was held off it: PSRAM not riding out
+// the dip is how that reads, not proven (docs/hardware/board_notes.md, "A reboot
+// loop when the switched 3V3 comes up"). The rework may have made the wait
+// unnecessary, and nothing has tested without. Other tasks are not held.
 // To replace: a scope on VDD3V3 at the rise.
 #define BOARD_SWITCHED_3V3_INRUSH_MS 15u
 
@@ -255,17 +244,16 @@
 // There is no battery gauge IC on this board: BOARD_BATTERY_ADC_GPIO is a
 // plain resistor divider read through the ADC (examples/demo/demo.ino:331,
 // "battery_voltage = (v / 4095.0) * 2.0 * 3.3 * (vref / 1000.0)"). The demo
-// says the reading needs EPD power on (demo.ino:327-330), but the v2.4
-// schematic shows an unswitched divider to ground -- unconfirmed, see
-// docs/hardware/board_notes.md "Pin assignments". GPIO14 is an ADC2
-// input on the S3, which the IDF documents as unreliable while Wi-Fi is
-// active -- open item for phase 3/4 in docs/hardware/board_notes.md.
+// says the reading needs EPD power on (demo.ino:327-330); on this revision it
+// does not, the divider being unswitched. GPIO14 is an ADC2 input on the S3,
+// which ESP-IDF shares with Wi-Fi: no read has been refused on this board
+// beside a link in use (docs/hardware/board_notes.md, "The battery gauge on the
+// board").
 #define BOARD_BUTTON_GPIO 21
 #define BOARD_BATTERY_ADC_GPIO 14
 // The divider's ratio: R29/R32, 100 kOhm 1 % each, from the battery to ground
-// with the tap on GPIO14 (v2.4 schematic, read, not measured --
-// docs/hardware/board_notes.md "Pin assignments"). The battery is twice what
-// the pin sees. The console's vbat reads it (phase 4e).
+// with the tap on GPIO14 (v2.4 schematic): the battery is twice what the pin
+// sees. Within a meter's 10 mV at 4.23 V (2026-11-22).
 #define BOARD_BATTERY_DIVIDER_RATIO 2u
 // ESTIMATES: what a single lithium cell's voltage can read here, outside which
 // the node is not a cell (core/app/battery_gauge.h). The charger floats at 4.22 V
@@ -279,7 +267,7 @@
 #define BOARD_BATTERY_HIGHEST_CELL_MV 4400u
 #define BOARD_BATTERY_LOWEST_CELL_MV 2500u
 
-// --- microSD card slot (phase 3f) ------------------------------------------
+// --- microSD card slot -------------------------------------------------------
 // Pins: src/utilities.h:34-37 (CONFIG_IDF_TARGET_ESP32S3 block). The slot's
 // wiring, from the v2.4 schematic (docs/hardware/board_notes.md, "The
 // microSD slot"): SPI mode only -- DAT1 and DAT2 go nowhere, so the 4-bit
@@ -289,8 +277,8 @@
 // adp_sd.c enables the S3's internal one there; card-detect (CD#) reaches
 // only test pad TP72, so firmware cannot see a card arrive or leave.
 //
-// IO15 and IO16 are also pins 2 and 3 of the white connector P5. From phase
-// 3f they belong to the card; the sensors use only P5's V and G.
+// IO15 and IO16 are also pins 2 and 3 of the white connector P5, where nothing
+// may be connected: they are the card's.
 #define BOARD_SD_MISO_GPIO 16
 #define BOARD_SD_MOSI_GPIO 15
 #define BOARD_SD_SCLK_GPIO 11
@@ -307,14 +295,6 @@
 // board itself, and the recordings need some kilobytes a minute; nothing
 // asks for more, and nothing has shown that less is needed.
 #define BOARD_SD_SPI_MAX_KHZ 20000
-
-// --- genuinely free GPIOs ---------------------------------------------------
-// README.MD "GPIO List": marked free (checked) with no on-board connection.
-// GPIO10 is additionally noted there as usable for analog input only.
-#define BOARD_FREE_GPIO_1 45
-#define BOARD_FREE_GPIO_2 10  // analog input only, per README.MD
-#define BOARD_FREE_GPIO_3 48
-#define BOARD_FREE_GPIO_4 39
 
 // --- bench markers: the power probe (docs/adr/0042) ------------------------
 // Four lines a Power Profiler Kit II's logic port samples beside the current
@@ -360,35 +340,21 @@
 
 // --- e-paper: EPDiy integration (docs/adr/0007-epaper-backend.md) ----------
 //
-// EPDiy owns the EPD pins at build time, not this file. Its board definition
+// EPDiy owns the EPD pins while it drives the panel. Its board definition
 // (`epd_board_lilygo_t5_47_s3`, in the pinned managed component -- see
 // apps/firmware_esp32/components/hac_platform/idf_component.yml) carries its
 // own CFG_DATA/CFG_CLK/CFG_STR, CKV/STH/CKH and D0..D7 defines, the
 // 74HCT4094 push order, the power-on and power-off sequences, and the
 // RMT-generated CKV gate clock.
 //
-// The EPD pin constants above are kept deliberately, for two reasons that
-// are not "the code uses them":
-//
-//   * they are this project's record of the hardware, each citing the
-//     reference line it came from, which docs/hardware/board_notes.md is the
-//     source of truth for. Deleting them would move that record into a
-//     third-party component this repository does not control.
-//   * they are the cross-check. Every one of them was compared against
-//     EPDiy's board definition for this board when the backend changed, and
-//     they agree exactly -- including the silkscreen revision its header
-//     names ("Screen-4.7-S3 V2.3/V2.4"). If a future pin bump makes them
-//     disagree, the disagreement is a finding about the hardware, not a
-//     merge conflict.
-//
-// Gone with FastEPD, recorded here so a reader of the git history is not left
-// wondering where they went: BOARD_EPD_DC_DUMMY_GPIO, the BOARD_EPD_SHIFT_*
-// aliases, BOARD_EPD_PIXEL_CLOCK_HZ, BOARD_EPD_DATA_BUS_D0_TO_D7, the eight
-// BOARD_EPD_ROW_START_DELAY_*_US values, BOARD_EPD_ROW_CKV_PULSE_US,
-// BOARD_EPD_LINE_PADDING_BYTES and BOARD_EPD_VCOM_MV. Every one of them was
-// marked "taken from the working reference, not derived" or outright guessed,
-// and every one is now EPDiy's own business. That is most of the unmeasured
-// surface this board_config.h used to carry.
+// The EPD pin constants above are what the rest of this firmware drives those
+// lines by: adp_display.c holds them low while the switched rail is down, and
+// board_power.c writes the shift register without EPDiy. They are the
+// cross-check too: every one of them was compared against EPDiy's board
+// definition when the backend changed, and they agree exactly -- including the
+// silkscreen revision its header names ("Screen-4.7-S3 V2.3/V2.4"). If a future
+// pin bump makes them disagree, the disagreement is a finding about the
+// hardware, not a merge conflict.
 
 // The display temperature handed to EPDiy's update while no measured one is
 // known. A PLACEHOLDER, not a measurement: EPDiy selects a waveform
@@ -397,12 +363,11 @@
 // range and the number cannot misbehave. It stops being free the moment a
 // waveform with several ranges is used.
 //
-// Since phase 3c only the fallback: the firmware's composition hands the
-// sensor manager's temperature -- the BME68x's, or the SCD41's when it is
-// down -- to adp_display_set_temperature() after every poll, and this
-// applies only before the first reading and while no source has a fresh
-// one. EPDiy also offers epd_ambient_temperature() for boards with a sensor
-// on the panel itself, which this one does not have.
+// The fallback alone: the composition hands the measured temperature -- the
+// BME68x's, or the SCD41's when it is down -- to adp_display_set_temperature()
+// after every poll, and this applies only before the first reading and while
+// no source has a fresh one. EPDiy also offers epd_ambient_temperature() for
+// boards with a sensor on the panel itself, which this one does not have.
 #define BOARD_EPD_ASSUMED_TEMPERATURE_C 25
 
 // --- the clear before a full refresh ----------------------------------------

@@ -4,7 +4,7 @@
 //
 // MEASURED, phase 2c (2026-10-13), on the one unit this project owns --
 // silkscreen Screen-4.7-S3 v2.4, ambient 21 C -- by the firmware's calibration
-// mode (apps/firmware_esp32/main/epd_calibration.c), which times
+// mode (apps/firmware_esp32/main/bench/epd_calibration.c), which times
 // port_display->flush() with esp_timer: the same call the core waits on and
 // this file emulates, power bracket and epd_clear() included.
 // docs/adr/0008-panel-timing.md holds the raw table, the fits and the margins

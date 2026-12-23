@@ -58,6 +58,48 @@ static hal_status_t connect_as(adp_telemetry_loopback_t *c, const char *id, uint
     return c->port.connect(&c->port, &s);
 }
 
+// What every adapter's connect() takes (ports/port_telemetry.h).
+static void a_session_has_an_id_and_a_will_that_could_be_published(void)
+{
+    static const uint8_t gone[] = "gone";
+    const telemetry_session_t good = {
+        .client_id = "hac-1",
+        .will_topic = "t/will",
+        .will_payload = gone,
+        .will_len = 4u,
+        .will_qos = 2u,
+    };
+    HAC_CHECK(port_telemetry_session_ok(&good));
+    HAC_CHECK(!port_telemetry_session_ok(NULL));
+
+    telemetry_session_t s = good;
+    s.client_id = "hac/1";
+    HAC_CHECK(!port_telemetry_session_ok(&s));
+
+    s = good;
+    s.will_topic = "t/#";
+    HAC_CHECK(!port_telemetry_session_ok(&s));
+    s.will_topic = NULL;  // no will, whatever else is said of one
+    s.will_qos = 3u;
+    HAC_CHECK(port_telemetry_session_ok(&s));
+
+    s = good;
+    s.will_qos = 3u;
+    HAC_CHECK(!port_telemetry_session_ok(&s));
+
+    s = good;
+    s.will_len = PORT_TELEMETRY_PAYLOAD_MAX - 1u;
+    HAC_CHECK(port_telemetry_session_ok(&s));
+    s.will_len = PORT_TELEMETRY_PAYLOAD_MAX;
+    HAC_CHECK(!port_telemetry_session_ok(&s));
+
+    s = good;
+    s.will_payload = NULL;
+    HAC_CHECK(!port_telemetry_session_ok(&s));
+    s.will_len = 0u;  // an empty will is a message like any other
+    HAC_CHECK(port_telemetry_session_ok(&s));
+}
+
 static void matching_follows_mqtt(void)
 {
     static const struct {
@@ -258,6 +300,7 @@ static void the_broker_holds_a_bounded_number_of_clients(void)
 
 int main(void)
 {
+    HAC_RUN(a_session_has_an_id_and_a_will_that_could_be_published);
     HAC_RUN(matching_follows_mqtt);
     HAC_RUN(a_second_connection_with_the_id_takes_the_session_over);
     HAC_RUN(a_will_falls_due_one_and_a_half_keepalives_after_the_last_packet);

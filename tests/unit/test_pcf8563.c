@@ -142,7 +142,6 @@ static void vl_set_means_no_time_but_still_decodes(void)
     HAC_CHECK_EQ_INT(r.verdict, PCF8563_TIME_VL_SET);
     HAC_CHECK(r.decoded);  // what the registers said, for the log
     HAC_CHECK(time_is(&r.time, 2026u, 10u, 25u, 1u, 0u, 0u));
-    HAC_CHECK(strcmp(pcf8563_verdict_name(r.verdict), "VL set") == 0);
 }
 
 static void a_stopped_clock_has_no_time(void)
@@ -185,7 +184,6 @@ static void an_absent_chip_is_not_answering(void)
     HAC_CHECK_EQ_INT(r.verdict, PCF8563_TIME_NOT_ANSWERING);
     HAC_CHECK_EQ_INT(r.bus, HAL_ERR_NOT_FOUND);
     HAC_CHECK(!r.decoded);
-    HAC_CHECK(strcmp(pcf8563_verdict_name(r.verdict), "not answering") == 0);
 }
 
 static void a_read_takes_registers_zero_to_eight_in_one_transfer(void)

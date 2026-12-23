@@ -191,8 +191,6 @@ const char *gt911_touch_kind_name(input_kind_t kind)
             return "up";
         case INPUT_TOUCH_MOVE:
             return "move";
-        case INPUT_BUTTON:
-            return "button";
     }
     return "?";
 }

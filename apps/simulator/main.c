@@ -289,7 +289,7 @@ static void facts(void *ctx, screen_inputs_t *in)
 {
     const sim_t *s = ctx;
     in->recorder.present = has_recorder(s);
-    in->recorder.state = s->recorder.state;
+    in->recorder.state = s->recorder.medium.state;
     in->clock_source = s->clock_word;
 }
 

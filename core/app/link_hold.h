@@ -38,17 +38,16 @@
 extern "C" {
 #endif
 
-// ESTIMATE: how long the link must stay in a state before the screen says
-// so. Long enough to cover what is over by itself -- a Wi-Fi reassociation
-// (seconds: ADP_NET_SIM_CONNECT_MS, an estimate itself), a broker restarting
-// (a session again 15 s later with Home Assistant's, ADR 0030's amendment),
-// the reporter's first attempts after a drop (at once, then 5 s and 10 s
-// later: REPORT_BACKOFF_FIRST_MS) -- and short enough that the bar says "no
-// broker" about when Home Assistant says the device is unavailable: its last
-// will goes out 30 to 90 s after the device fell silent (REPORT_KEEPALIVE_S).
-// It bounds what a link can cost the panel: one redraw per minute at most.
-// To replace: the board's own Wi-Fi drops and reconnections, from the card's
-// log, once its Wi-Fi adapter runs.
+// CHOICE: how long the link must stay in a state before the screen says so.
+// Long enough to cover what is over by itself -- a Wi-Fi reassociation (some
+// 7 s on the board), a broker restarting (a session again 15 s later), the
+// reporter's first attempts after a drop (at once, then 5 s and 10 s later:
+// REPORT_BACKOFF_FIRST_MS) -- and short enough that the bar says "no broker"
+// about when Home Assistant says the device is unavailable: its last will goes
+// out 30 to 90 s after the device fell silent (REPORT_KEEPALIVE_S). It bounds
+// what a link can cost the panel: one redraw per minute at most. The board
+// bears it out: of the 19 sessions it lost in two months, 17 were back within
+// the minute (docs/hardware/board_notes.md, "MQTT on the board").
 #define LINK_HOLD_DEFAULT_MS 60000u
 
 #define LINK_HOLD_NO_DEADLINE UINT64_MAX

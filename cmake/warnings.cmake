@@ -9,8 +9,8 @@ function(hac_apply_warnings target)
     else()
         target_compile_options(${target} PRIVATE
             -Wall -Wextra -Werror -Wconversion -Wshadow
-            # C-only diagnostics: guarded so that the C++ simulator GUI added in
-            # phase 1 does not choke on options that do not apply to it.
+            # C-only diagnostics: guarded so that a C++ file, which the
+            # simulator's GUI may have, does not choke on them.
             $<$<COMPILE_LANGUAGE:C>:-Wstrict-prototypes>
             $<$<COMPILE_LANGUAGE:C>:-Wmissing-prototypes>
         )

@@ -142,11 +142,6 @@ void adp_display_rail_prepare(adp_display_t *d);
 // to send: the rail down again. Nothing after a flush, which lowers it itself.
 void adp_display_rail_release(adp_display_t *d);
 
-// How many times the rail has risen for a flush since boot.
-uint32_t adp_display_rail_rises(const adp_display_t *d);
-
-void adp_display_deinit(adp_display_t *d);
-
 #ifdef __cplusplus
 }
 #endif

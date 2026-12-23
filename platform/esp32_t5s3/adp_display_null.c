@@ -19,22 +19,6 @@ static framebuffer_t *null_get_framebuffer(port_display_t *port)
     return (d->pixels != NULL) ? &d->fb : NULL;
 }
 
-static const char *refresh_mode_name(refresh_mode_t mode)
-{
-    switch (mode) {
-        case REFRESH_FULL:
-            return "full";
-        case REFRESH_PARTIAL:
-            return "partial";
-        case REFRESH_FAST_MONO:
-            return "fast_mono";
-        case REFRESH_CLEAR:
-            return "clear";
-        default:
-            return "?";
-    }
-}
-
 static hal_status_t null_flush(port_display_t *port, const rect_t *area, refresh_mode_t mode)
 {
     adp_display_null_t *d = self_of(port);
@@ -62,18 +46,8 @@ static hal_status_t null_flush(port_display_t *port, const rect_t *area, refresh
 
     // fb.dirty_rect itself (unrelated to `resolved` above) still reports
     // whatever screen_home_render() touched this frame -- the whole panel,
-    // always, since it redraws unconditionally. Reset for the next render;
-    // not logged, since it no longer answers a question phase 2c needs.
+    // always, since it redraws unconditionally. Reset for the next render.
     framebuffer_reset_dirty(&d->fb);
-    return HAL_OK;
-}
-
-static hal_status_t null_power(port_display_t *port, bool on)
-{
-    adp_display_null_t *d = self_of(port);
-
-    const log_field_t fields[] = {log_bool("on", on)};
-    port_log_write(d->log, LOG_LEVEL_INFO, "adp_display_null", "power", fields, 1u);
     return HAL_OK;
 }
 
@@ -104,7 +78,6 @@ hal_status_t adp_display_null_init(adp_display_null_t *d, uint16_t width, uint16
     d->port.max_partial_refreshes_before_full = BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
     d->port.get_framebuffer = null_get_framebuffer;
     d->port.flush = null_flush;
-    d->port.power = null_power;
     d->port.impl = d;
 
     return HAL_OK;
@@ -113,10 +86,4 @@ hal_status_t adp_display_null_init(adp_display_null_t *d, uint16_t width, uint16
 port_display_t *adp_display_null_port(adp_display_null_t *d)
 {
     return &d->port;
-}
-
-void adp_display_null_deinit(adp_display_null_t *d)
-{
-    heap_caps_free(d->pixels);
-    d->pixels = NULL;
 }
