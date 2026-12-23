@@ -33,7 +33,7 @@
 // DATASHEET, Table 1: t_startup, the time to first communication after the
 // supply rises. A driver cannot know how recently that happened -- on a board
 // that powers the sensor from the switched 3V3, EPDiy's init raises it
-// (docs/hardware/board_notes.md, "Power rails and connectors") -- so init()
+// (docs/hardware/board_notes.md, "The sensor wiring this implies") -- so init()
 // waits this out first. Bosch's soft reset, which init() also issues, waits its own
 // 10 ms (BME68X_PERIOD_RESET) after it.
 #define HAC_BME68X_POWER_UP_MS 2u

@@ -11,10 +11,10 @@
 // from the RTC and leave it holding SDA low, and take SCL away from the
 // controller and hold it low.
 //
-// The switched 3V3 is raised first. Since phase 3 the sensors hang on this
-// bus and run from that rail, and the test app never runs EPDiy, whose init
-// raises it in the firmware: unpowered, they hold both lines low and no
-// check here could pass (platform/esp32_t5s3/board_power.h). Expect the driver's own error lines
+// The switched 3V3 is raised first: the test app never runs EPDiy, whose init
+// raises it in the firmware, and sensors that run from it, as a board as sold
+// has them, hold both lines low while it is down -- no check here could pass
+// (platform/esp32_t5s3/board_power.h). Expect the driver's own error lines
 // ("i2c.master: I2C transaction unexpected nack detected", "I2C hardware
 // timeout detected", ...) in the log while this runs -- they are the faults
 // being provoked, not failures. Only the "contract port_i2c ..." lines and

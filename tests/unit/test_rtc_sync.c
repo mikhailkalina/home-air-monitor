@@ -312,8 +312,8 @@ static void a_day_of_hourly_syncs_measures_the_drift_every_hour(void)
     check_left_clean(&r);
 }
 
-// The loop held at the start's moment -- a full refresh, 3.7 s: the write
-// planned again for a later second and landed on it.
+// The loop held at the start's moment, as a full refresh holds it and longer:
+// the write planned again for a later second and landed on it.
 static void a_held_loop_plans_the_write_again(void)
 {
     rig_t r;

@@ -54,8 +54,8 @@ extern "C" {
 #endif
 
 // CHOICE: events waiting for the consumer. A tap is two; the event loop may
-// be inside a 3.7 s full refresh, during which a finger dragged across the
-// glass reports a move every GT911_INPUT_MOVE_THRESHOLD_PX. Past this the
+// be inside a full refresh, about 1.9 s, during which a finger dragged across
+// the glass reports a move every GT911_INPUT_MOVE_THRESHOLD_PX. Past this the
 // newest are dropped, and counted.
 #define GT911_INPUT_QUEUE_LEN 32u
 

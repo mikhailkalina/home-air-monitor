@@ -6,8 +6,8 @@
 // Fed the events port_input delivers, in order, it says when one completes a
 // tap. Times are the events' own -- port_clock's, taken when the controller
 // was read -- not the time they are handed over, so a tap made while the
-// event loop sat in a 3.7 s full refresh is still a tap when the loop gets
-// to it. Pure: no clock, no I/O.
+// event loop sat in a full refresh is still a tap when the loop gets to it.
+// Pure: no clock, no I/O.
 //
 // A tap is spoiled, and nothing is reported for it, by:
 //

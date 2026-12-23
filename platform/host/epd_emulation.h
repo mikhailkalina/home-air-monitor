@@ -151,7 +151,7 @@
 
 // A GUARD, NOT A MEASUREMENT, and not a measurable one: no stopwatch says how
 // often a panel "tolerates" a full refresh, and the vendor gives no figure.
-// It rate-limits the 3.7 s flashing refresh rather than protecting anything
+// It rate-limits the flashing refresh rather than protecting anything
 // known. No phase is scheduled to replace it; a datasheet figure would.
 #define EPD_SIM_MIN_FULL_REFRESH_INTERVAL_MS 60000u
 

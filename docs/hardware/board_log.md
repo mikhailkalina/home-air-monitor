@@ -420,6 +420,28 @@ them off by command rather than by rail.
 
 ## The sensors' first checks on the board
 
+**Seen on the board 2026-10-16** (boot scan, phase 3a, ELF SHA256
+`c59289da4...`, the sensors wired to `P5` and the 40-pin header):
+
+```
+I2C_SCAN bus sda_gpio=18 scl_gpio=17 scl_hz=100000, idle lines sda=high scl=high
+I2C_SCAN 0x14 absent      touch: GT911, if INT was high at reset (BOARD_TOUCH_ALT_I2C_ADDRESS)
+I2C_SCAN 0x51 found       rtc: PCF8563 (BOARD_RTC_I2C_ADDRESS)
+I2C_SCAN 0x5D found       touch: GT911, INT low at reset (BOARD_TOUCH_I2C_ADDRESS)
+I2C_SCAN 0x62 found       co2: SCD4x, its only address (BOARD_SCD4X_I2C_ADDRESS)
+I2C_SCAN 0x76 absent      env: BME68x, if SDO is low (BOARD_BME68X_ALT_I2C_ADDRESS)
+I2C_SCAN 0x77 found       env: BME68x, SDO high (BOARD_BME68X_I2C_ADDRESS)
+I2C_SCAN_RESULT answered=4 missing=0 unexpected=0 scan=complete scan_ms=27
+```
+
+That boot ran on USB power alone. A scan sees the sensors only once
+`PWR_EN` is up: before it, they sit on the bus unpowered and hold both
+lines low (open item "A reboot loop when the switched `3V3` comes up"), so
+the firmware brings the bus up and scans after the display adapter. The
+address answers but does not name the parts: the SCD4x driver reads its
+variant back, the BME68x driver its `variant_id` (open item "Which sensor
+variants are fitted").
+
 1. ~~`restart` at the console, watching the blue LED.~~ Done 2026-10-16:
    it stays lit -- open item "What a software reset does to `PWR_EN`".
 2. ~~Wire the sensors and scan.~~ Done 2026-10-16, above.
@@ -1346,6 +1368,64 @@ there was no test-app scaffold and no `port_i2c` yet to justify
 building one. Deferred to phase 2d, where `port_i2c` will need a real
 on-target test runner regardless — recorded here so the boot-time
 runner reads as a stated interim choice, not an unexamined shortcut.
+
+## The memory budget, phase by phase
+
+**Measured 2026-09-06, phase 2a**, from `idf.py size` and `idf.py
+size-components` on the phase 2a bring-up build: `adp_clock`, `adp_log`, the
+null display adapter and the FreeRTOS pump, with no Wi-Fi, no MQTT, no
+sensors and no real display driver linked in yet. These numbers describe
+that build only — they are a baseline, not a steady-state budget.
+
+- **App binary:** 261,197 bytes of the 4 MB app partition — 94% free.
+- **DIRAM:** 61,171 of 341,760 bytes used, **280,589 free**.
+- **IRAM: reported as 100% used — this figure is misleading and worth
+  explaining rather than quoting on its own.** IRAM and DRAM are two views
+  onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not claim
+  becomes ordinary data heap, so "IRAM 100%" does not mean the chip is out of
+  usable RAM, only that nothing more is available for *code that must run
+  from IRAM specifically*. The occupants are all ESP-IDF system components
+  that are required to live there, not application code: `esp_system`
+  (3,882 bytes), `esp_hw_support` (2,254), `xtensa` (2,031, including a
+  427-byte vector table), `heap` (1,591), `spi_flash` (1,438). `libhac_core`
+  contributes zero bytes of IRAM. **DIRAM free is the number to watch here,
+  not the IRAM percentage.**
+
+**Consequence for phase 2b.** The 960×540 GRAY4 framebuffer is 253 KB.
+Against 280 KB of free internal DIRAM, that is nearly the entire remaining
+budget — which is why `adp_display.c` must allocate it in PSRAM via
+`heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`, not from the default heap. An
+accidental internal allocation would work fine at first and only fail later,
+once Wi-Fi claims its share of DIRAM — the worst possible failure shape,
+because the crash site does not point at its cause. Phase 2b should log
+which heap the framebuffer actually came from at allocation time, so this is
+something observed at boot rather than assumed from this budget.
+
+Free PSRAM is a runtime-only figure (`heap_caps_get_free_size`), not
+something `idf.py size` reports. It was measured at runtime in phase 2b --
+see "Free PSRAM at runtime" in the open items below.
+
+Re-run `idf.py size-components` when Wi-Fi lands in phase 4 and again when
+Matter lands in phase 7: both claim their own share of IRAM and DIRAM, and
+this bring-up baseline is what makes their actual cost visible. **Wi-Fi's, in
+the build, 2026-10-21** (phase 4e, `docs/adr/0032-wifi-on-the-board.md`): an
+image with a network against the same tree without one, +51,140 bytes of
+static internal RAM -- 30,184 of it Wi-Fi code in IRAM (ESP-IDF's default
+`CONFIG_ESP_WIFI_IRAM_OPT` and `_RX_IRAM_OPT`), 13,136 `.bss`, 7,820 `.data`
+-- and +501 KB of image, 1,215,097 bytes in all, 29 % of the app partition. The
+run-time share is the board's to measure (open item "Wi-Fi on the board").
+Measured on the board the same day, 68 KB; with that, the IRAM optimisations
+were turned off: static internal RAM 131,379 bytes with a network, Wi-Fi's
+share 33,576.
+**MQTT's, in the build, 2026-10-22** (phase 4g,
+`docs/adr/0033-mqtt-on-the-board.md`): an image with the network and a broker
+against the same tree with the network alone, +3,904 bytes of static internal
+RAM (the reporter, the topics, the adapter's state) and +124,500 bytes of
+image, 1,363,697 in all, 33 % of the app partition -- about 54 KB of it Mbed
+TLS's TLS layer, which esp-tls links for the plain TCP transport and nothing
+runs. The adapter's buffers, about 27 KB, are in PSRAM. Its run-time share --
+two task stacks, esp-mqtt's client and buffers, the socket, the outbox -- is
+an ESTIMATE of 20-25 KB of internal RAM (open item "MQTT on the board").
 
 ## Free PSRAM at runtime
 
@@ -3504,8 +3584,8 @@ rail down (`on_vdd3v3=true`). Every step ran, no fault, "Done".
   the recording's start, carried it on from NVS (`resumed=true`, one "reset
   between rises" counted), as designed.
 
-**Closed 2026-12-23.** The three programs have run. What their figures add up to, and the decisions
-taken on them, are in `docs/phase-5-plan.md`.
+**Closed 2026-12-23.** The three programs have run. Their figures are in `board_notes.md`, "What it
+draws"; what they add up to, and the decisions taken on them, in `docs/phase-5-plan.md`.
 
 ## The reliability fixes on the board
 

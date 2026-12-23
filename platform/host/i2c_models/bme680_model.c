@@ -43,7 +43,7 @@ const bme680_model_calibration_t BME680_MODEL_PUBLISHED_CALIBRATION = {
 };
 
 // The calibration of this board's BME680 (docs/hardware/board_notes.md,
-// "Sensors on the bus"), read out of its NVM by Bosch's bme68x_init() and
+// "The sensor modules"), read out of its NVM by Bosch's bme68x_init() and
 // logged by bme68x_source as "calibration (1/5)" .. "(5/5)" in the on-target
 // test app, 2026-10-16, ELF SHA256 6ab6ea91b... -- the model's default since
 // phase 3c, so the simulator's fake-i2c mode and the host tests run against

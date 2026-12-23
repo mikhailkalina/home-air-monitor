@@ -924,3 +924,25 @@ scenarios are those of before, and so are the recordings, the log and the redraw
 random histories. Eight faults put into the new code on purpose went unnoticed at first; there are
 tests for them now. The firmware, its BSEC variant, the probe and calibration images, the test app
 and the slideshow build. Not run on the board.
+
+## The clock's host test, and the board's log
+
+On branch `review-leftovers`, the two points that the review's branches left over.
+
+`net_time.c`, the clock from the network, has its host test (`tests/unit/test_net_time.c`), as the
+firmware's other tasks have. The test plays ESP-IDF, the time server and the RTC's interrupt, and
+compares the log's lines whole, since months of the card's logs are read by their names. Of 91
+faults put into the file on purpose it notices 88; the other three are guards that another guard
+doubles. It found nothing wrong with the code, and one thing with its comments: the RTC's alarm is
+switched off to let INT go, not so that a later arming sees its edge.
+
+`docs/hardware/board_notes.md` had grown to 294 KB, and every session loads it. The runs are in
+`docs/hardware/board_log.md` now, word for word, an entry for each question. The notes are 45 KB of
+what holds, written anew from those runs, with a list at the end of what is open, each item naming
+its entries. Held against the runs, some of what the notes and the code's comments said was out of
+date: where the sensors take their power, what the battery's node reads with USB in, how long a full
+refresh takes, how much memory is left. Both say it as it is now. The ADRs and the notes above keep
+what they were written with.
+
+Verified on the host. The firmware is unchanged: the BSEC image's code and data, built from this
+branch and from `main` before it, are the same to the byte but for the version and the build's time.

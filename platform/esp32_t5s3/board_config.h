@@ -66,7 +66,7 @@
 // twice this, 20 (UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET).
 #define BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL 10u
 
-// A GUARD, NOT A MEASUREMENT: a rate limit on the 3.7 s flashing refresh. No
+// A GUARD, NOT A MEASUREMENT: a rate limit on the flashing refresh. No
 // stopwatch measures how often a panel "tolerates" a full refresh, the vendor
 // gives no figure, and no phase is scheduled to replace it.
 #define BOARD_EPD_MIN_FULL_REFRESH_INTERVAL_MS 60000u
@@ -160,9 +160,9 @@
 // --- touch panel ------------------------------------------------------------
 // IRQ: src/utilities.h:41.
 //
-// A GT911, by its product ID ("911", 2026-10-17; docs/hardware/board_log.md,
-// "The touch panel on the board"). Not the 0x5A of the reference repository's
-// src/touch.h:10, a header nothing there uses.
+// A GT911, by its product ID, "911" (docs/hardware/board_notes.md, "The touch
+// controller"). Not the 0x5A of the reference repository's src/touch.h:10, a
+// header nothing there uses.
 //
 // It takes 0x5D or 0x14 from its INT line's level as its reset rises, and on
 // this board reset is a hardware pull-up, so the latch happens at its own
@@ -197,8 +197,8 @@
 // --- sensors ------------------------------------------------------------------
 // On the bus through the 40-pin header, powered from VDD3V3 on this unit
 // (BOARD_SENSORS_ON_VDD3V3 below), from the white 4-pin connector's switched
-// 3V3 on one not reworked (docs/hardware/board_notes.md, "Power rails and
-// connectors" and "Sensors on the bus").
+// 3V3 on one not reworked (docs/hardware/board_notes.md, "The sensor wiring
+// this implies" and "Sensors on the bus").
 //
 // OBSERVED 2026-10-16 (boot scan, ELF SHA256 c59289da4...): both answer --
 // 0x62 and 0x77 found, 0x76 silent, nothing unexpected.
@@ -259,12 +259,10 @@
 // ESTIMATES: what a single lithium cell's voltage can read here, outside which
 // the node is not a cell (core/app/battery_gauge.h). The charger floats at 4.22 V
 // (HX6610S datasheet, VPROG open), and 180 mV more leave room for the ADC and the
-// divider's 1 %. USB alone was read off the schematic as VBUS less D8 through Q3,
-// above it; measured 2026-11-22 it is 4,226 mV, the charger's float with nothing
-// to charge, so the high limit never tells USB alone from a full cell on USB
-// (docs/hardware/board_log.md, "The battery gauge on the board"). A running board
-// cannot hold a cell under the low one: VDD3V3 is at the 2.44 V brownout level
-// long before.
+// divider's 1 %. USB without a cell reads that float too, 4,226 mV, so the high
+// limit never tells it from a full cell (docs/hardware/board_notes.md, "The
+// battery path"). A running board cannot hold a cell under the low one: VDD3V3 is
+// at the 2.44 V brownout level long before.
 #define BOARD_BATTERY_HIGHEST_CELL_MV 4400u
 #define BOARD_BATTERY_LOWEST_CELL_MV 2500u
 
@@ -325,9 +323,9 @@
 // BOARD_USB_SENSE_FITTED says.
 #define BOARD_USB_SENSE_GPIO 10
 
-// --- this unit's modifications (board_notes.md) -----------------------------
-// Facts of one board, not of the revision: another v2.4 has neither, and these
-// say 0 for it.
+// --- this unit's modifications ----------------------------------------------
+// Facts of one board, not of the revision (docs/hardware/board_notes.md,
+// "Identification"): another v2.4 has neither, and these say 0 for it.
 //
 // G1 above, soldered 2026-12-19: source() reads it. Without it source() says
 // POWER_SOURCE_UNKNOWN and the bar shows the gauge alone, as before.

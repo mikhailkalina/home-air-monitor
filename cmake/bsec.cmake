@@ -44,10 +44,10 @@ set(HAC_BSEC_VERSION "2.6.1.0")
 #
 #   bme680  the part on this board: variant_id 0x00, read back on 2026-10-16
 #           (docs/hardware/board_log.md, "Which sensor variants are fitted")
-#   33v     its supply. The module runs from the switched 3V3 rail; what its
-#           own regulator hands the chip has not been measured -- an ESTIMATE,
-#           which matters only to BSEC's self-heating compensation
-#           (board_log.md, "BSEC on the board")
+#   33v     its supply. The module runs from 3.3 V; what its own regulator
+#           hands the chip has not been measured -- an ESTIMATE, which matters
+#           only to BSEC's self-heating compensation (board_log.md, "BSEC on
+#           the board")
 #   3s      low-power mode, a measurement every 3 s: the rate
 #           bme68x_bsec_source.c subscribes at. The two must agree, which is
 #           why both are named only here and there (BSEC warns

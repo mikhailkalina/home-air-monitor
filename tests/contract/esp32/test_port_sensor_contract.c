@@ -7,10 +7,11 @@
 //
 //   cd apps/firmware_esp32/test_app && idf.py -T hac_platform build
 //
-// The test app never runs EPDiy, whose init is what raises PWR_EN -- and with
-// it the switched 3V3 the sensors run from -- in the firmware. So each case
-// raises the rail itself first (platform/esp32_t5s3/board_power.h) and waits
-// as the firmware does; the drivers then wait their own power-up times.
+// The test app never runs EPDiy, whose init is what raises PWR_EN in the
+// firmware -- and with it the switched 3V3, which the sensors run from on a
+// board as sold. So each case raises the rail itself first
+// (platform/esp32_t5s3/board_power.h) and waits as the firmware does; the
+// drivers then wait their own power-up times.
 //
 // Time is real here: the suite's advance() waits on adp_clock, so a case
 // takes as long as its sensor measures -- about 12 s for the SCD4x in either

@@ -46,11 +46,11 @@
 //                      should have. The measurement is abandoned; the next
 //                      start() begins another.
 //
-// Resets. On this board a hardware reset power-cycles the sensor, and a
-// software reset leaves it powered and configured as the last firmware left
-// it (docs/hardware/board_log.md, "What a software reset does to PWR_EN").
-// init() soft-resets it either way -- bme68x_init() begins with that -- so
-// both continue from the sensor's power-on defaults. The first init() also
+// Resets. Whether a reset of the ESP32 power-cycles the sensor is the
+// board's wiring (docs/hardware/board_notes.md, "The sensor wiring this
+// implies"); a sensor that kept its power is configured as the last firmware
+// left it. init() soft-resets it either way -- bme68x_init() begins with that
+// -- so both continue from its power-on defaults. The first init() also
 // logs the sensor's calibration NVM, in five INFO lines named as the host's
 // BME680 model names them, so this unit's set can replace the model's
 // published one.

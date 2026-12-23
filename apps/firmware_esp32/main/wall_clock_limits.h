@@ -47,8 +47,8 @@
 
 // CHOICE: a missed start is planned again for a later second this many
 // times; then the clock is started where the event loop is, late, and the
-// tick after says where it landed. A full refresh holds the event loop up
-// to 3.7 s today (ADR 0008); the display task of ADR 0022 would not.
+// tick after says where it landed. A full refresh holds the event loop about
+// 1.9 s (ADR 0035); the display task of ADR 0022 would not.
 #define RTC_SYNC_MAX_REARMS 3u
 
 // What a learned delay from the start to the first tick must lie within to

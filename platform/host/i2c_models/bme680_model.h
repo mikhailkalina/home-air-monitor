@@ -227,9 +227,10 @@ i2c_model_t *bme680_model_port(bme680_model_t *m);
 
 void bme680_model_set_reading(bme680_model_t *m, bme680_model_reading_fn fn, void *ctx);
 
-// Supply removed and restored at `now_ms`, as a hardware reset of this board
-// does (docs/hardware/board_notes.md, "Power rails and connectors"): every
-// register at its reset state, no measurement, and the start-up time again.
+// Supply removed and restored at `now_ms`, as RST does to a sensor on the
+// switched 3V3 (docs/hardware/board_notes.md, "The sensor wiring this
+// implies"): every register at its reset state, no measurement, and the
+// start-up time again.
 void bme680_model_power_cycle(bme680_model_t *m, uint64_t now_ms);
 
 // The register a read at `addr` returns, as of the model's last transfer.
