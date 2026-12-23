@@ -38,14 +38,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "app/sensor_manager.h"
 #include "app/tap.h"
 #include "app/update_policy.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
+#include "frame/framebuffer.h"
 #include "port_input.h"
+#include "recording/recorder.h"
+#include "reporting/reporter.h"
+#include "sensing/sensor_manager.h"
 #include "ui/diagnostics_view.h"
-#include "ui/framebuffer.h"
 #include "ui/screen_firmware_update.h"
 
 #ifdef __cplusplus
@@ -85,6 +87,13 @@ typedef struct {
     uint32_t diagnostics_timeout_ms;
 } screen_controller_config_t;
 
+// What the recorder says, if there is one: on the board the card's task
+// owns it, and hands this over (apps/firmware_esp32/main/card_writer.h).
+typedef struct {
+    bool present;
+    recorder_state_t state;
+} screen_recorder_t;
+
 // What the screens draw from, read together after the poll.
 typedef struct {
     const air_reading_t *reading;  // required
@@ -93,7 +102,7 @@ typedef struct {
     uint64_t now_ms;
     const time_zone_t *zone;          // required: the home screen's local time
     const sensor_manager_t *sensors;  // may be NULL
-    diag_recorder_t recorder;
+    screen_recorder_t recorder;
     const char *clock_source;  // may be NULL (diagnostics_view.h)
     // The reporter and its network (reporter_status()), or NULL without
     // telemetry; the held link the bar shows is the reading's.

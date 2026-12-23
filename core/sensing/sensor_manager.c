@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-#include "app/sensor_manager.h"
+#include "sensing/sensor_manager.h"
 
 #include <math.h>
 #include <string.h>

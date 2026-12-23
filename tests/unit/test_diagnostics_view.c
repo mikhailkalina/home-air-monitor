@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The diagnostics screen's view model (core/ui/diagnostics_view.h): each
+// The diagnostics screen's view model (core/ui/diagnostics_view.h), over plain
+// facts -- how they are read out of the modules that know them is
+// tests/unit/test_diagnostics_facts.c's: each
 // source's state, failures and restarts; each reading's status, accuracy and
 // source; the clock and the recorder; the network; the touch controller, the
 // RTC and the battery -- and diag_view_equal(), which decides whether the
@@ -14,26 +16,16 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "app/sensor_manager.h"
 #include "hac_test.h"
 #include "ui/diagnostics_view.h"
 
-static sensor_manager_t g_mgr;
-static sensor_source_t g_scd = {.name = "scd4x", .id = 1u};
-static sensor_source_t g_bme = {.name = "bme68x", .id = 2u};
+static diag_source_t g_sources[2];
 static air_reading_t g_r;
 
 static void setup(void)
 {
-    memset(&g_mgr, 0, sizeof(g_mgr));
-    g_mgr.count = 2u;
-    g_mgr.slots[0].source = &g_scd;
-    g_mgr.slots[1].source = &g_bme;
-    for (size_t i = 0u; i < 2u; ++i) {
-        g_mgr.slots[i].state = SENSOR_SLOT_IDLE;
-        g_mgr.slots[i].ever_ready = true;
-        g_mgr.slots[i].inits = 1u;
-    }
+    g_sources[0] = (diag_source_t){.name = "scd4x", .id = 1u, .state = DIAG_SOURCE_RUNNING};
+    g_sources[1] = (diag_source_t){.name = "bme68x", .id = 2u, .state = DIAG_SOURCE_RUNNING};
     air_reading_init(&g_r);
     g_r.co2_ppm = measurement_ok(700.0f, 100u, 1u);
     g_r.temperature_c = measurement_ok(22.0f, 100u, 2u);
@@ -43,14 +35,22 @@ static void setup(void)
     g_r.wall_time_ms = 1792148862000u;
 }
 
-static diag_view_t build(const char *clock_source, bool recorder, recorder_state_t state)
+// The reading and the two sources, nothing else.
+static diag_facts_t facts(void)
 {
-    const diag_facts_t f = {
-        .reading = &g_r,
-        .sensors = &g_mgr,
-        .recorder = {.present = recorder, .state = state},
-        .clock_source = clock_source,
-    };
+    diag_facts_t f;
+    memset(&f, 0, sizeof(f));
+    f.reading = &g_r;
+    memcpy(f.sources, g_sources, sizeof(g_sources));
+    f.source_count = 2u;
+    return f;
+}
+
+static diag_view_t build(const char *clock_source, diag_recorder_state_t recorder)
+{
+    diag_facts_t f = facts();
+    f.recorder = recorder;
+    f.clock_source = clock_source;
     diag_view_t v;
     diag_view_build(&v, &f);
     return v;
@@ -59,10 +59,10 @@ static diag_view_t build(const char *clock_source, bool recorder, recorder_state
 static void every_source_with_its_state_and_counts(void)
 {
     setup();
-    g_mgr.slots[1].failing = true;
-    g_mgr.slots[1].failures = 7u;
-    g_mgr.slots[1].inits = 3u;
-    const diag_view_t v = build("rtc", true, RECORDER_ON);
+    g_sources[1].state = DIAG_SOURCE_FAILING;
+    g_sources[1].failures = 7u;
+    g_sources[1].restarts = 2u;
+    const diag_view_t v = build("rtc", DIAG_RECORDER_ON);
     HAC_CHECK_EQ_INT(v.slot_count, 2);
     HAC_CHECK(strcmp(v.slots[0].name, "scd4x") == 0);
     HAC_CHECK(strcmp(v.slots[0].state, "running") == 0);
@@ -72,33 +72,48 @@ static void every_source_with_its_state_and_counts(void)
     HAC_CHECK(strcmp(v.slots[1].state, "failing") == 0);
     HAC_CHECK(v.slots[1].trouble);
     HAC_CHECK(strcmp(v.slots[1].failures, "7") == 0);
-    HAC_CHECK(strcmp(v.slots[1].restarts, "2") == 0);  // three inits: the start and two restarts
+    HAC_CHECK(strcmp(v.slots[1].restarts, "2") == 0);
 }
 
-static void the_slot_states_fold_what_changes_every_cycle(void)
+static void each_source_state_its_word_and_what_is_trouble(void)
 {
     setup();
-    sensor_manager_slot_t *s = &g_mgr.slots[0];
-    s->state = SENSOR_SLOT_UNINIT;
-    s->ever_ready = false;
-    HAC_CHECK(strcmp(diag_view_slot_state(s), "starting") == 0);
-    s->state = SENSOR_SLOT_IDLE;
-    HAC_CHECK(strcmp(diag_view_slot_state(s), "starting") == 0);  // init() never succeeded yet
-    s->ever_ready = true;
-    HAC_CHECK(strcmp(diag_view_slot_state(s), "running") == 0);
-    s->state = SENSOR_SLOT_MEASURING;
-    HAC_CHECK(strcmp(diag_view_slot_state(s), "running") == 0);  // the same word: no redraw
-    s->state = SENSOR_SLOT_BACKOFF;
-    HAC_CHECK(strcmp(diag_view_slot_state(s), "restarting") == 0);
+    static const struct {
+        diag_source_state_t state;
+        const char *word;
+        bool trouble;
+    } k_states[] = {
+        {DIAG_SOURCE_STARTING, "starting", false},
+        {DIAG_SOURCE_RUNNING, "running", false},
+        {DIAG_SOURCE_FAILING, "failing", true},
+        {DIAG_SOURCE_RESTARTING, "restarting", true},
+    };
+    for (size_t i = 0u; i < sizeof(k_states) / sizeof(k_states[0]); ++i) {
+        g_sources[0].state = k_states[i].state;
+        const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
+        hac_test_check(strcmp(v.slots[0].state, k_states[i].word) == 0 &&
+                           v.slots[0].trouble == k_states[i].trouble,
+                       "a source's word and trouble", k_states[i].word, __LINE__);
+    }
+}
+
+// A source without a name still has its line, and its readings point at it.
+static void a_source_without_a_name_is_a_question_mark(void)
+{
+    setup();
+    g_sources[0].name = NULL;
+    const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
+    HAC_CHECK(strcmp(v.slots[0].name, "?") == 0);
+    HAC_CHECK(strcmp(v.fields[DIAG_FIELD_CO2].source, "?") == 0);
 }
 
 static void counts_stop_at_999_plus(void)
 {
     setup();
-    g_mgr.slots[0].failures = 999u;
-    g_mgr.slots[1].failures = 1000u;
-    g_mgr.slots[1].inits = 4000000000u;
-    const diag_view_t v = build(NULL, false, RECORDER_WAITING);
+    g_sources[0].failures = 999u;
+    g_sources[1].failures = 1000u;
+    g_sources[1].restarts = 4000000000u;
+    const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(v.slots[0].failures, "999") == 0);
     HAC_CHECK(strcmp(v.slots[1].failures, "999+") == 0);
     HAC_CHECK(strcmp(v.slots[1].restarts, "999+") == 0);
@@ -113,7 +128,7 @@ static void every_reading_with_status_accuracy_and_source(void)
     g_r.iaq = measurement_ok(55.0f, 100u, 2u);
     g_r.iaq.accuracy = ACC_LOW;
     g_r.pressure_hpa = measurement_status(VAL_STALE, 100u, 2u);
-    const diag_view_t v = build(NULL, false, RECORDER_WAITING);
+    const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
 
     const diag_field_view_t *f = v.fields;
     HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].label, "CO2") == 0);
@@ -131,79 +146,77 @@ static void every_reading_with_status_accuracy_and_source(void)
 
     // Nothing provides it: no source.
     g_r.iaq = measurement_unavailable();
-    const diag_view_t w = build(NULL, false, RECORDER_WAITING);
+    const diag_view_t w = build(NULL, DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(w.fields[DIAG_FIELD_IAQ].status, "n/a") == 0);
     HAC_CHECK(strcmp(w.fields[DIAG_FIELD_IAQ].source, "") == 0);
-    // A source id no slot has.
+    // A source id none of them has.
     g_r.co2_ppm.source_id = 9u;
-    const diag_view_t u = build(NULL, false, RECORDER_WAITING);
+    const diag_view_t u = build(NULL, DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(u.fields[DIAG_FIELD_CO2].source, "") == 0);
 }
 
 static void the_clock_and_the_recorder(void)
 {
     setup();
-    diag_view_t v = build("rtc", true, RECORDER_ON);
+    diag_view_t v = build("rtc", DIAG_RECORDER_ON);
     HAC_CHECK(v.clock_set);
     HAC_CHECK(strcmp(v.clock_text, "Clock: set (rtc)") == 0);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: on") == 0);
     HAC_CHECK(!v.recorder_trouble);
 
-    v = build(NULL, true, RECORDER_NO_MEDIUM);
+    v = build(NULL, DIAG_RECORDER_NO_MEDIUM);
     HAC_CHECK(strcmp(v.clock_text, "Clock: set") == 0);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: no medium") == 0);
     HAC_CHECK(v.recorder_trouble);
 
     g_r.wall_time_ms = 0u;
-    v = build("rtc", false, RECORDER_ON);
+    v = build("rtc", DIAG_RECORDER_NONE);
     HAC_CHECK(!v.clock_set);
     HAC_CHECK(strcmp(v.clock_text, "Clock: not set") == 0);  // no source for a clock not set
     HAC_CHECK(strcmp(v.recorder_text, "Recording: off") == 0);
 
-    v = build(NULL, true, RECORDER_FULL);
+    v = build(NULL, DIAG_RECORDER_FULL);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: full") == 0);
-    v = build(NULL, true, RECORDER_FAILED);
+    v = build(NULL, DIAG_RECORDER_FAILED);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: failed") == 0);
-    v = build(NULL, true, RECORDER_WAITING);
+    v = build(NULL, DIAG_RECORDER_WAITING);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: waiting") == 0);
 }
 
 static void equal_ignores_what_the_screen_does_not_draw(void)
 {
     setup();
-    const diag_view_t a = build("rtc", true, RECORDER_ON);
-    // A new reading, its time, the wall clock moving, a read counted, the
-    // slot measuring: none of it drawn, the same picture.
+    const diag_view_t a = build("rtc", DIAG_RECORDER_ON);
+    // A new reading, its time, the wall clock moving: none of it drawn, the
+    // same picture.
     g_r.co2_ppm = measurement_ok(735.0f, 5100u, 1u);
     g_r.wall_time_ms += 5000u;
-    g_mgr.slots[0].reads = 200u;
-    g_mgr.slots[0].state = SENSOR_SLOT_MEASURING;
-    const diag_view_t b = build("rtc", true, RECORDER_ON);
+    const diag_view_t b = build("rtc", DIAG_RECORDER_ON);
     HAC_CHECK(diag_view_equal(&a, &b));
 
     // A failure is not.
-    g_mgr.slots[0].failures = 1u;
-    const diag_view_t c = build("rtc", true, RECORDER_ON);
+    g_sources[0].failures = 1u;
+    const diag_view_t c = build("rtc", DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&a, &c));
     // Nor a status, an accuracy, the recorder, the clock.
     setup();
     g_r.iaq = measurement_ok(55.0f, 100u, 2u);
     g_r.iaq.accuracy = ACC_MEDIUM;
-    const diag_view_t d = build("rtc", true, RECORDER_ON);
+    const diag_view_t d = build("rtc", DIAG_RECORDER_ON);
     g_r.iaq.accuracy = ACC_HIGH;
-    const diag_view_t e = build("rtc", true, RECORDER_ON);
+    const diag_view_t e = build("rtc", DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&d, &e));
     HAC_CHECK(!diag_view_equal(&d, &(diag_view_t){0}));
-    const diag_view_t g = build("rtc", true, RECORDER_FULL);
+    const diag_view_t g = build("rtc", DIAG_RECORDER_FULL);
     HAC_CHECK(!diag_view_equal(&e, &g));
-    const diag_view_t h = build("console", true, RECORDER_ON);
+    const diag_view_t h = build("console", DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&e, &h));
 }
 
-static void without_a_sensor_manager_there_are_no_sources(void)
+static void without_sources_there_are_no_lines_for_them(void)
 {
     setup();
-    const diag_facts_t f = {.reading = &g_r, .sensors = NULL};
+    const diag_facts_t f = {.reading = &g_r};
     diag_view_t v;
     diag_view_build(&v, &f);
     HAC_CHECK_EQ_INT(v.slot_count, 0);
@@ -217,11 +230,11 @@ static void without_a_sensor_manager_there_are_no_sources(void)
 static const time_zone_t k_vilnius_utc2 = {120, 0, {0u, 0u, 0u, 0}, {0u, 0u, 0u, 0}};
 
 // A session working: the simulator's network, 412 messages, the last 30 s ago.
-static reporter_status_t online(void)
+static diag_network_t online(void)
 {
-    reporter_status_t n;
+    diag_network_t n;
     memset(&n, 0, sizeof(n));
-    n.link = LINK_ONLINE;
+    n.present = true;
     n.has_net = true;
     n.net = NET_UP;
     n.rssi_dbm = -61;
@@ -230,25 +243,22 @@ static reporter_status_t online(void)
     n.net_info.ipv4[1] = 0u;
     n.net_info.ipv4[2] = 2u;
     n.net_info.ipv4[3] = 10u;
-    n.state = REPORTER_ONLINE;
+    n.session = true;
     n.state_messages = 412u;
     n.published = true;
     n.last_published_ms = NOW_MS - 30000u;
     return n;
 }
 
-static diag_view_t build_net(const reporter_status_t *n, link_status_t held)
+static diag_view_t build_net(const diag_network_t *n, link_status_t held)
 {
     g_r.link = held;
-    const diag_facts_t f = {
-        .reading = &g_r,
-        .sensors = &g_mgr,
-        .recorder = {.present = true, .state = RECORDER_ON},
-        .clock_source = "rtc",
-        .network = n,
-        .now_ms = NOW_MS,
-        .zone = &k_vilnius_utc2,
-    };
+    diag_facts_t f = facts();
+    f.recorder = DIAG_RECORDER_ON;
+    f.clock_source = "rtc";
+    f.network = *n;
+    f.now_ms = NOW_MS;
+    f.zone = &k_vilnius_utc2;
     diag_view_t v;
     diag_view_build(&v, &f);
     return v;
@@ -257,7 +267,7 @@ static diag_view_t build_net(const reporter_status_t *n, link_status_t held)
 static void a_working_session_and_its_network(void)
 {
     setup();
-    const reporter_status_t n = online();
+    const diag_network_t n = online();
     const diag_view_t v = build_net(&n, LINK_ONLINE);
     HAC_CHECK(v.network_present);
     HAC_CHECK(strcmp(v.wifi_state, "up") == 0 && !v.wifi_trouble);
@@ -274,12 +284,11 @@ static void a_working_session_and_its_network(void)
 static void the_network_in_trouble(void)
 {
     setup();
-    reporter_status_t n = online();
-    n.link = LINK_NO_WIFI;
+    diag_network_t n = online();
     n.net = NET_CONNECTING;
     n.rssi_dbm = PORT_NET_RSSI_NONE;
     memset(n.net_info.ipv4, 0, sizeof(n.net_info.ipv4));
-    n.state = REPORTER_CONNECTING;
+    n.session = false;
     n.refusals = 3u;
     n.last_published_ms = NOW_MS - 14u * 3600000u;  // late the evening before
     diag_view_t v = build_net(&n, LINK_NO_WIFI);
@@ -304,7 +313,7 @@ static void the_network_in_trouble(void)
 static void the_last_message_without_a_time_to_give(void)
 {
     setup();
-    reporter_status_t n = online();
+    diag_network_t n = online();
     n.published = false;
     diag_view_t v = build_net(&n, LINK_ONLINE);
     HAC_CHECK(strcmp(v.last, "last -") == 0);  // none yet
@@ -336,7 +345,7 @@ static void messages_sent_in_thousands_past_four_digits(void)
         {UINT32_MAX, "sent 999k+"},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
-        reporter_status_t n = online();
+        diag_network_t n = online();
         n.state_messages = cases[i].n;
         const diag_view_t v = build_net(&n, LINK_ONLINE);
         hac_test_check(strcmp(v.sent, cases[i].text) == 0, cases[i].text, __FILE__, __LINE__);
@@ -346,7 +355,7 @@ static void messages_sent_in_thousands_past_four_digits(void)
 static void a_name_that_is_not_text_is_shown_with_question_marks(void)
 {
     setup();
-    reporter_status_t n = online();
+    diag_network_t n = online();
     strcpy(n.net_info.ssid, "caf\xc3\xa9\x01net");  // UTF-8 and a control octet
     diag_view_t v = build_net(&n, LINK_ONLINE);
     HAC_CHECK(strcmp(v.ssid, "caf???net") == 0);
@@ -359,17 +368,15 @@ static void a_name_that_is_not_text_is_shown_with_question_marks(void)
 static void without_telemetry_both_say_off(void)
 {
     setup();
-    diag_view_t v = build_net(NULL, LINK_OFF);
+    const diag_network_t none = {.present = false};
+    diag_view_t v = build_net(&none, LINK_OFF);
     HAC_CHECK(!v.network_present);
     HAC_CHECK(strcmp(v.wifi_state, "off") == 0 && !v.wifi_trouble);
     HAC_CHECK(strcmp(v.broker_state, "off") == 0 && !v.broker_trouble);
     HAC_CHECK(v.ssid[0] == '\0' && v.sent[0] == '\0' && v.refused[0] == '\0' && v.last[0] == '\0');
-    const reporter_status_t off = {.link = LINK_OFF};
-    v = build_net(&off, LINK_OFF);  // a reporter that never started
-    HAC_CHECK(!v.network_present);
 
     // A reporter with no network port: the link taken as up.
-    reporter_status_t n = online();
+    diag_network_t n = online();
     n.has_net = false;
     v = build_net(&n, LINK_ONLINE);
     HAC_CHECK(strcmp(v.wifi_state, "-") == 0 && !v.wifi_trouble);
@@ -382,11 +389,11 @@ static void without_telemetry_both_say_off(void)
 static void the_network_redraws_live_signal_and_all(void)
 {
     setup();
-    const reporter_status_t n = online();
+    const diag_network_t n = online();
     const diag_view_t a = build_net(&n, LINK_ONLINE);
 
     // The signal moved by a dB: redraw.
-    reporter_status_t m = online();
+    diag_network_t m = online();
     m.rssi_dbm = (int8_t)(n.rssi_dbm - 1);
     const diag_view_t b = build_net(&m, LINK_ONLINE);
     HAC_CHECK(strcmp(a.rssi, b.rssi) != 0);
@@ -410,20 +417,14 @@ static void the_network_redraws_live_signal_and_all(void)
     m.net = NET_CONNECTING;
     m.rssi_dbm = PORT_NET_RSSI_NONE;
     memset(m.net_info.ipv4, 0, sizeof(m.net_info.ipv4));
-    m.state = REPORTER_CONNECTING;
+    m.session = false;
     const diag_view_t d = build_net(&m, LINK_ONLINE);
     HAC_CHECK(!diag_view_equal(&a, &d));
-    // ... and nothing more for every attempt and the backoff between them:
-    // the reporter between attempts, the station still joining.
-    m.state = REPORTER_OFFLINE;
-    const diag_view_t e = build_net(&m, LINK_ONLINE);
-    HAC_CHECK(diag_view_equal(&d, &e));
-
     // The Wi-Fi back, the session not yet: redraw; then the session: redraw.
     m = online();
-    m.state = REPORTER_CONNECTING;
+    m.session = false;
     const diag_view_t f = build_net(&m, LINK_ONLINE);
-    HAC_CHECK(!diag_view_equal(&e, &f));
+    HAC_CHECK(!diag_view_equal(&d, &f));
     HAC_CHECK(!diag_view_equal(&f, &a));
 
     // Back with another address: redraw.
@@ -441,7 +442,7 @@ static void the_network_redraws_live_signal_and_all(void)
     m.net = NET_FAILED;
     m.rssi_dbm = PORT_NET_RSSI_NONE;
     memset(m.net_info.ipv4, 0, sizeof(m.net_info.ipv4));
-    m.state = REPORTER_CONNECTING;
+    m.session = false;
     const diag_view_t i = build_net(&m, LINK_ONLINE);
     HAC_CHECK(!diag_view_equal(&d, &i));
 
@@ -450,7 +451,8 @@ static void the_network_redraws_live_signal_and_all(void)
     strcpy(m.net_info.ssid, "other-ap");
     const diag_view_t j = build_net(&m, LINK_ONLINE);
     HAC_CHECK(!diag_view_equal(&a, &j));
-    const diag_view_t k = build_net(NULL, LINK_ONLINE);
+    const diag_network_t none = {.present = false};
+    const diag_view_t k = build_net(&none, LINK_ONLINE);
     HAC_CHECK(!diag_view_equal(&a, &k));
 }
 
@@ -458,7 +460,9 @@ static void the_network_redraws_live_signal_and_all(void)
 
 static diag_view_t build_devices(diag_touch_t touch, diag_rtc_t rtc)
 {
-    const diag_facts_t f = {.reading = &g_r, .sensors = &g_mgr, .touch = touch, .rtc = rtc};
+    diag_facts_t f = facts();
+    f.touch = touch;
+    f.rtc = rtc;
     diag_view_t v;
     diag_view_build(&v, &f);
     return v;
@@ -563,7 +567,7 @@ static diag_view_t build_battery(measurement_f32_t percent, measurement_f32_t mv
 {
     g_r.battery_percent = percent;
     g_r.battery_mv = mv;
-    return build("rtc", true, RECORDER_ON);
+    return build("rtc", DIAG_RECORDER_ON);
 }
 
 // The gauge's four states (core/app/battery_gauge.h, battery_gauge_fill()).
@@ -664,12 +668,13 @@ static void what_of_the_devices_and_the_battery_redraws(void)
 int main(void)
 {
     HAC_RUN(every_source_with_its_state_and_counts);
-    HAC_RUN(the_slot_states_fold_what_changes_every_cycle);
+    HAC_RUN(each_source_state_its_word_and_what_is_trouble);
+    HAC_RUN(a_source_without_a_name_is_a_question_mark);
     HAC_RUN(counts_stop_at_999_plus);
     HAC_RUN(every_reading_with_status_accuracy_and_source);
     HAC_RUN(the_clock_and_the_recorder);
     HAC_RUN(equal_ignores_what_the_screen_does_not_draw);
-    HAC_RUN(without_a_sensor_manager_there_are_no_sources);
+    HAC_RUN(without_sources_there_are_no_lines_for_them);
     HAC_RUN(a_working_session_and_its_network);
     HAC_RUN(the_network_in_trouble);
     HAC_RUN(the_last_message_without_a_time_to_give);

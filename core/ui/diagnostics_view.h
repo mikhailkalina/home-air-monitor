@@ -6,6 +6,11 @@
 // when the BME68x keeps failing" is a unit test over plain data
 // (tests/unit/test_diagnostics_view.c).
 //
+// It is handed facts of its own kind (diag_facts_t) and knows none of the
+// modules they come from: core/app/diagnostics_facts.h reads the sensor
+// manager, the recorder and the reporter into them
+// (docs/adr/0046-one-direction-between-the-cores-directories.md).
+//
 // It shows (docs/adr/0025-touch-input-gt911.md):
 //
 //   * each sensor source the manager drives: its name, its state --
@@ -65,18 +70,17 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "app/sensor_manager.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "port_net.h"
-#include "recording/recorder.h"
-#include "reporting/reporter.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define DIAG_MAX_SLOTS SENSOR_MANAGER_MAX_SOURCES
+// The most sources the screen has lines for; core/app/diagnostics_facts.c
+// checks that it is the sensor manager's own bound.
+#define DIAG_MAX_SLOTS 4u
 
 // A source's name as the screen keeps it; the renderer shortens it further
 // to fit its column.
@@ -111,6 +115,44 @@ extern "C" {
 // of ppm, and the column has room for "drift -99.9 ppm" and "drift -999 ppm".
 #define DIAG_DRIFT_TENTHS_MAX_PPM 99.9f
 #define DIAG_DRIFT_WHOLE_MAX_PPM 999.0f
+
+// How a sensor source is.
+typedef enum {
+    DIAG_SOURCE_STARTING = 0,  // no init() has succeeded yet
+    DIAG_SOURCE_RUNNING,
+    DIAG_SOURCE_FAILING,     // a read or a start failed, and none succeeded since
+    DIAG_SOURCE_RESTARTING,  // waiting out the backoff before init() again
+} diag_source_state_t;
+
+typedef struct {
+    const char *name;  // NULL: shown as "?"
+    uint8_t id;        // measurement_f32_t's source_id for its readings
+    diag_source_state_t state;
+    uint32_t failures;  // since boot
+    uint32_t restarts;  // since boot, the first start not counted
+} diag_source_t;
+
+typedef enum {
+    DIAG_RECORDER_NONE = 0,  // no recorder: "off"
+    DIAG_RECORDER_WAITING,   // nothing to record yet
+    DIAG_RECORDER_ON,
+    DIAG_RECORDER_NO_MEDIUM,
+    DIAG_RECORDER_FULL,
+    DIAG_RECORDER_FAILED,
+} diag_recorder_state_t;
+
+typedef struct {
+    bool present;                // telemetry configured; without it nothing below is read
+    bool has_net;                // a network to ask; without one the next three say nothing
+    net_state_t net;             // the link as it is now, not held
+    int8_t rssi_dbm;             // while up
+    net_info_t net_info;         // its name, and the address while up
+    bool session;                // an MQTT session now
+    uint32_t state_messages;     // sent since boot
+    uint32_t refusals;           // messages the adapter refused since boot
+    bool published;              // a state message has gone out since boot
+    uint64_t last_published_ms;  // and when the last one went, on port_clock
+} diag_network_t;
 
 // How a device beside the sensors is, as the composition finds it.
 typedef enum {
@@ -212,23 +254,15 @@ typedef struct {
     char battery_mv[DIAG_SHORT_TEXT_MAX];
 } diag_view_t;
 
-// What the recorder says, if there is one: on the board the card's task
-// owns it, and hands this over (apps/firmware_esp32/main/card_writer.h).
 typedef struct {
-    bool present;
-    recorder_state_t state;
-} diag_recorder_t;
-
-typedef struct {
-    const air_reading_t *reading;     // required
-    const sensor_manager_t *sensors;  // NULL: no sources to show
-    diag_recorder_t recorder;
+    const air_reading_t *reading;           // required
+    diag_source_t sources[DIAG_MAX_SLOTS];  // the first source_count of them
+    uint8_t source_count;
+    diag_recorder_state_t recorder;
     // Where the wall clock came from, in the composition's word -- "rtc",
     // "console", "--wall-time" -- or NULL. Shown only while it is set.
     const char *clock_source;
-    // The reporter and its network (reporter_status()), or NULL without
-    // telemetry.
-    const reporter_status_t *network;
+    diag_network_t network;
     // port_clock's time at which reading->wall_time_ms was read, and the zone
     // the time of the last message is shown in; without a zone it is not.
     uint64_t now_ms;
@@ -246,8 +280,8 @@ void diag_view_build(diag_view_t *v, const diag_facts_t *facts);
 // everything drawn is compared.
 bool diag_view_equal(const diag_view_t *a, const diag_view_t *b);
 
-// "starting", "running", "failing", "restarting" for a slot.
-const char *diag_view_slot_state(const sensor_manager_slot_t *slot);
+// "starting", "running", "failing", "restarting"; never NULL.
+const char *diag_view_source_state(diag_source_state_t state);
 
 // "starting", "running", "asleep", "missing", "no time" for a device; NULL
 // for DIAG_DEVICE_NONE.

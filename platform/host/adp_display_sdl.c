@@ -12,7 +12,7 @@
 
 #include "epd_emulation.h"
 #include "epd_model.h"
-#include "ui/framebuffer.h"
+#include "frame/framebuffer.h"
 
 // The outline drawn around the rectangle a flush touched. A window colour,
 // not a panel property: chosen to be impossible to mistake for panel content,

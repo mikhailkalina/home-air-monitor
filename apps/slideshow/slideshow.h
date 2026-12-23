@@ -24,7 +24,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "ui/framebuffer.h"
+#include "frame/framebuffer.h"
 #include "ui/image.h"
 
 #ifdef __cplusplus

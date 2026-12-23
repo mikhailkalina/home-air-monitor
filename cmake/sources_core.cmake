@@ -18,12 +18,13 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/domain/civil_time.c
     ${HAC_ROOT}/core/domain/measurement.c
     ${HAC_ROOT}/core/app/battery_gauge.c
+    ${HAC_ROOT}/core/app/diagnostics_facts.c
     ${HAC_ROOT}/core/app/power_status.c
     ${HAC_ROOT}/core/app/link_hold.c
     ${HAC_ROOT}/core/app/screen_controller.c
-    ${HAC_ROOT}/core/app/sensor_manager.c
     ${HAC_ROOT}/core/app/tap.c
     ${HAC_ROOT}/core/app/update_policy.c
+    ${HAC_ROOT}/core/frame/framebuffer.c
     ${HAC_ROOT}/core/recording/log_file.c
     ${HAC_ROOT}/core/recording/record_files.c
     ${HAC_ROOT}/core/recording/record_format.c
@@ -34,9 +35,9 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/reporting/publish_policy.c
     ${HAC_ROOT}/core/reporting/reporter.c
     ${HAC_ROOT}/core/reporting/topics.c
+    ${HAC_ROOT}/core/sensing/sensor_manager.c
     ${HAC_ROOT}/core/text/text_append.c
     ${HAC_ROOT}/core/ui/diagnostics_view.c
-    ${HAC_ROOT}/core/ui/framebuffer.c
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/view_model.c
     ${HAC_ROOT}/core/ui/screen_diagnostics.c

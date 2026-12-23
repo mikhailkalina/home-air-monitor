@@ -20,8 +20,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "frame/framebuffer.h"
 #include "hal_status.h"
-#include "ui/framebuffer.h"
 
 #ifdef __cplusplus
 extern "C" {

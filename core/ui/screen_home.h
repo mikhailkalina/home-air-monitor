@@ -12,7 +12,7 @@
 #ifndef HAC_CORE_UI_SCREEN_HOME_H
 #define HAC_CORE_UI_SCREEN_HOME_H
 
-#include "ui/framebuffer.h"
+#include "frame/framebuffer.h"
 #include "ui/view_model.h"
 
 #ifdef __cplusplus

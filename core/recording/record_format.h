@@ -31,9 +31,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "app/sensor_manager.h"
 #include "domain/measurement.h"
 #include "port_sensor.h"
+#include "sensing/sensor_manager.h"
 
 #ifdef __cplusplus
 extern "C" {

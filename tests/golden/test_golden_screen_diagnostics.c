@@ -38,11 +38,10 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "app/sensor_manager.h"
+#include "frame/framebuffer.h"
 #include "golden_check.h"
 #include "hac_test.h"
 #include "ui/diagnostics_view.h"
-#include "ui/framebuffer.h"
 #include "ui/screen_diagnostics.h"
 
 #define PANEL_WIDTH 960
@@ -56,9 +55,9 @@
 static const time_zone_t k_vilnius_summer = {180, 0, {0u, 0u, 0u, 0}, {0u, 0u, 0u, 0}};
 
 static uint8_t g_pixels[PANEL_STRIDE * PANEL_HEIGHT];
-static sensor_manager_t g_mgr;
-static sensor_source_t g_scd = {.name = "scd4x", .id = 1u};
-static sensor_source_t g_bme = {.name = "bme68x_bsec", .id = 2u};
+static const diag_source_t k_scd4x = {.name = "scd4x", .id = 1u, .state = DIAG_SOURCE_RUNNING};
+static const diag_source_t k_bme68x = {
+    .name = "bme68x_bsec", .id = 2u, .state = DIAG_SOURCE_RUNNING};
 
 static void render_and_check(const diag_facts_t *facts, const char *name)
 {
@@ -68,19 +67,6 @@ static void render_and_check(const diag_facts_t *facts, const char *name)
     diag_view_build(&v, facts);
     screen_diagnostics_render(&fb, &v);
     HAC_CHECK(golden_check_framebuffer(&fb, HAC_GOLDEN_DIR, HAC_DUMP_DIR, name));
-}
-
-static void two_sources_running(void)
-{
-    memset(&g_mgr, 0, sizeof(g_mgr));
-    g_mgr.count = 2u;
-    g_mgr.slots[0].source = &g_scd;
-    g_mgr.slots[1].source = &g_bme;
-    for (size_t i = 0u; i < 2u; ++i) {
-        g_mgr.slots[i].state = SENSOR_SLOT_IDLE;
-        g_mgr.slots[i].ever_ready = true;
-        g_mgr.slots[i].inits = 1u;
-    }
 }
 
 static air_reading_t fresh(void)
@@ -99,11 +85,11 @@ static air_reading_t fresh(void)
 }
 
 // The session up: the simulator's network, a minute's messages since boot.
-static reporter_status_t online(void)
+static diag_network_t online(void)
 {
-    reporter_status_t n;
+    diag_network_t n;
     memset(&n, 0, sizeof(n));
-    n.link = LINK_ONLINE;
+    n.present = true;
     n.has_net = true;
     n.net = NET_UP;
     n.rssi_dbm = -61;
@@ -112,7 +98,7 @@ static reporter_status_t online(void)
     n.net_info.ipv4[1] = 0u;
     n.net_info.ipv4[2] = 2u;
     n.net_info.ipv4[3] = 10u;
-    n.state = REPORTER_ONLINE;
+    n.session = true;
     n.state_messages = 1537u;
     n.published = true;
     n.last_published_ms = NOW_MS - 20000u;  // 14:07:22 in Vilnius
@@ -123,18 +109,18 @@ static reporter_status_t online(void)
 
 static void normal(void)
 {
-    two_sources_running();
     air_reading_t r = fresh();
     r.link = LINK_ONLINE;
     r.battery_percent = measurement_ok(74.0f, TS_MS, BATTERY_SOURCE_ID);
     r.battery_mv = measurement_ok(3976.0f, TS_MS, BATTERY_SOURCE_ID);
-    const reporter_status_t n = online();
+    const diag_network_t n = online();
     const diag_facts_t f = {
         .reading = &r,
-        .sensors = &g_mgr,
-        .recorder = {.present = true, .state = RECORDER_ON},
+        .sources = {k_scd4x, k_bme68x},
+        .source_count = 2u,
+        .recorder = DIAG_RECORDER_ON,
         .clock_source = "rtc",
-        .network = &n,
+        .network = n,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,
         .touch = {.state = DIAG_DEVICE_RUNNING, .failures = 0u, .address = 0x5Du},
@@ -145,19 +131,19 @@ static void normal(void)
 
 static void on_usb(void)
 {
-    two_sources_running();
     air_reading_t r = fresh();
     r.link = LINK_ONLINE;
     r.power_source = POWER_SOURCE_USB;
     r.battery_percent = measurement_ok(100.0f, TS_MS, BATTERY_SOURCE_ID);
     r.battery_mv = measurement_ok(4224.0f, TS_MS, BATTERY_SOURCE_ID);
-    const reporter_status_t n = online();
+    const diag_network_t n = online();
     const diag_facts_t f = {
         .reading = &r,
-        .sensors = &g_mgr,
-        .recorder = {.present = true, .state = RECORDER_ON},
+        .sources = {k_scd4x, k_bme68x},
+        .source_count = 2u,
+        .recorder = DIAG_RECORDER_ON,
         .clock_source = "sntp",
-        .network = &n,
+        .network = n,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,
         .touch = {.state = DIAG_DEVICE_RUNNING, .failures = 0u, .address = 0x5Du},
@@ -168,16 +154,15 @@ static void on_usb(void)
 
 static void no_telemetry(void)
 {
-    two_sources_running();
     air_reading_t r = fresh();
     r.battery_percent = measurement_status(VAL_UNAVAILABLE, TS_MS, BATTERY_SOURCE_ID);
     r.battery_mv = measurement_ok(4612.0f, TS_MS, BATTERY_SOURCE_ID);
     const diag_facts_t f = {
         .reading = &r,
-        .sensors = &g_mgr,
-        .recorder = {.present = true, .state = RECORDER_ON},
+        .sources = {k_scd4x, k_bme68x},
+        .source_count = 2u,
+        .recorder = DIAG_RECORDER_ON,
         .clock_source = "rtc",
-        .network = NULL,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,
         .touch = {.state = DIAG_DEVICE_RUNNING, .failures = 0u, .address = 0x5Du},
@@ -188,11 +173,10 @@ static void no_telemetry(void)
 
 static void trouble(void)
 {
-    two_sources_running();
-    g_mgr.slots[1].failing = true;
-    g_mgr.slots[1].failures = 9u;
-    g_mgr.slots[1].inits = 3u;
-    g_mgr.slots[1].state = SENSOR_SLOT_BACKOFF;
+    diag_source_t bme68x = k_bme68x;
+    bme68x.state = DIAG_SOURCE_RESTARTING;
+    bme68x.failures = 9u;
+    bme68x.restarts = 2u;
     air_reading_t r = fresh();
     r.temperature_c = measurement_ok(23.9f, TS_MS, 1u);  // the SCD41 as fallback
     r.humidity_rh = measurement_ok(44.1f, TS_MS, 1u);
@@ -204,22 +188,22 @@ static void trouble(void)
     // the last message has no local time.
     r.wall_time_ms = 0u;
     r.link = LINK_NO_WIFI;
-    reporter_status_t n = online();
-    n.link = LINK_NO_WIFI;
+    diag_network_t n = online();
     n.net = NET_CONNECTING;
     n.rssi_dbm = PORT_NET_RSSI_NONE;
     memset(n.net_info.ipv4, 0, sizeof(n.net_info.ipv4));
-    n.state = REPORTER_OFFLINE;
+    n.session = false;
     n.refusals = 3u;
     n.last_published_ms = NOW_MS - 75000u;
     r.battery_percent = measurement_status(VAL_ERROR, TS_MS, BATTERY_SOURCE_ID);
     r.battery_mv = measurement_status(VAL_ERROR, TS_MS, BATTERY_SOURCE_ID);
     const diag_facts_t f = {
         .reading = &r,
-        .sensors = &g_mgr,
-        .recorder = {.present = true, .state = RECORDER_NO_MEDIUM},
+        .sources = {k_scd4x, bme68x},
+        .source_count = 2u,
+        .recorder = DIAG_RECORDER_NO_MEDIUM,
         .clock_source = NULL,
-        .network = &n,
+        .network = n,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,
         .touch = {.state = DIAG_DEVICE_MISSING, .failures = 3u, .address = 0u},

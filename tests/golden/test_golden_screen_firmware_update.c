@@ -2,9 +2,9 @@
 
 #include <stdint.h>
 
+#include "frame/framebuffer.h"
 #include "golden_check.h"
 #include "hac_test.h"
-#include "ui/framebuffer.h"
 #include "ui/screen_firmware_update.h"
 
 #define PANEL_WIDTH 960u

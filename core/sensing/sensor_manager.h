@@ -36,8 +36,8 @@
 // changes -- a source failing, recovering, being started over -- through
 // port_log, once per change rather than once per poll.
 
-#ifndef HAC_CORE_APP_SENSOR_MANAGER_H
-#define HAC_CORE_APP_SENSOR_MANAGER_H
+#ifndef HAC_CORE_SENSING_SENSOR_MANAGER_H
+#define HAC_CORE_SENSING_SENSOR_MANAGER_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -237,4 +237,4 @@ const char *sensor_manager_slot_state_name(sensor_slot_state_t state);
 }
 #endif
 
-#endif  // HAC_CORE_APP_SENSOR_MANAGER_H
+#endif  // HAC_CORE_SENSING_SENSOR_MANAGER_H

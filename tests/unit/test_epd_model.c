@@ -23,8 +23,8 @@
 
 #include "epd_emulation.h"
 #include "epd_model.h"
+#include "frame/framebuffer.h"
 #include "hac_test.h"
-#include "ui/framebuffer.h"
 #include "ui/gfx.h"
 
 #define PANEL_W 960

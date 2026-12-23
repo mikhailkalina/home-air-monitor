@@ -19,20 +19,20 @@
 #include <string.h>
 
 #include "app/screen_controller.h"
-#include "app/sensor_manager.h"
 #include "app/update_policy.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "event_loop.h"
 #include "fake_clock.h"
 #include "fake_rtos.h"
+#include "frame/framebuffer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hac_test.h"
 #include "port_display.h"
 #include "port_input.h"
 #include "port_sensor.h"
-#include "ui/framebuffer.h"
+#include "sensing/sensor_manager.h"
 #include "ui/screen_firmware_update.h"
 
 #define PANEL_W 960u

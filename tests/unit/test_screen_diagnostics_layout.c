@@ -19,11 +19,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "frame/framebuffer.h"
 #include "hac_test.h"
-#include "reporting/reporter.h"
 #include "ui/diagnostics_view.h"
 #include "ui/fonts/font_dejavu_sans.h"
-#include "ui/framebuffer.h"
 #include "ui/gfx.h"
 #include "ui/screen_diagnostics.h"
 #include "ui/view_model.h"
@@ -398,17 +397,11 @@ static void the_held_link_is_not_on_the_screen(void)
     static uint8_t frames[N][PANEL_W / 2 * PANEL_H];
     air_reading_t r;
     air_reading_init(&r);
-    reporter_status_t n;
-    memset(&n, 0, sizeof(n));
-    n.link = LINK_NO_BROKER;
-    n.has_net = true;
-    n.net = NET_UP;
-    n.rssi_dbm = -61;
-    n.state = REPORTER_OFFLINE;
+    const diag_network_t n = {.present = true, .has_net = true, .net = NET_UP, .rssi_dbm = -61};
     static diag_view_t views[N];
     for (size_t i = 0u; i < N; ++i) {
         r.link = k_links[i];
-        const diag_facts_t f = {.reading = &r, .network = &n};
+        const diag_facts_t f = {.reading = &r, .network = n};
         diag_view_build(&views[i], &f);
         screen_diagnostics_render(&g_fb, &views[i]);
         memcpy(frames[i], g_pixels, sizeof(g_pixels));

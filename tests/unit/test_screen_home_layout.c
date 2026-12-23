@@ -27,9 +27,9 @@
 
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
+#include "frame/framebuffer.h"
 #include "hac_test.h"
 #include "ui/fonts/font_dejavu_sans.h"
-#include "ui/framebuffer.h"
 #include "ui/gfx.h"
 #include "ui/screen_home.h"
 #include "ui/view_model.h"

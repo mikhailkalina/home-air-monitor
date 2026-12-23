@@ -12,9 +12,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "app/sensor_manager.h"
 #include "hac_test.h"
 #include "recording/record_format.h"
+#include "sensing/sensor_manager.h"
 
 #define TS 1000u
 #define SCD4X 1u

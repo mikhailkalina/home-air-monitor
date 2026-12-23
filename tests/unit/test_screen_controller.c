@@ -15,8 +15,8 @@
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
 #include "fake_clock.h"
+#include "frame/framebuffer.h"
 #include "hac_test.h"
-#include "ui/framebuffer.h"
 
 #define PANEL_W 960u
 #define PANEL_H 540u
@@ -346,6 +346,44 @@ static void firmware_update_failure_times_out_and_full_only_panels_show_progress
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_FULL);
 }
 
+// Everything the loops hand over for the diagnostics screen gets to it.
+static void the_diagnostics_screen_gets_all_it_is_given(void)
+{
+    setup();
+    tap_at(480u, 270u);
+    g_reading.wall_time_ms = 1792148862000u;  // 2026-10-16T11:07:42Z, summer time in g_zone
+    reporter_status_t network;
+    memset(&network, 0, sizeof(network));
+    network.link = LINK_ONLINE;
+    network.state = REPORTER_ONLINE;
+    network.state_messages = 412u;
+    network.published = true;
+    network.last_published_ms = g_clock.now_ms;
+    screen_inputs_t in = inputs();
+    in.recorder.present = true;
+    in.recorder.state = RECORDER_NO_MEDIUM;
+    in.clock_source = "rtc";
+    in.network = &network;
+    in.touch.state = DIAG_DEVICE_RUNNING;
+    in.rtc.state = DIAG_DEVICE_NO_TIME;
+    update_decision_t d;
+    screen_controller_evaluate(&g_sc, &g_policy, &in, &d);
+    const diag_view_t *v = &g_sc.pending_diag;
+    HAC_CHECK_EQ_INT(v->slot_count, 1);
+    HAC_CHECK(strcmp(v->fields[DIAG_FIELD_CO2].source, "scd4x") == 0);
+    HAC_CHECK(strcmp(v->recorder_text, "Recording: no medium") == 0);
+    HAC_CHECK(strcmp(v->clock_text, "Clock: set (rtc)") == 0);
+    HAC_CHECK(strcmp(v->broker_state, "online") == 0);
+    HAC_CHECK(strcmp(v->sent, "sent 412") == 0);
+    HAC_CHECK(strcmp(v->last, "last 14:07") == 0);
+    HAC_CHECK_EQ_INT(v->device_count, 2);
+
+    // Without a recorder its state says nothing.
+    in.recorder.present = false;
+    screen_controller_evaluate(&g_sc, &g_policy, &in, &d);
+    HAC_CHECK(strcmp(g_sc.pending_diag.recorder_text, "Recording: off") == 0);
+}
+
 int main(void)
 {
     HAC_RUN(firmware_update_locks_touch_and_shows_each_stage_without_waiting_for_a_cycle);
@@ -355,5 +393,6 @@ int main(void)
     HAC_RUN(the_diagnostics_screen_redraws_when_what_it_says_changes);
     HAC_RUN(the_diagnostics_screen_goes_home_untouched_and_touches_keep_it);
     HAC_RUN(taps_before_the_first_frame_are_part_of_it);
+    HAC_RUN(the_diagnostics_screen_gets_all_it_is_given);
     return hac_test_summary();
 }

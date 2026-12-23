@@ -9,7 +9,7 @@
 // platform/esp32_t5s3/adp_i2c.c, scans it once at boot and offers the
 // i2c_scan / i2c_recover console commands. Phase 3c
 // (docs/adr/0017-sensor-manager.md) runs both sensors -- the SCD4x and the
-// BME68x drivers over that bus -- through core/app/sensor_manager.c, with
+// BME68x drivers over that bus -- through core/sensing/sensor_manager.c, with
 // the ids and priorities below, the same as the simulator's. Phase 3d
 // (docs/adr/0020-bsec-iaq.md): with CONFIG_HAC_BSEC the BME68x is measured as
 // Bosch's BSEC2 asks instead, and IAQ joins its readings; without it, as
@@ -114,7 +114,6 @@
 #include "app/link_hold.h"
 #include "app/power_status.h"
 #include "app/screen_controller.h"
-#include "app/sensor_manager.h"
 #include "app/update_policy.h"
 #include "domain/civil_time.h"
 #include "recording/log_file.h"
@@ -122,6 +121,7 @@
 #include "reporting/ha_discovery.h"
 #include "reporting/reporter.h"
 #include "reporting/topics.h"
+#include "sensing/sensor_manager.h"
 #if CONFIG_HAC_BSEC
 #include "bme68x_bsec_source.h"
 #else

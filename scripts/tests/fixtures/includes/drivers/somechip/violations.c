@@ -10,4 +10,4 @@
 #include "bsec_iaq.h"
 #include "driver/i2c_master.h"
 #include "freertos/FreeRTOS.h"
-#include "ui/framebuffer.h"
+#include "frame/framebuffer.h"

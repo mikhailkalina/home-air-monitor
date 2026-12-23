@@ -38,13 +38,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "app/sensor_manager.h"
 #include "domain/civil_time.h"
 #include "hal_status.h"
 #include "port_files.h"
 #include "port_log.h"
 #include "port_sensor.h"
 #include "recording/record_files.h"
+#include "sensing/sensor_manager.h"
 
 #ifdef __cplusplus
 extern "C" {

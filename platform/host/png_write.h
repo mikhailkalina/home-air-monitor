@@ -16,7 +16,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "ui/framebuffer.h"
+#include "frame/framebuffer.h"
 
 // Writes an 8-bit grayscale PNG to `path`. `pixels` holds width * height
 // bytes, row-major, one byte per pixel (0 = black, 255 = white). The IDAT

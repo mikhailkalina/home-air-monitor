@@ -28,13 +28,13 @@
 
 #include "adp_clock_virtual.h"
 #include "adp_i2c_fake.h"
-#include "app/sensor_manager.h"
 #include "bme68x_bsec_limits.h"
 #include "bme68x_bsec_source.h"
 #include "bme68x_bsec_status.h"
 #include "bme68x_limits.h"
 #include "hac_test.h"
 #include "i2c_models/bme680_model.h"
+#include "sensing/sensor_manager.h"
 
 #ifndef HAC_BSEC
 #error "test_bme68x_bsec_source.c needs a build with HAC_BSEC (tests/CMakeLists.txt)"
