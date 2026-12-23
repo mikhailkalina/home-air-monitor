@@ -931,8 +931,10 @@ card, then it installed itself again, which is the new `fw_update.c`; both times
 at its first frame. No reset but those asked for and no new warning; 50 redraws, all on the glass,
 two taps in 1.9 s. Its log has the words of the image before it, but for the first line, which no
 longer names a phase. The card's file has every line of the serial one, except those it reports as
-held off and the last ones before a restart. Not seen: the console's commands, none of which was
-typed, and an update that is refused or cannot be read.
+held off and the last ones before a restart. In a third run, of ten minutes, the console's `help`
+listed every command, `sd`, `rec`, `fw`, `mqtt`, `vbat` and `i2c_scan` answered, and a mistyped one
+was refused. In a fourth, a copy of the image cut short was refused twice, after it was written, and
+the board ran on. Not seen: an update that cannot be read.
 
 ## The clock's host test, and the board's log
 

@@ -1118,6 +1118,14 @@ Still to see: a day on a PC and in the simulator, the test app.
 against the card (2026-10-20, none of its cases ignored), and whole days of the card's files have
 been read on a PC and replayed through the simulator (ADR 0026).
 
+**The free space `sd` prints is too high** (2026-12-23, version `6056317`): 14,553 MB free, 210 less
+than on the freshly formatted card, while `data/` (403 files) and `log/` (68) hold 237 MB. The count
+is the one in the card's FSINFO sector, which FatFs trusts. The reading, not proven: the PC writes
+`home_air_monitor.bin` to the lent card without correcting that count, and FatFs adds the file's
+clusters to it when the installed update is deleted; the card's logs name 21 installs of 1.4 MB, 29
+MB in all. Left as it is: nothing but `sd` reads the count, FatFs refuses a write by it only at zero,
+and `CONFIG_FATFS_DONT_TRUST_FREE_CLUSTER_CNT` would cost a scan of the FAT, some 5 s here.
+
 ## The touch panel on the board (phase 3g)
 
 **Done 2026-10-20**:
@@ -3042,6 +3050,12 @@ the owner's YAT log of 09:56): `took_ms=36884` from `installing` to
 `restarting into it`, against 19.4 s before the screen existed -- the
 progress redrawn partially every 3 s or so meanwhile, each 290-420 ms of
 EPDiy, the flash waiting for each acknowledgement.
+**A refused image, 2026-12-23** (`6056317` and a copy cut short, twice:
+"Firmware from the card on the board" below): the result was drawn
+half a second after the refusal. A tap took the first one home in 1.9 s; the
+second went home by itself ten seconds after it. Each update took 13 partial
+refreshes, three past the budget of 10, and the return home was a full one. By
+the owner's eye the message looked right.
 
 ## Firmware from the card on the board (ADR 0037)
 
@@ -3162,10 +3176,34 @@ card's log and the owner's YAT log of 13:57 local):
 - *Internal RAM* got down to 22,627 bytes free in the first and 29,511 in the
   second, before the MQTT session: the least of that day ("The memory budget,
   phase by phase").
+- `fw`, two boots later: `running ota_1` and `other ota_0`, both with `6056317`
+  and `valid`.
 
-Still to see: an older image back into the other slot; a copy
-cut short (`verdict=invalid`); `fw` after an update; the version in Home
-Assistant after one; the install's stack.
+**A copy cut short, 2026-12-23** (the first 1,000,000 of the 1,461,584 bytes
+of `6056317`'s own image, put on the card twice; the card's log and the
+owner's YAT log of 15:22 local):
+- Refused both times once it was written, by ESP-IDF's verification:
+  `Checksum failed`, then `firmware on the card refused: renamed .rejected ...
+  verdict=invalid step=end err=5379`, `took_ms=28635` and `28596`. The slot
+  held this same image whole from an install before, so by ESP-IDF's code no
+  more than the rest of one 4 KB sector was wrong in it.
+- The board ran on from `ota_1`, without a reset. The file read back from the
+  card is `home_air_monitor.bin.rejected`, its bytes unchanged.
+- `fw` says `running ota_1 ... valid` and `last from the card: refused
+  (invalid) at step "end" err=5379`. Of the other slot it says `6056317 ...
+  flashed`: `esp_ota_begin()` erases that slot's `otadata` entry, and the
+  description at the image's start is whole. The image is not: after a refusal
+  at this step the board has one good image until the next install.
+- *The card's task's stack*: 2,216 bytes free after it, the write, the
+  verification and the rename included. An install goes one step further,
+  `esp_ota_set_boot_partition()`, which verifies the slot again. The 1,304 of
+  2026-10-23 were left by a refusal at the step `judge`, in the code before
+  its steps; that one has not been repeated.
+- BSEC was called late four times in the first and twice in the second, by 880
+  ms at most, at the full refresh back to the home screen. No sensor failure.
+
+Still to see: an older image back into the other slot; the version in Home
+Assistant after an update.
 
 ## Touch, RTC and battery on the diagnostics screen (ADR 0041)
 

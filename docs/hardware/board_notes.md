@@ -651,9 +651,9 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
 - **The stacks**, their least free bytes: the event loop's 3,532 of 8,192;
   `app_main`'s 3,024 of 6,144; the card's task's 1,304 of 6,144, while refusing
-  an update; the touch's 2,288, the station's 2,376, MQTT's 3,216 and esp-mqtt's
-  4,568, each of 6,144. Every task logs its own as it falls (`stack low-water
-  mark`).
+  an update in October, 2,216 while refusing one on 2026-12-23; the touch's
+  2,288, the station's 2,376, MQTT's 3,216 and esp-mqtt's 4,568, each of 6,144.
+  Every task logs its own as it falls (`stack low-water mark`).
 
 Matter will claim its share of both: measure again when it lands (phase 7).
 
@@ -742,11 +742,8 @@ its entry.
 - **The USB disk's other endings** -- the PC asleep, a charger, the cable pulled
   on a battery --, its throughput, and a second session in one boot. ("The card
   as a USB disk on the board")
-- **Firmware from the card**: a copy cut short, an older image back, the version
-  in Home Assistant after it, and the card's task's stack, 1,304 bytes free at
-  its lowest. ("Firmware from the card on the board")
-- **The update screen when an image is refused.** ("Firmware update screen and
-  touch lock")
+- **Firmware from the card**: an older image back, and the version in Home
+  Assistant after it. ("Firmware from the card on the board")
 
 **The screens and the loop**
 
