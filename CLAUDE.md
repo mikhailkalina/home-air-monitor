@@ -1100,8 +1100,9 @@ fake clock. No behaviour changes: the simulator's output and frames, and the boa
 flushes and MQTT over a fake FreeRTOS, are those of before. `app_core_prepare_sleep()` comes with
 5c and 5d. Verified on the host; the firmware, its BSEC variant, the probe and calibration images,
 the test app and the slideshow build. On the board, 2026-12-23 (ELF `2435df3c4...`): two hours as
-before, the boot's lines the same, `hang` restarted it, the loop's stack 272 bytes freer. Still to
-see: a day, taps, USB pulled (`board_notes.md`, open item "The core's loop on the board").
+before, the boot's lines the same, `hang` restarted it, the loop's stack 272 bytes freer; taps and
+USB pulled and plugged back as before too. Still to see: a day (`board_notes.md`, open item "The
+core's loop on the board").
 
 Next: phase 5c, what survives a reboot; the board run of 4e to 4g -- a broker in the overlay,
 Home Assistant and the acceptance day; the board run of phases 3d to 3f, the rest of phase 3c's

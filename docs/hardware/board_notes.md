@@ -4168,4 +4168,19 @@ layout settles, not before.
         rows recorded, none dropped; the loop's longest post 37 us.
       - *A reset at 10:36:43*, `previous reset reason=usb rom_code=21`: asked for by
         the PC, as when a terminal reopens the port. No panic, no watchdog before it.
-      Still to see: a day from the card, taps, USB pulled and plugged back.
+      **Taps and USB, the same day** (the same image, the card's `log/`, 08:51-08:55Z,
+      a cell connected):
+      - *Taps*: nine changes of screen, 1,869-1,926 ms to the glass, as before.
+      - *USB pulled nine times*: no reset. The redraw for a change of supply was
+        decided within 4.4 s on the home screen, and on the diagnostics screen at
+        once, or 0.3 s later when a sensor was due. The one minute's sample on the
+        cell read 85 % at 4,078 mV.
+      - *USB plugged back nine times*: the first four reset the board, each `previous
+        reset reason=usb rom_code=21`, with YAT holding COM17 open. The owner closed
+        the port, and the other five did not. So it is the terminal, which reopens the
+        port when the board comes back and resets the chip by it, as after a USB disk
+        session (open item "The card as a USB disk on the board"). No brownout at any
+        of the resets.
+      - *The loop's stack*: still 3,532 bytes free at its lowest, taps and the
+        diagnostics screen included.
+      Still to see: a day from the card.
