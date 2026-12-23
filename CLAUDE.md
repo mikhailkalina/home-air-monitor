@@ -242,6 +242,11 @@ silent addition.
   with `UPDATE_GOLDEN=1` only after confirming the change is intended.
 - A CI check that has never been seen to fail is not known to work. New checks get a fixture
   test under `scripts/tests/`, asserting an exact violation set so over-firing is caught too.
+- A maker's recommendation -- a datasheet's, a library's integration guide's -- is a requirement
+  of this firmware's logic, not an option to weigh: how often a sensor is read, the mode it runs
+  in, its timing, its calibration. Read it before designing around the part, say where the code
+  meets it, and list what does not meet it yet (`docs/phase-5-plan.md`, "What the makers
+  require"). The owner's decision, 2026-12-22.
 - Values that are estimates rather than measurements must say so at their definition, naming the
   branch that will replace them. Keep them together in one place, never scattered as literals.
 - New files under `scripts/` must be committed with the executable bit set:

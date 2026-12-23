@@ -8,6 +8,11 @@ that into branches, each ending on the board, and lists the decisions it needs. 
 requirements it answers are 11 ("Power and energy consumption") and the fourth phase of 16:
 "Power profile documented and optimized".
 
+**Amended 2026-12-22**, after 5a landed (PR #32), with the owner's decisions of that day: a
+measuring interval that can be set, a dynamic mode, and the makers' recommendations taken as
+requirements ("What the makers require" below). The last one changes how BSEC and the SCD41
+are run, on USB too.
+
 ## Where it starts
 
 What the bench established, all on this unit:
@@ -51,14 +56,19 @@ few percent of self-discharge over two months):
 | Reports at once for changes, and the SCD41's bursts (a few events a day) | 0.03-0.08 mA |
 | The card written at every wake, 11 mC | 0.04 mA |
 | Redraws, some 50-100 a day: rise, partial, EPDiy's start after deep sleep (not measured) | 0.03-0.17 mA |
-| The wake itself: ROM, bootloader, a lean start (not measured) | about 0.1 mA? |
-| **Total** | **1.4-1.7 mA: 7-9 weeks; 1.25 mA, 10 weeks, with the SCD41 powered down and quiet air** |
+| BSEC's ULP measurement every 300 s: the heater for about 2 s (Bosch: under 0.1 mA in all) | up to 0.1 mA |
+| The wake itself, 44-47 mC with today's boot | 0.16 mA |
+| ... with a lean boot, about 8 mC, a target and not a measurement | 0.03 mA |
+| **Total** | **1.5-1.8 mA: 7-8 weeks, about a week less in a lively room** |
 
-The floor and the measurements are now three quarters of it. Reports less often than
-hourly would gain days, not weeks.
+The floor and the measurements are two thirds of it. Reports less often than hourly would
+gain days, not weeks.
 
-The wake's own cost is the one term no recording has. Every probe boot ran EPDiy's init,
-so it is measured first in 5e.
+The wake's cost is read from the third probe recording: the first 0.8-0.85 s of two boots
+after a deep sleep. Two parts of it are ESP-IDF's and need not run at every wake: the
+image's validation (about 0.32 s; `CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`) and the
+PSRAM's memory test (about 0.44 s; `CONFIG_SPIRAM_MEMTEST`). What is left once they are gone
+is measured first in 5e, because the dynamic mode below depends on it.
 
 ## The shape of the battery mode
 
@@ -75,8 +85,9 @@ so it is measured first in 5e.
   `app_core_prepare_sleep()` serialises them (architecture 4.2 and 6.1, ADR 0030's "not
   yet").
 - **A wake does only what is due.**
-  1. The sensors are measured with the rail down: the SCD41 single shot, the BME68x as
-     BSEC's ULP mode asks, every 300 s (`bme680_iaq_33v_300s_4d` is in the archive).
+  1. The sensors are measured with the rail down: the SCD41 single shot at the interval
+     set, the BME68x as BSEC's ULP mode asks, every 300 s whatever the interval
+     (`bme680_iaq_33v_300s_4d` is in the archive).
   2. `update_policy` decides whether the glass needs the new reading. Only if it does are
      the rail and EPDiy started.
   3. A report is due every N minutes, or at once on a change past the deltas.
@@ -88,9 +99,10 @@ so it is measured first in 5e.
 - **The pace adapts** (the owner's idea, 2026-12-22): after a CO2 reading that moved
   past its delta, the SCD41 alone is measured every 60 s until two readings in a row
   hold still, then every 300 s again. An event of 20 minutes costs some 2 C, about 0.02
-  mA a day for each such event (ESTIMATE). BSEC keeps its 300 s whatever the pace. The
-  SCD41's ASC counts measurements, not hours, so bursts shorten its period a little:
-  its datasheet is to be read before the burst's length is fixed.
+  mA a day for each such event (ESTIMATE). BSEC keeps its 300 s whatever the pace. This
+  pace is always on; the dynamic mode (below) adds to it. The SCD41's self-calibration
+  counts measurements, not hours, so its period is set for the pace ("What the makers
+  require").
 - **What wakes it:** the timer; the button (IO21, an RTC GPIO, pulled up: `ext0`, low);
   USB plugged in (IO10 through G1, an RTC GPIO: `ext1`, high). The touch controller
   cannot wake deep sleep: GPIO47 is not an RTC GPIO. On a battery it sleeps, and the
@@ -101,6 +113,9 @@ so it is measured first in 5e.
   - no automatic light sleep while a host holds the console.
 
   Plugging USB in wakes the board into this mode; unplugging it starts the battery cycle.
+- **Two settings, for the battery only** ("The interval and the dynamic mode" below): the
+  interval between full measurements, and the dynamic mode, on or off. On USB the board
+  measures all the time and neither applies.
 - **MQTT on a battery** is a session per report: connect, the state, discovery only when
   it is needed, then disconnect cleanly. The will is then never published. Home
   Assistant's `expire_after` follows the report interval (about three of them), so values
@@ -108,9 +123,83 @@ so it is measured first in 5e.
 - **The card** is written at every wake: 11 mC from cold, 0.04 mA at 300 s. That is
   simpler than buffering rows in RTC memory and worth the cost.
 
+## The interval and the dynamic mode
+
+Decided 2026-12-22 (the owner's idea): how live the readings are, against how long the cell
+lasts, is the owner's to set.
+
+- **The interval between full measurements: 1 to 10 minutes, 5 by default.** 5 minutes is
+  the interval both makers design for. Values on BSEC's 300 s grid (100 s, 150 s, 5 and 10
+  minutes) share their wakes with it; any other adds wakes of its own. At 10 minutes the
+  board still wakes every 5 for BSEC, only without the SCD41's shot.
+- **The dynamic mode: on or off.** Between full measurements the board wakes for two cheap
+  looks, every 100 s, at temperature and humidity alone. If either has moved past its
+  threshold since the last full measurement -- **0.1 C or 0.5 % RH** -- a full measurement
+  follows at once.
+- **The look is the SCD41's own** `measure_single_shot_rht_only`: 50 ms, against 5 s for
+  CO2. Not the BME680's, which BSEC alone configures (below). Its reading is compared with
+  the SCD41's own last one, never with the BME680's.
+- **On by default, if 5e confirms the lean wake.** The looks triple the number of wakes, so
+  a wake's own cost decides whether they are cheap.
+
+Simulated on the owner's recordings, 34 whole days from 2026-11-01 to 12-18 (analysed
+locally, never committed). The days of life are ESTIMATES, on 2,060 mAh usable:
+
+| Mode | Full measurements a day | CO2 off by over 100 ppm | Days: lean wake / today's boot |
+|---|---|---|---|
+| Every 5 minutes | 288 | 0.64 % of the time | 56 / 52 |
+| ... with the CO2 pace | up to 320 or so | 0.41-0.45 % | 55 / 50 |
+| **... with the looks, every 100 s** | 341 | **0.20 %** | **52 / 42** |
+| ... with the looks, every 60 s | | 0.10-0.17 % | 48-51 / 35-37 |
+| ... with the looks, every 150 s | | about 0.3 % | 54 / 46 |
+| Every 10 minutes (BSEC's own wakes not counted) | 144 | 1.90 % | 63 / 58 |
+
+What a look cannot see: CO2 that rises with the temperature and the humidity still. The CO2
+pace and the next full measurement catch it, at most one interval late.
+
+Both settings are kept by `port_storage` (5c) and changed from the console first; then from
+Home Assistant, as a retained command that the board picks up at its next report -- within an
+hour on a battery (P2).
+
+## What the makers require
+
+Decided 2026-12-22 by the owner: a sensor maker's recommendation is a requirement of this
+firmware's logic, not an option to weigh (`CLAUDE.md`, "Working rules"). What that means here;
+the column on the right says what is still to do.
+
+| Requirement | Whose | Where it lives | Today, and what is to do |
+|---|---|---|---|
+| One BSEC mode for a sensor's life | Bosch, BSEC integration guide | the configuration `cmake/bsec.cmake` links | LP (3 s) since phase 3d. **ULP (300 s) from 5c, on USB as on a battery, and never changed again** |
+| BSEC called on time, within 6.25 % of the period | the same | `bme68x_bsec_source.c`, the event loop's pace | **Violated**: a full refresh makes a call up to 1.9 s late, against 187 ms. In ULP the tolerance is 18.75 s, which no redraw reaches; 5c's test holds the event loop to it |
+| Only BSEC configures the BME680 it reads | the same | `bme68x_bsec_source.c` | Kept: no other code measures it. The looks use the SCD41 |
+| BSEC's state saved and given back | the same | `persisted_state_t`, NVS | **Violated** at every reboot. 5c |
+| Single shots every 5 minutes, or the self-calibration's periods scaled | Sensirion, `scd4x_i2c.h` | `scd4x_source.c` | Periodic mode today, where they need no scaling. 5e sets them for the rate |
+| The self-calibration sees outdoor air (400 ppm by default) once in its period | Sensirion | the room | On these recordings the lowest CO2 in 31 hours is 559 ppm in the median, in 156 hours 428: long enough at the standard period, not at a shortened one |
+| Single shots at least 5 s apart; the commands' own times | Sensirion | `scd4x_limits.h`, the vendor's code | Kept, held by the host model |
+| The first reading after `wake_up` | Sensirion | `scd4x_source.c` | To be read in the datasheet before P5's `power_down` is used |
+| Partial refreshes not for long without a full one | LILYGO | `update_policy`, ADR 0019 | Kept: 10, 20 at most |
+| A cell not discharged below its limit | the cell's maker | `power_policy` | **Nothing protects the cell yet.** 5f |
+
+Two consequences worth stating:
+
+- **On USB, IAQ is new every 5 minutes instead of every 3 s**, and its calibration starts
+  over once, when the mode changes: a state from one configuration does not fit another.
+  The gain is that no redraw can make a call late any more. It is done in 5c, before BSEC's
+  state is first saved, so that no saved state is ever thrown away.
+- **On USB, temperature and humidity between BSEC's calls come from the SCD41**, which
+  measures every 5 s. The two sensors read 0.3-0.6 C apart, so the screen must not alternate
+  between them: one is the source and the other only gives its correction. Which, 5c settles.
+
+The self-calibration's scaling, from Sensirion's header: both periods (44 hours at first,
+156 after, multiples of 4) count every single shot as 5 minutes. At 341 shots a day instead
+of 288, 156 hours are written as 184; at one every 10 minutes, as 80. Whether a look counts
+as a shot is to be read in the datasheet. The setting is kept in the sensor's RAM and written
+at every power-up, not to its EEPROM, which lasts 2,000 writes.
+
 ## Decisions it needs (the owner's)
 
-**Decided 2026-12-22**: every recommendation below, with P2 a heartbeat every hour.
+**Decided 2026-12-22**: every recommendation below, with P2 a heartbeat every hour; P1 since
+then the default of a setting ("The interval and the dynamic mode").
 
 | # | Decision | Recommendation |
 |---|---|---|
@@ -133,8 +222,9 @@ it serves.
 
 ### 5a: USB sensed, the rail down when idle
 
-**Built 2026-12-22** (ADR 0043), branch `phase-5a-usb-sense-rail`; the board's day on
-USB is still to come (`board_notes.md`, open item "USB sensed and the rail down").
+**Landed 2026-12-22** (ADR 0043, PR #32). The board still owes a whole day on USB, the heat
+against a reference thermometer, and the glass by eye with the budget of 10
+(`board_notes.md`, open item "USB sensed and the rail down").
 
 - **`ports/port_power.h`.** `source()` (USB or battery, from G1) and `battery()` (the
   gauge's millivolts and percentage) for now. Its board implementation is `adp_power.c`
@@ -176,6 +266,11 @@ USB is still to come (`board_notes.md`, open item "USB sensed and the rail down"
   - a contract on both.
 - **`persisted_state_t`** with its version and check; `app_core`'s serialisation and
   restore.
+- **BSEC in ULP mode**, on USB as on a battery, before its state is first saved ("What the
+  makers require"): the configuration, the source's period and its tolerance, and
+  temperature and humidity between its calls.
+- **The two settings** and their defaults in `core/config/`, stored with `kv_*`, shown and
+  changed from the console.
 - **BSEC's state across reboots**, the open item since phase 3d: kept in RTC memory
   across sleeps, and in NVS every few hours across a loss of power, weighing flash wear
   against calibration lost. That is useful on USB at once: IAQ's accuracy no longer
@@ -184,37 +279,47 @@ USB is still to come (`board_notes.md`, open item "USB sensed and the rail down"
   board, from the RTC timer, which runs through deep sleep, not `esp_timer`, which
   restarts. The `port_clock` contract gains the case.
 - **On the board:**
+  - no `BSEC called late` line at any redraw, full ones included, and IAQ's accuracy back
+    to `high` in ULP;
   - `restart` and an update keep IAQ's accuracy;
   - a deep sleep keeps the monotonic clock, measured against SNTP and the BM8563.
 
 ### 5d: the battery cycle, in the simulator
 
 - **`core/app/power_policy.c`.** The modes are USB, battery, low and critical; the wake
-  plan, the earliest of what is due; and `allow_sleep`.
+  plan, the earliest of what is due; `allow_sleep`; the CO2 pace; and the dynamic mode's
+  looks and thresholds.
+- **The SCD41's looks**: an optional call in `port_sensor` or a mode of `scd4x_source`,
+  decided here, with `measure_single_shot_rht_only` in the host's SCD41 model.
 - **`app_core_prepare_sleep()`,** and the simulator's deep sleep as architecture 7.3 has
   it: the core destroyed, the clock advanced, the core rebuilt from the retained block.
 - **`--power battery` and a battery profile** (`scenarios/battery_drain.csv`).
 - **The energy model's figures** in one table of ESTIMATES, each naming its recording.
   The simulator prints the charge spent and the autonomy predicted.
 - **Scenario tests for a day on a battery:**
-  - 288 wakes, 96 reports;
+  - 288 wakes and about 24 reports in still air; 864 wakes with the dynamic mode;
+  - an event the looks catch, and one only the next full measurement does;
   - redraws bounded, none full unless due;
   - the predicted mAh a day;
   - nothing lost across the sleeps: the frame on the glass, BSEC's state, the
     reporter's discovery.
+- **The owner's recordings replayed** through the policy, locally: the table above from the
+  code that will run, not from a script beside it.
 - **On the board:** nothing yet; this is the model the board is then held to.
 
 ### 5e: the battery mode on the board
 
+- **The lean wake measured first**: ESP-IDF's two options above, then a recording of bare
+  wakes. The dynamic mode is on by default only if a wake costs about 8 mC, not 45.
 - **`adp_power`'s sleeps:** deep sleep with the timer, `ext0` on the button and `ext1`
   on IO10; the 74HC4094's lines and the panel's held through it.
 - **A lean wake path** in `main.c`: no EPDiy, no Wi-Fi and no touch unless due; the bus
   up with the rail down; the card written at each wake.
 - **The frame on the glass re-rendered** before a partial refresh (above).
-- **BSEC in ULP mode on a battery** and LP mode on USB. Switching between them, and
-  whether its calibration survives the switch, is read in Bosch's integration guide
-  first: a spike before the code.
-- **The SCD41 in single shot,** with `power_down` if P5 says so.
+- **The SCD41 in single shot,** with `power_down` if P5 says so, its self-calibration's
+  periods set for the rate.
+- **BSEC across the sleeps**: its clock and its state from the retained block, and nothing
+  else changed; the mode has been ULP since 5c.
 - **A fast join:**
   - the channel and BSSID from the retained block;
   - the lease's time measured;
@@ -222,6 +327,8 @@ USB is still to come (`board_notes.md`, open item "USB sensed and the rail down"
     next report waits.
 - **The reporter's battery session:** discovery when needed, a clean disconnect,
   `expire_after` from the mode.
+- **The settings from Home Assistant**: two retained commands the reporter reads at each
+  session.
 - **The button's interactive minute;** USB plugged in returns to the continuous mode.
 - **On the board:**
   - a PPK2 recording of the battery firmware for an hour, the marker lines kept in a
@@ -274,8 +381,9 @@ without a boot), and only then the ULP.
   from the BM8563 (20.8 ppm) if they drift.
 - **EPDiy's init at a redraw wake.** About 1 MB of PSRAM and its LUT every time, cost not
   measured. If it is large, redraws on a battery may need to be rarer than P6.
-- **BSEC across mode switches.** If a switch between ULP and LP loses calibration, a USB
-  plug costs IAQ's accuracy; the spike in 5e decides it.
+- **The self-calibration's baseline.** The SCD41 takes the lowest CO2 of a period for outdoor
+  air. A room not aired for a week, or periods scaled wrongly, would shift every reading
+  after it by the difference; 5e checks the first week's lowest values.
 - **Joins that go wrong.** The access point's restart cost 65 s and refused PMKIDs on
   2026-10-23. On a battery that must cost one bounded attempt, not a minute of radio.
 - **RTC memory's 8 KB.** It must hold `persisted_state_t`, the Wi-Fi cache and BSEC's
