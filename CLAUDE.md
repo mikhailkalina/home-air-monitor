@@ -547,7 +547,7 @@ Phase 4a on branch `phase-4a-mqtt-payload` (ADR 0029): what goes over MQTT, as p
 functions -- nothing sends yet. `core/reporting/topics.c` builds `<prefix>/<id>/state`,
 `<prefix>/<id>/status` and `homeassistant/sensor/<id>/<entity>/config` from a prefix and a
 device id it checks (every level `[A-Za-z0-9_-]`, HA's rule for a discovery node id; bounded
-lengths), all QoS 1 and retained. `mqtt_payload.c` turns `air_reading_t` into one JSON object,
+lengths), all QoS 1 and retained. `mqtt_payload.c` turns the reading into one JSON object,
 every key always present: a value only for `VAL_OK` -- stale included, `null` otherwise, since HA
 stamps a state with its arrival -- and `<key>_status` beside it with the recordings' words;
 `iaq_accuracy`, `rssi`, `uptime`; the recordings' decimals. `ha_discovery.c` writes one config
@@ -641,7 +641,7 @@ has held it for a minute (`core/app/link_hold.c`, `LINK_HOLD_DEFAULT_MS`, an est
 ways and the first state too (`LINK_UNKNOWN`: the place, no word); no telemetry at once. So a
 link costs at most one redraw a minute, and one flapping faster none. `air_reading_t.link` is
 the held state, which both loops feed after the reporter's step from `reporter_link()` and wake
-for; `telemetry_connected` is gone, `net_connected` and the signal stay the state message's, and
+for; `telemetry_connected` is gone, the link of the moment and the signal stay the reporter's, and
 `update_policy`'s status trigger fires on `link` -- drawn -- not on those (the open item now
 holds `charging` alone). Not in `update_policy`: a hold there would draw the raw link whenever
 anything else redrew. The diagnostics screen has two network lines -- `Wi-Fi` state (`up`,
@@ -1103,6 +1103,17 @@ the test app and the slideshow build. On the board, 2026-12-23 (ELF `2435df3c4..
 before, the boot's lines the same, `hang` restarted it, the loop's stack 272 bytes freer; taps and
 USB pulled and plugged back as before too. Still to see: a day (`board_notes.md`, open item "The
 core's loop on the board").
+
+On branch `quantity-list` (ADR 0048), from the same review: one list of what the device measures,
+`quantity_t` in `core/domain/measurement.h`, and a measurement of each by name and by number,
+`air_sample_t`. The merge, ageing, both policies' statuses, the recordings, their replay and the
+drivers loop over it; what is decided for each quantity is a table by it in the module that
+decides. `air_reading_t` is the merged `air` and what the screens say of the device; the signal and
+the uptime are the state message's own (`mqtt_state_t`). Adding PM2.5 as a trial took 41 lines in 21
+files before and 16 in 8 after; `docs/architecture.md` 4.1 has the steps. No behaviour changes: the
+golden frames, every MQTT message and the simulator's output in four scenarios are those of before.
+Verified on the host; the firmware, its BSEC variant, the probe and calibration images, the test app
+and the slideshow build. Not run on the board.
 
 Next: phase 5c, what survives a reboot; the board run of 4e to 4g -- a broker in the overlay,
 Home Assistant and the acceptance day; the board run of phases 3d to 3f, the rest of phase 3c's

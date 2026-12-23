@@ -169,33 +169,12 @@ static void format_version(const bsec_version_t *v, char out[BME68X_BSEC_VERSION
     out[at] = '\0';
 }
 
-static void clear_sample(sensor_sample_t *out)
-{
-    out->temperature_c = measurement_unavailable();
-    out->humidity_rh = measurement_unavailable();
-    out->pressure_hpa = measurement_unavailable();
-    out->co2_ppm = measurement_unavailable();
-    out->iaq = measurement_unavailable();
-    out->voc_index = measurement_unavailable();
-    out->gas_resistance_ohm = measurement_unavailable();
-}
-
-static void every_field_failed(const bme68x_bsec_source_t *s, sensor_sample_t *out, uint64_t now)
-{
-    clear_sample(out);
-    out->temperature_c = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->humidity_rh = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->pressure_hpa = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->iaq = measurement_status(VAL_ERROR, now, s->cfg.id);
-    out->gas_resistance_ohm = measurement_status(VAL_ERROR, now, s->cfg.id);
-}
-
 // The bus, the sensor or BSEC failed: every capability VAL_ERROR, and the
 // measurement abandoned -- BSEC's next call starts another.
 static hal_status_t fail(bme68x_bsec_source_t *s, sensor_sample_t *out, hal_status_t status,
                          const char *step)
 {
-    every_field_failed(s, out, now_ms(s));
+    sensor_sample_set_status(out, s->port.caps, VAL_ERROR, now_ms(s), s->cfg.id);
     s->measuring = false;
     if (!s->failing) {
         log_failure(s, "read failed", step, status);  // once, not every measurement
@@ -499,7 +478,7 @@ static void log_verdicts(bme68x_bsec_source_t *s, const outputs_t *o)
 static void fill_sample(bme68x_bsec_source_t *s, sensor_sample_t *out, const outputs_t *o,
                         bool gas_valid, uint64_t now)
 {
-    clear_sample(out);
+    memset(out, 0, sizeof *out);  // what the sensor does not measure: VAL_UNAVAILABLE
     const uint8_t id = s->cfg.id;
 
     out->temperature_c = o->have_temperature ? measurement_ok(o->temperature_c, now, id)
@@ -541,7 +520,7 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
     // temperature (bme68x_source.h), and BSEC is not handed what the sensor
     // cannot have measured.
     if (!within(d->temperature, HAC_BME68X_TEMPERATURE_MIN_C, HAC_BME68X_TEMPERATURE_MAX_C)) {
-        every_field_failed(s, out, now);
+        sensor_sample_set_status(out, s->port.caps, VAL_ERROR, now, s->cfg.id);
         return HAL_OK;
     }
 

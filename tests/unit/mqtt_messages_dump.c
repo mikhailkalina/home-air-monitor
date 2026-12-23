@@ -13,6 +13,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "port_sensor.h"
 #include "reporting/ha_discovery.h"
@@ -37,27 +38,27 @@ static void print_message(const char *kind, const char *label, const char *topic
     printf("%s\t%s\t%s\t%s\n", kind, label, topic, payload);
 }
 
-static air_reading_t full_reading(void)
+static mqtt_state_t full_state(void)
 {
-    air_reading_t r;
-    air_reading_init(&r);
-    r.temperature_c = measurement_ok(-3.456f, TS, 2u);
-    r.humidity_rh = measurement_ok(48.2f, TS, 2u);
-    r.pressure_hpa = measurement_ok(1006.2144f, TS, 2u);
-    r.co2_ppm = measurement_ok(812.0f, TS, 1u);
-    r.iaq = measurement_ok(51.37f, TS, 2u);
-    r.iaq.accuracy = ACC_HIGH;
-    r.gas_resistance_ohm = measurement_ok(153204.0f, TS, 2u);
-    r.net_connected = true;
-    r.wifi_rssi_dbm = -61;
-    r.uptime_s = 3600u;
-    return r;
+    mqtt_state_t s;
+    memset(&s, 0, sizeof(s));
+    s.air.temperature_c = measurement_ok(-3.456f, TS, 2u);
+    s.air.humidity_rh = measurement_ok(48.2f, TS, 2u);
+    s.air.pressure_hpa = measurement_ok(1006.2144f, TS, 2u);
+    s.air.co2_ppm = measurement_ok(812.0f, TS, 1u);
+    s.air.iaq = measurement_ok(51.37f, TS, 2u);
+    s.air.iaq.accuracy = ACC_HIGH;
+    s.air.gas_resistance_ohm = measurement_ok(153204.0f, TS, 2u);
+    s.has_rssi = true;
+    s.rssi_dbm = -61;
+    s.uptime_s = 3600u;
+    return s;
 }
 
-static void state(const char *label, const mqtt_topics_t *t, const air_reading_t *r)
+static void state(const char *label, const mqtt_topics_t *t, const mqtt_state_t *s)
 {
     char payload[MQTT_PAYLOAD_STATE_MAX];
-    if (mqtt_payload_state(payload, sizeof(payload), r) == 0u) {
+    if (mqtt_payload_state(payload, sizeof(payload), s) == 0u) {
         fprintf(stderr, "state %s did not fit\n", label);
         g_failures++;
         return;
@@ -103,8 +104,8 @@ static void dump_bsec_build(void)
 {
     mqtt_topics_t t;
     (void)mqtt_topics_init(&t, "homeair", "hac-a1b2c3d4e5f6", "homeassistant");
-    const air_reading_t r = full_reading();
-    state("bsec", &t, &r);
+    const mqtt_state_t s = full_state();
+    state("bsec", &t, &s);
     const ha_discovery_t d =
         discovery_for(&t, (sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS | SENS_CAP_IAQ));
     configs("bsec", &d);
@@ -114,10 +115,10 @@ static void dump_plain_build(void)
 {
     mqtt_topics_t t;
     (void)mqtt_topics_init(&t, "home/air", "plain_1", "homeassistant");
-    air_reading_t r = full_reading();
-    r.iaq = measurement_unavailable();
-    r.net_connected = false;
-    state("plain", &t, &r);
+    mqtt_state_t s = full_state();
+    s.air.iaq = measurement_unavailable();
+    s.has_rssi = false;
+    state("plain", &t, &s);
     ha_discovery_t d = discovery_for(&t, (sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS));
     d.has_rssi = false;
     d.origin = (ha_origin_t){0};
@@ -131,27 +132,24 @@ static void dump_statuses(void)
     mqtt_topics_t t;
     (void)mqtt_topics_init(&t, "homeair", "statuses", "homeassistant");
     const value_status_t statuses[] = {VAL_UNAVAILABLE, VAL_WARMUP, VAL_OK, VAL_STALE, VAL_ERROR};
-    for (size_t s = 0u; s < sizeof(statuses) / sizeof(statuses[0]); ++s) {
-        air_reading_t r = full_reading();
-        r.temperature_c.status = statuses[s];
-        r.humidity_rh.status = statuses[s];
-        r.pressure_hpa.status = statuses[s];
-        r.co2_ppm.status = statuses[s];
-        r.iaq.status = statuses[s];
-        r.gas_resistance_ohm.status = statuses[s];
-        r.iaq.accuracy = (value_accuracy_t)s;  // ACC_NOT_REPORTED .. ACC_HIGH
-        state("statuses", &t, &r);
+    for (size_t i = 0u; i < sizeof(statuses) / sizeof(statuses[0]); ++i) {
+        mqtt_state_t s = full_state();
+        for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+            s.air.by_quantity[q].status = statuses[i];
+        }
+        s.air.iaq.accuracy = (value_accuracy_t)i;  // ACC_NOT_REPORTED .. ACC_HIGH
+        state("statuses", &t, &s);
     }
     const float bad[] = {NAN, INFINITY, -INFINITY, 1e20f, -0.0f};
     for (size_t i = 0u; i < sizeof(bad) / sizeof(bad[0]); ++i) {
-        air_reading_t r = full_reading();
-        r.temperature_c.value = bad[i];
-        r.co2_ppm.value = bad[i];
-        r.gas_resistance_ohm.value = bad[i];
-        state("statuses", &t, &r);
+        mqtt_state_t s = full_state();
+        s.air.temperature_c.value = bad[i];
+        s.air.co2_ppm.value = bad[i];
+        s.air.gas_resistance_ohm.value = bad[i];
+        state("statuses", &t, &s);
     }
-    air_reading_t nothing;
-    air_reading_init(&nothing);
+    mqtt_state_t nothing;
+    memset(&nothing, 0, sizeof(nothing));
     state("statuses", &t, &nothing);
     const ha_discovery_t d =
         discovery_for(&t, (sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS | SENS_CAP_IAQ));
@@ -162,8 +160,8 @@ static void dump_escaping(void)
 {
     mqtt_topics_t t;
     (void)mqtt_topics_init(&t, "homeair", "escaping", "homeassistant");
-    const air_reading_t r = full_reading();
-    state("escaping", &t, &r);
+    const mqtt_state_t s = full_state();
+    state("escaping", &t, &s);
     ha_discovery_t d = discovery_for(&t, (sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS));
     d.device.name = ESCAPING_NAME;
     configs("escaping", &d);
@@ -179,8 +177,8 @@ static void dump_longest_topics(void)
         g_failures++;
         return;
     }
-    const air_reading_t r = full_reading();
-    state("longest", &t, &r);
+    const mqtt_state_t s = full_state();
+    state("longest", &t, &s);
     ha_discovery_t d = discovery_for(&t, (sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS | SENS_CAP_IAQ));
     // test_ha_discovery.c's longest plausible strings.
     d.device.model = "LILYGO T5 4.7\" e-Paper S3, SCD41, BME680";

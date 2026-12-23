@@ -73,13 +73,13 @@ static air_reading_t fresh(void)
 {
     air_reading_t r;
     air_reading_init(&r);
-    r.co2_ppm = measurement_ok(938.0f, TS_MS, 1u);
-    r.temperature_c = measurement_ok(23.4f, TS_MS, 2u);
-    r.humidity_rh = measurement_ok(45.2f, TS_MS, 2u);
-    r.pressure_hpa = measurement_ok(1012.8f, TS_MS, 2u);
-    r.iaq = measurement_ok(84.0f, TS_MS, 2u);
-    r.iaq.accuracy = ACC_HIGH;
-    r.gas_resistance_ohm = measurement_ok(153000.0f, TS_MS, 2u);
+    r.air.co2_ppm = measurement_ok(938.0f, TS_MS, 1u);
+    r.air.temperature_c = measurement_ok(23.4f, TS_MS, 2u);
+    r.air.humidity_rh = measurement_ok(45.2f, TS_MS, 2u);
+    r.air.pressure_hpa = measurement_ok(1012.8f, TS_MS, 2u);
+    r.air.iaq = measurement_ok(84.0f, TS_MS, 2u);
+    r.air.iaq.accuracy = ACC_HIGH;
+    r.air.gas_resistance_ohm = measurement_ok(153000.0f, TS_MS, 2u);
     r.wall_time_ms = WALL_MS;
     return r;
 }
@@ -178,11 +178,11 @@ static void trouble(void)
     bme68x.failures = 9u;
     bme68x.restarts = 2u;
     air_reading_t r = fresh();
-    r.temperature_c = measurement_ok(23.9f, TS_MS, 1u);  // the SCD41 as fallback
-    r.humidity_rh = measurement_ok(44.1f, TS_MS, 1u);
-    r.pressure_hpa = measurement_status(VAL_ERROR, TS_MS, 2u);
-    r.iaq = measurement_status(VAL_ERROR, TS_MS, 2u);
-    r.gas_resistance_ohm = measurement_status(VAL_ERROR, TS_MS, 2u);
+    r.air.temperature_c = measurement_ok(23.9f, TS_MS, 1u);  // the SCD41 as fallback
+    r.air.humidity_rh = measurement_ok(44.1f, TS_MS, 1u);
+    r.air.pressure_hpa = measurement_status(VAL_ERROR, TS_MS, 2u);
+    r.air.iaq = measurement_status(VAL_ERROR, TS_MS, 2u);
+    r.air.gas_resistance_ohm = measurement_status(VAL_ERROR, TS_MS, 2u);
     // The Wi-Fi lost a minute ago and being joined again, no session; the
     // queue refused three messages before that. The clock is not set, so
     // the last message has no local time.

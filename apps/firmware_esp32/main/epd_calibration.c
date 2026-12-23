@@ -304,9 +304,10 @@ static void render_home(cal_t *c, float co2_ppm)
     const uint64_t now_ms = c->clock->now_ms(c->clock);
 
     air_reading_init(&s_reading);
-    s_reading.co2_ppm = measurement_ok(co2_ppm, now_ms, CAL_CO2_SOURCE_ID);
-    s_reading.temperature_c = measurement_ok(CAL_GHOST_TEMPERATURE_C, now_ms, CAL_ENV_SOURCE_ID);
-    s_reading.humidity_rh = measurement_ok(CAL_GHOST_HUMIDITY_RH, now_ms, CAL_ENV_SOURCE_ID);
+    air_sample_t *air = &s_reading.air;
+    air->co2_ppm = measurement_ok(co2_ppm, now_ms, CAL_CO2_SOURCE_ID);
+    air->temperature_c = measurement_ok(CAL_GHOST_TEMPERATURE_C, now_ms, CAL_ENV_SOURCE_ID);
+    air->humidity_rh = measurement_ok(CAL_GHOST_HUMIDITY_RH, now_ms, CAL_ENV_SOURCE_ID);
 
     // No wall time in this reading: the footer says "updated --:--", and the
     // zone is never read.

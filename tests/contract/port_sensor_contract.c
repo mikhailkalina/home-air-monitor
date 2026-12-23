@@ -14,34 +14,11 @@ static void check(contract_report_fn report, void *ctx, unsigned *failures, cons
     }
 }
 
-// One field of a sample and the capability bit that would allow it.
-typedef struct {
-    const measurement_f32_t *m;
-    sensor_caps_t cap;
-} field_t;
-
-static size_t fields_of(const sensor_sample_t *s, field_t *out)
-{
-    size_t n = 0;
-    out[n++] = (field_t){&s->temperature_c, SENS_CAP_TEMPERATURE};
-    out[n++] = (field_t){&s->humidity_rh, SENS_CAP_HUMIDITY};
-    out[n++] = (field_t){&s->pressure_hpa, SENS_CAP_PRESSURE};
-    out[n++] = (field_t){&s->co2_ppm, SENS_CAP_CO2};
-    out[n++] = (field_t){&s->iaq, SENS_CAP_IAQ};
-    out[n++] = (field_t){&s->voc_index, SENS_CAP_VOC};
-    out[n++] = (field_t){&s->gas_resistance_ohm, SENS_CAP_GAS_RES};
-    return n;
-}
-
-#define SAMPLE_FIELDS 7u
-
 // A source must never report data for a quantity it did not declare.
 static bool fields_outside_caps_are_unavailable(const sensor_sample_t *s, sensor_caps_t caps)
 {
-    field_t fields[SAMPLE_FIELDS];
-    const size_t n = fields_of(s, fields);
-    for (size_t i = 0; i < n; i++) {
-        if ((caps & fields[i].cap) == 0 && fields[i].m->status != VAL_UNAVAILABLE) {
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        if (!sensor_caps_have(caps, (quantity_t)q) && s->by_quantity[q].status != VAL_UNAVAILABLE) {
             return false;
         }
     }
@@ -52,10 +29,9 @@ static bool fields_outside_caps_are_unavailable(const sensor_sample_t *s, sensor
 // manager can tell where a value came from (architecture 4.1).
 static bool reported_fields_carry_the_source_id(const sensor_sample_t *s, uint8_t id)
 {
-    field_t fields[SAMPLE_FIELDS];
-    const size_t n = fields_of(s, fields);
-    for (size_t i = 0; i < n; i++) {
-        if (fields[i].m->status != VAL_UNAVAILABLE && fields[i].m->source_id != id) {
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        const measurement_f32_t *m = &s->by_quantity[q];
+        if (m->status != VAL_UNAVAILABLE && m->source_id != id) {
             return false;
         }
     }

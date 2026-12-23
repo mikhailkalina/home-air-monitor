@@ -11,6 +11,7 @@
 #ifndef HAC_PORTS_PORT_SENSOR_H
 #define HAC_PORTS_PORT_SENSOR_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "domain/measurement.h"
@@ -20,31 +21,46 @@
 extern "C" {
 #endif
 
-// Bitmask of the quantities a source can produce. A source may set several
-// bits (e.g. a BME68x reports temperature, humidity, pressure and gas
+// The quantities a source can produce, a bit for each quantity_t. A source may
+// set several (e.g. a BME68x reports temperature, humidity, pressure and gas
 // resistance together).
 typedef enum {
-    SENS_CAP_TEMPERATURE = 1u << 0,
-    SENS_CAP_HUMIDITY = 1u << 1,
-    SENS_CAP_PRESSURE = 1u << 2,
-    SENS_CAP_CO2 = 1u << 3,
-    SENS_CAP_VOC = 1u << 4,
-    SENS_CAP_IAQ = 1u << 5,
-    SENS_CAP_GAS_RES = 1u << 6,
-    SENS_CAP_PM25 = 1u << 7,  // provision for a future sensor; unused for now
+    SENS_CAP_TEMPERATURE = 1u << QUANTITY_TEMPERATURE,
+    SENS_CAP_HUMIDITY = 1u << QUANTITY_HUMIDITY,
+    SENS_CAP_PRESSURE = 1u << QUANTITY_PRESSURE,
+    SENS_CAP_CO2 = 1u << QUANTITY_CO2,
+    SENS_CAP_IAQ = 1u << QUANTITY_IAQ,
+    SENS_CAP_VOC = 1u << QUANTITY_VOC_INDEX,
+    SENS_CAP_GAS_RES = 1u << QUANTITY_GAS_RESISTANCE,
 } sensor_caps_t;
 
-// One sample from a source. A field the source does not claim in `caps`
+// The bit of one quantity, and whether `caps` has it: for a loop over them.
+static inline sensor_caps_t sensor_cap_of(quantity_t quantity)
+{
+    return (sensor_caps_t)(1u << (unsigned)quantity);
+}
+
+static inline bool sensor_caps_have(sensor_caps_t caps, quantity_t quantity)
+{
+    return ((unsigned)caps & (unsigned)sensor_cap_of(quantity)) != 0u;
+}
+
+// One sample from a source. A quantity the source does not claim in `caps`
 // (sensor_source_s::caps) is left at measurement_unavailable().
-typedef struct {
-    measurement_f32_t temperature_c;
-    measurement_f32_t humidity_rh;
-    measurement_f32_t pressure_hpa;
-    measurement_f32_t co2_ppm;
-    measurement_f32_t iaq;
-    measurement_f32_t voc_index;
-    measurement_f32_t gas_resistance_ohm;
-} sensor_sample_t;
+typedef air_sample_t sensor_sample_t;
+
+// Makes `s` a sample in which every quantity `caps` claims has `status` and no
+// number, as of `ts_ms` from source `id`, and any other is unavailable: what a
+// source that failed gives, and where one that did not starts from.
+static inline void sensor_sample_set_status(sensor_sample_t *s, sensor_caps_t caps,
+                                            value_status_t status, uint64_t ts_ms, uint8_t id)
+{
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        s->by_quantity[q] = sensor_caps_have(caps, (quantity_t)q)
+                                ? measurement_status(status, ts_ms, id)
+                                : measurement_unavailable();
+    }
+}
 
 // What the rest of the system measured that a source can correct its own
 // readings for (docs/adr/0018-ambient-compensation-through-port-sensor.md).

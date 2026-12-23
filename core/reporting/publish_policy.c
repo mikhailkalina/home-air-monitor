@@ -2,10 +2,10 @@
 
 #include "reporting/publish_policy.h"
 
-#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
+#include "reporting/mqtt_payload.h"
 #include "reporting/report_limits.h"
 
 publish_policy_config_t publish_policy_config_default(void)
@@ -35,53 +35,56 @@ void publish_policy_reset(publish_policy_t *p)
     p->have_last = false;
 }
 
-// Both carry a number and they differ by strictly more than `delta`. A value
-// that gained or lost its number is a status change, caught first.
-static bool moved(const measurement_f32_t *now, const measurement_f32_t *last, float delta)
+// The status of every quantity the state message carries, and IAQ's accuracy,
+// which it carries as a word of its own -- any step of it, not only the
+// screen's question mark (measurement_low_accuracy()).
+static bool statuses_differ(const air_sample_t *a, const air_sample_t *b)
 {
-    if (!measurement_has_value(now) || !measurement_has_value(last)) {
-        return false;
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        if (mqtt_payload_key((quantity_t)q) != NULL &&
+            a->by_quantity[q].status != b->by_quantity[q].status) {
+            return true;
+        }
     }
-    return fabsf(now->value - last->value) > delta;
+    return a->iaq.accuracy != b->iaq.accuracy;
 }
 
-// Every status the state message carries, and IAQ's accuracy, which it
-// carries as a word of its own -- any step of it, not only the screen's
-// question mark (measurement_low_accuracy()).
-static bool statuses_differ(const air_reading_t *a, const air_reading_t *b)
+// The quantity that has moved by more than its delta since the last message,
+// the first of them in this order.
+static publish_reason_t moved_reason(const publish_policy_t *p, const air_sample_t *air)
 {
-    return a->temperature_c.status != b->temperature_c.status ||
-           a->humidity_rh.status != b->humidity_rh.status ||
-           a->pressure_hpa.status != b->pressure_hpa.status ||
-           a->co2_ppm.status != b->co2_ppm.status || a->iaq.status != b->iaq.status ||
-           a->gas_resistance_ohm.status != b->gas_resistance_ohm.status ||
-           a->iaq.accuracy != b->iaq.accuracy;
+    const struct {
+        publish_reason_t reason;
+        quantity_t quantity;
+        float delta;
+    } deltas[] = {
+        {PUBLISH_REASON_CO2, QUANTITY_CO2, p->cfg.co2_delta_ppm},
+        {PUBLISH_REASON_TEMPERATURE, QUANTITY_TEMPERATURE, p->cfg.temperature_delta_c},
+        {PUBLISH_REASON_HUMIDITY, QUANTITY_HUMIDITY, p->cfg.humidity_delta_rh},
+        {PUBLISH_REASON_PRESSURE, QUANTITY_PRESSURE, p->cfg.pressure_delta_hpa},
+        {PUBLISH_REASON_IAQ, QUANTITY_IAQ, p->cfg.iaq_delta},
+    };
+    for (size_t i = 0u; i < sizeof(deltas) / sizeof(deltas[0]); ++i) {
+        const quantity_t q = deltas[i].quantity;
+        if (measurement_moved(&air->by_quantity[q], &p->last.by_quantity[q], deltas[i].delta)) {
+            return deltas[i].reason;
+        }
+    }
+    return PUBLISH_REASON_NONE;
 }
 
-static publish_reason_t due_reason(const publish_policy_t *p, const air_reading_t *r,
+static publish_reason_t due_reason(const publish_policy_t *p, const air_sample_t *air,
                                    uint64_t now_ms)
 {
     if (!p->have_last) {
         return PUBLISH_REASON_SESSION;
     }
-    const air_reading_t *l = &p->last;
-    if (statuses_differ(r, l)) {
+    if (statuses_differ(air, &p->last)) {
         return PUBLISH_REASON_STATUS;
     }
-    if (moved(&r->co2_ppm, &l->co2_ppm, p->cfg.co2_delta_ppm)) {
-        return PUBLISH_REASON_CO2;
-    }
-    if (moved(&r->temperature_c, &l->temperature_c, p->cfg.temperature_delta_c)) {
-        return PUBLISH_REASON_TEMPERATURE;
-    }
-    if (moved(&r->humidity_rh, &l->humidity_rh, p->cfg.humidity_delta_rh)) {
-        return PUBLISH_REASON_HUMIDITY;
-    }
-    if (moved(&r->pressure_hpa, &l->pressure_hpa, p->cfg.pressure_delta_hpa)) {
-        return PUBLISH_REASON_PRESSURE;
-    }
-    if (moved(&r->iaq, &l->iaq, p->cfg.iaq_delta)) {
-        return PUBLISH_REASON_IAQ;
+    const publish_reason_t moved = moved_reason(p, air);
+    if (moved != PUBLISH_REASON_NONE) {
+        return moved;
     }
     // The clock restarted (deep sleep is a cold boot): the old stamp means
     // nothing, and the heartbeat is due.
@@ -91,11 +94,11 @@ static publish_reason_t due_reason(const publish_policy_t *p, const air_reading_
     return PUBLISH_REASON_NONE;
 }
 
-void publish_policy_evaluate(const publish_policy_t *p, const air_reading_t *reading,
-                             uint64_t now_ms, publish_decision_t *out)
+void publish_policy_evaluate(const publish_policy_t *p, const air_sample_t *air, uint64_t now_ms,
+                             publish_decision_t *out)
 {
     memset(out, 0, sizeof(*out));
-    out->reason = due_reason(p, reading, now_ms);
+    out->reason = due_reason(p, air, now_ms);
 
     if (out->reason == PUBLISH_REASON_NONE) {
         out->next_deadline_ms = p->last_ms + (uint64_t)p->cfg.heartbeat_ms;
@@ -115,7 +118,7 @@ void publish_policy_evaluate(const publish_policy_t *p, const air_reading_t *rea
     out->next_deadline_ms = now_ms;
 }
 
-void publish_policy_commit(publish_policy_t *p, const air_reading_t *published, uint64_t now_ms)
+void publish_policy_commit(publish_policy_t *p, const air_sample_t *published, uint64_t now_ms)
 {
     p->last = *published;
     p->have_last = true;

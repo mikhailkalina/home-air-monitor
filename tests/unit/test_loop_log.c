@@ -125,7 +125,7 @@ static air_reading_t setup(void)
     HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_bme68x, 3000u), HAL_OK);
     air_reading_t reading;
     air_reading_init(&reading);
-    (void)sensor_manager_poll(&g_sensors, &reading);
+    (void)sensor_manager_poll(&g_sensors, &reading.air);
 
     adp_power_sim_init(&g_supply, POWER_SOURCE_USB, 4220u);
     battery_gauge_config_t gauge = battery_gauge_config_default();

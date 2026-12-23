@@ -93,15 +93,13 @@ static air_reading_t base_reading(void)
     air_reading_t r;
 
     air_reading_init(&r);
-    r.co2_ppm = measurement_ok(938.0f, SAMPLE_TS_MS, 1u);
-    r.temperature_c = measurement_ok(23.4f, SAMPLE_TS_MS, 2u);
-    r.humidity_rh = measurement_ok(45.2f, SAMPLE_TS_MS, 2u);
-    r.pressure_hpa = measurement_ok(1012.8f, SAMPLE_TS_MS, 2u);
-    r.iaq = measurement_ok(84.0f, SAMPLE_TS_MS, 2u);
+    r.air.co2_ppm = measurement_ok(938.0f, SAMPLE_TS_MS, 1u);
+    r.air.temperature_c = measurement_ok(23.4f, SAMPLE_TS_MS, 2u);
+    r.air.humidity_rh = measurement_ok(45.2f, SAMPLE_TS_MS, 2u);
+    r.air.pressure_hpa = measurement_ok(1012.8f, SAMPLE_TS_MS, 2u);
+    r.air.iaq = measurement_ok(84.0f, SAMPLE_TS_MS, 2u);
     r.battery_percent = measurement_ok(87.0f, SAMPLE_TS_MS, 3u);
     r.link = LINK_ONLINE;
-    r.uptime_s = 3600u;
-    r.boot_count = 1u;
     r.wall_time_ms = RENDER_WALL_MS;
     return r;
 }
@@ -118,7 +116,7 @@ static void one_sensor_in_error(void)
 
     // The SCD41 stops answering: the headline has no number, the band is
     // unknown, and the footer says so.
-    r.co2_ppm = measurement_status(VAL_ERROR, SAMPLE_TS_MS, 1u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, SAMPLE_TS_MS, 1u);
     render_and_check(&r, "screen_home_sensor_error");
 }
 
@@ -129,8 +127,8 @@ static void without_bsec(void)
     // The device as phase 3b builds it: no BSEC, so nothing provides IAQ,
     // and the BME68x's raw gas resistance takes its cell
     // (docs/requirements.md 17.2).
-    r.iaq = measurement_unavailable();
-    r.gas_resistance_ohm = measurement_ok(182000.0f, SAMPLE_TS_MS, 2u);
+    r.air.iaq = measurement_unavailable();
+    r.air.gas_resistance_ohm = measurement_ok(182000.0f, SAMPLE_TS_MS, 2u);
     render_and_check(&r, "screen_home_no_bsec");
 }
 
@@ -140,9 +138,9 @@ static void iaq_not_calibrated(void)
 
     // BSEC running, its scale not yet trimmed to the room: a reading in the
     // "lightly polluted" band, on a scale its source rates ACC_LOW.
-    r.iaq = measurement_ok(128.0f, SAMPLE_TS_MS, 2u);
-    r.iaq.accuracy = ACC_LOW;
-    r.gas_resistance_ohm = measurement_ok(153000.0f, SAMPLE_TS_MS, 2u);
+    r.air.iaq = measurement_ok(128.0f, SAMPLE_TS_MS, 2u);
+    r.air.iaq.accuracy = ACC_LOW;
+    r.air.gas_resistance_ohm = measurement_ok(153000.0f, SAMPLE_TS_MS, 2u);
     render_and_check(&r, "screen_home_iaq_not_calibrated");
 }
 
@@ -153,8 +151,8 @@ static void updated_yesterday(void)
     // The readings on the glass were last measured at 23:58:10 the evening
     // before: 14 h 9 min 32 s before the wall time read with them, 14:07:42.
     const uint64_t age_ms = (14u * 3600u + 9u * 60u + 32u) * 1000u;
-    measurement_f32_t *fields[] = {&r.co2_ppm, &r.temperature_c, &r.humidity_rh, &r.pressure_hpa,
-                                   &r.iaq};
+    measurement_f32_t *fields[] = {&r.air.co2_ppm, &r.air.temperature_c, &r.air.humidity_rh,
+                                   &r.air.pressure_hpa, &r.air.iaq};
     for (size_t i = 0u; i < sizeof(fields) / sizeof(fields[0]); ++i) {
         fields[i]->status = VAL_STALE;
     }
@@ -191,11 +189,11 @@ static void everything_warming_up(void)
     // battery gauge has not been read at all -- so this frame also covers
     // VAL_UNAVAILABLE, and a build without telemetry: no link in the bar.
     air_reading_init(&r);
-    r.co2_ppm = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 1u);
-    r.temperature_c = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
-    r.humidity_rh = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
-    r.pressure_hpa = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
-    r.iaq = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
+    r.air.co2_ppm = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 1u);
+    r.air.temperature_c = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
+    r.air.humidity_rh = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
+    r.air.pressure_hpa = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
+    r.air.iaq = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
     render_and_check(&r, "screen_home_warmup");
 }
 

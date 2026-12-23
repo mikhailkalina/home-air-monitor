@@ -19,8 +19,8 @@ typedef struct {
 } token_t;
 
 // t_offset_s, utc, status, and a value, a status and an accuracy column for
-// each of the seven fields.
-#define REPLAY_MAX_COLUMNS 32u
+// each quantity.
+#define REPLAY_MAX_COLUMNS (3u + 3u * (size_t)QUANTITY_COUNT)
 
 // "YYYY-MM-DDTHH:MM:SSZ" and its terminator.
 #define REPLAY_UTC_TEXT_MAX (CIVIL_ISO8601_UTC_LEN + 1u)
@@ -36,7 +36,7 @@ typedef enum {
 
 typedef struct {
     column_kind_t kind;
-    replay_field_t field;  // for the three per-field kinds
+    quantity_t field;  // for the three per-field kinds
 } column_t;
 
 static void trim(const char **p, size_t *len)
@@ -105,15 +105,15 @@ static bool parse_double_full(token_t tok, double *out)
 
 // A value column, or one with the given suffix ("_status", "_acc"), by the
 // names the recordings write (core/recording/record_format.h).
-static bool map_field_column(token_t tok, const char *suffix, replay_field_t *out)
+static bool map_field_column(token_t tok, const char *suffix, quantity_t *out)
 {
     const size_t suffix_len = strlen(suffix);
-    for (unsigned f = 0u; f < (unsigned)REPLAY_FIELD_COUNT; ++f) {
-        const char *name = record_column_name((sensor_field_t)f);
+    for (unsigned f = 0u; f < (unsigned)QUANTITY_COUNT; ++f) {
+        const char *name = record_column_name((quantity_t)f);
         const size_t name_len = strlen(name);
         if (tok.len == name_len + suffix_len && memcmp(tok.p, name, name_len) == 0 &&
             memcmp(tok.p + name_len, suffix, suffix_len) == 0) {
-            *out = (replay_field_t)f;
+            *out = (quantity_t)f;
             return true;
         }
     }
@@ -218,7 +218,7 @@ static hal_status_t parse_header(const token_t *tokens, size_t count, column_t *
     }
     columns[0].kind = COL_TIME;
     bool seen_status = false;
-    bool seen_field_status[REPLAY_FIELD_COUNT] = {false};
+    bool seen_field_status[QUANTITY_COUNT] = {false};
     for (size_t i = 1; i < count; i++) {
         if (!map_column(tokens[i], &columns[i])) {
             return HAL_ERR_INVALID_ARG;  // unrecognized column name
@@ -249,7 +249,7 @@ static hal_status_t parse_header(const token_t *tokens, size_t count, column_t *
         }
         *seen = true;
     }
-    for (unsigned f = 0u; f < (unsigned)REPLAY_FIELD_COUNT; ++f) {
+    for (unsigned f = 0u; f < (unsigned)QUANTITY_COUNT; ++f) {
         if ((seen_field_status[f] || out->accuracy_present[f]) && !out->field_present[f]) {
             return HAL_ERR_INVALID_ARG;  // a field's status or accuracy without the field
         }
@@ -276,13 +276,13 @@ static hal_status_t parse_row(const token_t *tokens, size_t count, const column_
             break;
         }
     }
-    for (unsigned f = 0u; f < (unsigned)REPLAY_FIELD_COUNT; ++f) {
+    for (unsigned f = 0u; f < (unsigned)QUANTITY_COUNT; ++f) {
         row->field_status[f] = row->status;
     }
 
     // Pass 2: every field's own status and accuracy, and the row's time.
     for (size_t i = 1; i < count; i++) {
-        const replay_field_t field = columns[i].field;
+        const quantity_t field = columns[i].field;
         switch (columns[i].kind) {
             case COL_FIELD_STATUS:
                 if (tokens[i].len > 0 && !map_status_word(tokens[i], &row->field_status[field])) {
@@ -311,7 +311,7 @@ static hal_status_t parse_row(const token_t *tokens, size_t count, const column_
         if (columns[i].kind != COL_VALUE) {
             continue;
         }
-        const replay_field_t field = columns[i].field;
+        const quantity_t field = columns[i].field;
         if (tokens[i].len == 0) {
             if (row->field_status[field] == REPLAY_ROW_OK) {
                 return HAL_ERR_INVALID_ARG;  // a live field with no value
@@ -457,9 +457,9 @@ void replay_timeline_dispose(replay_timeline_t *timeline)
 sensor_caps_t replay_timeline_caps(const replay_timeline_t *tl)
 {
     unsigned caps = 0u;
-    for (unsigned f = 0u; f < (unsigned)REPLAY_FIELD_COUNT; ++f) {
+    for (unsigned f = 0u; f < (unsigned)QUANTITY_COUNT; ++f) {
         if (tl->field_present[f]) {
-            caps |= (unsigned)record_field_cap((sensor_field_t)f);
+            caps |= (unsigned)sensor_cap_of((quantity_t)f);
         }
     }
     return (sensor_caps_t)caps;
@@ -468,9 +468,9 @@ sensor_caps_t replay_timeline_caps(const replay_timeline_t *tl)
 sensor_caps_t replay_timeline_accuracy_caps(const replay_timeline_t *tl)
 {
     unsigned caps = 0u;
-    for (unsigned f = 0u; f < (unsigned)REPLAY_FIELD_COUNT; ++f) {
+    for (unsigned f = 0u; f < (unsigned)QUANTITY_COUNT; ++f) {
         if (tl->accuracy_present[f]) {
-            caps |= (unsigned)record_field_cap((sensor_field_t)f);
+            caps |= (unsigned)sensor_cap_of((quantity_t)f);
         }
     }
     return (sensor_caps_t)caps;
@@ -505,7 +505,7 @@ static void find_bracket(const replay_timeline_t *tl, double phase, size_t *i0, 
     *frac = (seg > 0.0) ? (phase - tl->rows[*i0].t_offset_s) / seg : 0.0;
 }
 
-static void sample_field(const replay_timeline_t *tl, replay_field_t field, size_t i0, size_t i1,
+static void sample_field(const replay_timeline_t *tl, quantity_t field, size_t i0, size_t i1,
                          double frac, bool interpolate, uint64_t ts_ms, uint8_t id,
                          measurement_f32_t *out)
 {
@@ -572,17 +572,9 @@ void replay_timeline_sample(const replay_timeline_t *tl, uint64_t elapsed_ms, bo
     double frac;
     find_bracket(tl, phase, &i0, &i1, &frac);
 
-    sample_field(tl, REPLAY_FIELD_TEMPERATURE_C, i0, i1, frac, interpolate, ts_ms, id,
-                 &out->temperature_c);
-    sample_field(tl, REPLAY_FIELD_HUMIDITY_RH, i0, i1, frac, interpolate, ts_ms, id,
-                 &out->humidity_rh);
-    sample_field(tl, REPLAY_FIELD_PRESSURE_HPA, i0, i1, frac, interpolate, ts_ms, id,
-                 &out->pressure_hpa);
-    sample_field(tl, REPLAY_FIELD_CO2_PPM, i0, i1, frac, interpolate, ts_ms, id, &out->co2_ppm);
-    sample_field(tl, REPLAY_FIELD_IAQ, i0, i1, frac, interpolate, ts_ms, id, &out->iaq);
-    sample_field(tl, REPLAY_FIELD_VOC_INDEX, i0, i1, frac, interpolate, ts_ms, id, &out->voc_index);
-    sample_field(tl, REPLAY_FIELD_GAS_RESISTANCE_OHM, i0, i1, frac, interpolate, ts_ms, id,
-                 &out->gas_resistance_ohm);
+    for (unsigned f = 0u; f < (unsigned)QUANTITY_COUNT; ++f) {
+        sample_field(tl, (quantity_t)f, i0, i1, frac, interpolate, ts_ms, id, &out->by_quantity[f]);
+    }
 }
 
 static replay_source_t *self_of(sensor_source_t *port)

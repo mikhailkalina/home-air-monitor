@@ -53,7 +53,7 @@ static void setup(void)
     const screen_controller_config_t sc_cfg = screen_controller_config_default();
     screen_controller_init(&g_sc, &sc_cfg);
     air_reading_init(&g_reading);
-    g_reading.co2_ppm = measurement_ok(700.0f, g_clock.now_ms, 1u);
+    g_reading.air.co2_ppm = measurement_ok(700.0f, g_clock.now_ms, 1u);
     memset(&g_mgr, 0, sizeof(g_mgr));
     g_mgr.count = 1u;
     g_mgr.slots[0].source = &g_src;
@@ -121,7 +121,8 @@ static void a_tap_switches_the_screen_at_once_as_a_full_refresh(void)
 
     // Nothing it shows has changed: no redraw.
     fake_clock_advance(&g_clock, 6000u);
-    g_reading.co2_ppm = measurement_ok(950.0f, g_clock.now_ms, 1u);  // the home screen's business
+    g_reading.air.co2_ppm =
+        measurement_ok(950.0f, g_clock.now_ms, 1u);  // the home screen's business
     d = pass(0u, &note);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
 

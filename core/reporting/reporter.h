@@ -27,9 +27,9 @@
 //     retry_ms, and the state then carries the newest reading, not the one
 //     refused.
 //
-// The state message carries the reading the screen shows, with the network's
-// signal strength set here from port_net (mqtt_payload.h's "rssi"): the
-// screen's reading is never written to. What the screen says about the link
+// The state message carries the air the screen shows, and what the reporter
+// adds of the device: the network's signal strength, from port_net, and the
+// uptime (mqtt_payload.h's mqtt_state_t). What the screen says about the link
 // is its own: reporter_link() is the link as it is now, which the
 // composition holds (core/app/link_hold.h) before the screen shows it, and
 // reporter_status() is what the diagnostics screen shows
@@ -151,7 +151,7 @@ typedef struct {
     uint64_t retry_publish_at_ms;  // after a refusal, nothing is tried before this
     bool refusal_logged;
 
-    air_reading_t latest;  // what the next state message carries
+    mqtt_state_t latest;  // what the next state message carries
     telemetry_message_t rx;
     char topic[MQTT_TOPIC_MAX];
     char buf[HA_DISCOVERY_CONFIG_MAX];
@@ -181,12 +181,12 @@ reporter_config_t reporter_config_default(void);
 hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps,
                            const reporter_config_t *cfg);
 
-// One step at `now_ms` (port_clock's, after the poll) with the merged
-// reading: what arrived, the session, whatever is owed. Returns when it next
+// One step at `now_ms` (port_clock's, after the poll) with the merged air:
+// what arrived, the session, whatever is owed. Returns when it next
 // wants to be called without anything arriving -- an attempt, a give-up, a
 // retry, the heartbeat, the end of a hold -- or REPORTER_NO_DEADLINE while
 // it waits for the network, whose adapter wakes the loop. `note` may be NULL.
-uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now_ms,
+uint64_t reporter_step(reporter_t *r, const air_sample_t *air, uint64_t now_ms,
                        reporter_note_t *note);
 
 // The link as it is now: LINK_NO_WIFI while the network is not up,

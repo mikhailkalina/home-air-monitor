@@ -19,29 +19,11 @@ static void force_sample_status(sensor_sample_t *s, sensor_caps_t caps, value_st
     // Each field keeps the timestamp and source_id the inner read already
     // gave it: a forced fault still says *when* and *from whom* it did not
     // get a trustworthy number.
-    if (caps & SENS_CAP_TEMPERATURE) {
-        s->temperature_c =
-            measurement_status(status, s->temperature_c.ts_ms, s->temperature_c.source_id);
-    }
-    if (caps & SENS_CAP_HUMIDITY) {
-        s->humidity_rh = measurement_status(status, s->humidity_rh.ts_ms, s->humidity_rh.source_id);
-    }
-    if (caps & SENS_CAP_PRESSURE) {
-        s->pressure_hpa =
-            measurement_status(status, s->pressure_hpa.ts_ms, s->pressure_hpa.source_id);
-    }
-    if (caps & SENS_CAP_CO2) {
-        s->co2_ppm = measurement_status(status, s->co2_ppm.ts_ms, s->co2_ppm.source_id);
-    }
-    if (caps & SENS_CAP_IAQ) {
-        s->iaq = measurement_status(status, s->iaq.ts_ms, s->iaq.source_id);
-    }
-    if (caps & SENS_CAP_VOC) {
-        s->voc_index = measurement_status(status, s->voc_index.ts_ms, s->voc_index.source_id);
-    }
-    if (caps & SENS_CAP_GAS_RES) {
-        s->gas_resistance_ohm = measurement_status(status, s->gas_resistance_ohm.ts_ms,
-                                                   s->gas_resistance_ohm.source_id);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        measurement_f32_t *m = &s->by_quantity[q];
+        if (sensor_caps_have(caps, (quantity_t)q)) {
+            *m = measurement_status(status, m->ts_ms, m->source_id);
+        }
     }
 }
 

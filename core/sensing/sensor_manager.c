@@ -113,7 +113,7 @@ hal_status_t sensor_manager_add(sensor_manager_t *m, sensor_source_t *source, ui
     }
 
     sensor_manager_slot_t *slot = &m->slots[m->count++];
-    memset(slot, 0, sizeof(*slot));  // every field VAL_UNAVAILABLE, due at once
+    memset(slot, 0, sizeof(*slot));  // everything VAL_UNAVAILABLE, due at once
     slot->source = source;
     slot->interval_ms = interval_ms;
     slot->state = SENSOR_SLOT_UNINIT;
@@ -121,10 +121,10 @@ hal_status_t sensor_manager_add(sensor_manager_t *m, sensor_source_t *source, ui
     return HAL_OK;
 }
 
-hal_status_t sensor_manager_set_priority(sensor_manager_t *m, sensor_field_t field,
+hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantity,
                                          const uint8_t *ids, size_t count)
 {
-    if ((unsigned)field >= (unsigned)SENSOR_FIELD_COUNT || count > SENSOR_MANAGER_MAX_SOURCES ||
+    if ((unsigned)quantity >= (unsigned)QUANTITY_COUNT || count > SENSOR_MANAGER_MAX_SOURCES ||
         (count > 0u && ids == NULL)) {
         return HAL_ERR_INVALID_ARG;
     }
@@ -133,81 +133,11 @@ hal_status_t sensor_manager_set_priority(sensor_manager_t *m, sensor_field_t fie
             return HAL_ERR_INVALID_ARG;
         }
     }
-    memset(m->priority[field], 0, sizeof(m->priority[field]));
+    memset(m->priority[quantity], 0, sizeof(m->priority[quantity]));
     for (size_t i = 0u; i < count; ++i) {
-        m->priority[field][i] = ids[i];
+        m->priority[quantity][i] = ids[i];
     }
     return HAL_OK;
-}
-
-// --- fields ------------------------------------------------------------------
-
-static sensor_caps_t cap_of(sensor_field_t field)
-{
-    switch (field) {
-        case SENSOR_FIELD_TEMPERATURE:
-            return SENS_CAP_TEMPERATURE;
-        case SENSOR_FIELD_HUMIDITY:
-            return SENS_CAP_HUMIDITY;
-        case SENSOR_FIELD_PRESSURE:
-            return SENS_CAP_PRESSURE;
-        case SENSOR_FIELD_CO2:
-            return SENS_CAP_CO2;
-        case SENSOR_FIELD_IAQ:
-            return SENS_CAP_IAQ;
-        case SENSOR_FIELD_VOC_INDEX:
-            return SENS_CAP_VOC;
-        case SENSOR_FIELD_GAS_RESISTANCE:
-        default:
-            return SENS_CAP_GAS_RES;
-    }
-}
-
-static measurement_f32_t *sample_field(sensor_sample_t *s, sensor_field_t field)
-{
-    switch (field) {
-        case SENSOR_FIELD_TEMPERATURE:
-            return &s->temperature_c;
-        case SENSOR_FIELD_HUMIDITY:
-            return &s->humidity_rh;
-        case SENSOR_FIELD_PRESSURE:
-            return &s->pressure_hpa;
-        case SENSOR_FIELD_CO2:
-            return &s->co2_ppm;
-        case SENSOR_FIELD_IAQ:
-            return &s->iaq;
-        case SENSOR_FIELD_VOC_INDEX:
-            return &s->voc_index;
-        case SENSOR_FIELD_GAS_RESISTANCE:
-        default:
-            return &s->gas_resistance_ohm;
-    }
-}
-
-static measurement_f32_t *reading_field(air_reading_t *r, sensor_field_t field)
-{
-    switch (field) {
-        case SENSOR_FIELD_TEMPERATURE:
-            return &r->temperature_c;
-        case SENSOR_FIELD_HUMIDITY:
-            return &r->humidity_rh;
-        case SENSOR_FIELD_PRESSURE:
-            return &r->pressure_hpa;
-        case SENSOR_FIELD_CO2:
-            return &r->co2_ppm;
-        case SENSOR_FIELD_IAQ:
-            return &r->iaq;
-        case SENSOR_FIELD_VOC_INDEX:
-            return &r->voc_index;
-        case SENSOR_FIELD_GAS_RESISTANCE:
-        default:
-            return &r->gas_resistance_ohm;
-    }
-}
-
-static bool has_cap(const sensor_manager_slot_t *slot, sensor_field_t field)
-{
-    return (slot->source->caps & cap_of(field)) != 0u;
 }
 
 // --- logging -----------------------------------------------------------------
@@ -248,24 +178,14 @@ static bool stalled(const sensor_manager_t *m, const sensor_manager_slot_t *slot
            now - slot->cycle_started_ms >= m->cfg.stall_timeout_ms;
 }
 
-// Every field the source claims, VAL_ERROR as of `now` -- whatever read()
-// left in its output, which a failing source need not have filled in.
-static void mark_failed(sensor_manager_slot_t *slot, uint64_t now)
-{
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        if (has_cap(slot, (sensor_field_t)f)) {
-            *sample_field(&slot->sample, (sensor_field_t)f) =
-                measurement_status(VAL_ERROR, now, slot->source->id);
-        }
-    }
-}
-
 static void note_failure(sensor_manager_t *m, sensor_manager_slot_t *slot, const char *step,
                          hal_status_t status, uint64_t now)
 {
     slot->failures++;
     slot->in_cycle = false;
-    mark_failed(slot, now);
+    // Whatever read() left in its output, which a failing source need not have
+    // filled in.
+    sensor_sample_set_status(&slot->sample, slot->source->caps, VAL_ERROR, now, slot->source->id);
     if (!slot->failing) {
         const log_field_t extra[] = {log_str("step", step), log_str("status", status_name(status))};
         log_slot(m, LOG_LEVEL_WARN, "source failed", slot, extra, sizeof(extra) / sizeof(extra[0]));
@@ -365,16 +285,15 @@ static void do_start(sensor_manager_t *m, sensor_manager_slot_t *slot)
     }
 }
 
-// The fields the source claims, as it reported them; anything else it filled
-// in is dropped. A source that does not advertise CO2 cannot put a number in
-// the CO2 field, however plausible.
+// The quantities the source claims, as it reported them; anything else it
+// filled in is dropped. A source that does not advertise CO2 cannot report one,
+// however plausible.
 static void accept(sensor_manager_slot_t *slot, const sensor_sample_t *sample)
 {
-    slot->sample = *sample;
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        if (!has_cap(slot, (sensor_field_t)f)) {
-            *sample_field(&slot->sample, (sensor_field_t)f) = measurement_unavailable();
-        }
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        slot->sample.by_quantity[q] = sensor_caps_have(slot->source->caps, (quantity_t)q)
+                                          ? sample->by_quantity[q]
+                                          : measurement_unavailable();
     }
 }
 
@@ -382,7 +301,7 @@ static void do_read(sensor_manager_t *m, sensor_manager_slot_t *slot)
 {
     sensor_source_t *src = slot->source;
     sensor_sample_t sample;
-    memset(&sample, 0, sizeof(sample));  // every field VAL_UNAVAILABLE
+    memset(&sample, 0, sizeof(sample));  // everything VAL_UNAVAILABLE
 
     const hal_status_t status = src->read(src, &sample);
     const uint64_t now = now_of(m);
@@ -456,13 +375,12 @@ static int rank_of(value_status_t status)
 
 // Keeps `candidate` if it beats `*best`; ties go to whoever came first.
 static void consider(const sensor_manager_t *m, const sensor_manager_slot_t *slot,
-                     sensor_field_t field, uint64_t now, measurement_f32_t *best, int *best_rank)
+                     quantity_t quantity, uint64_t now, measurement_f32_t *best, int *best_rank)
 {
-    if (slot == NULL || !has_cap(slot, field)) {
+    if (slot == NULL || !sensor_caps_have(slot->source->caps, quantity)) {
         return;
     }
-    sensor_sample_t copy = slot->sample;
-    measurement_f32_t candidate = *sample_field(&copy, field);
+    measurement_f32_t candidate = slot->sample.by_quantity[quantity];
     measurement_apply_age(&candidate, now, m->cfg.max_age_ms);
     const int rank = rank_of(candidate.status);
     if (rank > *best_rank) {
@@ -471,18 +389,19 @@ static void consider(const sensor_manager_t *m, const sensor_manager_slot_t *slo
     }
 }
 
-static measurement_f32_t merge_field(sensor_manager_t *m, sensor_field_t field, uint64_t now)
+static measurement_f32_t merge(sensor_manager_t *m, quantity_t quantity, uint64_t now)
 {
     measurement_f32_t best = measurement_unavailable();
     int best_rank = RANK_NONE;
+    const uint8_t *ids = m->priority[quantity];
 
-    if (m->priority[field][0] != 0u) {
-        for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES && m->priority[field][i] != 0u; ++i) {
-            consider(m, slot_by_id(m, m->priority[field][i]), field, now, &best, &best_rank);
+    if (ids[0] != 0u) {
+        for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES && ids[i] != 0u; ++i) {
+            consider(m, slot_by_id(m, ids[i]), quantity, now, &best, &best_rank);
         }
     } else {
         for (size_t i = 0u; i < m->count; ++i) {
-            consider(m, &m->slots[i], field, now, &best, &best_rank);
+            consider(m, &m->slots[i], quantity, now, &best, &best_rank);
         }
     }
     return best;
@@ -490,7 +409,7 @@ static measurement_f32_t merge_field(sensor_manager_t *m, sensor_field_t field, 
 
 // --- ambient compensation (docs/adr/0018) ------------------------------------
 
-static void hand_ambient(sensor_manager_t *m, const air_reading_t *merged)
+static void hand_ambient(sensor_manager_t *m, const air_sample_t *merged)
 {
     if (merged->pressure_hpa.status != VAL_OK) {
         return;  // nothing trustworthy to hand over; the sources keep what they have
@@ -529,17 +448,17 @@ static void hand_ambient(sensor_manager_t *m, const air_reading_t *merged)
 
 // --- polling -----------------------------------------------------------------
 
-uint64_t sensor_manager_poll(sensor_manager_t *m, air_reading_t *reading)
+uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged)
 {
     for (size_t i = 0u; i < m->count; ++i) {
         run_slot(m, &m->slots[i]);
     }
 
     const uint64_t now = now_of(m);
-    for (unsigned f = 0u; f < (unsigned)SENSOR_FIELD_COUNT; ++f) {
-        *reading_field(reading, (sensor_field_t)f) = merge_field(m, (sensor_field_t)f, now);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        merged->by_quantity[q] = merge(m, (quantity_t)q, now);
     }
-    hand_ambient(m, reading);
+    hand_ambient(m, merged);
 
     uint64_t next = SENSOR_MANAGER_NO_DEADLINE;
     for (size_t i = 0u; i < m->count; ++i) {

@@ -324,7 +324,7 @@ the time, too late to refuse one. With the default replaced,
 nothing here uses them.
 
 Everything else runs on the event loop, through a step hook of its own with a
-deadline (`event_loop_deps_t.step`, since ADR 0047 `app_hooks_t.step`;
+deadline (`event_loop_deps_t.step`, since ADR 0047 `app_hooks_t.work`;
 `net_time_step()`): the answer logged
 (`synced`, with how far the system time had been from it), the wall clock's
 source set to `sntp` -- `time`'s `source="sntp"`, the diagnostics screen's

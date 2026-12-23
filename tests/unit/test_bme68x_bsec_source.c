@@ -242,7 +242,7 @@ static hal_status_t read_when_ready(rig_t *r, sensor_source_t *src, sensor_sampl
 // The sensor manager over the rig's sources, as the firmware composes it.
 typedef struct {
     sensor_manager_t mgr;
-    air_reading_t reading;
+    air_sample_t air;
     // What the IAQ field said, first to last.
     bool saw_iaq_warmup, saw_iaq_unreliable, saw_iaq_ok, iaq_ok_after_warmup;
     bool saw_gas_warmup, saw_gas_ok;
@@ -259,7 +259,7 @@ static void manager_make(rig_t *r, run_t *run, unit_t *u)
     const sensor_manager_config_t cfg = sensor_manager_config_default();
     sensor_manager_init(&run->mgr, adp_clock_virtual_port(&r->clock), NULL, &cfg);
     HAC_CHECK_EQ_INT(sensor_manager_add(&run->mgr, u->src, HAC_BSEC_PERIOD_MS), HAL_OK);
-    air_reading_init(&run->reading);
+    memset(&run->air, 0, sizeof(run->air));
 }
 
 // Polls the manager at its deadlines for `ms`, holding the loop `stall_ms`
@@ -269,9 +269,9 @@ static void manager_run(rig_t *r, run_t *run, uint64_t ms, uint32_t stall_every,
 {
     const uint64_t end = now_of(r) + ms;
     while (now_of(r) < end) {
-        const uint64_t due = sensor_manager_poll(&run->mgr, &run->reading);
+        const uint64_t due = sensor_manager_poll(&run->mgr, &run->air);
         run->polls++;
-        const measurement_f32_t *iaq = &run->reading.iaq;
+        const measurement_f32_t *iaq = &run->air.iaq;
         if (iaq->status == VAL_WARMUP) {
             run->saw_iaq_warmup = true;
             run->saw_iaq_unreliable = run->saw_iaq_unreliable || iaq->accuracy == ACC_UNRELIABLE;
@@ -281,9 +281,9 @@ static void manager_run(rig_t *r, run_t *run, uint64_t ms, uint32_t stall_every,
             run->saw_iaq_ok = true;
         }
         run->saw_gas_warmup =
-            run->saw_gas_warmup || run->reading.gas_resistance_ohm.status == VAL_WARMUP;
-        run->saw_gas_ok = run->saw_gas_ok || run->reading.gas_resistance_ohm.status == VAL_OK;
-        run->saw_co2 = run->saw_co2 || run->reading.co2_ppm.status != VAL_UNAVAILABLE;
+            run->saw_gas_warmup || run->air.gas_resistance_ohm.status == VAL_WARMUP;
+        run->saw_gas_ok = run->saw_gas_ok || run->air.gas_resistance_ohm.status == VAL_OK;
+        run->saw_co2 = run->saw_co2 || run->air.co2_ppm.status != VAL_UNAVAILABLE;
 
         uint64_t next = (due > now_of(r)) ? due : now_of(r) + 1u;
         if (stall_every != 0u && run->polls % stall_every == 0u) {
@@ -482,7 +482,7 @@ static void under_the_manager_iaq_warms_up_and_then_reads(void)
     // core's scale.
     HAC_CHECK(run->saw_iaq_warmup);
     HAC_CHECK(run->saw_iaq_unreliable);
-    HAC_CHECK_EQ_INT(run->reading.iaq.accuracy, bme68x_bsec_iaq_accuracy(s->iaq_accuracy));
+    HAC_CHECK_EQ_INT(run->air.iaq.accuracy, bme68x_bsec_iaq_accuracy(s->iaq_accuracy));
     HAC_CHECK(run->iaq_ok_after_warmup);
     HAC_CHECK(log_has(&r->log, "iaq accuracy", "to=low"));
     HAC_CHECK(s->iaq_accuracy >= 1u);
@@ -501,18 +501,17 @@ static void under_the_manager_iaq_warms_up_and_then_reads(void)
 
     // Never CO2, whatever BSEC estimates.
     HAC_CHECK(!run->saw_co2);
-    HAC_CHECK(run->reading.voc_index.status == VAL_UNAVAILABLE);
+    HAC_CHECK(run->air.voc_index.status == VAL_UNAVAILABLE);
 
     // Temperature is BSEC's heat-compensated value: below the die's, by
     // BSEC's own estimate of the heater's share. Pressure is the sensor's.
-    HAC_CHECK(run->reading.temperature_c.status == VAL_OK);
-    HAC_CHECK(run->reading.temperature_c.value < r->a.room.base.temperature_c);
-    HAC_CHECK(run->reading.temperature_c.value > r->a.room.base.temperature_c - 3.0f);
-    HAC_CHECK(run->reading.humidity_rh.status == VAL_OK);
-    HAC_CHECK(run->reading.humidity_rh.value >
-              r->a.room.base.humidity_rh);  // warmer air holds more
-    HAC_CHECK_EQ_F32(run->reading.pressure_hpa.value, r->a.room.base.pressure_hpa, 0.05f);
-    HAC_CHECK_EQ_INT(run->reading.iaq.source_id, SOURCE_ID);
+    HAC_CHECK(run->air.temperature_c.status == VAL_OK);
+    HAC_CHECK(run->air.temperature_c.value < r->a.room.base.temperature_c);
+    HAC_CHECK(run->air.temperature_c.value > r->a.room.base.temperature_c - 3.0f);
+    HAC_CHECK(run->air.humidity_rh.status == VAL_OK);
+    HAC_CHECK(run->air.humidity_rh.value > r->a.room.base.humidity_rh);  // warmer air holds more
+    HAC_CHECK_EQ_F32(run->air.pressure_hpa.value, r->a.room.base.pressure_hpa, 0.05f);
+    HAC_CHECK_EQ_INT(run->air.iaq.source_id, SOURCE_ID);
     log_dump(&r->log, __func__);
 }
 

@@ -2,110 +2,84 @@
 
 #include "reporting/mqtt_payload.h"
 
-#include <stdint.h>
-
 #include "recording/record_format.h"
 #include "reporting/json_writer.h"
-#include "sensing/sensor_manager.h"
 #include "text/text_append.h"
 
-typedef struct {
+// A quantity left out has no key and is not in the message: the VOC index,
+// which no source provides.
+static const struct {
     const char *key;
     const char *status_key;
-    sensor_field_t field;  // its recording column, for the decimals
-} value_info_t;
-
-static const value_info_t VALUES[MQTT_VALUE_COUNT] = {
-    [MQTT_VALUE_TEMPERATURE] = {"temperature", "temperature_status", SENSOR_FIELD_TEMPERATURE},
-    [MQTT_VALUE_HUMIDITY] = {"humidity", "humidity_status", SENSOR_FIELD_HUMIDITY},
-    [MQTT_VALUE_PRESSURE] = {"pressure", "pressure_status", SENSOR_FIELD_PRESSURE},
-    [MQTT_VALUE_CO2] = {"co2", "co2_status", SENSOR_FIELD_CO2},
-    [MQTT_VALUE_IAQ] = {"iaq", "iaq_status", SENSOR_FIELD_IAQ},
-    [MQTT_VALUE_GAS_RESISTANCE] = {"gas_resistance", "gas_resistance_status",
-                                   SENSOR_FIELD_GAS_RESISTANCE},
+} KEYS[QUANTITY_COUNT] = {
+    [QUANTITY_TEMPERATURE] = {"temperature", "temperature_status"},
+    [QUANTITY_HUMIDITY] = {"humidity", "humidity_status"},
+    [QUANTITY_PRESSURE] = {"pressure", "pressure_status"},
+    [QUANTITY_CO2] = {"co2", "co2_status"},
+    [QUANTITY_IAQ] = {"iaq", "iaq_status"},
+    [QUANTITY_GAS_RESISTANCE] = {"gas_resistance", "gas_resistance_status"},
 };
 
-static bool in_range(mqtt_value_t value)
+const char *mqtt_payload_key(quantity_t quantity)
 {
-    return (unsigned)value < (unsigned)MQTT_VALUE_COUNT;
+    return ((unsigned)quantity < (unsigned)QUANTITY_COUNT) ? KEYS[quantity].key : NULL;
 }
 
-const char *mqtt_payload_key(mqtt_value_t value)
+const char *mqtt_payload_status_key(quantity_t quantity)
 {
-    return in_range(value) ? VALUES[value].key : NULL;
-}
-
-const char *mqtt_payload_status_key(mqtt_value_t value)
-{
-    return in_range(value) ? VALUES[value].status_key : NULL;
-}
-
-unsigned mqtt_payload_decimals(mqtt_value_t value)
-{
-    return in_range(value) ? record_decimals(VALUES[value].field) : 0u;
-}
-
-static const measurement_f32_t *measurement_of(const air_reading_t *r, mqtt_value_t value)
-{
-    switch (value) {
-        case MQTT_VALUE_TEMPERATURE:
-            return &r->temperature_c;
-        case MQTT_VALUE_HUMIDITY:
-            return &r->humidity_rh;
-        case MQTT_VALUE_PRESSURE:
-            return &r->pressure_hpa;
-        case MQTT_VALUE_CO2:
-            return &r->co2_ppm;
-        case MQTT_VALUE_IAQ:
-            return &r->iaq;
-        case MQTT_VALUE_GAS_RESISTANCE:
-        case MQTT_VALUE_COUNT:
-        default:
-            return &r->gas_resistance_ohm;
-    }
+    return ((unsigned)quantity < (unsigned)QUANTITY_COUNT) ? KEYS[quantity].status_key : NULL;
 }
 
 // A value and its status. Only VAL_OK publishes a number; one that cannot be
 // written as a JSON number is an error, as measurement_ok() would have
 // called it.
-static void put_value(json_writer_t *w, const measurement_f32_t *m, mqtt_value_t value)
+static void put_value(json_writer_t *w, const measurement_f32_t *m, quantity_t quantity)
 {
-    const unsigned decimals = mqtt_payload_decimals(value);
+    const unsigned decimals = record_decimals(quantity);
     value_status_t status = m->status;
     if (status == VAL_OK && !text_fixed_representable((double)m->value, decimals)) {
         status = VAL_ERROR;
     }
     if (status == VAL_OK) {
-        json_member_fixed(w, VALUES[value].key, (double)m->value, decimals);
+        json_member_fixed(w, KEYS[quantity].key, (double)m->value, decimals);
     } else {
-        json_member_null(w, VALUES[value].key);
+        json_member_null(w, KEYS[quantity].key);
     }
-    json_member_string(w, VALUES[value].status_key, record_status_word(status));
+    json_member_string(w, KEYS[quantity].status_key, record_status_word(status));
 }
 
-size_t mqtt_payload_state(char *dst, size_t cap, const air_reading_t *reading)
+// IAQ's accuracy; "" is ACC_NOT_REPORTED, or a value outside the scale: no
+// verdict.
+static void put_iaq_accuracy(json_writer_t *w, value_accuracy_t accuracy)
+{
+    const char *word = record_accuracy_word(accuracy);
+    if (word[0] == '\0') {
+        json_member_null(w, MQTT_PAYLOAD_IAQ_ACCURACY_KEY);
+    } else {
+        json_member_string(w, MQTT_PAYLOAD_IAQ_ACCURACY_KEY, word);
+    }
+}
+
+size_t mqtt_payload_state(char *dst, size_t cap, const mqtt_state_t *state)
 {
     json_writer_t w;
     json_begin(&w, dst, cap);
     json_object_open(&w);
-    for (unsigned v = 0u; v < (unsigned)MQTT_VALUE_COUNT; ++v) {
-        put_value(&w, measurement_of(reading, (mqtt_value_t)v), (mqtt_value_t)v);
-        if ((mqtt_value_t)v == MQTT_VALUE_IAQ) {
-            // "" is ACC_NOT_REPORTED, or a value outside the scale: no verdict.
-            const char *accuracy = record_accuracy_word(reading->iaq.accuracy);
-            if (accuracy[0] == '\0') {
-                json_member_null(&w, MQTT_PAYLOAD_IAQ_ACCURACY_KEY);
-            } else {
-                json_member_string(&w, MQTT_PAYLOAD_IAQ_ACCURACY_KEY, accuracy);
-            }
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        if (KEYS[q].key == NULL) {
+            continue;
+        }
+        put_value(&w, &state->air.by_quantity[q], (quantity_t)q);
+        if ((quantity_t)q == QUANTITY_IAQ) {
+            put_iaq_accuracy(&w, state->air.iaq.accuracy);
         }
     }
-    if (reading->net_connected) {
-        json_member_i64(&w, MQTT_PAYLOAD_RSSI_KEY, reading->wifi_rssi_dbm);
+    if (state->has_rssi) {
+        json_member_i64(&w, MQTT_PAYLOAD_RSSI_KEY, state->rssi_dbm);
     } else {
         json_member_null(&w, MQTT_PAYLOAD_RSSI_KEY);
     }
-    json_member_u64(&w, MQTT_PAYLOAD_UPTIME_KEY, reading->uptime_s);
+    json_member_u64(&w, MQTT_PAYLOAD_UPTIME_KEY, state->uptime_s);
     json_object_close(&w);
 
     const size_t len = json_end(&w);

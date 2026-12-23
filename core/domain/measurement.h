@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The normalized measurement contract shared by the sensor manager, the UI and
-// every reporting backend.
+// every reporting backend: what the device measures (quantity_t), one
+// measurement of it (measurement_f32_t), one of each (air_sample_t), and what
+// the device knows now (air_reading_t).
 //
-// Two properties matter more than the field list:
+// What matters more than the list of quantities:
 //
 //   * every quantity carries its own status and acquisition time, so a failed
 //     SCD41 is distinguishable from a genuine 0 ppm, and a stale value is
@@ -81,14 +83,44 @@ typedef struct {
     value_accuracy_t accuracy;
 } measurement_f32_t;
 
+// The quantities the device measures: the one list of them
+// (docs/adr/0048-one-list-of-quantities.md). What treats every quantity alike
+// -- the merge, ageing, the recordings and their replay, the state message --
+// loops over it; what decides something for each -- a column's name, a
+// redraw's delta, a place on a screen -- keeps a table of its own by it. The
+// recordings' columns and the state message's keys follow this order: append.
+typedef enum {
+    QUANTITY_TEMPERATURE = 0,
+    QUANTITY_HUMIDITY,
+    QUANTITY_PRESSURE,
+    QUANTITY_CO2,  // measured, never an estimate from another gas (requirements 13.3)
+    QUANTITY_IAQ,
+    QUANTITY_VOC_INDEX,
+    QUANTITY_GAS_RESISTANCE,
+    QUANTITY_COUNT,
+} quantity_t;
+
+// A measurement of each quantity, by its name and, in the same storage, by its
+// quantity_t: `air.co2_ppm` is `air.by_quantity[QUANTITY_CO2]`. One source's
+// reading (ports/port_sensor.h's sensor_sample_t), or the merge of them all.
+typedef union {
+    struct {  // in quantity_t's order, which measurement.c checks
+        measurement_f32_t temperature_c;
+        measurement_f32_t humidity_rh;
+        measurement_f32_t pressure_hpa;
+        measurement_f32_t co2_ppm;
+        measurement_f32_t iaq;
+        measurement_f32_t voc_index;
+        measurement_f32_t gas_resistance_ohm;
+    };
+    measurement_f32_t by_quantity[QUANTITY_COUNT];
+} air_sample_t;
+
+// What the device knows now, for its screens: the air, merged from the
+// sources, and beside it what the device says of itself. The state message
+// carries the air and a part of its own (core/reporting/mqtt_payload.h).
 typedef struct {
-    measurement_f32_t temperature_c;
-    measurement_f32_t humidity_rh;
-    measurement_f32_t pressure_hpa;
-    measurement_f32_t co2_ppm;
-    measurement_f32_t iaq;
-    measurement_f32_t voc_index;
-    measurement_f32_t gas_resistance_ohm;
+    air_sample_t air;
 
     measurement_f32_t battery_percent;
     measurement_f32_t battery_mv;
@@ -96,18 +128,7 @@ typedef struct {
     // charger's voltage would fake (docs/adr/0043).
     power_source_t power_source;
 
-    // The link. `link` is the screen's, held so that a flapping link redraws
-    // nothing; the composition sets it (core/app/link_hold.h).
-    // `net_connected` and `wifi_rssi_dbm` are the state message's -- the
-    // Wi-Fi link as it is now -- and the reporter sets them in its own copy
-    // (core/reporting/reporter.h); nothing draws them, and the screen's
-    // reading leaves them unset.
-    link_status_t link;
-    int8_t wifi_rssi_dbm;
-    bool net_connected;
-
-    uint32_t uptime_s;
-    uint32_t boot_count;
+    link_status_t link;     // held, so that a flapping one redraws nothing (core/app/link_hold.h)
     uint64_t wall_time_ms;  // real time, if synchronized; 0 otherwise
 } air_reading_t;
 
@@ -142,6 +163,11 @@ bool measurement_has_value(const measurement_f32_t *m);
 // screen does not tell apart (docs/adr/0021-measurement-accuracy-and-iaq-levels.md).
 bool measurement_low_accuracy(const measurement_f32_t *m);
 
+// True when both carry a number and they differ by strictly more than
+// `delta`. A quantity that gained or lost its number has not moved: its status
+// changed.
+bool measurement_moved(const measurement_f32_t *now, const measurement_f32_t *then, float delta);
+
 // "-", "unreliable", "low", "medium", "high"; never NULL.
 const char *measurement_accuracy_name(value_accuracy_t accuracy);
 
@@ -167,10 +193,10 @@ void measurement_apply_age(measurement_f32_t *m, uint64_t now_ms, uint32_t max_a
 
 // --- air_reading_t ---------------------------------------------------------
 
-// Reset every quantity to VAL_UNAVAILABLE and every flag to false.
+// Reset every measurement to VAL_UNAVAILABLE and everything else to unknown.
 void air_reading_init(air_reading_t *r);
 
-// Apply measurement_apply_age() to every quantity in the reading.
+// Apply measurement_apply_age() to every measurement in the reading.
 void air_reading_apply_age(air_reading_t *r, uint64_t now_ms, uint32_t max_age_ms);
 
 #ifdef __cplusplus

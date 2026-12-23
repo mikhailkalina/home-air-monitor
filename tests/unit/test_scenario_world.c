@@ -90,29 +90,29 @@ static const uint8_t ONLY_CO2[] = {CO2_ID};
 
 static void set_board_priorities(sensor_manager_t *m)
 {
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_TEMPERATURE, PREFER_ENV, 2u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_HUMIDITY, PREFER_ENV, 2u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_PRESSURE, ONLY_ENV, 1u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_CO2, ONLY_CO2, 1u);
-    (void)sensor_manager_set_priority(m, SENSOR_FIELD_GAS_RESISTANCE, ONLY_ENV, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_TEMPERATURE, PREFER_ENV, 2u);
+    (void)sensor_manager_set_priority(m, QUANTITY_HUMIDITY, PREFER_ENV, 2u);
+    (void)sensor_manager_set_priority(m, QUANTITY_PRESSURE, ONLY_ENV, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_CO2, ONLY_CO2, 1u);
+    (void)sensor_manager_set_priority(m, QUANTITY_GAS_RESISTANCE, ONLY_ENV, 1u);
 }
 
 // Polls at every deadline until the clock reaches `end_ms`, then at `end_ms`.
-static void run_until(sensor_manager_t *m, adp_clock_virtual_t *clock, air_reading_t *reading,
+static void run_until(sensor_manager_t *m, adp_clock_virtual_t *clock, air_sample_t *air,
                       uint64_t end_ms)
 {
-    uint64_t deadline = sensor_manager_poll(m, reading);
+    uint64_t deadline = sensor_manager_poll(m, air);
     while (deadline <= end_ms) {
         if (deadline > clock->now_ms) {
             adp_clock_virtual_advance(clock, deadline - clock->now_ms);
         } else {
             adp_clock_virtual_advance(clock, 1u);
         }
-        deadline = sensor_manager_poll(m, reading);
+        deadline = sensor_manager_poll(m, air);
     }
     if (clock->now_ms < end_ms) {
         adp_clock_virtual_advance(clock, end_ms - clock->now_ms);
-        (void)sensor_manager_poll(m, reading);
+        (void)sensor_manager_poll(m, air);
     }
 }
 
@@ -123,7 +123,7 @@ typedef struct {
     replay_source_t co2;
     replay_source_t env;
     sensor_manager_t mgr;
-    air_reading_t reading;
+    air_sample_t air;
 } replay_rig_t;
 
 static void replay_rig_init(replay_rig_t *r, const char *co2_path, const char *env_path)
@@ -146,7 +146,7 @@ static void replay_rig_init(replay_rig_t *r, const char *co2_path, const char *e
     HAC_CHECK_EQ_INT(sensor_manager_add(&r->mgr, &r->co2.port, INTERVAL_MS), HAL_OK);
     HAC_CHECK_EQ_INT(sensor_manager_add(&r->mgr, &r->env.port, INTERVAL_MS), HAL_OK);
     set_board_priorities(&r->mgr);
-    air_reading_init(&r->reading);
+    memset(&r->air, 0, sizeof(r->air));
 }
 
 static void replay_rig_dispose(replay_rig_t *r)
@@ -166,7 +166,7 @@ typedef struct {
     scd4x_source_t scd4x;
     bme68x_source_t bme68x;
     sensor_manager_t mgr;
-    air_reading_t reading;
+    air_sample_t air;
 } fake_rig_t;
 
 static void fake_rig_init(fake_rig_t *r, const char *co2_path, const char *env_path)
@@ -209,7 +209,7 @@ static void fake_rig_init(fake_rig_t *r, const char *co2_path, const char *env_p
     HAC_CHECK_EQ_INT(sensor_manager_add(&r->mgr, &r->scd4x.port, INTERVAL_MS), HAL_OK);
     HAC_CHECK_EQ_INT(sensor_manager_add(&r->mgr, &r->bme68x.port, INTERVAL_MS), HAL_OK);
     set_board_priorities(&r->mgr);
-    air_reading_init(&r->reading);
+    memset(&r->air, 0, sizeof(r->air));
 }
 
 static void fake_rig_dispose(fake_rig_t *r)
@@ -247,11 +247,11 @@ static void both_modes_show_the_same_room_once_the_sensors_have_settled(void)
     fake_rig_init(&fake, co2_path, env_path);
 
     for (uint64_t t = SETTLED_MS; t <= COMPARE_UNTIL_MS; t += STEP_MS) {
-        run_until(&replay.mgr, &replay.clock, &replay.reading, t);
-        run_until(&fake.mgr, &fake.clock, &fake.reading, t);
+        run_until(&replay.mgr, &replay.clock, &replay.air, t);
+        run_until(&fake.mgr, &fake.clock, &fake.air, t);
 
-        const air_reading_t *a = &replay.reading;
-        const air_reading_t *b = &fake.reading;
+        const air_sample_t *a = &replay.air;
+        const air_sample_t *b = &fake.air;
         close_to(&a->co2_ppm, &b->co2_ppm, CO2_TOL_PPM, "co2", t);
         close_to(&a->temperature_c, &b->temperature_c, T_TOL_C, "temperature", t);
         close_to(&a->humidity_rh, &b->humidity_rh, RH_TOL, "humidity", t);
@@ -264,7 +264,7 @@ static void both_modes_show_the_same_room_once_the_sensors_have_settled(void)
 
     // The BME68x's pressure reached the SCD41 through set_ambient(), in
     // whole hectopascals (its datasheet, 3.7.5).
-    const float pressure = fake.reading.pressure_hpa.value;
+    const float pressure = fake.air.pressure_hpa.value;
     HAC_CHECK(fabsf((float)fake.scd41.ambient_pressure_hpa - pressure) <= 1.0f);
     HAC_CHECK(fake.scd41.ambient_pressure_hpa != 1013u);  // not the sensor's default
 
@@ -286,11 +286,11 @@ static void the_drivers_warm_up_where_the_replay_does_not(void)
     static fake_rig_t fake;
     fake_rig_init(&fake, co2_path, env_path);
 
-    run_until(&fake.mgr, &fake.clock, &fake.reading, 30000u);
-    HAC_CHECK_EQ_INT(fake.reading.co2_ppm.status, VAL_WARMUP);             // SCD4X_WARMUP_MS
-    HAC_CHECK_EQ_INT(fake.reading.gas_resistance_ohm.status, VAL_WARMUP);  // burn-in
-    HAC_CHECK_EQ_INT(fake.reading.temperature_c.status, VAL_OK);           // from the BME68x
-    HAC_CHECK_EQ_INT(fake.reading.pressure_hpa.status, VAL_OK);
+    run_until(&fake.mgr, &fake.clock, &fake.air, 30000u);
+    HAC_CHECK_EQ_INT(fake.air.co2_ppm.status, VAL_WARMUP);             // SCD4X_WARMUP_MS
+    HAC_CHECK_EQ_INT(fake.air.gas_resistance_ohm.status, VAL_WARMUP);  // burn-in
+    HAC_CHECK_EQ_INT(fake.air.temperature_c.status, VAL_OK);           // from the BME68x
+    HAC_CHECK_EQ_INT(fake.air.pressure_hpa.status, VAL_OK);
     fake_rig_dispose(&fake);
 }
 
@@ -307,19 +307,40 @@ static void a_failing_row_is_a_failed_read_on_the_bus(void)
     static fake_rig_t fake;
     fake_rig_init(&fake, co2_path, env_path);
 
-    run_until(&fake.mgr, &fake.clock, &fake.reading, 430000u);
-    HAC_CHECK_EQ_INT(fake.reading.co2_ppm.status, VAL_ERROR);
+    run_until(&fake.mgr, &fake.clock, &fake.air, 430000u);
+    HAC_CHECK_EQ_INT(fake.air.co2_ppm.status, VAL_ERROR);
     HAC_CHECK(fake.world.scd41_failed_rows > 0u);
-    HAC_CHECK_EQ_INT(fake.reading.temperature_c.status, VAL_OK);
-    HAC_CHECK_EQ_INT(fake.reading.pressure_hpa.status, VAL_OK);
+    HAC_CHECK_EQ_INT(fake.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_INT(fake.air.pressure_hpa.status, VAL_OK);
 
     // Back once the rows are ok: started over by the manager, warmed up by
     // the driver, and reading.
-    run_until(&fake.mgr, &fake.clock, &fake.reading, 600000u);
-    HAC_CHECK_EQ_INT(fake.reading.co2_ppm.status, VAL_OK);
-    HAC_CHECK_EQ_F32(fake.reading.co2_ppm.value, 600.0f, 1.0f);
+    run_until(&fake.mgr, &fake.clock, &fake.air, 600000u);
+    HAC_CHECK_EQ_INT(fake.air.co2_ppm.status, VAL_OK);
+    HAC_CHECK_EQ_F32(fake.air.co2_ppm.value, 600.0f, 1.0f);
     HAC_CHECK(sensor_manager_slot(&fake.mgr, 0)->inits >= 2u);
     fake_rig_dispose(&fake);
+}
+
+// Whatever the word: only a row that is ok, or a column the file lacks, is a
+// sensor that answers.
+static void any_row_that_is_not_ok_fails_the_read(void)
+{
+    static const char *const WORDS[] = {"error", "warmup", "stale", "nan", "out_of_range"};
+    for (size_t i = 0u; i < sizeof(WORDS) / sizeof(WORDS[0]); ++i) {
+        char csv[96];
+        snprintf(csv, sizeof(csv), "t_offset_s,co2_ppm,status\n0,600,%s\n3600,600,%s\n", WORDS[i],
+                 WORDS[i]);
+        char *co2_path = write_temp_csv("world_co2_word.csv", csv);
+        char *env_path = write_temp_csv("world_env.csv", ENV_CSV);
+        static fake_rig_t fake;
+        fake_rig_init(&fake, co2_path, env_path);
+        run_until(&fake.mgr, &fake.clock, &fake.air, 20000u);
+        HAC_CHECK(fake.world.scd41_failed_rows > 0u);
+        HAC_CHECK_EQ_INT(fake.air.co2_ppm.status, VAL_ERROR);
+        HAC_CHECK_EQ_INT(fake.air.temperature_c.status, VAL_OK);
+        fake_rig_dispose(&fake);
+    }
 }
 
 int main(void)
@@ -327,5 +348,6 @@ int main(void)
     HAC_RUN(both_modes_show_the_same_room_once_the_sensors_have_settled);
     HAC_RUN(the_drivers_warm_up_where_the_replay_does_not);
     HAC_RUN(a_failing_row_is_a_failed_read_on_the_bus);
+    HAC_RUN(any_row_that_is_not_ok_fails_the_read);
     return hac_test_summary();
 }

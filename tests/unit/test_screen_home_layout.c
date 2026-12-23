@@ -209,11 +209,11 @@ static air_reading_t widest_numbers(void)
 {
     air_reading_t r;
     air_reading_init(&r);
-    r.co2_ppm = measurement_ok(40000.0f, RENDER_TS_MS, SOURCE_ID);      // the SCD4x's range
-    r.temperature_c = measurement_ok(-40.0f, RENDER_TS_MS, SOURCE_ID);  // the BME68x's range
-    r.humidity_rh = measurement_ok(100.0f, RENDER_TS_MS, SOURCE_ID);
-    r.pressure_hpa = measurement_ok(1100.0f, RENDER_TS_MS, SOURCE_ID);  // the BME68x's range
-    r.gas_resistance_ohm = measurement_ok(9999000.0f, RENDER_TS_MS, SOURCE_ID);  // "9999" kOhm
+    r.air.co2_ppm = measurement_ok(40000.0f, RENDER_TS_MS, SOURCE_ID);      // the SCD4x's range
+    r.air.temperature_c = measurement_ok(-40.0f, RENDER_TS_MS, SOURCE_ID);  // the BME68x's range
+    r.air.humidity_rh = measurement_ok(100.0f, RENDER_TS_MS, SOURCE_ID);
+    r.air.pressure_hpa = measurement_ok(1100.0f, RENDER_TS_MS, SOURCE_ID);  // the BME68x's range
+    r.air.gas_resistance_ohm = measurement_ok(9999000.0f, RENDER_TS_MS, SOURCE_ID);  // "9999" kOhm
     r.battery_percent = measurement_ok(100.0f, RENDER_TS_MS, SOURCE_ID);
     r.link = LINK_NO_BROKER;  // the widest word the bar's link has
     r.wall_time_ms = RENDER_WALL_MS;
@@ -231,11 +231,11 @@ static void every_field_warming_up_fits(void)
 {
     air_reading_t r;
     air_reading_init(&r);
-    r.co2_ppm = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
-    r.temperature_c = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
-    r.humidity_rh = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
-    r.pressure_hpa = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
-    r.gas_resistance_ohm = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
+    r.air.co2_ppm = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
+    r.air.temperature_c = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
+    r.air.humidity_rh = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
+    r.air.pressure_hpa = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
+    r.air.gas_resistance_ohm = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
     r.battery_percent = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
     render(&r);
     check_layout("every field warming up");  // "warm", the widest placeholder
@@ -247,11 +247,11 @@ static void every_field_failed_fits(void)
 {
     air_reading_t r;
     air_reading_init(&r);
-    r.co2_ppm = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
-    r.temperature_c = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
-    r.humidity_rh = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
-    r.pressure_hpa = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
-    r.gas_resistance_ohm = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+    r.air.temperature_c = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+    r.air.humidity_rh = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+    r.air.pressure_hpa = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+    r.air.gas_resistance_ohm = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
     r.battery_percent = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
     render(&r);
     check_layout("every field failed");
@@ -272,16 +272,16 @@ static void the_widest_numbers_gone_stale_fit(void)
 {
     air_reading_t r = widest_numbers();
     const uint64_t measured_ms = RENDER_TS_MS - 15u * 3600000u;  // 23:07:42 the day before
-    r.co2_ppm.ts_ms = measured_ms;
-    r.temperature_c.ts_ms = measured_ms;
-    r.humidity_rh.ts_ms = measured_ms;
-    r.pressure_hpa.ts_ms = measured_ms;
-    r.gas_resistance_ohm.ts_ms = measured_ms;
-    r.co2_ppm.status = VAL_STALE;
-    r.temperature_c.status = VAL_STALE;
-    r.humidity_rh.status = VAL_STALE;
-    r.pressure_hpa.status = VAL_STALE;
-    r.gas_resistance_ohm.status = VAL_STALE;
+    r.air.co2_ppm.ts_ms = measured_ms;
+    r.air.temperature_c.ts_ms = measured_ms;
+    r.air.humidity_rh.ts_ms = measured_ms;
+    r.air.pressure_hpa.ts_ms = measured_ms;
+    r.air.gas_resistance_ohm.ts_ms = measured_ms;
+    r.air.co2_ppm.status = VAL_STALE;
+    r.air.temperature_c.status = VAL_STALE;
+    r.air.humidity_rh.status = VAL_STALE;
+    r.air.pressure_hpa.status = VAL_STALE;
+    r.air.gas_resistance_ohm.status = VAL_STALE;
     render(&r);
     check_layout("widest numbers, stale");
 
@@ -345,31 +345,31 @@ static void the_widest_update_times_fit(void)
         g_updated_text = texts[i];
 
         air_reading_t r = widest_numbers();
-        r.temperature_c.accuracy = ACC_LOW;
+        r.air.temperature_c.accuracy = ACC_LOW;
         render(&r);
         check_layout(texts[i]);  // beside "Temp. not calibrated", the longest single note
-        r.temperature_c.accuracy = ACC_NOT_REPORTED;
-        r.humidity_rh.accuracy = ACC_LOW;
+        r.air.temperature_c.accuracy = ACC_NOT_REPORTED;
+        r.air.humidity_rh.accuracy = ACC_LOW;
         render(&r);
         check_layout(texts[i]);  // beside "Humidity not calibrated"
 
-        r.co2_ppm.accuracy = ACC_LOW;
-        r.temperature_c.accuracy = ACC_LOW;
-        r.humidity_rh.accuracy = ACC_LOW;
-        r.pressure_hpa.accuracy = ACC_LOW;
-        r.iaq = measurement_ok(200.0f, RENDER_TS_MS, SOURCE_ID);
-        r.iaq.accuracy = ACC_LOW;
+        r.air.co2_ppm.accuracy = ACC_LOW;
+        r.air.temperature_c.accuracy = ACC_LOW;
+        r.air.humidity_rh.accuracy = ACC_LOW;
+        r.air.pressure_hpa.accuracy = ACC_LOW;
+        r.air.iaq = measurement_ok(200.0f, RENDER_TS_MS, SOURCE_ID);
+        r.air.iaq.accuracy = ACC_LOW;
         render(&r);
         check_layout(texts[i]);  // beside "5 not calibrated"
 
-        r.co2_ppm = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
-        r.temperature_c = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
-        r.humidity_rh = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
-        r.pressure_hpa = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+        r.air.co2_ppm = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+        r.air.temperature_c = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+        r.air.humidity_rh = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
+        r.air.pressure_hpa = measurement_status(VAL_ERROR, RENDER_TS_MS, SOURCE_ID);
         render(&r);
         check_layout(texts[i]);  // beside the box around "4 sensor errors"
 
-        r.co2_ppm = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
+        r.air.co2_ppm = measurement_status(VAL_WARMUP, RENDER_TS_MS, SOURCE_ID);
         render(&r);
         check_layout(texts[i]);  // beside the box around "3 sensor errors"
 
@@ -385,8 +385,8 @@ static void the_widest_iaq_bands_fit(void)
     const float values[] = {200.0f, 50.0f, 500.0f};
     for (size_t i = 0u; i < sizeof(values) / sizeof(values[0]); ++i) {
         air_reading_t r = widest_numbers();
-        r.iaq = measurement_ok(values[i], RENDER_TS_MS, SOURCE_ID);
-        r.iaq.accuracy = ACC_LOW;
+        r.air.iaq = measurement_ok(values[i], RENDER_TS_MS, SOURCE_ID);
+        r.air.iaq.accuracy = ACC_LOW;
         render(&r);
         check_layout("widest IAQ bands, not calibrated");
     }
@@ -397,15 +397,15 @@ static void the_widest_iaq_bands_fit(void)
 static void the_longest_calibration_notes_fit(void)
 {
     air_reading_t r = widest_numbers();
-    r.temperature_c.accuracy = ACC_LOW;
+    r.air.temperature_c.accuracy = ACC_LOW;
     render(&r);
     check_layout("Temp. not calibrated");
 
-    r.co2_ppm.accuracy = ACC_LOW;
-    r.humidity_rh.accuracy = ACC_LOW;
-    r.pressure_hpa.accuracy = ACC_LOW;
-    r.iaq = measurement_ok(200.0f, RENDER_TS_MS, SOURCE_ID);
-    r.iaq.accuracy = ACC_LOW;
+    r.air.co2_ppm.accuracy = ACC_LOW;
+    r.air.humidity_rh.accuracy = ACC_LOW;
+    r.air.pressure_hpa.accuracy = ACC_LOW;
+    r.air.iaq = measurement_ok(200.0f, RENDER_TS_MS, SOURCE_ID);
+    r.air.iaq.accuracy = ACC_LOW;
     render(&r);
     check_layout("5 not calibrated");
 }
@@ -519,7 +519,7 @@ static void the_co2_unit_and_mark_stay_off_every_reading(void)
     const float readings[] = {938.0f, 400.0f, 1002.0f, 9999.0f, 40000.0f};
     for (size_t i = 0u; i < sizeof(readings) / sizeof(readings[0]); ++i) {
         air_reading_t r = widest_numbers();
-        r.co2_ppm = measurement_ok(readings[i], RENDER_TS_MS, SOURCE_ID);
+        r.air.co2_ppm = measurement_ok(readings[i], RENDER_TS_MS, SOURCE_ID);
         bool same = true;
         render_headline_parts(&r, i == 0u, &same);
         HAC_CHECK(same);  // "CO2 ppm" where it was
@@ -528,7 +528,7 @@ static void the_co2_unit_and_mark_stay_off_every_reading(void)
     const value_status_t statuses[] = {VAL_ERROR, VAL_WARMUP, VAL_UNAVAILABLE};
     for (size_t i = 0u; i < sizeof(statuses) / sizeof(statuses[0]); ++i) {
         air_reading_t r = widest_numbers();
-        r.co2_ppm = measurement_status(statuses[i], RENDER_TS_MS, SOURCE_ID);
+        r.air.co2_ppm = measurement_status(statuses[i], RENDER_TS_MS, SOURCE_ID);
         render_headline_parts(&r, false, NULL);
     }
 
@@ -537,8 +537,8 @@ static void the_co2_unit_and_mark_stay_off_every_reading(void)
     bool apart = true;
     for (size_t k = 0u; k <= sizeof(statuses) / sizeof(statuses[0]); ++k) {
         air_reading_t r = widest_numbers();
-        r.co2_ppm = (k == 0u) ? measurement_ok(readings[0], RENDER_TS_MS, SOURCE_ID)
-                              : measurement_status(statuses[k - 1u], RENDER_TS_MS, SOURCE_ID);
+        r.air.co2_ppm = (k == 0u) ? measurement_ok(readings[0], RENDER_TS_MS, SOURCE_ID)
+                                  : measurement_status(statuses[k - 1u], RENDER_TS_MS, SOURCE_ID);
         view_model_t vm;
         build(&vm, &r);
         vm.fields[VM_FIELD_CO2].text[0] = '\0';

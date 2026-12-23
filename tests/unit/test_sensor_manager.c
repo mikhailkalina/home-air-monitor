@@ -63,7 +63,7 @@ typedef struct {
     fault_inject_t co2;
     fault_inject_t env;
     sensor_manager_t mgr;
-    air_reading_t reading;
+    air_sample_t air;
     uint64_t deadline;
     uint32_t polls;
     bool spun;  // a poll returned "now" more than MAX_POLLS_AT_ONE_INSTANT times in a row
@@ -78,13 +78,11 @@ static void set_board_priorities(sensor_manager_t *m)
     // docs/architecture.md 6.3: temperature and humidity from the BME68x,
     // the SCD41 as fallback; CO2 from the SCD41 alone; the rest from the
     // BME68x alone.
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, SENSOR_FIELD_TEMPERATURE, PREFER_ENV, 2u),
-                     HAL_OK);
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, SENSOR_FIELD_HUMIDITY, PREFER_ENV, 2u), HAL_OK);
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, SENSOR_FIELD_PRESSURE, ONLY_ENV, 1u), HAL_OK);
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, SENSOR_FIELD_CO2, ONLY_CO2, 1u), HAL_OK);
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, SENSOR_FIELD_GAS_RESISTANCE, ONLY_ENV, 1u),
-                     HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, QUANTITY_TEMPERATURE, PREFER_ENV, 2u), HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, QUANTITY_HUMIDITY, PREFER_ENV, 2u), HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, QUANTITY_PRESSURE, ONLY_ENV, 1u), HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, QUANTITY_CO2, ONLY_CO2, 1u), HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(m, QUANTITY_GAS_RESISTANCE, ONLY_ENV, 1u), HAL_OK);
 }
 
 static void fixture_init(fixture_t *f, const sensor_manager_config_t *cfg)
@@ -121,7 +119,7 @@ static void fixture_init(fixture_t *f, const sensor_manager_config_t *cfg)
     HAC_CHECK_EQ_INT(sensor_manager_add(&f->mgr, &f->co2.port, INTERVAL_MS), HAL_OK);
     HAC_CHECK_EQ_INT(sensor_manager_add(&f->mgr, &f->env.port, INTERVAL_MS), HAL_OK);
     set_board_priorities(&f->mgr);
-    air_reading_init(&f->reading);
+    memset(&f->air, 0, sizeof(f->air));
 }
 
 static void fixture_default(fixture_t *f)
@@ -138,7 +136,7 @@ static void fixture_dispose(fixture_t *f)
 
 static void poll(fixture_t *f)
 {
-    f->deadline = sensor_manager_poll(&f->mgr, &f->reading);
+    f->deadline = sensor_manager_poll(&f->mgr, &f->air);
     f->polls++;
     HAC_CHECK(f->deadline >= f->clock.now_ms);  // never a deadline already passed
 }
@@ -203,15 +201,17 @@ static void add_refuses_what_it_could_not_tell_apart(void)
     HAC_CHECK_EQ_INT(sensor_manager_add(&f.mgr, &fifth, INTERVAL_MS), HAL_ERR_NO_MEM);
 
     const uint8_t zero[] = {0u};
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, SENSOR_FIELD_CO2, zero, 1u),
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, QUANTITY_CO2, zero, 1u),
                      HAL_ERR_INVALID_ARG);
     const uint8_t too_many[] = {1u, 2u, 3u, 4u, 5u};
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, SENSOR_FIELD_CO2, too_many, 5u),
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, QUANTITY_CO2, too_many, 5u),
+                     HAL_ERR_INVALID_ARG);
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, QUANTITY_COUNT, ONLY_CO2, 1u),
                      HAL_ERR_INVALID_ARG);
     fixture_dispose(&f);
 }
 
-static void an_empty_manager_has_no_deadline_and_touches_nothing(void)
+static void an_empty_manager_has_no_deadline_and_nothing_to_show(void)
 {
     fake_clock_t clock;
     fake_clock_init(&clock);
@@ -219,13 +219,12 @@ static void an_empty_manager_has_no_deadline_and_touches_nothing(void)
     const sensor_manager_config_t cfg = sensor_manager_config_default();
     sensor_manager_init(&mgr, fake_clock_port(&clock), NULL, &cfg);
 
-    air_reading_t reading;
-    air_reading_init(&reading);
-    reading.battery_percent = measurement_ok(80.0f, 0u, 9u);
-
-    HAC_CHECK_EQ_U64(sensor_manager_poll(&mgr, &reading), SENSOR_MANAGER_NO_DEADLINE);
-    HAC_CHECK_EQ_INT(reading.co2_ppm.status, VAL_UNAVAILABLE);
-    HAC_CHECK_EQ_INT(reading.battery_percent.status, VAL_OK);  // not a sensor field
+    air_sample_t air;
+    memset(&air, 0, sizeof(air));
+    HAC_CHECK_EQ_U64(sensor_manager_poll(&mgr, &air), SENSOR_MANAGER_NO_DEADLINE);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        HAC_CHECK_EQ_INT(air.by_quantity[q].status, VAL_UNAVAILABLE);
+    }
 }
 
 // --- the cycle ---------------------------------------------------------------
@@ -241,15 +240,15 @@ static void the_first_poll_initialises_starts_and_reads_every_source(void)
     HAC_CHECK_EQ_INT((int)slot(&f, 0)->reads, 1);  // a replay source is ready at once
     HAC_CHECK_EQ_INT((int)slot(&f, 1)->reads, 1);
 
-    HAC_CHECK_EQ_INT(f.reading.co2_ppm.status, VAL_OK);
-    HAC_CHECK_EQ_F32(f.reading.co2_ppm.value, CO2_SOURCE_PPM, VALUE_EPS);
-    HAC_CHECK_EQ_INT(f.reading.co2_ppm.source_id, CO2_ID);
-    HAC_CHECK_EQ_F32(f.reading.temperature_c.value, ENV_SOURCE_T_C, VALUE_EPS);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, ENV_ID);
-    HAC_CHECK_EQ_F32(f.reading.humidity_rh.value, ENV_SOURCE_RH, VALUE_EPS);
-    HAC_CHECK_EQ_F32(f.reading.pressure_hpa.value, ENV_SOURCE_HPA, VALUE_EPS);
-    HAC_CHECK_EQ_F32(f.reading.gas_resistance_ohm.value, ENV_SOURCE_GAS_OHM, 1.0f);
-    HAC_CHECK_EQ_INT(f.reading.iaq.status, VAL_UNAVAILABLE);  // nobody claims it
+    HAC_CHECK_EQ_INT(f.air.co2_ppm.status, VAL_OK);
+    HAC_CHECK_EQ_F32(f.air.co2_ppm.value, CO2_SOURCE_PPM, VALUE_EPS);
+    HAC_CHECK_EQ_INT(f.air.co2_ppm.source_id, CO2_ID);
+    HAC_CHECK_EQ_F32(f.air.temperature_c.value, ENV_SOURCE_T_C, VALUE_EPS);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_F32(f.air.humidity_rh.value, ENV_SOURCE_RH, VALUE_EPS);
+    HAC_CHECK_EQ_F32(f.air.pressure_hpa.value, ENV_SOURCE_HPA, VALUE_EPS);
+    HAC_CHECK_EQ_F32(f.air.gas_resistance_ohm.value, ENV_SOURCE_GAS_OHM, 1.0f);
+    HAC_CHECK_EQ_INT(f.air.iaq.status, VAL_UNAVAILABLE);  // nobody claims it
 
     HAC_CHECK_EQ_U64(f.deadline, INTERVAL_MS);  // the next cycle
     fixture_dispose(&f);
@@ -266,7 +265,7 @@ static void each_source_is_read_once_per_interval(void)
     HAC_CHECK_EQ_INT((int)slot(&f, 1)->reads, 13);
     HAC_CHECK_EQ_INT((int)f.env.calls.inits, 1);
     HAC_CHECK(!f.spun);
-    HAC_CHECK_EQ_U64(f.reading.co2_ppm.ts_ms, 60000u);
+    HAC_CHECK_EQ_U64(f.air.co2_ppm.ts_ms, 60000u);
     fixture_dispose(&f);
 }
 
@@ -276,11 +275,10 @@ static void a_field_without_priority_takes_the_sources_in_the_order_added(void)
     fixture_default(&f);
     // No priority for temperature at all: the first source added -- the CO2
     // stand-in here -- wins a tie of two VAL_OK values.
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, SENSOR_FIELD_TEMPERATURE, NULL, 0u),
-                     HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, QUANTITY_TEMPERATURE, NULL, 0u), HAL_OK);
     poll(&f);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, CO2_ID);
-    HAC_CHECK_EQ_F32(f.reading.temperature_c.value, CO2_SOURCE_T_C, VALUE_EPS);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, CO2_ID);
+    HAC_CHECK_EQ_F32(f.air.temperature_c.value, CO2_SOURCE_T_C, VALUE_EPS);
     fixture_dispose(&f);
 }
 
@@ -289,10 +287,10 @@ static void a_priority_may_name_a_source_that_does_not_exist(void)
     fixture_t f;
     fixture_default(&f);
     const uint8_t ghost_first[] = {7u, CO2_ID};
-    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, SENSOR_FIELD_HUMIDITY, ghost_first, 2u),
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&f.mgr, QUANTITY_HUMIDITY, ghost_first, 2u),
                      HAL_OK);
     poll(&f);
-    HAC_CHECK_EQ_INT(f.reading.humidity_rh.source_id, CO2_ID);
+    HAC_CHECK_EQ_INT(f.air.humidity_rh.source_id, CO2_ID);
     fixture_dispose(&f);
 }
 
@@ -307,8 +305,8 @@ static void a_source_cannot_fill_a_field_it_does_not_claim(void)
     fault_inject_set(&f.env, FAULT_BUS_NACK);
     run_for(&f, INTERVAL_MS);
 
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.status, VAL_ERROR);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, ENV_ID);
     HAC_CHECK_EQ_INT(slot(&f, 0)->sample.temperature_c.status, VAL_UNAVAILABLE);
     fixture_dispose(&f);
 }
@@ -323,21 +321,21 @@ static void requirement_15_1_one_failed_sensor_does_not_stop_the_device(void)
     fixture_t f;
     fixture_default(&f);
     run_until(&f, 20u * 60000u);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, ENV_ID);
 
     fault_inject_set(&f.env, FAULT_ABSENT);  // unplugged
     run_for(&f, INTERVAL_MS);
 
     // Its own fields are errors at once; temperature and humidity come from
     // the fallback; CO2 never noticed.
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_ERROR);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.source_id, ENV_ID);
-    HAC_CHECK_EQ_INT(f.reading.gas_resistance_ohm.status, VAL_ERROR);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.status, VAL_OK);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, CO2_ID);
-    HAC_CHECK_EQ_F32(f.reading.temperature_c.value, CO2_SOURCE_T_C, VALUE_EPS);
-    HAC_CHECK_EQ_INT(f.reading.humidity_rh.source_id, CO2_ID);
-    HAC_CHECK_EQ_INT(f.reading.co2_ppm.status, VAL_OK);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.source_id, ENV_ID);
+    HAC_CHECK_EQ_INT(f.air.gas_resistance_ohm.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, CO2_ID);
+    HAC_CHECK_EQ_F32(f.air.temperature_c.value, CO2_SOURCE_T_C, VALUE_EPS);
+    HAC_CHECK_EQ_INT(f.air.humidity_rh.source_id, CO2_ID);
+    HAC_CHECK_EQ_INT(f.air.co2_ppm.status, VAL_OK);
 
     const uint32_t co2_reads_before = slot(&f, 0)->reads;
     run_for(&f, 10u * 60000u);
@@ -345,8 +343,8 @@ static void requirement_15_1_one_failed_sensor_does_not_stop_the_device(void)
     // Ten minutes later: CO2 kept its pace, the failed sensor was tried
     // again and again -- but not at the CO2 sensor's pace.
     HAC_CHECK_EQ_INT((int)(slot(&f, 0)->reads - co2_reads_before), 120);
-    HAC_CHECK_EQ_U64(f.reading.co2_ppm.ts_ms, f.clock.now_ms);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_ERROR);
+    HAC_CHECK_EQ_U64(f.air.co2_ppm.ts_ms, f.clock.now_ms);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_ERROR);
     HAC_CHECK(f.env.calls.inits > 3u);
     HAC_CHECK(f.env.calls.inits < 12u);
     HAC_CHECK(!f.spun);
@@ -355,9 +353,9 @@ static void requirement_15_1_one_failed_sensor_does_not_stop_the_device(void)
     run_for(&f, SENSOR_MANAGER_DEFAULT_BACKOFF_MAX_MS);
 
     // Found again without a restart, and the fields are its own again.
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_OK);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, ENV_ID);
-    HAC_CHECK_EQ_F32(f.reading.temperature_c.value, ENV_SOURCE_T_C, VALUE_EPS);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_OK);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_F32(f.air.temperature_c.value, ENV_SOURCE_T_C, VALUE_EPS);
     HAC_CHECK(!slot(&f, 1)->failing);
     HAC_CHECK_EQ_INT((int)slot(&f, 1)->reinit_attempts, 0);
     fixture_dispose(&f);
@@ -371,10 +369,10 @@ static void a_failed_co2_sensor_shows_an_error_with_no_fallback(void)
 
     fault_inject_set(&f.co2, FAULT_BUS_NACK);
     run_for(&f, INTERVAL_MS);
-    HAC_CHECK_EQ_INT(f.reading.co2_ppm.status, VAL_ERROR);
-    HAC_CHECK_EQ_INT(f.reading.co2_ppm.source_id, CO2_ID);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.status, VAL_OK);  // never came from it
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_INT(f.air.co2_ppm.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(f.air.co2_ppm.source_id, CO2_ID);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.status, VAL_OK);  // never came from it
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, ENV_ID);
     fixture_dispose(&f);
 }
 
@@ -388,11 +386,11 @@ static void a_single_failed_read_is_retried_at_the_next_interval_not_reinitialis
 
     fault_inject_set(&f.env, FAULT_BUS_TIMEOUT);
     run_for(&f, INTERVAL_MS);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_ERROR);
     fault_inject_clear(&f.env);
     run_for(&f, INTERVAL_MS);
 
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_OK);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_OK);
     HAC_CHECK_EQ_INT((int)f.env.calls.inits, 1);
     HAC_CHECK_EQ_INT((int)slot(&f, 1)->failures, 1);
     fixture_dispose(&f);
@@ -434,7 +432,7 @@ static void an_absent_source_is_tried_at_a_doubling_backoff_up_to_the_ceiling(vo
     }
 
     // From boot: its fields are errors, not "n/a" -- it was looked for.
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_ERROR);
     HAC_CHECK(!slot(&f, 1)->ever_ready);
     HAC_CHECK_EQ_INT((int)f.env.calls.reads, 0);  // never read what never initialised
     HAC_CHECK(!f.spun);
@@ -468,17 +466,17 @@ static void a_sensor_that_stops_delivering_goes_stale_then_error_then_is_started
 
     fault_inject_set(&f.env, FAULT_SILENT);
     run_until(&f, 60000u + SENSOR_MANAGER_DEFAULT_MAX_AGE_MS - 1u);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_OK);  // still fresh enough
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_OK);  // still fresh enough
 
     // Past the max age: stale, and the fallback takes temperature over.
     run_until(&f, 60000u + SENSOR_MANAGER_DEFAULT_MAX_AGE_MS + 1u);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_STALE);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, CO2_ID);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_STALE);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, CO2_ID);
 
     // The cycle that began at 65 s has waited out the stall timeout: a
     // failure, and the field is an error now rather than an old number.
     run_until(&f, 65000u + SENSOR_MANAGER_DEFAULT_STALL_TIMEOUT_MS);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_ERROR);
     HAC_CHECK_EQ_INT((int)slot(&f, 1)->failures, 1);
 
     // Three stalls in a row start it over.
@@ -497,9 +495,9 @@ static void a_stuck_sensor_ages_out_and_loses_to_the_fallback(void)
     // Answers every time, with the same old sample and its old timestamp.
     fault_inject_set(&f.env, FAULT_STUCK);
     run_for(&f, SENSOR_MANAGER_DEFAULT_MAX_AGE_MS + INTERVAL_MS);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_STALE);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.status, VAL_OK);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, CO2_ID);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_STALE);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, CO2_ID);
     fixture_dispose(&f);
 }
 
@@ -513,9 +511,9 @@ static void a_warming_primary_loses_to_a_working_fallback(void)
     fault_inject_set_forced_status(&f.env, VAL_WARMUP);
     poll(&f);
 
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.status, VAL_OK);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, CO2_ID);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_WARMUP);  // no fallback: shown as is
+    HAC_CHECK_EQ_INT(f.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, CO2_ID);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_WARMUP);  // no fallback: shown as is
     fixture_dispose(&f);
 }
 
@@ -528,8 +526,8 @@ static void a_warming_primary_beats_a_failed_fallback(void)
     fault_inject_set(&f.co2, FAULT_BUS_NACK);
     poll(&f);
 
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.status, VAL_WARMUP);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.status, VAL_WARMUP);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, ENV_ID);
     fixture_dispose(&f);
 }
 
@@ -541,8 +539,8 @@ static void with_both_failed_the_primary_error_is_shown(void)
     fault_inject_set(&f.co2, FAULT_BUS_NACK);
     poll(&f);
 
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.status, VAL_ERROR);
-    HAC_CHECK_EQ_INT(f.reading.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(f.air.temperature_c.source_id, ENV_ID);
     fixture_dispose(&f);
 }
 
@@ -596,10 +594,10 @@ static void slow_deinit(sensor_source_t *self)
     slow_inner(self)->deinit(slow_inner(self));
 }
 
-// Found in the simulator's fake-i2c mode: a loop that aged the reading
+// Found in the simulator's fake-i2c mode: a loop that aged the readings
 // against the time it read before the poll saw every fresh value stamped "in
 // the future", of unknown age, and so stale. The merge must use the time
-// after the poll, and so must whoever ages the reading afterwards.
+// after the poll, and so must whoever ages them afterwards.
 static void a_value_read_during_a_slow_poll_is_fresh_not_of_unknown_age(void)
 {
     fixture_t f;
@@ -621,11 +619,11 @@ static void a_value_read_during_a_slow_poll_is_fresh_not_of_unknown_age(void)
 
     const uint64_t poll_began = f.clock.now_ms;
     poll(&f);
-    HAC_CHECK(f.reading.pressure_hpa.ts_ms > poll_began);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_OK);
+    HAC_CHECK(f.air.pressure_hpa.ts_ms > poll_began);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_OK);
 
-    air_reading_apply_age(&f.reading, f.clock.now_ms, SENSOR_MANAGER_DEFAULT_MAX_AGE_MS);
-    HAC_CHECK_EQ_INT(f.reading.pressure_hpa.status, VAL_OK);
+    measurement_apply_age(&f.air.pressure_hpa, f.clock.now_ms, SENSOR_MANAGER_DEFAULT_MAX_AGE_MS);
+    HAC_CHECK_EQ_INT(f.air.pressure_hpa.status, VAL_OK);
     fixture_dispose(&f);
 }
 
@@ -812,7 +810,7 @@ static void nothing_is_handed_over_while_the_pressure_is_not_measured(void)
     fault_inject_set(&a.f.env, FAULT_ABSENT);
     run_until(&a.f, 60000u);
 
-    HAC_CHECK_EQ_INT(a.f.reading.pressure_hpa.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(a.f.air.pressure_hpa.status, VAL_ERROR);
     HAC_CHECK_EQ_INT((int)a.rec.calls, 0);
     fixture_dispose(&a.f);
 }
@@ -820,7 +818,7 @@ static void nothing_is_handed_over_while_the_pressure_is_not_measured(void)
 int main(void)
 {
     HAC_RUN(add_refuses_what_it_could_not_tell_apart);
-    HAC_RUN(an_empty_manager_has_no_deadline_and_touches_nothing);
+    HAC_RUN(an_empty_manager_has_no_deadline_and_nothing_to_show);
     HAC_RUN(the_first_poll_initialises_starts_and_reads_every_source);
     HAC_RUN(each_source_is_read_once_per_interval);
     HAC_RUN(a_field_without_priority_takes_the_sources_in_the_order_added);

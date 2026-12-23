@@ -274,7 +274,7 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
     uint64_t due = APP_CORE_NO_DEADLINE;
     if (c->deps.reporter != NULL) {
         reporter_note_t note;
-        due = reporter_step(c->deps.reporter, &c->reading, now_ms, &note);
+        due = reporter_step(c->deps.reporter, &c->reading.air, now_ms, &note);
         if (o->reported != NULL) {
             o->reported(o->ctx, c->deps.reporter, &note, now_ms);
         }
@@ -295,7 +295,6 @@ static void complete_reading(app_core_t *c, uint64_t now_ms)
     // The wall clock at the same moment, so that a value's wall time is the
     // reading's minus its age (view_model_build()).
     c->reading.wall_time_ms = c->deps.clock->wall_ms(c->deps.clock);
-    c->reading.uptime_s = (uint32_t)(now_ms / 1000u);
     if (c->deps.power != NULL) {
         power_status_step(c->deps.power, now_ms, &c->reading);
     }
@@ -313,7 +312,7 @@ uint64_t app_core_step(app_core_t *c)
 {
     (void)app_core_take_input(c);
 
-    const uint64_t sensors_due = sensor_manager_poll(c->deps.sensors, &c->reading);
+    const uint64_t sensors_due = sensor_manager_poll(c->deps.sensors, &c->reading.air);
     // The time after the poll, not before it: the drivers wait out their
     // sensors' command times inside it, and a reading stamped later than the
     // time it is aged against counts as stale (sensor_manager_poll()).

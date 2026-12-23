@@ -18,9 +18,7 @@
 #define BSEC_CAPS                                                                                  \
     ((sensor_caps_t)(SENS_CAP_TEMPERATURE | SENS_CAP_HUMIDITY | SENS_CAP_PRESSURE | SENS_CAP_IAQ | \
                      SENS_CAP_GAS_RES))
-#define ALL_CAPS                                                                                   \
-    ((sensor_caps_t)(SENS_CAP_TEMPERATURE | SENS_CAP_HUMIDITY | SENS_CAP_PRESSURE | SENS_CAP_CO2 | \
-                     SENS_CAP_IAQ | SENS_CAP_VOC | SENS_CAP_GAS_RES))
+#define ALL_CAPS ((sensor_caps_t)((1u << (unsigned)QUANTITY_COUNT) - 1u))
 
 #define ID 2u
 #define TS 1000u
@@ -71,6 +69,41 @@ static void accuracy_words_go_both_ways(void)
 }
 
 // --- header and rows -----------------------------------------------------------
+
+static void every_quantity_has_a_column_of_its_own(void)
+{
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        const char *name = record_column_name((quantity_t)q);
+        HAC_CHECK(name != NULL && name[0] != '\0');
+        for (unsigned before = 0u; name != NULL && before < q; ++before) {
+            HAC_CHECK(strcmp(name, record_column_name((quantity_t)before)) != 0);
+        }
+    }
+    HAC_CHECK(record_column_name(QUANTITY_COUNT) == NULL);
+}
+
+// A source that measured everything, rated everything, and has a status of
+// its own in every field: the longest lines there can be.
+static void the_longest_lines_fit(void)
+{
+    char buf[RECORD_LINE_MAX];
+    HAC_CHECK(record_header(buf, sizeof(buf), ALL_CAPS, ALL_CAPS) > 0u);
+
+    sensor_sample_t s;
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        s.by_quantity[q] = ok(-9.9e11f);
+        s.by_quantity[q].status = (q == 0u) ? VAL_OK : VAL_STALE;
+        s.by_quantity[q].accuracy = ACC_UNRELIABLE;
+    }
+    const uint64_t a_year_ms = 365ull * 86400ull * 1000ull;
+    HAC_CHECK(record_row(buf, sizeof(buf), &s, ALL_CAPS, ALL_CAPS, a_year_ms, UTC_2026_10_16_12) >
+              0u);
+    for (unsigned q = 1u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        s.by_quantity[q].status = VAL_UNAVAILABLE;
+    }
+    HAC_CHECK(record_row(buf, sizeof(buf), &s, ALL_CAPS, ALL_CAPS, a_year_ms, UTC_2026_10_16_12) >
+              0u);
+}
 
 static void the_header_names_the_claimed_fields_in_field_order(void)
 {
@@ -170,35 +203,14 @@ static void the_sample_time_is_the_latest_claimed_field(void)
 
 // --- what the parser makes of it -----------------------------------------------
 
-static const measurement_f32_t *field_of(const sensor_sample_t *s, sensor_field_t f)
-{
-    switch (f) {
-        case SENSOR_FIELD_TEMPERATURE:
-            return &s->temperature_c;
-        case SENSOR_FIELD_HUMIDITY:
-            return &s->humidity_rh;
-        case SENSOR_FIELD_PRESSURE:
-            return &s->pressure_hpa;
-        case SENSOR_FIELD_CO2:
-            return &s->co2_ppm;
-        case SENSOR_FIELD_IAQ:
-            return &s->iaq;
-        case SENSOR_FIELD_VOC_INDEX:
-            return &s->voc_index;
-        case SENSOR_FIELD_GAS_RESISTANCE:
-        default:
-            return &s->gas_resistance_ohm;
-    }
-}
-
 // Every status on every field, every accuracy, values of either sign: the
 // parser gives back what the formatter was given, to half the last decimal.
 static void the_parser_reads_back_what_the_formatter_writes(void)
 {
     static const value_status_t STATUSES[] = {VAL_OK, VAL_WARMUP, VAL_STALE, VAL_ERROR,
                                               VAL_UNAVAILABLE};
-    static const float VALUES[SENSOR_FIELD_COUNT] = {-12.345f, 47.035f, 1006.0625f, 812.4f,
-                                                     50.004f,  112.25f, 153204.5f};
+    static const float VALUES[QUANTITY_COUNT] = {-12.345f, 47.035f, 1006.0625f, 812.4f,
+                                                 50.004f,  112.25f, 153204.5f};
     enum { ROWS = 6 };
 
     char text[ROWS * RECORD_LINE_MAX + RECORD_LINE_MAX];
@@ -207,8 +219,8 @@ static void the_parser_reads_back_what_the_formatter_writes(void)
     for (unsigned r = 0u; r < ROWS; ++r) {
         sensor_sample_t s;
         memset(&s, 0, sizeof(s));
-        for (unsigned f = 0u; f < SENSOR_FIELD_COUNT; ++f) {
-            measurement_f32_t *m = (measurement_f32_t *)field_of(&s, (sensor_field_t)f);
+        for (unsigned f = 0u; f < QUANTITY_COUNT; ++f) {
+            measurement_f32_t *m = &s.by_quantity[f];
             const value_status_t status = STATUSES[(r + f) % 5u];
             *m = (status == VAL_OK || status == VAL_STALE) ? ok(VALUES[f] + (float)r) : st(status);
             m->status = status;
@@ -233,14 +245,14 @@ static void the_parser_reads_back_what_the_formatter_writes(void)
     for (unsigned r = 0u; r + 1u < ROWS && r < tl.row_count; ++r) {
         sensor_sample_t back;
         replay_timeline_sample(&tl, (uint64_t)r * 5000u, false, TS, ID, &back);
-        for (unsigned f = 0u; f < SENSOR_FIELD_COUNT; ++f) {
-            const measurement_f32_t *w = field_of(&written[r], (sensor_field_t)f);
-            const measurement_f32_t *b = field_of(&back, (sensor_field_t)f);
+        for (unsigned f = 0u; f < QUANTITY_COUNT; ++f) {
+            const measurement_f32_t *w = &written[r].by_quantity[f];
+            const measurement_f32_t *b = &back.by_quantity[f];
             HAC_CHECK_EQ_INT(tl.rows[r].accuracy[f], (int)w->accuracy);
             HAC_CHECK_EQ_INT(b->accuracy, (int)w->accuracy);
             if (w->status == VAL_OK) {
                 HAC_CHECK_EQ_INT(b->status, VAL_OK);
-                const float half = 0.5f / powf(10.0f, (float)record_decimals((sensor_field_t)f));
+                const float half = 0.5f / powf(10.0f, (float)record_decimals((quantity_t)f));
                 HAC_CHECK_EQ_F32(b->value, w->value, half + 1e-3f);
             } else {
                 // Stale carries its number in the file; playback reports the
@@ -256,6 +268,8 @@ int main(void)
 {
     HAC_RUN(utc_is_written_to_the_second_or_the_millisecond);
     HAC_RUN(accuracy_words_go_both_ways);
+    HAC_RUN(every_quantity_has_a_column_of_its_own);
+    HAC_RUN(the_longest_lines_fit);
     HAC_RUN(the_header_names_the_claimed_fields_in_field_order);
     HAC_RUN(the_preamble_names_the_source);
     HAC_RUN(an_ok_row_has_values_and_no_overrides);

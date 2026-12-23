@@ -75,8 +75,8 @@ typedef struct {
 
 typedef struct {
     publish_policy_config_t cfg;
-    air_reading_t last;  // what the last message carried
-    bool have_last;      // false until the first message of a session
+    air_sample_t last;  // what the last message carried
+    bool have_last;     // false until the first message of a session
     uint64_t last_ms;
 } publish_policy_t;
 
@@ -89,13 +89,13 @@ void publish_policy_init(publish_policy_t *p, const publish_policy_config_t *cfg
 // A new session: the next message is due at once, whatever the last one was.
 void publish_policy_reset(publish_policy_t *p);
 
-// Whether `reading` is to be published at `now_ms`. Records nothing.
-void publish_policy_evaluate(const publish_policy_t *p, const air_reading_t *reading,
-                             uint64_t now_ms, publish_decision_t *out);
+// Whether `air` is to be published at `now_ms`. Records nothing.
+void publish_policy_evaluate(const publish_policy_t *p, const air_sample_t *air, uint64_t now_ms,
+                             publish_decision_t *out);
 
 // The message carrying `published` was accepted at `now_ms`: the baseline
 // for the deltas and the heartbeat from here.
-void publish_policy_commit(publish_policy_t *p, const air_reading_t *published, uint64_t now_ms);
+void publish_policy_commit(publish_policy_t *p, const air_sample_t *published, uint64_t now_ms);
 
 // "none", "session", "status", "co2", "temperature", "humidity", "pressure",
 // "iaq", "heartbeat"; never NULL.

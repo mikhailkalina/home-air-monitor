@@ -81,6 +81,8 @@ Enforced in CI by `scripts/check_sources.sh`, as an allow-list: a header that is
 
 A quoted header must exist where its layer allows it, so an adapter's header is refused in `core/` without the script knowing its name. `scripts/tests/test_include_check.sh` holds the check to an exact set of violations.
 
+The script holds only these three layers to their includes. The modules of `apps/` and `platform/` that need no ESP-IDF -- `rtc_sync.c`, `fw_image.c`, `adp_net_pure.c` and the like -- are held to that by their host tests, which compile them where ESP-IDF's headers do not exist.
+
 ### 2.2 Why C11 rather than C++
 
 - ESP-IDF, BSEC2, and the Sensirion and Bosch drivers are all C; avoiding wrappers reduces friction.
@@ -122,7 +124,8 @@ home-air-monitor/
 │
 ├── core/                           # ★ ALL BUSINESS LOGIC. Platform independent.
 │   ├── domain/
-│   │   ├── measurement.h/.c        # measurement_f32_t, air_reading_t, merging, validation
+│   │   ├── measurement.h/.c        # quantity_t, the one list of quantities (ADR 0048); a measurement
+│   │   │                           #   of each, its status and age; air_reading_t
 │   │   ├── air_quality.h/.c        # IAQ's bands (ADR 0021); the CO₂ bands are still in view_model.h
 │   │   ├── civil_time.h/.c         # date and local time without time.h, the zone a rule (ADR 0023)
 │   │   └── device_state.h/.c       # state that must survive deep sleep
@@ -161,7 +164,8 @@ home-air-monitor/
 │   │   ├── report_limits.h         # the heartbeat, the deltas, the session's timings
 │   │   ├── topics.h/.c             # topics from the prefix and device id; QoS and retain
 │   │   ├── json_writer.h/.c        # JSON into the caller's buffer, refused whole if it does not fit
-│   │   ├── mqtt_payload.h/.c       # air_reading_t → the state message, null and a status when not OK
+│   │   ├── mqtt_payload.h/.c       # the air, the signal, the uptime → the state message, null and a
+│   │   │                           #   status when not OK
 │   │   └── ha_discovery.h/.c       # Home Assistant discovery, one config per entity
 │   ├── recording/                  # sensor recordings and the debug log's files (ADR 0024)
 │   │   ├── record_format.h/.c      # a source's sample → one row of the scenario format (§7.1)
@@ -384,25 +388,38 @@ typedef struct {
     value_accuracy_t accuracy;   /* beside the status, not one of them */
 } measurement_f32_t;
 
-typedef struct {
-    measurement_f32_t temperature_c;
-    measurement_f32_t humidity_rh;
-    measurement_f32_t pressure_hpa;
-    measurement_f32_t co2_ppm;
-    measurement_f32_t iaq;
-    measurement_f32_t voc_index;
-    measurement_f32_t gas_resistance_ohm;
+typedef enum {                 /* what the device measures: the one list (ADR 0048) */
+    QUANTITY_TEMPERATURE = 0,
+    QUANTITY_HUMIDITY,
+    QUANTITY_PRESSURE,
+    QUANTITY_CO2,
+    QUANTITY_IAQ,
+    QUANTITY_VOC_INDEX,
+    QUANTITY_GAS_RESISTANCE,
+    QUANTITY_COUNT,
+} quantity_t;
+
+typedef union {                /* a measurement of each, by name and by quantity_t */
+    struct {
+        measurement_f32_t temperature_c;
+        measurement_f32_t humidity_rh;
+        measurement_f32_t pressure_hpa;
+        measurement_f32_t co2_ppm;
+        measurement_f32_t iaq;
+        measurement_f32_t voc_index;
+        measurement_f32_t gas_resistance_ohm;
+    };
+    measurement_f32_t by_quantity[QUANTITY_COUNT];
+} air_sample_t;
+
+typedef struct {               /* what the device knows now, for its screens */
+    air_sample_t air;          /* merged from the sources; the state message's too */
 
     measurement_f32_t battery_percent;
     measurement_f32_t battery_mv;
-    bool              charging;
+    power_source_t    power_source;   /* USB, the battery, or unknown (ADR 0043) */
 
-    link_status_t link;        /* the screen's: held a minute (ADR 0031) */
-    int8_t   wifi_rssi_dbm;    /* these two the state message's: the link now */
-    bool     net_connected;
-
-    uint32_t uptime_s;
-    uint32_t boot_count;
+    link_status_t link;        /* held a minute (ADR 0031) */
     uint64_t wall_time_ms;     /* real time, if synchronized */
 } air_reading_t;
 ```
@@ -414,6 +431,14 @@ What this buys directly against the requirements:
 - §13.1 "SCD41 warm-up" — `VAL_WARMUP` instead of garbage values at start-up.
 - §4.3 "data sources" — `source_id` records whether temperature came from the BME68x or, in a degraded mode, from the SCD41.
 
+**Adding a quantity**, PM2.5 for one (§15.2). What treats all quantities alike loops over `quantity_t`: the merge, ageing, statuses, the recordings and their replay. What is left to write:
+
+1. `measurement.h`: the quantity, last in `quantity_t`, and its name, last in `air_sample_t`; the line in `measurement.c` that holds the two together. `port_sensor.h`: its `SENS_CAP_*` bit.
+2. `record_format.c`: its column in a recording. Nothing builds without it.
+3. `mqtt_payload.c`: its keys in the state message. `ha_discovery.h/.c`: its entity. A test fails without them.
+4. What nothing reminds of, because it is a decision: the deltas that redraw and publish it, its place on a screen, its key in the log (`loop_log.c`).
+5. The driver, and in the composition the order of its sources.
+
 ### 4.2 State that survives deep sleep
 
 ```c
@@ -424,7 +449,7 @@ typedef struct {
     uint32_t boot_count;
     uint64_t last_display_update_ms;
     uint64_t last_publish_ms;
-    air_reading_t last_published;     /* for the "changed by N" thresholds */
+    air_sample_t last_published;      /* for the "changed by N" thresholds */
     uint8_t  bsec_state[BSEC_STATE_MAX];   /* 180 bytes in BSEC 2.6.1.0 (ADR 0020) */
     uint16_t bsec_state_len;
     uint32_t crc32;
@@ -488,26 +513,17 @@ the composition passes in -- the footer's "updated HH:MM" (ADR 0023).
 
 ```c
 /* ports/port_sensor.h */
-typedef enum {
-    SENS_CAP_TEMPERATURE = 1u << 0,
-    SENS_CAP_HUMIDITY    = 1u << 1,
-    SENS_CAP_PRESSURE    = 1u << 2,
-    SENS_CAP_CO2         = 1u << 3,
-    SENS_CAP_VOC         = 1u << 4,
-    SENS_CAP_IAQ         = 1u << 5,
-    SENS_CAP_GAS_RES     = 1u << 6,
-    SENS_CAP_PM25        = 1u << 7,   /* provision for §15.2 */
+typedef enum {                        /* a bit for each quantity_t */
+    SENS_CAP_TEMPERATURE = 1u << QUANTITY_TEMPERATURE,
+    SENS_CAP_HUMIDITY    = 1u << QUANTITY_HUMIDITY,
+    SENS_CAP_PRESSURE    = 1u << QUANTITY_PRESSURE,
+    SENS_CAP_CO2         = 1u << QUANTITY_CO2,
+    SENS_CAP_IAQ         = 1u << QUANTITY_IAQ,
+    SENS_CAP_VOC         = 1u << QUANTITY_VOC_INDEX,
+    SENS_CAP_GAS_RES     = 1u << QUANTITY_GAS_RESISTANCE,
 } sensor_caps_t;
 
-typedef struct {
-    measurement_f32_t temperature_c;
-    measurement_f32_t humidity_rh;
-    measurement_f32_t pressure_hpa;
-    measurement_f32_t co2_ppm;
-    measurement_f32_t iaq;
-    measurement_f32_t voc_index;
-    measurement_f32_t gas_resistance_ohm;
-} sensor_sample_t;
+typedef air_sample_t sensor_sample_t;  /* one source's part of the air (4.1) */
 
 typedef struct sensor_source_s sensor_source_t;
 struct sensor_source_s {
@@ -778,13 +794,13 @@ The difference between firmware and simulator lives entirely in **their composit
 ```c
 /* apps/firmware_esp32/main/main.c, and the same in apps/simulator/main.c */
 static const uint8_t prefer_bme68x[] = {BME68X_SOURCE_ID, SCD4X_SOURCE_ID};
-sensor_manager_set_priority(&mgr, SENSOR_FIELD_TEMPERATURE, prefer_bme68x, 2u); /* SCD41 on failure */
-sensor_manager_set_priority(&mgr, SENSOR_FIELD_HUMIDITY,    prefer_bme68x, 2u);
-sensor_manager_set_priority(&mgr, SENSOR_FIELD_PRESSURE,    only_bme68x,   1u);
-sensor_manager_set_priority(&mgr, SENSOR_FIELD_CO2,         only_scd4x,    1u); /* SCD41 only */
+sensor_manager_set_priority(&mgr, QUANTITY_TEMPERATURE, prefer_bme68x, 2u); /* SCD41 on failure */
+sensor_manager_set_priority(&mgr, QUANTITY_HUMIDITY,    prefer_bme68x, 2u);
+sensor_manager_set_priority(&mgr, QUANTITY_PRESSURE,    only_bme68x,   1u);
+sensor_manager_set_priority(&mgr, QUANTITY_CO2,         only_scd4x,    1u); /* SCD41 only */
 ```
 
-The logic: drive each source through `init()`, `start()`, `ready_in_ms()` and `read()` on its own schedule; for each field take, among the sources its priority names, the best status — `VAL_OK`, then `VAL_STALE`, `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` — and of equals the one named first; record `source_id`. A failing source's fields become `VAL_ERROR` at once, a fallback takes over where there is one, and three failures in a row start the source over with `init()` after a doubling backoff. The poll never waits and returns its next deadline, which `app_core` combines with `update_policy`'s. The §15.1 requirement that "the device must not hang when a single sensor fails" is a unit test instead of a field trial involving a desoldered sensor (`tests/unit/test_sensor_manager.c`). ADR 0017 has the details and the reasoning.
+The logic: drive each source through `init()`, `start()`, `ready_in_ms()` and `read()` on its own schedule; for each quantity take, among the sources its priority names, the best status — `VAL_OK`, then `VAL_STALE`, `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` — and of equals the one named first; record `source_id`. A failing source's fields become `VAL_ERROR` at once, a fallback takes over where there is one, and three failures in a row start the source over with `init()` after a doubling backoff. The poll never waits and returns its next deadline, which `app_core` combines with `update_policy`'s. The §15.1 requirement that "the device must not hang when a single sensor fails" is a unit test instead of a field trial involving a desoldered sensor (`tests/unit/test_sensor_manager.c`). ADR 0017 has the details and the reasoning.
 
 ---
 

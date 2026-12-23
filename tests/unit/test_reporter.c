@@ -120,16 +120,15 @@ static void waker(void *ctx)
     g.woken = true;
 }
 
-static air_reading_t reading(float co2)
+static air_sample_t reading(float co2)
 {
-    air_reading_t r;
-    air_reading_init(&r);
+    air_sample_t r;
+    memset(&r, 0, sizeof(r));
     r.temperature_c = measurement_ok(22.0f, TS, 2u);
     r.humidity_rh = measurement_ok(45.0f, TS, 2u);
     r.pressure_hpa = measurement_ok(1006.0f, TS, 2u);
     r.co2_ppm = measurement_ok(co2, TS, 1u);
     r.gas_resistance_ohm = measurement_ok(150000.0f, TS, 2u);
-    r.uptime_s = 60u;
     return r;
 }
 
@@ -173,7 +172,7 @@ static uint64_t now(void)
     return g.clock.now_ms;
 }
 
-static uint64_t step(const air_reading_t *r, reporter_note_t *note)
+static uint64_t step(const air_sample_t *r, reporter_note_t *note)
 {
     return reporter_step(&g.rep, r, now(), note);
 }
@@ -186,10 +185,10 @@ static uint64_t min_u64(uint64_t a, uint64_t b)
 // A loop's life until `end_ms`: a step at every sensor cycle and at every
 // deadline the reporter, the network or the broker names, the reading from
 // `at` (NULL: the same one throughout).
-static void drive(uint64_t end_ms, air_reading_t (*at)(uint64_t t_ms), const air_reading_t *fixed)
+static void drive(uint64_t end_ms, air_sample_t (*at)(uint64_t t_ms), const air_sample_t *fixed)
 {
     for (;;) {
-        const air_reading_t r = (at != NULL) ? at(now()) : *fixed;
+        const air_sample_t r = (at != NULL) ? at(now()) : *fixed;
         const uint64_t due = step(&r, NULL);
         const uint64_t cycle = (now() / CYCLE_MS + 1u) * CYCLE_MS;
         uint64_t next = min_u64(min_u64(due, cycle), adp_net_sim_next_ms(&g.net));
@@ -206,7 +205,7 @@ static void drive(uint64_t end_ms, air_reading_t (*at)(uint64_t t_ms), const air
 }
 
 // Brings the network up and steps until the session is there.
-static void connect_now(const air_reading_t *r)
+static void connect_now(const air_sample_t *r)
 {
     port_net_t *net = adp_net_sim_port(&g.net);
     (void)net->up(net);
@@ -226,7 +225,7 @@ static long co2_of(const char *state)
 static void the_first_session_sends_online_every_config_and_the_state(void)
 {
     rig_up(true);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     reporter_note_t note;
 
     // No network: nothing tried, nothing to wake for.
@@ -280,7 +279,7 @@ static void the_first_session_sends_online_every_config_and_the_state(void)
 static void the_heartbeat_sends_the_state_every_minute(void)
 {
     rig_up(true);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     connect_now(&r);
     const uint64_t start = now();
     const unsigned before = g.states;
@@ -288,11 +287,15 @@ static void the_heartbeat_sends_the_state_every_minute(void)
     (void)step(&r, NULL);
     HAC_CHECK_EQ_INT((int)(g.states - before), 10);
     HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_HEARTBEAT], 10);
+    // Each with the uptime of its own moment.
+    char uptime[32];
+    snprintf(uptime, sizeof(uptime), "\"uptime\":%llu}", (unsigned long long)(now() / 1000u));
+    HAC_CHECK(strstr(g.last_state, uptime) != NULL);
 }
 
 // --- losing it ------------------------------------------------------------------------------
 
-static air_reading_t rising(uint64_t t_ms)
+static air_sample_t rising(uint64_t t_ms)
 {
     return reading(600.0f + (float)(t_ms / CYCLE_MS) * 10.0f);
 }
@@ -367,7 +370,7 @@ static void drop_the_session(void)
 static void a_session_that_worked_comes_back_at_once_when_dropped(void)
 {
     rig_up(true);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     connect_now(&r);
     drive(now() + REPORT_SESSION_WORKED_MS, NULL, &r);
     const size_t mark = g.n_seen;
@@ -397,7 +400,7 @@ static void a_session_that_worked_comes_back_at_once_when_dropped(void)
 static void sessions_that_drop_young_back_off(void)
 {
     rig_up(true);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     connect_now(&r);
     const uint32_t gaps_s[] = {5u, 10u, 20u, 40u, 80u, 120u, 120u};
     for (size_t i = 0u; i < sizeof(gaps_s) / sizeof(gaps_s[0]); ++i) {
@@ -430,7 +433,7 @@ static void sessions_that_drop_young_back_off(void)
 static void the_network_back_ends_the_backoff(void)
 {
     rig_up(true);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     connect_now(&r);
     port_net_t *net = adp_net_sim_port(&g.net);
     for (unsigned i = 0u; i < 6u; ++i) {
@@ -450,7 +453,7 @@ static void the_network_back_ends_the_backoff(void)
 static void two_clients_with_one_id_do_not_storm(void)
 {
     rig_up(true);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     static adp_telemetry_loopback_t other;
     static reporter_t other_rep;
     HAC_CHECK_EQ_INT(adp_telemetry_loopback_init(&other, &g.broker), HAL_OK);
@@ -486,7 +489,7 @@ static void ha_publishes(const char *topic, const char *payload, bool retain)
 static void home_assistant_starting_brings_discovery_again(void)
 {
     rig_up(true);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     connect_now(&r);
     const unsigned configs = g.configs;
     const unsigned states = g.states;
@@ -513,7 +516,7 @@ static void a_kept_birth_is_not_a_restart(void)
 {
     rig_up(true);
     ha_publishes("homeassistant/status", "online", true);  // HA's birth, retained
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     connect_now(&r);
     reporter_note_t note;
     fake_clock_advance(&g.clock, 1000u);
@@ -530,7 +533,7 @@ static void a_kept_birth_is_not_a_restart(void)
 static void a_refused_publish_is_tried_again_with_the_newest_reading(void)
 {
     rig_up(true);
-    air_reading_t r = reading(800.0f);
+    air_sample_t r = reading(800.0f);
     connect_now(&r);
     loopback_broker_stall(&g.broker, true);
 
@@ -574,7 +577,7 @@ static void refused_attempts_back_off_and_are_logged_once(void)
 {
     rig_up(true);
     loopback_broker_refuse(&g.broker, LOOPBACK_REFUSE, 3u);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     port_net_t *net = adp_net_sim_port(&g.net);
     (void)net->up(net);
     fake_clock_advance(&g.clock, ADP_NET_SIM_CONNECT_MS);
@@ -607,7 +610,7 @@ static void the_backoff_stops_at_its_ceiling(void)
 {
     rig_up(true);
     loopback_broker_refuse(&g.broker, LOOPBACK_REFUSE, LOOPBACK_BROKER_REFUSE_ALWAYS);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     port_net_t *net = adp_net_sim_port(&g.net);
     (void)net->up(net);
     drive(3600000u, NULL, &r);
@@ -643,7 +646,7 @@ static void sessions_that_take_nothing_back_off(void)
     const reporter_config_t cfg = reporter_config_default();
     HAC_CHECK_EQ_INT(reporter_init(&g.rep, &deps, &cfg), HAL_OK);
 
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     port_net_t *net = adp_net_sim_port(&g.net);
     (void)net->up(net);
     fake_clock_advance(&g.clock, ADP_NET_SIM_CONNECT_MS);
@@ -671,7 +674,7 @@ static void an_attempt_never_answered_is_given_up(void)
 {
     rig_up(true);
     loopback_broker_refuse(&g.broker, LOOPBACK_SILENT, 1u);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     port_net_t *net = adp_net_sim_port(&g.net);
     (void)net->up(net);
     fake_clock_advance(&g.clock, ADP_NET_SIM_CONNECT_MS);
@@ -694,7 +697,7 @@ static void an_attempt_never_answered_is_given_up(void)
 
 // --- a day ------------------------------------------------------------------------------------
 
-static air_reading_t quiet(uint64_t t_ms)
+static air_sample_t quiet(uint64_t t_ms)
 {
     (void)t_ms;
     return reading(800.0f);
@@ -704,7 +707,7 @@ static air_reading_t quiet(uint64_t t_ms)
 // slowly -- and a window opened at 08:00, CO2 down 400 ppm in five minutes.
 // The slow swings never pass a delta between two heartbeats: each message
 // moves the baseline. Only the airing does.
-static air_reading_t ordinary(uint64_t t_ms)
+static air_sample_t ordinary(uint64_t t_ms)
 {
     const float h = (float)t_ms / 3600000.0f;
     float co2 = 700.0f + 200.0f * (h < 12.0f ? h / 12.0f : (24.0f - h) / 12.0f);
@@ -713,18 +716,18 @@ static air_reading_t ordinary(uint64_t t_ms)
     } else if (h >= 8.0f + 5.0f / 60.0f && h < 9.0f) {
         co2 -= 400.0f;
     }
-    air_reading_t r = reading(co2);
+    air_sample_t r = reading(co2);
     r.temperature_c.value = 20.5f + 3.0f * (h < 14.0f ? h / 14.0f : (24.0f - h) / 10.0f);
     return r;
 }
 
 // Past a delta every cycle.
-static air_reading_t restless(uint64_t t_ms)
+static air_sample_t restless(uint64_t t_ms)
 {
     return reading(((t_ms / CYCLE_MS) % 2u == 0u) ? 600.0f : 900.0f);
 }
 
-static unsigned day_of(air_reading_t (*at)(uint64_t t_ms))
+static unsigned day_of(air_sample_t (*at)(uint64_t t_ms))
 {
     rig_up(true);
     port_net_t *net = adp_net_sim_port(&g.net);
@@ -759,7 +762,7 @@ static void a_days_state_messages_stay_within_bounds(void)
 static void without_a_network_port_the_link_is_assumed_and_rssi_is_null(void)
 {
     rig_up(false);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     reporter_note_t note;
     (void)step(&r, &note);
     HAC_CHECK(note.session_started);
@@ -777,7 +780,7 @@ static void the_link_and_the_status_follow_the_network_and_the_session(void)
     HAC_CHECK_EQ_INT(reporter_link(NULL), LINK_OFF);
 
     rig_up(true);
-    const air_reading_t r = reading(800.0f);
+    const air_sample_t r = reading(800.0f);
     reporter_status(&g.rep, &st);
     HAC_CHECK_EQ_INT(st.link, LINK_NO_WIFI);  // not asked up yet
     HAC_CHECK(st.has_net && st.net == NET_DOWN && st.rssi_dbm == PORT_NET_RSSI_NONE);
@@ -853,7 +856,7 @@ static void init_refuses_what_could_never_be_published(void)
     HAC_CHECK_EQ_INT(reporter_init(&r, &deps, &cfg), HAL_ERR_INVALID_ARG);
 
     // A reporter that refused to start does nothing at all.
-    const air_reading_t reading_ = reading(800.0f);
+    const air_sample_t reading_ = reading(800.0f);
     HAC_CHECK_EQ_U64(reporter_step(&r, &reading_, 0u, NULL), REPORTER_NO_DEADLINE);
 
     // The heartbeat discovery announces is the policy's.
