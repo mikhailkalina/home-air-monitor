@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Whether a partial redraw waits for a sensor first (docs/adr/0043, second
-// amendment). A flush runs on the event loop's task, so a sensor whose
+// amendment). A flush runs on the loop's own task, so a sensor whose
 // deadline falls inside it is served only once the panel is done -- and
 // BSEC's call tolerates 187 ms. Serving the sensor first costs the redraw a
 // fraction of a second nobody sees, and the frame then carries the fresh
 // value.
 //
-// Pure: times in, the verdict out, no ESP-IDF header, so the host build tests
-// it (tests/unit/test_redraw_hold.c) as fw_image.c is tested. What may be held
-// at all -- a partial redraw, never a full one or a firmware update's
-// progress -- is event_loop.c's.
+// Pure: times in, the verdict out. What may be held at all -- a partial
+// redraw, never a full one or a firmware update's progress -- is
+// core/app/app_core.c's.
 
-#ifndef HAC_APPS_FIRMWARE_ESP32_REDRAW_HOLD_H
-#define HAC_APPS_FIRMWARE_ESP32_REDRAW_HOLD_H
+#ifndef HAC_CORE_APP_REDRAW_HOLD_H
+#define HAC_CORE_APP_REDRAW_HOLD_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -49,4 +48,4 @@ uint32_t redraw_hold_end(redraw_hold_t *h, uint64_t now_ms);
 }
 #endif
 
-#endif  // HAC_APPS_FIRMWARE_ESP32_REDRAW_HOLD_H
+#endif  // HAC_CORE_APP_REDRAW_HOLD_H

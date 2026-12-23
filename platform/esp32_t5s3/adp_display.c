@@ -337,10 +337,10 @@ static hal_status_t update_and_log(const adp_display_t *d, enum EpdDrawMode draw
 //                        REFRESH_CLEAR today (update_action_t has no clear
 //                        action, and the bring-up test pattern uses
 //                        REFRESH_FULL). A caller that starts using it must
-//                        follow it with REFRESH_FULL: apps/firmware_esp32/
-//                        main/event_loop.c's previous-frame copy still holds
-//                        the old image, so a partial would see no difference
-//                        and leave the glass white.
+//                        follow it with REFRESH_FULL: core/app/app_core.c's
+//                        copy of the glass still holds the old image, so a
+//                        partial would see no difference and leave the glass
+//                        white.
 //   REFRESH_FAST_MONO -> MODE_DU over `area`. Five passes against GL16's
 //                        thirty, which is the whole point of the mode -- and
 //                        the price is that DU only knows two destinations.
@@ -539,8 +539,7 @@ static hal_status_t flush_marked(adp_display_t *d, const rect_t *area, refresh_m
 }
 
 // A pass-through: EPDiy owns the 74HCT4094 rail sequencing and exposes it. No
-// caller uses this today (apps/firmware_esp32/main/event_loop.c never calls
-// power()).
+// caller uses this today (core/app/app_core.c never calls power()).
 //
 // It does NOT hold the rails up across flushes, and a future caller must not
 // assume it does. epd_poweron() and epd_poweroff() are not reference-counted

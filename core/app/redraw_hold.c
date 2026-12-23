@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-#include "redraw_hold.h"
+#include "app/redraw_hold.h"
 
 bool redraw_hold_step(redraw_hold_t *h, uint64_t now_ms, uint64_t sensors_due_ms, uint32_t max_ms)
 {

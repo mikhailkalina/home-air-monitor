@@ -4120,3 +4120,67 @@ layout settles, not before.
       - *Wi-Fi after a watchdog's restart*: 15.2 s and two failed attempts, as after
         any reset without a goodbye to the access point.
       Still to see: an ordinary day without a restart.
+- [ ] **The core's loop on the board (phase 5b, ADR 0047).** Built 2026-12-23,
+      verified on the host (`docs/adr/0047-app-core.md`), where the old and the new
+      loop gave the same log, flushes and MQTT messages. Nothing should look
+      different. What to see:
+      - *A boot*: the same lines in the same order. `first frame over ...
+        shown=true`, then `adp_net: asked up`; after an update from the card, `the
+        update confirmed: it reached its first frame` before both.
+      - *The stacks*: `event_loop: stack low-water mark` no lower than the 3,260
+        free before; `app_main: stack low-water mark` no lower than 2,592.
+      - *A redraw*: 100 ms from `decision` to `flush`, `held_ms=` on some partial
+        ones; a tap about 1,900 ms to the glass.
+      - *A day from the card's `log/`*: redraws by reason, full refreshes, `BSEC
+        called late`, `published in the hour`, `rtc landed`, as in the days before;
+        no `task_watchdog`, no new warning.
+      - *The supply*: USB pulled and plugged back with a cell in, "USB" and "Battery
+        N %" following within a sensor cycle.
+      - *The watchdog*: `hang` still restarts the board about 30 s later -- the sign
+        of life now sits around the core's step.
+      **First run 2026-12-23** (ELF `2435df3c4...`, the BSEC image, installed from
+      the card; the owner's YAT log of 08:29 local, 2 h 7 min in three boots, on USB,
+      the home screen only):
+      - *The boots*: line for line those of ELF `c9eef5f88...` up to the first frame,
+        but for the version, the hash and an address. The update confirmed itself
+        first, then `first frame over ... shown=true`, then `adp_net: asked up`.
+      - *The watchdog*: `hang` restarted the board 27.9 s later, naming `event loop`;
+        the first frame came 31 s after the command.
+      - *The stacks*: the loop's 3,532 bytes free against 3,260, `app_main`'s 3,024
+        against 2,592; the loop's went no lower in two hours. Free internal RAM as
+        before (143,443 after EPDiy's init).
+      - *The redraws*: 77 in the long boot, 50 of them for IAQ, six full for the
+        budget. 100 ms from the decision to the flush, as before; 20 of the 70
+        partial ones waited for a sensor, 501 ms at most. Every flush reached the
+        glass.
+      - *BSEC*: three late calls. One at a full refresh, by 380 ms. Two at partial
+        ones, by 190 and 220 ms against 187: each was decided 550-660 ms before the
+        call was due, past the 500 ms a redraw waits, and drew 381 and 492 rows,
+        0.75-0.85 s in all. The same gap as on 2026-12-22 (open item "The
+        reliability fixes on the board"). Not closed on purpose: BSEC's 300 s mode
+        (phase 5c) tolerates some 19 s.
+      - *The hourly syncs*: drift -19.8 and -20.9 ppm, landed within 4 ms.
+        `rearms=1` in two writes of four, each held by a partial refresh that
+        followed a reading. Not new: the loop picks the RTC's edge up at its next
+        pass, 167-690 ms later here and 22-1,798 ms in earlier logs, and that pass is
+        often a sensor's.
+      - *MQTT*: 78 and 70 states an hour, no session lost, nothing refused. 3,831
+        rows recorded, none dropped; the loop's longest post 37 us.
+      - *A reset at 10:36:43*, `previous reset reason=usb rom_code=21`: asked for by
+        the PC, as when a terminal reopens the port. No panic, no watchdog before it.
+      **Taps and USB, the same day** (the same image, the card's `log/`, 08:51-08:55Z,
+      a cell connected):
+      - *Taps*: nine changes of screen, 1,869-1,926 ms to the glass, as before.
+      - *USB pulled nine times*: no reset. The redraw for a change of supply was
+        decided within 4.4 s on the home screen, and on the diagnostics screen at
+        once, or 0.3 s later when a sensor was due. The one minute's sample on the
+        cell read 85 % at 4,078 mV.
+      - *USB plugged back nine times*: the first four reset the board, each `previous
+        reset reason=usb rom_code=21`, with YAT holding COM17 open. The owner closed
+        the port, and the other five did not. So it is the terminal, which reopens the
+        port when the board comes back and resets the chip by it, as after a USB disk
+        session (open item "The card as a USB disk on the board"). No brownout at any
+        of the resets.
+      - *The loop's stack*: still 3,532 bytes free at its lowest, taps and the
+        diagnostics screen included.
+      Still to see: a day from the card.

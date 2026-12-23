@@ -186,7 +186,8 @@ station ready took_ms=`.
 
 **The radio starts once the first frame is over.** The event loop calls the
 composition back once its first redraw -- the boot's full refresh, about
-3.3 s -- has returned, flushed or not (`after_first_frame`, `event_loop.h`),
+3.3 s -- has returned, flushed or not (`after_first_frame`, `event_loop.h`; since ADR 0047
+`first_redraw_over`, `core/app/app_core.h`),
 and the composition calls `up()`. By then the rail rose seconds ago, and the
 next panel drive is a sensor cycle away at least (`min_redraw_interval_ms`,
 5 s) unless someone taps. The RF calibration's current, and the flash write

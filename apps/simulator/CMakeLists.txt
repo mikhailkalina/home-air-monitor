@@ -6,11 +6,18 @@
 # reads device models on the fake bus.
 #
 # hac_platform_host_gui exists only when SIM_GUI is ON and SDL2 was found; it
-# carries the HAC_SIM_GUI definition, so main.c falls back to the headless
+# carries the HAC_SIM_GUI definition, so sim_panel.c falls back to the headless
 # display when it is absent. hac_platform_host_mqtt, the same for
 # libmosquitto and --broker.
 
-add_executable(simulator main.c)
+add_executable(simulator
+    main.c
+    sim_args.c
+    sim_log.c
+    sim_panel.c
+    sim_sensors.c
+    sim_telemetry.c
+)
 target_link_libraries(simulator PRIVATE hac_core hac_drivers hac_platform_host)
 
 if(TARGET hac_platform_host_gui)
@@ -18,7 +25,7 @@ if(TARGET hac_platform_host_gui)
 endif()
 
 # hac_platform_host_mqtt exists only when libmosquitto was found; it carries
-# HAC_SIM_MQTT, so main.c offers --broker only then.
+# HAC_SIM_MQTT, so sim_args.c takes --broker only then.
 if(TARGET hac_platform_host_mqtt)
     target_link_libraries(simulator PRIVATE hac_platform_host_mqtt)
 endif()

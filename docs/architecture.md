@@ -131,7 +131,8 @@ home-air-monitor/
 │   ├── sensing/
 │   │   └── sensor_manager.h/.c     # polling, source priority, fault tolerance
 │   ├── app/
-│   │   ├── app_core.h/.c           # state machine: event → actions; next_deadline()
+│   │   ├── app_core.h/.c           # the loop without the waiting: a step, and when the next is (ADR 0047)
+│   │   ├── redraw_hold.h/.c        # ... whether a partial redraw waits for a sensor (ADR 0043)
 │   │   ├── screen_controller.h/.c  # which screen; port_input's consumer (ADR 0025)
 │   │   ├── diagnostics_facts.h/.c  # what the diagnostics screen is handed, from the modules
 │   │   │                           #   that know it (ADR 0046)
@@ -140,8 +141,7 @@ home-air-monitor/
 │   │   ├── link_hold.h/.c          # the link the status bar shows, once held a minute (ADR 0031)
 │   │   ├── tap.h/.c                # what counts as a tap
 │   │   ├── update_policy.h/.c      # display refresh thresholds (publishing's: reporting/, ADR 0030)
-│   │   ├── power_policy.h/.c       # duty cycle: usb_mode / battery_mode
-│   │   └── app_deps.h              # dependency injection struct
+│   │   └── power_policy.h/.c       # duty cycle: usb_mode / battery_mode
 │   ├── ui/
 │   │   ├── image.h                 # read-only picture, the source of gfx_blit_image()
 │   │   ├── gfx.h/.c                # primitives: line, rect, blit, glyph
@@ -275,9 +275,13 @@ home-air-monitor/
 │   │   ├── main/
 │   │   │   ├── CMakeLists.txt
 │   │   │   ├── main.c              # composition: adapters → app_core
-│   │   │   ├── event_loop.c        # the FreeRTOS pump
-│   │   │   ├── redraw_hold.c       # ... whether a partial redraw waits for a sensor, pure (ADR 0043)
+│   │   │   ├── event_loop.c        # the FreeRTOS task that steps the core and waits
 │   │   │   ├── hang_watch.c        # ... and the watchdog that restarts it when it hangs (ADR 0045)
+│   │   │   ├── loop_log.c          # ... and what it says in the log: the core's observer (ADR 0047)
+│   │   │   ├── screen_facts.c      # touch and RTC in the diagnostics screen's words, pure
+│   │   │   ├── boot_report.c       # the boot's log lines: reset, memory, contracts, stack
+│   │   │   ├── boot_clock.c        # the RTC at boot: read into the system time, CLKOUT off
+│   │   │   ├── epd_test_pattern.c  # the bring-up pattern (CONFIG_HAC_EPD_TEST_PATTERN)
 │   │   │   ├── card_writer.c       # the task that owns the card: recordings, log, mount (ADR 0024)
 │   │   │   ├── wall_clock.c        # the RTC at boot and time_set: read, judged, written (ADR 0023)
 │   │   │   ├── rtc_sync.c          # the RTC against SNTP by its alarm's tick, set to a second's
@@ -300,7 +304,12 @@ home-air-monitor/
 │   │
 │   ├── simulator/
 │   │   ├── CMakeLists.txt
-│   │   └── main.c                  # composition + CLI parsing
+│   │   ├── main.c                  # composition and the wait loop
+│   │   ├── sim_args.c              # the command line
+│   │   ├── sim_sensors.c           # replay or the real drivers over device models
+│   │   ├── sim_telemetry.c         # the simulated network; a broker model or a real one
+│   │   ├── sim_panel.c             # the window or PNG frames, and the touches
+│   │   └── sim_log.c               # what a run prints: the core's observer
 │   │
 │   ├── slideshow/                  # test app: a picture a minute (ADR 0012)
 │   │   ├── slideshow.h/.c          # schedule + rendering, shared by both compositions
@@ -323,7 +332,7 @@ home-air-monitor/
 │   │                               #   the firmware's event loop, card task, update,
 │   │                               #   watchdog and log hook on a fake FreeRTOS (ADR 0044)
 │   ├── contract/                   # ★ tests run against ANY implementation of a port
-│   ├── scenario/                   # a full day pushed through the core in seconds
+│   ├── scenario/                   # days pushed through the core in seconds, held to bounds (ADR 0047)
 │   ├── golden/                     # reference PNGs of each screen
 │   └── fuzz/                       # libFuzzer: config and sensor frame parsers
 │
@@ -654,7 +663,7 @@ struct port_power_s {
 
 **Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- `online`, `no broker` or `no Wi-Fi` once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end.
 
-**The board's network is a station with a task of its own** (phase 4e, ADR 0032): `platform/esp32_t5s3/adp_net.c` over ESP-IDF's Wi-Fi, its decisions -- a lost link sought at once, failed attempts after a backoff of 1 s doubling to 30 s, an attempt without an address given up at 30 s, refused credentials never given up -- in `adp_net_pure.c`, tested on the host. `up()` and `down()` record and wake the task; the driver is the task's alone. The network and its password come from a gitignored overlay, `sdkconfig.credentials`, and never reach NVS; without them the firmware sets no station up and links no Wi-Fi. The radio starts only once the boot's first redraw is over, away from the switched rail's inrush and from any panel drive (`event_loop.h`'s `after_first_frame`).
+**The board's network is a station with a task of its own** (phase 4e, ADR 0032): `platform/esp32_t5s3/adp_net.c` over ESP-IDF's Wi-Fi, its decisions -- a lost link sought at once, failed attempts after a backoff of 1 s doubling to 30 s, an attempt without an address given up at 30 s, refused credentials never given up -- in `adp_net_pure.c`, tested on the host. `up()` and `down()` record and wake the task; the driver is the task's alone. The network and its password come from a gitignored overlay, `sdkconfig.credentials`, and never reach NVS; without them the firmware sets no station up and links no Wi-Fi. The radio starts only once the boot's first redraw is over, away from the switched rail's inrush and from any panel drive (`app_core.h`'s `first_redraw_over`).
 
 **The board's MQTT client is esp-mqtt behind a task of its own** (phase 4g, ADR 0033): `platform/esp32_t5s3/adp_mqtt.c`. esp-mqtt's task holds its client's lock while it waits for the network, and every call into the client takes that lock, `esp_mqtt_client_enqueue()` included; so the event loop calls none of it. `publish()` and `subscribe()` copy into a ring in PSRAM, `connect()` and `disconnect()` record what is asked, and the adapter's task alone hands esp-mqtt the messages -- `enqueue()`, never `publish()` -- and makes, starts, stops and destroys a client per session, its reconnection off and its outbox bounded. Plain MQTT on the LAN, no TLS. The broker, its user, password and the topics' prefix come from the same overlay as the network's; the device id from the station's MAC.
 
@@ -699,113 +708,68 @@ board restarts, and an update from the card that has not confirmed itself is rol
 
 ```c
 /* core/app/app_core.h */
-typedef enum {
-    EV_TICK, EV_SENSOR_READY, EV_INPUT, EV_NET_STATE, EV_TELEMETRY_STATE,
-    EV_TELEMETRY_MESSAGE, EV_POWER_CHANGED, EV_CONFIG_CHANGED,
-} event_kind_t;
-
-typedef struct {
-    event_kind_t kind;
-    uint64_t     ts_ms;
-    union {
-        input_event_t input;
-        net_state_t   net;
-        uint8_t       sensor_id;
-    } data;
-} app_event_t;
-
-typedef struct {
-    uint64_t next_deadline_ms;   /* when the core wants to wake up  */
-    bool     allow_sleep;        /* whether deep sleep is permitted */
-} app_step_result_t;
-
-app_core_t *app_core_create(const app_deps_t *deps, const app_config_t *cfg);
-void        app_core_handle(app_core_t*, const app_event_t *ev, app_step_result_t *out);
-void        app_core_prepare_sleep(app_core_t*);   /* serialize state */
+hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app_core_config_t *cfg);
+uint64_t     app_core_step(app_core_t *c);           /* what is due; when to step again */
+bool         app_core_take_input(app_core_t *c);     /* touch alone, for a loop that looks more often */
+void         app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *p);
+void         app_core_prepare_sleep(app_core_t *c);  /* serialize state: phase 5d */
 ```
 
-The core spawns no threads, never blocks and never sleeps. It responds to an event and states when it wants to be called again. Implementing the wait is the platform's job:
+The core spawns no threads, never blocks and never sleeps. One step does everything that is due -- touch, the sensors, the reporter, the link the screen shows, a redraw -- and says when it wants to be called again (ADR 0047). An event that comes sooner, a touch or news from the network, is a reason to step now and carries nothing: what happened waits in its port, and a step too early changes nothing. The first sketch of this section had a typed event for each; neither loop ever needed to look at one.
+
+Implementing the wait is the platform's job:
 
 | Platform | Loop implementation |
 |---|---|
-| ESP32, USB power | a FreeRTOS task, `xQueueReceive(queue, timeout = next_deadline - now)` |
-| ESP32, battery | `app_core_prepare_sleep()` → `esp_deep_sleep(next_deadline - now)` |
-| Simulator | the SDL event loop; with `--time-scale N` the virtual clock jumps forward without real waiting |
-| Tests | `while (t < end) { app_core_handle(...); t = next_deadline; }` — a full day in milliseconds |
+| ESP32, USB power | a FreeRTOS task, `apps/firmware_esp32/main/event_loop.c`: a queue read with the time left to the deadline, 10 s at most (ADR 0045) |
+| ESP32, battery (phase 5e) | `app_core_prepare_sleep()` → `esp_deep_sleep(next_deadline - now)` |
+| Simulator | headless, the virtual clock jumps to the deadline; in the window or with a real broker it follows real time through `--time-scale` |
+| Tests | `while (t < end) { t = app_core_step(&core); }` — a full day in a second (`tests/scenario/`) |
 
-The same business logic code runs in all four modes.
+The same business logic code runs in all four.
 
 ### 6.2 Dependency injection
 
 ```c
-/* core/app/app_deps.h */
+/* core/app/app_core.h */
 typedef struct {
-    const port_clock_t   *clock;
-    port_display_t       *display;
-    port_input_t         *input;
-    port_net_t           *net;
-    port_telemetry_t     *telemetry;
-    port_storage_t       *storage;
-    port_power_t         *power;
-    const port_log_t     *log;
-
-    sensor_source_t     **sensors;
-    size_t                sensor_count;
-} app_deps_t;
+    const port_clock_t *clock;
+    port_display_t     *display;
+    port_input_t       *input;       /* may be NULL */
+    const time_zone_t  *zone;
+    sensor_manager_t   *sensors;     /* set up: its sources and priorities are the composition's */
+    power_status_t     *power;       /* set up over port_power, or NULL */
+    reporter_t         *reporter;    /* set up over port_net and port_telemetry, or NULL */
+    uint8_t            *glass_pixels;    /* a second frame, in whichever memory has the room */
+    size_t              glass_pixels_size;
+    app_observer_t      observer;    /* told what happened: the log's words are the composition's */
+    app_hooks_t         hooks;       /* what the composition does within a step */
+} app_core_deps_t;
 ```
 
-Composition for the firmware:
+The core is handed modules where only the composition can set them up -- the sensors' ids and priorities, the topics and the device's name, the battery's table -- and ports for the rest. It logs nothing itself: `app_observer_t` tells of each redraw, tap, message and change of link, and `apps/firmware_esp32/main/loop_log.c` writes the board's lines, `apps/simulator/sim_log.c` the simulator's.
+
+Both compositions have the same shape: build the adapters, set up those modules, fill the struct, start the core, wait between its steps. In outline, the firmware's:
 
 ```c
 /* apps/firmware_esp32/main/main.c */
 void app_main(void) {
-    board_init();
-    static port_i2c_t i2c;            adp_i2c_init(&i2c, &BOARD_I2C_CFG);
-    static sensor_source_t s_scd41;   scd41_source_init(&s_scd41, &i2c, /*id=*/1);
-    static sensor_source_t s_bme;     bme68x_source_init(&s_bme, &i2c, /*id=*/2);
-    static sensor_source_t *sensors[] = { &s_scd41, &s_bme };
-
-    app_deps_t deps = {
-        .clock = adp_clock(), .display = adp_display_epdiy(),
-        .input = adp_input_gt911(&i2c), .net = adp_net_wifi(),
-        .telemetry = adp_telemetry_mqtt(), .storage = adp_storage_nvs(),
-        .power = adp_power_bq(&i2c), .log = adp_log(),
-        .sensors = sensors, .sensor_count = 2,
-    };
-    run_event_loop(app_core_create(&deps, load_config()));
+    board_t *b = &s_board;
+    start_log(b);
+    start_display_and_bus(b);   /* the display first: it raises the sensors' rail */
+    b->net = start_network(b);
+    compose_sensors(b);
+    b->reporter = start_telemetry(b);
+    start_battery(b);
+    start_loop(b);              /* app_core_init(), then the task that steps it */
+    start_card(b);
+    start_console(b);
 }
 ```
 
-Composition for the simulator:
+The simulator's `compose()` does the same over the scenario files, a window or PNG frames, a simulated network and the loopback broker, and its `run()` is the wait loop.
 
-```c
-/* apps/simulator/main.c */
-int main(int argc, char **argv) {
-    sim_args_t a = sim_parse_args(argc, argv);
-
-    static sensor_source_t s_scd41, s_bme;
-    replay_source_init(&s_scd41, a.scenario_co2,  SENS_CAP_CO2, 1);
-    replay_source_init(&s_bme,   a.scenario_env,
-                       SENS_CAP_TEMPERATURE|SENS_CAP_HUMIDITY|
-                       SENS_CAP_PRESSURE|SENS_CAP_GAS_RES, 2);
-    static sensor_source_t *sensors[] = { &s_scd41, &s_bme };
-
-    app_deps_t deps = {
-        .clock = adp_clock_virtual(a.time_scale),
-        .display = a.headless ? adp_display_png(a.out_dir)
-                              : adp_display_sdl(960, 540, a.zoom),
-        .input = adp_input_sdl(), .net = adp_net_sim(&a.net_profile),
-        .telemetry = a.broker ? adp_telemetry_mqtt(a.broker)
-                              : adp_telemetry_stdout(),
-        .storage = adp_storage_fs(a.state_dir),
-        .power = adp_power_sim(&a.battery_profile), .log = adp_log_console(),
-        .sensors = sensors, .sensor_count = 2,
-    };
-    return sim_run(app_core_create(&deps, load_config()));
-}
-```
-
-The difference between firmware and simulator lives entirely in **these two files**.
+The difference between firmware and simulator lives entirely in **their composition**: `apps/<name>/`, and nothing in `core/`.
 
 ### 6.3 Sensor manager and fault tolerance
 
@@ -820,7 +784,7 @@ sensor_manager_set_priority(&mgr, SENSOR_FIELD_PRESSURE,    only_bme68x,   1u);
 sensor_manager_set_priority(&mgr, SENSOR_FIELD_CO2,         only_scd4x,    1u); /* SCD41 only */
 ```
 
-The logic: drive each source through `init()`, `start()`, `ready_in_ms()` and `read()` on its own schedule; for each field take, among the sources its priority names, the best status — `VAL_OK`, then `VAL_STALE`, `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` — and of equals the one named first; record `source_id`. A failing source's fields become `VAL_ERROR` at once, a fallback takes over where there is one, and three failures in a row start the source over with `init()` after a doubling backoff. The poll never waits and returns its next deadline, which the event loops combine with `update_policy`'s. The §15.1 requirement that "the device must not hang when a single sensor fails" is a unit test instead of a field trial involving a desoldered sensor (`tests/unit/test_sensor_manager.c`). ADR 0017 has the details and the reasoning.
+The logic: drive each source through `init()`, `start()`, `ready_in_ms()` and `read()` on its own schedule; for each field take, among the sources its priority names, the best status — `VAL_OK`, then `VAL_STALE`, `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` — and of equals the one named first; record `source_id`. A failing source's fields become `VAL_ERROR` at once, a fallback takes over where there is one, and three failures in a row start the source over with `init()` after a doubling backoff. The poll never waits and returns its next deadline, which `app_core` combines with `update_policy`'s. The §15.1 requirement that "the device must not hang when a single sensor fails" is a unit test instead of a field trial involving a desoldered sensor (`tests/unit/test_sensor_manager.c`). ADR 0017 has the details and the reasoning.
 
 ---
 
@@ -1052,7 +1016,7 @@ TEST(scenario, battery_mode_wifi_budget) {
 }
 ```
 
-A test like this verifies in one second what would otherwise take a day of observation on the device.
+A test like this verifies in one second what would otherwise take a day of observation on the device. The sketch is the battery's, phase 5d's. `tests/scenario/test_day.c` has the days on USB: a quiet one, an afternoon of meetings, a sensor that keeps failing, a night without Wi-Fi -- each held to bounds, not to exact counts, which the simulator's CLI tests hold.
 
 ### 9.4 CI
 

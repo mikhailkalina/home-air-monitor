@@ -434,7 +434,7 @@ static void run_ghost_probe(cal_t *c, epd_calibration_ghost_pattern_t pattern, u
     }
 
     // What the panel last showed, so each step flushes only the rectangle
-    // that changed -- exactly as apps/firmware_esp32/main/event_loop.c does,
+    // that changed -- exactly as core/app/app_core.c does,
     // so the probe's rectangles and timings are the product's.
     uint8_t *previous_pixels =
         heap_caps_malloc(c->fb->pixels_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

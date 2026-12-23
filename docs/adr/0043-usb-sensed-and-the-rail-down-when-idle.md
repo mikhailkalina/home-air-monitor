@@ -160,6 +160,8 @@ The owner chose that a partial redraw waits for such a sensor:
   pure and tested on the host. The event loop applies it, because the reason
   for it is the event loop's: the flush runs on the task that polls the
   sensors. `core/` and `update_policy` are unchanged, and so is the simulator.
+  **Since ADR 0047** it is `core/app/redraw_hold.c`, applied by the core's loop,
+  and the board's composition says how long: 500 ms, none in the simulator.
 - **Which sensor it is, the loop does not know.** The sensor manager gives the
   earliest deadline of all sources, so a redraw also waits for the SCD41,
   whose timing does not need it. The frame then carries the newer value.

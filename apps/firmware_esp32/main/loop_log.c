@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: Apache-2.0
+
+#include "loop_log.h"
+
+#include <stddef.h>
+#include <string.h>
+
+#include "app/battery_gauge.h"
+#include "app/screen_controller.h"
+#include "app/update_policy.h"
+#include "port_input.h"
+#include "port_sensor.h"
+#include "reporting/publish_policy.h"
+#include "reporting/reporter.h"
+
+#define LOOP_TAG "event_loop"
+#define BATTERY_TAG "battery"
+
+// CHOICE: how often each source's latest sample is logged, besides what the
+// sensor manager logs on every change of state -- often enough to compare
+// the BME68x's temperature with the SCD41's and a reference thermometer
+// (docs/requirements.md 13.2), seldom enough not to bury the rest.
+#define SAMPLE_INTERVAL_MS 60000u
+
+// CHOICE: how often the reporter's counts go to the log, as the hour's: the
+// state messages one by one are DEBUG lines, which the card's log does not hold
+// at its default level, and a day's publishing is read from these -- 24 lines
+// a day.
+#define HOUR_MS 3600000u
+
+#define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
+
+void loop_log_init(loop_log_t *l, const port_log_t *log, const sensor_manager_t *sensors,
+                   const power_status_t *power, const board_battery_burst_t *burst)
+{
+    memset(l, 0, sizeof(*l));
+    l->log = log;
+    l->sensors = sensors;
+    l->power = power;
+    l->burst = burst;
+    l->source = POWER_SOURCE_UNKNOWN;
+}
+
+// --- what the core tells ---------------------------------------------------------
+
+static void tapped(void *ctx, const input_event_t *up, screen_id_t next)
+{
+    const loop_log_t *l = ctx;
+    const log_field_t fields[] = {
+        log_str("next", screen_controller_screen_name(next)),
+        log_u64("x", up->x),
+        log_u64("y", up->y),
+        log_u64("up_ms", up->ts_ms),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "tap", fields, COUNT_OF(fields));
+}
+
+static loop_log_counts_t counts_of(const reporter_t *r)
+{
+    const loop_log_counts_t c = {
+        .state = r->state_messages,
+        .heartbeats = r->state_by_reason[PUBLISH_REASON_HEARTBEAT],
+        .discovery = r->discovery_messages,
+        .sessions = r->sessions,
+        .lost = r->sessions_lost,
+        .refused = r->refusals,
+    };
+    return c;
+}
+
+// The hour's publishing: state messages, of them heartbeats, discovery configs,
+// sessions begun and lost, messages the adapter refused. The first line comes
+// an hour after boot.
+static void log_hour(loop_log_t *l, const reporter_t *r, uint64_t now_ms)
+{
+    const loop_log_counts_t now = counts_of(r);
+    if (l->next_hour_ms == 0u) {
+        l->next_hour_ms = now_ms + HOUR_MS;
+        l->counted = now;
+        return;
+    }
+    if (now_ms < l->next_hour_ms) {
+        return;
+    }
+    const loop_log_counts_t *c = &l->counted;
+    const log_field_t fields[] = {
+        log_u64("state", now.state - c->state),
+        log_u64("heartbeats", now.heartbeats - c->heartbeats),
+        log_u64("discovery", now.discovery - c->discovery),
+        log_u64("sessions", now.sessions - c->sessions),
+        log_u64("lost", now.lost - c->lost),
+        log_u64("refused", now.refused - c->refused),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "published in the hour", fields,
+                   COUNT_OF(fields));
+    l->counted = now;
+    l->next_hour_ms += HOUR_MS;
+    if (l->next_hour_ms <= now_ms) {
+        l->next_hour_ms = now_ms + HOUR_MS;
+    }
+}
+
+// A state message at DEBUG -- one a minute at least, which the card's log need
+// not hold -- and a session's announcements at INFO. The reporter logs its
+// sessions itself.
+static void reported(void *ctx, const reporter_t *r, const reporter_note_t *note, uint64_t now_ms)
+{
+    loop_log_t *l = ctx;
+    if (note->online_published || note->discovery_published > 0u) {
+        const log_field_t fields[] = {
+            log_bool("online", note->online_published),
+            log_u64("discovery", note->discovery_published),
+            log_u64("session", note->session),
+            log_u64("now_ms", now_ms),
+        };
+        port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "published", fields, COUNT_OF(fields));
+    }
+    if (note->state_published) {
+        const log_field_t fields[] = {
+            log_str("reason", publish_policy_reason_name(note->reason)),
+            log_u64("session", note->session),
+            log_u64("now_ms", now_ms),
+        };
+        port_log_write(l->log, LOG_LEVEL_DEBUG, LOOP_TAG, "state published", fields,
+                       COUNT_OF(fields));
+    }
+    log_hour(l, r, now_ms);
+}
+
+static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms)
+{
+    const loop_log_t *l = ctx;
+    const log_field_t fields[] = {
+        log_str("shown", link_status_name(shown)),
+        log_u64("changes", changes),
+        log_u64("now_ms", now_ms),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "link on the screen", fields,
+                   COUNT_OF(fields));
+}
+
+// One line per redraw. No deadline field: it is due now. past_budget marks a
+// partial refresh that goes past the panel's budget while the full one waits
+// for its minimum interval (docs/adr/0019-partials-past-the-budget.md).
+// held_ms is how long a partial redraw waited for a sensor first
+// (core/app/redraw_hold.h).
+static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials,
+                          uint32_t held_ms, uint64_t now_ms)
+{
+    const loop_log_t *l = ctx;
+    const log_field_t fields[] = {
+        log_str("action", update_policy_action_name(d->action)),
+        log_str("reason", update_policy_reason_name(d->reason)),
+        log_u64("partials", partials),
+        log_bool("forced_full", d->full_forced_by_budget),
+        log_bool("past_budget", d->partial_past_budget),
+        log_u64("held_ms", held_ms),
+        log_u64("now_ms", now_ms),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "decision", fields, COUNT_OF(fields));
+}
+
+// A redraw that put a new screen on the glass: which, and, for a tap, how
+// long from the finger's lift to the end of the flush -- the latency a
+// person sees, measured on port_clock across the whole synchronous flush.
+static void log_screen(const loop_log_t *l, const app_redraw_t *r)
+{
+    const screen_redraw_note_t *n = &r->screen;
+    if (!n->screen_changed) {
+        return;
+    }
+    const log_field_t fields[] = {
+        log_str("screen", screen_controller_screen_name(n->screen)),
+        log_str("by", n->screen == SCREEN_FIRMWARE_UPDATE ? "firmware"
+                      : n->by_tap                         ? "tap"
+                                                          : "timeout"),
+        log_u64("latency_ms", n->by_tap ? n->latency_ms : 0u),
+        log_str("action", update_policy_action_name(r->decision->action)),
+        log_u64("partials", r->partials),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "screen changed", fields, COUNT_OF(fields));
+}
+
+static void redraw_ended(void *ctx, const app_redraw_t *r)
+{
+    const loop_log_t *l = ctx;
+    if (r->no_framebuffer) {
+        port_log_write(l->log, LOG_LEVEL_ERROR, LOOP_TAG,
+                       "get_framebuffer returned NULL; skipping redraw", NULL, 0u);
+        return;
+    }
+    if (r->result == APP_REDRAW_FAILED) {
+        const log_field_t fields[] = {
+            log_i64("status", (int64_t)r->status),
+            log_u64("consecutive_failures", r->failures),
+        };
+        port_log_write(l->log, LOG_LEVEL_ERROR, LOOP_TAG, "flush failed", fields, COUNT_OF(fields));
+        return;
+    }
+    if (r->result == APP_REDRAW_ALREADY_SHOWN) {
+        port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG,
+                       "redraw skipped: the glass shows this frame already", NULL, 0u);
+    }
+    log_screen(l, r);
+}
+
+// Only on a panel with no partial mode (ADR 0019). Unlike a decision's, this
+// deadline is a real future point, the panel's minimum full-refresh interval
+// elapsing, so next_deadline_in_ms says how long the deferral will last.
+static void redraw_deferred(void *ctx, const update_decision_t *d, uint64_t now_ms)
+{
+    const loop_log_t *l = ctx;
+    const log_field_t fields[] = {
+        log_str("reason", update_policy_reason_name(d->reason)),
+        log_u64("now_ms", now_ms),
+        log_u64("next_deadline_abs_ms", d->next_deadline_ms),
+        log_u64("next_deadline_in_ms", d->next_deadline_ms - now_ms),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG,
+                   "deferred: panel minimum full-refresh interval not elapsed", fields,
+                   COUNT_OF(fields));
+}
+
+app_observer_t loop_log_observer(loop_log_t *l)
+{
+    const app_observer_t o = {
+        .ctx = l,
+        .tapped = tapped,
+        .reported = reported,
+        .link_changed = link_changed,
+        .redraw_begins = redraw_begins,
+        .redraw_ended = redraw_ended,
+        .redraw_deferred = redraw_deferred,
+    };
+    return o;
+}
+
+// --- the readings ------------------------------------------------------------------
+
+static const char *status_text(value_status_t status)
+{
+    switch (status) {
+        case VAL_OK:
+            return "ok";
+        case VAL_WARMUP:
+            return "warmup";
+        case VAL_STALE:
+            return "stale";
+        case VAL_ERROR:
+            return "error";
+        case VAL_UNAVAILABLE:
+        default:
+            return "n/a";
+    }
+}
+
+// A value if it is VAL_OK, else its status, under one key.
+static log_field_t value_field(const char *key, const measurement_f32_t *m)
+{
+    return (m->status == VAL_OK) ? log_f32(key, m->value) : log_str(key, status_text(m->status));
+}
+
+// One line per source: its own latest sample, whichever field the merge took
+// from it -- so the SCD41's temperature shows beside the BME68x's even while
+// the BME68x's is the one on the screen.
+static void log_samples(const loop_log_t *l)
+{
+    for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
+        const sensor_manager_slot_t *slot = sensor_manager_slot(l->sensors, i);
+        if (slot == NULL) {
+            return;
+        }
+        const sensor_sample_t *s = &slot->sample;
+        const struct {
+            sensor_caps_t cap;
+            const char *key;
+            const measurement_f32_t *value;
+        } values[] = {
+            {SENS_CAP_CO2, "co2_ppm", &s->co2_ppm},
+            {SENS_CAP_TEMPERATURE, "t_c", &s->temperature_c},
+            {SENS_CAP_HUMIDITY, "rh", &s->humidity_rh},
+            {SENS_CAP_PRESSURE, "p_hpa", &s->pressure_hpa},
+            {SENS_CAP_GAS_RES, "gas_ohm", &s->gas_resistance_ohm},
+            {SENS_CAP_IAQ, "iaq", &s->iaq},
+        };
+        log_field_t fields[LOG_FIELDS_MAX];
+        size_t n = 0u;
+        fields[n++] = log_str("state", sensor_manager_slot_state_name(slot->state));
+        for (size_t v = 0u; v < COUNT_OF(values) && n < LOG_FIELDS_MAX; ++v) {
+            if ((slot->source->caps & values[v].cap) != 0u) {
+                fields[n++] = value_field(values[v].key, values[v].value);
+            }
+        }
+        port_log_write(l->log, LOG_LEVEL_INFO, slot->source->name, "sample", fields, n);
+    }
+}
+
+static void log_supply(loop_log_t *l, power_source_t source)
+{
+    if (source == l->source) {
+        return;
+    }
+    const log_field_t fields[] = {
+        log_str("from", power_source_name(l->source)),
+        log_str("to", power_source_name(source)),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, BATTERY_TAG, "power source", fields, COUNT_OF(fields));
+    l->source = source;
+}
+
+// A discharge's curve is read back from these on the card, with the battery the
+// only supply and no terminal to watch it
+// (docs/adr/0040-a-battery-gauge-from-the-voltage.md).
+static void log_battery(const loop_log_t *l, const air_reading_t *reading)
+{
+    const log_field_t fields[] = {
+        log_str("source", power_source_name(reading->power_source)),
+        log_str("state", battery_gauge_state_name(battery_gauge_state(&l->power->gauge))),
+        value_field("percent", &reading->battery_percent),
+        value_field("median_mv", &reading->battery_mv),
+        log_u64("burst_mv", l->burst->battery_mv),
+        log_u64("refused", l->burst->refused),
+        log_u64("took_us", l->burst->took_us),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, BATTERY_TAG, "sample", fields, COUNT_OF(fields));
+}
+
+void loop_log_reading(loop_log_t *l, const air_reading_t *reading, uint64_t now_ms)
+{
+    log_supply(l, reading->power_source);
+    if (now_ms < l->next_sample_ms) {
+        return;
+    }
+    l->next_sample_ms = now_ms + SAMPLE_INTERVAL_MS;
+    log_battery(l, reading);
+    log_samples(l);
+}
+
+void loop_log_first_frame(const loop_log_t *l, bool shown, uint64_t now_ms)
+{
+    const log_field_t fields[] = {log_u64("now_ms", now_ms), log_bool("shown", shown)};
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "first frame over", fields, COUNT_OF(fields));
+}

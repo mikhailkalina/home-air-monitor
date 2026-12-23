@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Which screen is on the panel, and the one consumer of port_input
-// (docs/adr/0025-touch-input-gt911.md). Not app_core -- which still does not
-// exist (docs/architecture.md 6.1) -- but the same shape: the event loops
-// call it as they call sensor_manager_poll() and update_policy, and it says
-// when it next wants to be called.
+// (docs/adr/0025-touch-input-gt911.md). app_core (core/app/app_core.h) calls
+// it as it calls sensor_manager_poll() and update_policy, and it says when it
+// next wants to be called.
 //
 // Two ordinary screens: home (core/ui/screen_home.h) and diagnostics
 // (core/ui/screen_diagnostics.h). A tap anywhere (core/app/tap.h) switches

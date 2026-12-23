@@ -88,7 +88,7 @@ typedef struct {
 // interrupt is logged; the RTC is then written without being measured. Once.
 hal_status_t net_time_init(const net_time_config_t *cfg);
 
-// event_loop.h's step hook: what is due, on the event loop's task, and when
+// app_core.h's work hook: what is due, on the event loop's task, and when
 // next. RTC_SYNC_NO_DEADLINE when nothing is.
 uint64_t net_time_step(void *ctx, uint64_t now_ms);
 

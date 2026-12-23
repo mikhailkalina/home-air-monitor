@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// What the simulator prints of what the core does (core/app/app_core.h,
+// app_observer_t): a [policy] line for each redraw and how it ended, a [screen]
+// line for a tap and for the change it brought, [publish] for what went over
+// MQTT, [link] for the network the screen shows. The CLI tests read these.
+
+#ifndef HAC_APPS_SIMULATOR_SIM_LOG_H
+#define HAC_APPS_SIMULATOR_SIM_LOG_H
+
+#include <stdint.h>
+
+#include "app/app_core.h"
+#include "epd_model.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    const epd_model_t *panel;  // how long each flush takes on the glass
+    uint64_t panel_before_ms;  // its time before the redraw under way
+} sim_log_t;
+
+app_observer_t sim_log_observer(sim_log_t *l);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // HAC_APPS_SIMULATOR_SIM_LOG_H

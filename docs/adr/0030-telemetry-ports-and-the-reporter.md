@@ -206,6 +206,9 @@ would fix its interface before its hardest requirement is known. The cost
 meanwhile: the firmware's loop has no host test of its own, and two loops can
 drift; the simulator's CLI test holds one of them.
 
+**Written since, in phase 5b** (ADR 0047): `core/app/app_core.c`, without the
+sleep, which follows with the state that survives it.
+
 ### The host: a network and a broker
 
 - **`platform/host/adp_net_sim.c`**: the access point there or not, an
