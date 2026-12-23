@@ -866,13 +866,6 @@ static void init_refuses_what_could_never_be_published(void)
     HAC_CHECK_EQ_U64(r.discovery.heartbeat_s, REPORT_HEARTBEAT_MS / 1000u);
 }
 
-static void states_have_names(void)
-{
-    HAC_CHECK(strcmp(reporter_state_name(REPORTER_OFFLINE), "offline") == 0);
-    HAC_CHECK(strcmp(reporter_state_name(REPORTER_CONNECTING), "connecting") == 0);
-    HAC_CHECK(strcmp(reporter_state_name(REPORTER_ONLINE), "online") == 0);
-}
-
 int main(void)
 {
     HAC_RUN(the_first_session_sends_online_every_config_and_the_state);
@@ -893,6 +886,5 @@ int main(void)
     HAC_RUN(without_a_network_port_the_link_is_assumed_and_rssi_is_null);
     HAC_RUN(the_link_and_the_status_follow_the_network_and_the_session);
     HAC_RUN(init_refuses_what_could_never_be_published);
-    HAC_RUN(states_have_names);
     return hac_test_summary();
 }

@@ -71,6 +71,17 @@ static unsigned lines(const counting_log_t *log, const char *msg)
     return n;
 }
 
+// --- a medium that counts its flushes: what was not flushed, a power cut takes --------
+
+static hal_status_t (*s_dir_flush)(port_files_t *self, port_file_t *file);
+static unsigned s_flushes;
+
+static hal_status_t counting_flush(port_files_t *self, port_file_t *file)
+{
+    ++s_flushes;
+    return s_dir_flush(self, file);
+}
+
 // --- the rig -------------------------------------------------------------------------
 
 typedef struct {
@@ -103,12 +114,15 @@ static void rig_init(rig_t *r, const recorder_config_t *cfg)
     memset(r, 0, sizeof(*r));
     HAC_CHECK_EQ_INT(adp_files_dir_init(&r->dir, ROOT), HAL_OK);
     wipe(RECORD_DATA_DIR);
+    port_files_t *files = adp_files_dir_port(&r->dir);
+    s_dir_flush = files->flush;
+    files->flush = counting_flush;
+    s_flushes = 0u;
     r->log.port.write = counting_write;
     r->log.port.impl = &r->log;
     r->zone = time_zone_eu(120);
     const recorder_config_t def = recorder_config_default();
-    recorder_init(&r->rec, adp_files_dir_port(&r->dir), &r->log.port, &r->zone,
-                  (cfg != NULL) ? cfg : &def);
+    recorder_init(&r->rec, files, &r->log.port, &r->zone, (cfg != NULL) ? cfg : &def);
     HAC_CHECK_EQ_INT(recorder_add_source(&r->rec, SCD4X_ID, "scd4x", 0), HAL_OK);
     HAC_CHECK_EQ_INT(recorder_add_source(&r->rec, BME68X_ID, "bme68x", SENS_CAP_IAQ), HAL_OK);
 }
@@ -230,7 +244,7 @@ static void sources_are_added_with_valid_tags_only(void)
     recorder_event_t ev = scd4x_event(BOOT_MS, NOON_UTC, 600.0f);
     ev.source_id = 9u;
     recorder_record(&r.rec, &ev);
-    HAC_CHECK_EQ_INT(r.rec.state, RECORDER_WAITING);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_WAITING);
     rig_dispose(&r, BOOT_MS);
 }
 
@@ -242,9 +256,13 @@ static void rows_reach_the_card_at_the_flush_interval(void)
 
     recorder_event_t ev = scd4x_event(BOOT_MS, NOON_UTC, 600.0f);
     recorder_record(&r.rec, &ev);
-    HAC_CHECK_EQ_INT(r.rec.state, RECORDER_ON);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_ON);
     HAC_CHECK_EQ_U64(lines(&r.log, "recording"), 1u);
     HAC_CHECK(exists("data/2026-10-16_scd4x.csv"));
+    HAC_CHECK_EQ_U64(read_file("data/2026-10-16_scd4x.csv", text, sizeof(text)), 0u);
+
+    // The card's task took this time before the row came: nothing is due.
+    recorder_tick(&r.rec, BOOT_MS - 1u);
     HAC_CHECK_EQ_U64(read_file("data/2026-10-16_scd4x.csv", text, sizeof(text)), 0u);
 
     // Rows wait in RAM until the interval has passed...
@@ -258,9 +276,11 @@ static void rows_reach_the_card_at_the_flush_interval(void)
         recorder_tick(&r.rec, ev.now_ms);
     }
     HAC_CHECK_EQ_U64(read_file("data/2026-10-16_scd4x.csv", text, sizeof(text)), 0u);
+    HAC_CHECK_EQ_U64(s_flushes, 0u);
 
     // ...and then go out together, flushed.
     recorder_tick(&r.rec, BOOT_MS + RECORD_FLUSH_INTERVAL_MS);
+    HAC_CHECK_EQ_U64(s_flushes, 1u);
     read_file("data/2026-10-16_scd4x.csv", text, sizeof(text));
     HAC_CHECK(strstr(text, "# home-air-monitor recording: source scd4x, id 1\n") == text);
     HAC_CHECK(strstr(text, "t_offset_s,utc,temperature_c,humidity_rh,co2_ppm,status,"
@@ -423,7 +443,7 @@ static void a_missing_medium_is_a_state_said_once(void)
         recorder_record(&r.rec, &ev);
         recorder_tick(&r.rec, ev.now_ms);
     }
-    HAC_CHECK_EQ_INT(r.rec.state, RECORDER_NO_MEDIUM);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_NO_MEDIUM);
     HAC_CHECK_EQ_U64(recorder_rows_dropped(&r.rec), 10u);
     HAC_CHECK_EQ_U64(lines(&r.log, "recording stopped"), 1u);
 
@@ -431,14 +451,14 @@ static void a_missing_medium_is_a_state_said_once(void)
     adp_files_dir_set_present(&r.dir, true);
     const recorder_event_t ev = scd4x_event(BOOT_MS + 50000u, NOON_UTC + 50000u, 600.0f);
     recorder_record(&r.rec, &ev);
-    HAC_CHECK_EQ_INT(r.rec.state, RECORDER_ON);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_ON);
     HAC_CHECK(exists("data/2026-10-16_scd4x.csv"));
 
     // And taken out under an open file: the next flush finds it gone.
     adp_files_dir_set_present(&r.dir, false);
     recorder_flush(&r.rec, BOOT_MS + 55000u);
-    HAC_CHECK_EQ_INT(r.rec.state, RECORDER_NO_MEDIUM);
-    HAC_CHECK(r.rec.sources[0].file == NULL);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_NO_MEDIUM);
+    HAC_CHECK(r.rec.sources[0].out.file == NULL);
     HAC_CHECK_EQ_U64(lines(&r.log, "recording stopped"), 2u);
     adp_files_dir_set_present(&r.dir, true);
     rig_dispose(&r, BOOT_MS + 55000u);
@@ -453,7 +473,7 @@ static void a_full_medium_stops_recording_and_is_retried(void)
     recorder_event_t ev = scd4x_event(BOOT_MS, NOON_UTC, 600.0f);
     recorder_record(&r.rec, &ev);
     recorder_flush(&r.rec, BOOT_MS);
-    HAC_CHECK_EQ_INT(r.rec.state, RECORDER_FULL);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_FULL);
     HAC_CHECK_EQ_U64(recorder_rows_dropped(&r.rec), 1u);
     // The file nothing reached is not left behind.
     HAC_CHECK(!exists("data/2026-10-16_scd4x.csv"));
@@ -469,9 +489,33 @@ static void a_full_medium_stops_recording_and_is_retried(void)
     ev = scd4x_event(BOOT_MS + RECORD_RETRY_MS, NOON_UTC + RECORD_RETRY_MS, 600.0f);
     recorder_record(&r.rec, &ev);
     recorder_flush(&r.rec, ev.now_ms);
-    HAC_CHECK_EQ_INT(r.rec.state, RECORDER_ON);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_ON);
     HAC_CHECK(exists("data/2026-10-16_scd4x.csv"));
     HAC_CHECK_EQ_U64(lines(&r.log, "recording stopped"), 1u);
+    rig_dispose(&r, ev.now_ms);
+}
+
+// Full with rows in the file already: they stay, and only the new one is lost.
+static void a_full_medium_costs_a_file_nothing_it_has(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    recorder_event_t ev = scd4x_event(BOOT_MS, NOON_UTC, 600.0f);
+    recorder_record(&r.rec, &ev);
+    recorder_flush(&r.rec, BOOT_MS);
+    char before[2048] = "";
+    HAC_CHECK(read_file("data/2026-10-16_scd4x.csv", before, sizeof(before)) > 0u);
+
+    adp_files_dir_set_limit(&r.dir, 1u);
+    ev = scd4x_event(BOOT_MS + 5000u, NOON_UTC + 5000u, 601.0f);
+    recorder_record(&r.rec, &ev);
+    recorder_flush(&r.rec, ev.now_ms);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_FULL);
+    HAC_CHECK_EQ_U64(recorder_rows_written(&r.rec), 1u);
+    HAC_CHECK_EQ_U64(recorder_rows_dropped(&r.rec), 1u);
+    char after[2048] = "";
+    (void)read_file("data/2026-10-16_scd4x.csv", after, sizeof(after));
+    HAC_CHECK(strcmp(after, before) == 0);
     rig_dispose(&r, ev.now_ms);
 }
 
@@ -533,6 +577,7 @@ int main(void)
     HAC_RUN(a_closed_file_is_never_reopened);
     HAC_RUN(a_missing_medium_is_a_state_said_once);
     HAC_RUN(a_full_medium_stops_recording_and_is_retried);
+    HAC_RUN(a_full_medium_costs_a_file_nothing_it_has);
     HAC_RUN(a_full_buffer_is_appended_early);
     HAC_RUN(opening_a_file_keeps_data_within_its_bound);
     return hac_test_summary();

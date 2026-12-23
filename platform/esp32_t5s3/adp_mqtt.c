@@ -161,19 +161,6 @@ static adp_mqtt_t *impl_of(const port_telemetry_t *port)
     return (adp_mqtt_t *)port->impl;
 }
 
-static bool session_ok(const telemetry_session_t *s)
-{
-    if (s == NULL || !port_telemetry_client_id_ok(s->client_id)) {
-        return false;
-    }
-    if (s->will_topic == NULL) {
-        return true;
-    }
-    return port_telemetry_topic_ok(s->will_topic) && s->will_qos <= 2u &&
-           s->will_len < PORT_TELEMETRY_PAYLOAD_MAX &&
-           (s->will_payload != NULL || s->will_len == 0u);
-}
-
 // Under the lock: what is read for a client is what was asked, whole.
 static void copy_params(session_params_t *dst, const session_params_t *src)
 {
@@ -214,7 +201,7 @@ static hal_status_t mq_connect(port_telemetry_t *port, const telemetry_session_t
 {
     const int64_t t0 = esp_timer_get_time();
     adp_mqtt_t *m = impl_of(port);
-    if (!session_ok(s)) {
+    if (!port_telemetry_session_ok(s)) {
         return HAL_ERR_INVALID_ARG;
     }
     if (m->init_status != HAL_OK) {

@@ -145,9 +145,6 @@ static void a_reserved_slot_stays_put_while_the_consumer_moves(void)
     HAC_CHECK_EQ_INT(adp_mqtt_ring_peek(&r), slot);
     adp_mqtt_ring_release(&r);
     HAC_CHECK_EQ_INT(adp_mqtt_ring_reserve(&r), 0);
-    adp_mqtt_ring_cancel(&r);
-    HAC_CHECK_EQ_INT(adp_mqtt_ring_peek(&r), -1);
-    HAC_CHECK_EQ_INT(adp_mqtt_ring_reserve(&r), 0);  // the cancelled slot again
     // Committing twice commits once.
     adp_mqtt_ring_commit(&r);
     adp_mqtt_ring_commit(&r);
@@ -524,9 +521,6 @@ static void every_name_is_a_word(void)
 {
     for (int e = (int)ADP_MQTT_END_NONE; e <= (int)ADP_MQTT_END_NOT_STARTED; ++e) {
         HAC_CHECK(strcmp(adp_mqtt_end_name((adp_mqtt_end_t)e), "?") != 0);
-    }
-    for (int s = (int)ADP_MQTT_STATE_IDLE; s <= (int)ADP_MQTT_STATE_OVER; ++s) {
-        HAC_CHECK(strcmp(adp_mqtt_state_name((adp_mqtt_state_t)s), "?") != 0);
     }
     HAC_CHECK(strcmp(adp_mqtt_connack_name(0), "accepted") == 0);
     HAC_CHECK(strcmp(adp_mqtt_connack_name(4), "bad user name or password") == 0);

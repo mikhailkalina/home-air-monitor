@@ -46,9 +46,6 @@ typedef enum {
 // The four pins as outputs, low, kept as they are through a light sleep.
 esp_err_t board_markers_init(void);
 
-// Whether board_markers_init() has run and succeeded.
-bool board_markers_enabled(void);
-
 // Holds or releases one reason on a line. Any task; never from an interrupt.
 void board_marker(board_marker_t line, uint32_t by, bool on);
 

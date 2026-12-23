@@ -23,18 +23,14 @@ static void members_and_nesting_get_their_commas_and_colons(void)
     json_key(&w, "c");
     json_array_open(&w);
     json_u64(&w, 1u);
-    json_bool(&w, true);
     json_null(&w);
     json_object_open(&w);
     json_object_close(&w);
     json_array_close(&w);
     json_member_fixed(&w, "d", 21.5, 2u);
     json_member_null(&w, "e");
-    json_key(&w, "f");
-    json_bool(&w, false);
     json_object_close(&w);
-    const char *expected = "{\"a\":\"x\",\"b\":-61,\"c\":[1,true,null,{}],\"d\":21.50,"
-                           "\"e\":null,\"f\":false}";
+    const char *expected = "{\"a\":\"x\",\"b\":-61,\"c\":[1,null,{}],\"d\":21.50,\"e\":null}";
     HAC_CHECK_EQ_U64(json_end(&w), strlen(expected));
     HAC_CHECK(strcmp(buf, expected) == 0);
 }

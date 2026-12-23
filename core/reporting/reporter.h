@@ -200,9 +200,6 @@ link_status_t reporter_link(const reporter_t *r);
 // LINK_OFF and nothing else.
 void reporter_status(const reporter_t *r, reporter_status_t *out);
 
-// "offline", "connecting", "online"; never NULL.
-const char *reporter_state_name(reporter_state_t state);
-
 #ifdef __cplusplus
 }
 #endif

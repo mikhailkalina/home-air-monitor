@@ -43,9 +43,6 @@ const char *bme68x_variant_name(uint8_t variant_id);
 // wrong chip id HAL_ERR_UNSUPPORTED, no new data HAL_ERR_NOT_READY.
 hal_status_t bme68x_vendor_status(const struct bme68x_dev *dev, int8_t rslt);
 
-// A short, stable name for a status, for log lines. Never NULL.
-const char *bme68x_status_name(hal_status_t status);
-
 // Brings the sensor up: waits its start-up time (bme68x_limits.h), points
 // `dev` at `hal` -- whose bus, clock and address the caller has set -- and
 // runs Bosch's bme68x_init(): soft reset, chip id, variant id, calibration.

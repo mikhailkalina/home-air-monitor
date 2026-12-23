@@ -164,22 +164,6 @@ static cal_t s_cal;
 static air_reading_t s_reading;
 static view_model_t s_vm;
 
-static const char *mode_name(refresh_mode_t mode)
-{
-    switch (mode) {
-        case REFRESH_FULL:
-            return "full";
-        case REFRESH_PARTIAL:
-            return "partial";
-        case REFRESH_FAST_MONO:
-            return "fast_mono";
-        case REFRESH_CLEAR:
-            return "clear";
-        default:
-            return "?";
-    }
-}
-
 static rect_t make_rect(uint16_t w, uint16_t h)
 {
     const rect_t r = {0u, 0u, w, h};
@@ -254,7 +238,7 @@ static hal_status_t timed_flush(cal_t *c, cal_case_id_t id, const rect_t *area)
     const rect_t shown = (area != NULL) ? *area : make_rect(c->display->width, c->display->height);
     const log_field_t fields[] = {
         log_str("case", k->name),
-        log_str("mode", mode_name(k->mode)),
+        log_str("mode", refresh_mode_name(k->mode)),
         log_u64("x", shown.x),
         log_u64("y", shown.y),
         log_u64("w", shown.w),
@@ -588,7 +572,7 @@ static void log_results(const cal_t *c)
         const uint16_t h = k->whole_panel ? c->display->height : k->rect.h;
         const log_field_t fields[] = {
             log_str("case", k->name),
-            log_str("mode", mode_name(k->mode)),
+            log_str("mode", refresh_mode_name(k->mode)),
             log_u64("w", w),
             log_u64("h", h),
             log_u64("n", k->stats.count),

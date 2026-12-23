@@ -251,19 +251,6 @@ static hal_status_t sdl_flush(port_display_t *port, const rect_t *area, refresh_
     return HAL_OK;
 }
 
-static hal_status_t sdl_power(port_display_t *port, bool on)
-{
-    adp_display_sdl_t *d = self_of(port);
-
-    printf("[epd] power %s\n", on ? "on" : "off");
-    if (!on) {
-        // A powered-down panel keeps its last image: e-paper is bistable.
-        // Nothing to do but say so.
-        render(d, NULL, 0u, NULL);
-    }
-    return HAL_OK;
-}
-
 // --- lifecycle -------------------------------------------------------------
 
 adp_display_sdl_t *adp_display_sdl_create(uint16_t width, uint16_t height, float zoom,
@@ -352,7 +339,6 @@ adp_display_sdl_t *adp_display_sdl_create(uint16_t width, uint16_t height, float
     d->port.max_partial_refreshes_before_full = EPD_SIM_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
     d->port.get_framebuffer = sdl_get_framebuffer;
     d->port.flush = sdl_flush;
-    d->port.power = sdl_power;
     d->port.impl = d;
 
     render(d, NULL, 0u, NULL);

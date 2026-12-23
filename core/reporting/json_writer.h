@@ -60,7 +60,6 @@ void json_string(json_writer_t *w, const char *s);
 void json_fixed(json_writer_t *w, double value, unsigned decimals);
 void json_i64(json_writer_t *w, int64_t value);
 void json_u64(json_writer_t *w, uint64_t value);
-void json_bool(json_writer_t *w, bool value);
 void json_null(json_writer_t *w);
 
 // A key and its value in one call.

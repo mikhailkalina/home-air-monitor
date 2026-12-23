@@ -452,19 +452,6 @@ static bool usable(adp_telemetry_mqtt_t *m, const client_t *c)
     return ok;
 }
 
-static bool session_ok(const telemetry_session_t *s)
-{
-    if (s == NULL || !port_telemetry_client_id_ok(s->client_id)) {
-        return false;
-    }
-    if (s->will_topic == NULL) {
-        return true;
-    }
-    return port_telemetry_topic_ok(s->will_topic) && s->will_qos <= 2u &&
-           s->will_len < PORT_TELEMETRY_PAYLOAD_MAX &&
-           (s->will_payload != NULL || s->will_len == 0u);
-}
-
 static client_t *free_slot(adp_telemetry_mqtt_t *m)
 {
     for (size_t i = 0u; i < ADP_TELEMETRY_MQTT_CLIENTS; ++i) {
@@ -491,7 +478,7 @@ static void let_go(adp_telemetry_mqtt_t *m, client_t *c)
 static hal_status_t mq_connect(port_telemetry_t *port, const telemetry_session_t *s)
 {
     adp_telemetry_mqtt_t *m = impl_of(port);
-    if (!session_ok(s)) {
+    if (!port_telemetry_session_ok(s)) {
         return HAL_ERR_INVALID_ARG;
     }
     reap(m);

@@ -209,6 +209,21 @@ static inline bool port_telemetry_client_id_ok(const char *id)
     return true;
 }
 
+// What connect() takes: a client id, and a will -- if there is one -- that
+// publish() would take.
+static inline bool port_telemetry_session_ok(const telemetry_session_t *s)
+{
+    if (s == NULL || !port_telemetry_client_id_ok(s->client_id)) {
+        return false;
+    }
+    if (s->will_topic == NULL) {
+        return true;
+    }
+    return port_telemetry_topic_ok(s->will_topic) && s->will_qos <= 2u &&
+           s->will_len < PORT_TELEMETRY_PAYLOAD_MAX &&
+           (s->will_payload != NULL || s->will_len == 0u);
+}
+
 #ifdef __cplusplus
 }
 #endif

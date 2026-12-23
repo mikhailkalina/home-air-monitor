@@ -164,8 +164,6 @@ typedef struct {
 
     // Per quantity: source ids, most preferred first; 0 ends the list.
     uint8_t priority[QUANTITY_COUNT][SENSOR_MANAGER_MAX_SOURCES];
-
-    uint64_t next_deadline_ms;
 } sensor_manager_t;
 
 // The defaults above.
@@ -210,9 +208,6 @@ hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantit
 // with max_age_ms), then VAL_WARMUP, then VAL_ERROR, then VAL_UNAVAILABLE --
 // and of equals the one named first.
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged);
-
-// What sensor_manager_poll() last returned.
-uint64_t sensor_manager_next_deadline(const sensor_manager_t *m);
 
 // The slot registered `index`-th, or NULL past the last.
 const sensor_manager_slot_t *sensor_manager_slot(const sensor_manager_t *m, size_t index);

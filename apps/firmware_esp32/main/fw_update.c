@@ -92,10 +92,10 @@ const char *fw_update_result_name(fw_update_result_t result)
     }
 }
 
-static const char *state_name(const esp_partition_t *part)
+const char *fw_update_slot_state_name(const esp_partition_t *slot)
 {
     esp_ota_img_states_t state;
-    if (part == NULL || esp_ota_get_state_partition(part, &state) != ESP_OK) {
+    if (slot == NULL || esp_ota_get_state_partition(slot, &state) != ESP_OK) {
         // No otadata entry readable for it. Not what esptool's flash leaves:
         // with rollback on and no factory slot, the bootloader writes an
         // entry for ota_0 at its first boot of an empty otadata, `valid`
@@ -132,7 +132,7 @@ void fw_update_boot(const port_log_t *log)
     const esp_app_desc_t *app = esp_app_get_description();
     const log_field_t fields[] = {
         log_str("partition", running != NULL ? running->label : "?"),
-        log_str("state", state_name(running)),
+        log_str("state", fw_update_slot_state_name(running)),
         log_str("version", app->version),
         log_str("project", app->project_name),
         log_str("built", app->date),
@@ -148,7 +148,7 @@ void fw_update_boot(const port_log_t *log)
         const log_field_t rb[] = {
             log_str("partition", invalid->label),
             log_str("version", known ? desc.version : "?"),
-            log_str("state", state_name(invalid)),
+            log_str("state", fw_update_slot_state_name(invalid)),
         };
         port_log_write(log, LOG_LEVEL_WARN, TAG,
                        "the other slot holds an update that did not start: rolled back", rb,
@@ -222,43 +222,209 @@ static void log_attempt(log_level_t level, const char *msg)
     port_log_write(s_log, level, TAG, msg, fields, sizeof(fields) / sizeof(fields[0]));
 }
 
-static fw_update_result_t finish(fw_update_result_t result, const char *step, esp_err_t err,
-                                 int64_t start_us)
+// --- an installation, step by step ---------------------------------------------------
+
+// What the steps leave for one another.
+typedef struct {
+    char path[PATH_MAX_BYTES];
+    const esp_partition_t *slot;
+    FILE *file;
+    uint8_t *chunk;    // CHUNK_BYTES of internal RAM
+    size_t chunk_len;  // what the last read put there
+    esp_ota_handle_t ota;
+} install_t;
+
+// How a step ended, kept for `fw` and the log. FW_UPDATE_RESULT_NONE: on to the
+// next one.
+static fw_update_result_t ended(fw_update_result_t result, const char *step, esp_err_t err)
 {
     s_last.result = result;
     s_last.step = step;
     s_last.err = (int32_t)err;
-    s_last.took_ms = elapsed_ms(start_us);
+    return result;
+}
+
+static fw_update_result_t failed(const char *step, esp_err_t err)
+{
+    return ended(FW_UPDATE_RESULT_FAILED, step, err);
+}
+
+// The slot, the file, the memory to read it into, and its first chunk.
+static fw_update_result_t open_image(install_t *in)
+{
+    in->slot = esp_ota_get_next_update_partition(NULL);
+    if (in->slot != NULL) {
+        (void)snprintf(s_last.slot, sizeof(s_last.slot), "%s", in->slot->label);
+    }
+    in->chunk = heap_caps_malloc(CHUNK_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (in->chunk == NULL) {
+        return failed("memory", ESP_ERR_NO_MEM);
+    }
+    in->file = fopen(in->path, "rb");
+    if (in->file == NULL || in->slot == NULL) {
+        return failed("read", (esp_err_t)errno);
+    }
+    in->chunk_len = fread(in->chunk, 1u, CHUNK_BYTES, in->file);
+    return ferror(in->file) ? failed("read", (esp_err_t)errno) : FW_UPDATE_RESULT_NONE;
+}
+
+static void close_image(install_t *in)
+{
+    if (in->file != NULL) {
+        (void)fclose(in->file);
+        in->file = NULL;
+    }
+    heap_caps_free(in->chunk);
+    in->chunk = NULL;
+}
+
+// Whether the first chunk begins an image this device takes.
+static fw_update_result_t judge_image(install_t *in)
+{
+    const fw_image_status_t parsed = fw_image_parse(in->chunk, in->chunk_len, &s_last.image);
+    s_last.verdict = fw_update_judge(parsed, &s_last.image, s_last.file_bytes,
+                                     (uint16_t)CONFIG_IDF_FIRMWARE_CHIP_ID,
+                                     esp_app_get_description()->project_name, in->slot->size);
+    if (s_last.verdict != FW_UPDATE_INSTALL) {
+        return ended(FW_UPDATE_RESULT_REFUSED, "judge", ESP_OK);
+    }
+    const log_field_t fields[] = {
+        log_str("version", s_last.image.version),
+        log_str("from_version", esp_app_get_description()->version),
+        log_u64("bytes", s_last.file_bytes),
+        log_str("slot", in->slot->label),
+    };
+    port_log_write(s_log, LOG_LEVEL_INFO, TAG, "firmware on the card: installing", fields,
+                   sizeof(fields) / sizeof(fields[0]));
+    return FW_UPDATE_RESULT_NONE;
+}
+
+// Everything the file holds into the slot, the chunk already read first.
+static esp_err_t write_chunks(install_t *in)
+{
+    size_t since_yield = 0u;
+    uint32_t next_percent = PROGRESS_STEP_PERCENT;
+    while (in->chunk_len > 0u) {
+        const esp_err_t err = esp_ota_write(in->ota, in->chunk, in->chunk_len);
+        if (err != ESP_OK) {
+            return err;
+        }
+        s_ui.written_bytes += in->chunk_len;
+        const uint32_t percent = firmware_update_percent(&s_ui);
+        if (percent >= next_percent) {
+            show_progress(FIRMWARE_UPDATE_WRITING);
+            next_percent = (percent / PROGRESS_STEP_PERCENT + 1u) * PROGRESS_STEP_PERCENT;
+        }
+        since_yield += in->chunk_len;
+        if (since_yield >= YIELD_EVERY_BYTES) {
+            since_yield = 0u;
+            vTaskDelay(1);
+        }
+        in->chunk_len = fread(in->chunk, 1u, CHUNK_BYTES, in->file);
+    }
+    return ESP_OK;
+}
+
+static fw_update_result_t write_image(install_t *in)
+{
+    show_progress(FIRMWARE_UPDATE_WRITING);
+
+    // Erased as it is written, a sector ahead, rather than in one stretch
+    // of seconds before the first byte.
+    esp_err_t err = esp_ota_begin(in->slot, OTA_WITH_SEQUENTIAL_WRITES, &in->ota);
+    if (err != ESP_OK) {
+        // ESP_ERR_OTA_ROLLBACK_INVALID_STATE: the running image is itself an
+        // update not yet confirmed; the next mount, after its first frame.
+        return failed("begin", err);
+    }
+    err = write_chunks(in);
+    if (err != ESP_OK) {
+        (void)esp_ota_abort(in->ota);
+        return failed("write", err);
+    }
+    if (ferror(in->file)) {
+        err = (esp_err_t)errno;
+        (void)esp_ota_abort(in->ota);
+        return failed("read", err);
+    }
+    return FW_UPDATE_RESULT_NONE;
+}
+
+static fw_update_result_t verify_image(install_t *in)
+{
+    show_progress(FIRMWARE_UPDATE_VERIFYING);
+
+    // ESP-IDF verifies the whole image here: its checksum and appended hash.
+    const esp_err_t err = esp_ota_end(in->ota);
+    if (err == ESP_ERR_OTA_VALIDATE_FAILED || err == ESP_ERR_INVALID_SIZE) {
+        s_last.verdict = FW_UPDATE_REFUSE_INVALID;
+        return ended(FW_UPDATE_RESULT_REFUSED, "end", err);
+    }
+    return (err == ESP_OK) ? FW_UPDATE_RESULT_NONE : failed("end", err);
+}
+
+static fw_update_result_t boot_from_it(install_t *in)
+{
+    show_progress(FIRMWARE_UPDATE_FINALIZING);
+
+    // Deleted before the switch: a file that stayed would install again at
+    // the next boot's mount, and again after that.
+    if (unlink(in->path) != 0) {
+        return failed("delete", (esp_err_t)errno);
+    }
+    const esp_err_t err = esp_ota_set_boot_partition(in->slot);
+    return (err == ESP_OK) ? ended(FW_UPDATE_RESULT_INSTALLED, "", ESP_OK) : failed("boot", err);
+}
+
+static fw_update_result_t install(install_t *in)
+{
+    fw_update_result_t result = open_image(in);
+    if (result == FW_UPDATE_RESULT_NONE) {
+        result = judge_image(in);
+    }
+    if (result == FW_UPDATE_RESULT_NONE) {
+        result = write_image(in);
+    }
+    close_image(in);
+    if (result == FW_UPDATE_RESULT_NONE) {
+        result = verify_image(in);
+    }
+    if (result == FW_UPDATE_RESULT_NONE) {
+        result = boot_from_it(in);
+    }
+    return result;
+}
+
+// The attempt's line in the log and the screen's last stage: even a failure
+// before the writing is visible, and unlocks touch.
+static void report(fw_update_result_t result)
+{
     switch (result) {
         case FW_UPDATE_RESULT_INSTALLED:
             log_attempt(LOG_LEVEL_INFO, "firmware from the card installed: restarting into it");
+            show_progress(FIRMWARE_UPDATE_RESTARTING);
             break;
         case FW_UPDATE_RESULT_REFUSED:
             log_attempt(LOG_LEVEL_WARN, "firmware on the card refused: renamed .rejected");
+            show_progress(FIRMWARE_UPDATE_REFUSED);
             break;
         case FW_UPDATE_RESULT_FAILED:
             log_attempt(LOG_LEVEL_ERROR, "firmware on the card not installed: the file stays");
+            show_progress(FIRMWARE_UPDATE_FAILED);
             break;
         case FW_UPDATE_RESULT_NONE:
         default:
             break;
     }
-    if (result != FW_UPDATE_RESULT_NONE) {
-        // Even a failure before writing is visible and unlocks touch.
-        show_progress(result == FW_UPDATE_RESULT_INSTALLED ? FIRMWARE_UPDATE_RESTARTING
-                      : result == FW_UPDATE_RESULT_REFUSED ? FIRMWARE_UPDATE_REFUSED
-                                                           : FIRMWARE_UPDATE_FAILED);
-    }
-    return result;
 }
 
 fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progress_fn progress,
                                        void *progress_ctx)
 {
-    char path[PATH_MAX_BYTES];
-    (void)snprintf(path, sizeof(path), "%s/%s", mount_point, FW_UPDATE_FILE_NAME);
+    install_t in = {.file = NULL};
+    (void)snprintf(in.path, sizeof(in.path), "%s/%s", mount_point, FW_UPDATE_FILE_NAME);
     struct stat st;
-    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+    if (stat(in.path, &st) != 0 || !S_ISREG(st.st_mode)) {
         return FW_UPDATE_RESULT_NONE;
     }
 
@@ -273,113 +439,12 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
     s_ui.total_bytes = s_last.file_bytes;
     // The screen and its touch lock come before any flash erase.
     show_progress(FIRMWARE_UPDATE_CHECKING);
-    const esp_partition_t *slot = esp_ota_get_next_update_partition(NULL);
-    if (slot != NULL) {
-        (void)snprintf(s_last.slot, sizeof(s_last.slot), "%s", slot->label);
-    }
 
-    uint8_t *buf = heap_caps_malloc(CHUNK_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    FILE *f = fopen(path, "rb");
-    if (buf == NULL || f == NULL || slot == NULL) {
-        if (f != NULL) {
-            (void)fclose(f);
-        }
-        heap_caps_free(buf);
-        return finish(FW_UPDATE_RESULT_FAILED, buf == NULL ? "memory" : "read", (esp_err_t)errno,
-                      start);
+    const fw_update_result_t result = install(&in);
+    if (result == FW_UPDATE_RESULT_REFUSED) {
+        reject(in.path);
     }
-
-    size_t n = fread(buf, 1u, CHUNK_BYTES, f);
-    const fw_image_status_t parsed = fw_image_parse(buf, n, &s_last.image);
-    s_last.verdict = fw_update_judge(parsed, &s_last.image, s_last.file_bytes,
-                                     (uint16_t)CONFIG_IDF_FIRMWARE_CHIP_ID,
-                                     esp_app_get_description()->project_name, slot->size);
-    if (s_last.verdict != FW_UPDATE_INSTALL) {
-        (void)fclose(f);
-        heap_caps_free(buf);
-        reject(path);
-        return finish(FW_UPDATE_RESULT_REFUSED, "judge", ESP_OK, start);
-    }
-
-    const log_field_t starting[] = {
-        log_str("version", s_last.image.version),
-        log_str("from_version", esp_app_get_description()->version),
-        log_u64("bytes", s_last.file_bytes),
-        log_str("slot", slot->label),
-    };
-    port_log_write(s_log, LOG_LEVEL_INFO, TAG, "firmware on the card: installing", starting,
-                   sizeof(starting) / sizeof(starting[0]));
-
-    show_progress(FIRMWARE_UPDATE_WRITING);
-
-    // Erased as it is written, a sector ahead, rather than in one stretch
-    // of seconds before the first byte.
-    esp_ota_handle_t ota = 0;
-    esp_err_t err = esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &ota);
-    if (err != ESP_OK) {
-        // ESP_ERR_OTA_ROLLBACK_INVALID_STATE: the running image is itself an
-        // update not yet confirmed; the next mount, after its first frame.
-        (void)fclose(f);
-        heap_caps_free(buf);
-        return finish(FW_UPDATE_RESULT_FAILED, "begin", err, start);
-    }
-    size_t since_yield = 0u;
-    bool read_failed = false;
-    esp_err_t read_errno = ESP_OK;
-    uint32_t next_percent = PROGRESS_STEP_PERCENT;
-    while (n > 0u) {
-        err = esp_ota_write(ota, buf, n);
-        if (err != ESP_OK) {
-            break;
-        }
-        s_ui.written_bytes += n;
-        const uint32_t percent = firmware_update_percent(&s_ui);
-        if (percent >= next_percent) {
-            show_progress(FIRMWARE_UPDATE_WRITING);
-            next_percent = (percent / PROGRESS_STEP_PERCENT + 1u) * PROGRESS_STEP_PERCENT;
-        }
-        since_yield += n;
-        if (since_yield >= YIELD_EVERY_BYTES) {
-            since_yield = 0u;
-            vTaskDelay(1);
-        }
-        n = fread(buf, 1u, CHUNK_BYTES, f);
-        if (n == 0u && ferror(f)) {
-            read_failed = true;
-            read_errno = (esp_err_t)errno;
-        }
-    }
-    (void)fclose(f);
-    heap_caps_free(buf);
-    if (err != ESP_OK || read_failed) {
-        (void)esp_ota_abort(ota);
-        return finish(FW_UPDATE_RESULT_FAILED, read_failed ? "read" : "write",
-                      read_failed ? read_errno : err, start);
-    }
-
-    show_progress(FIRMWARE_UPDATE_VERIFYING);
-
-    // ESP-IDF verifies the whole image here: its checksum and appended hash.
-    err = esp_ota_end(ota);
-    if (err == ESP_ERR_OTA_VALIDATE_FAILED || err == ESP_ERR_INVALID_SIZE) {
-        s_last.verdict = FW_UPDATE_REFUSE_INVALID;
-        reject(path);
-        return finish(FW_UPDATE_RESULT_REFUSED, "end", err, start);
-    }
-    if (err != ESP_OK) {
-        return finish(FW_UPDATE_RESULT_FAILED, "end", err, start);
-    }
-
-    show_progress(FIRMWARE_UPDATE_FINALIZING);
-
-    // Deleted before the switch: a file that stayed would install again at
-    // the next boot's mount, and again after that.
-    if (unlink(path) != 0) {
-        return finish(FW_UPDATE_RESULT_FAILED, "delete", (esp_err_t)errno, start);
-    }
-    err = esp_ota_set_boot_partition(slot);
-    if (err != ESP_OK) {
-        return finish(FW_UPDATE_RESULT_FAILED, "boot", err, start);
-    }
-    return finish(FW_UPDATE_RESULT_INSTALLED, "", ESP_OK, start);
+    s_last.took_ms = elapsed_ms(start);
+    report(result);
+    return result;
 }

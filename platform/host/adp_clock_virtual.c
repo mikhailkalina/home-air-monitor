@@ -62,16 +62,6 @@ uint64_t adp_clock_virtual_scale_ms(const adp_clock_virtual_t *vc, uint64_t real
     return (uint64_t)((double)real_ms * vc->time_scale);
 }
 
-void adp_clock_virtual_set_scale(adp_clock_virtual_t *vc, double time_scale)
-{
-    vc->time_scale = (time_scale > 0.0) ? time_scale : 1.0;
-}
-
-double adp_clock_virtual_scale(const adp_clock_virtual_t *vc)
-{
-    return vc->time_scale;
-}
-
 void adp_clock_virtual_set_wall(adp_clock_virtual_t *vc, uint64_t wall_ms)
 {
     // Unsigned wraparound is well defined and cancels out in vc_wall_ms(), so

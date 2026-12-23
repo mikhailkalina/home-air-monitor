@@ -50,9 +50,6 @@ void adp_clock_virtual_advance(adp_clock_virtual_t *vc, uint64_t virtual_ms);
 // expected to pass the result to adp_clock_virtual_advance().
 uint64_t adp_clock_virtual_scale_ms(const adp_clock_virtual_t *vc, uint64_t real_ms);
 
-void adp_clock_virtual_set_scale(adp_clock_virtual_t *vc, double time_scale);
-double adp_clock_virtual_scale(const adp_clock_virtual_t *vc);
-
 // Synchronize the wall clock: wall_ms() returns wall_ms now, and tracks the
 // monotonic clock from here on.
 void adp_clock_virtual_set_wall(adp_clock_virtual_t *vc, uint64_t wall_ms);

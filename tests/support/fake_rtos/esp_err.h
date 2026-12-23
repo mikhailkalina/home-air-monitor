@@ -9,5 +9,6 @@ typedef int esp_err_t;
 
 #define ESP_OK 0
 #define ESP_FAIL (-1)
+#define ESP_ERR_NO_MEM 0x101
 
 #endif  // HAC_TESTS_SUPPORT_FAKE_RTOS_ESP_ERR_H

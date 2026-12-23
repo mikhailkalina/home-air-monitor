@@ -20,32 +20,6 @@
 #define RANK_STALE 3
 #define RANK_OK 4
 
-static const char *status_name(hal_status_t status)
-{
-    switch (status) {
-        case HAL_OK:
-            return "ok";
-        case HAL_ERR_TIMEOUT:
-            return "timeout";
-        case HAL_ERR_IO:
-            return "io";
-        case HAL_ERR_NOT_FOUND:
-            return "not_found";
-        case HAL_ERR_INVALID_ARG:
-            return "invalid_arg";
-        case HAL_ERR_NO_MEM:
-            return "no_mem";
-        case HAL_ERR_UNSUPPORTED:
-            return "unsupported";
-        case HAL_ERR_BUSY:
-            return "busy";
-        case HAL_ERR_NOT_READY:
-            return "not_ready";
-        default:
-            return "?";
-    }
-}
-
 const char *sensor_manager_slot_state_name(sensor_slot_state_t state)
 {
     switch (state) {
@@ -89,7 +63,6 @@ void sensor_manager_init(sensor_manager_t *m, const port_clock_t *clock, const p
     if (m->cfg.retry_ms == 0u) {
         m->cfg.retry_ms = 1u;  // the floor that keeps a "not yet" from spinning
     }
-    m->next_deadline_ms = SENSOR_MANAGER_NO_DEADLINE;
 }
 
 static sensor_manager_slot_t *slot_by_id(sensor_manager_t *m, uint8_t id)
@@ -117,7 +90,6 @@ hal_status_t sensor_manager_add(sensor_manager_t *m, sensor_source_t *source, ui
     slot->source = source;
     slot->interval_ms = interval_ms;
     slot->state = SENSOR_SLOT_UNINIT;
-    m->next_deadline_ms = 0u;  // the new source wants its init() now
     return HAL_OK;
 }
 
@@ -187,7 +159,8 @@ static void note_failure(sensor_manager_t *m, sensor_manager_slot_t *slot, const
     // filled in.
     sensor_sample_set_status(&slot->sample, slot->source->caps, VAL_ERROR, now, slot->source->id);
     if (!slot->failing) {
-        const log_field_t extra[] = {log_str("step", step), log_str("status", status_name(status))};
+        const log_field_t extra[] = {log_str("step", step),
+                                     log_str("status", hal_status_name(status))};
         log_slot(m, LOG_LEVEL_WARN, "source failed", slot, extra, sizeof(extra) / sizeof(extra[0]));
         slot->failing = true;
     }
@@ -439,7 +412,7 @@ static void hand_ambient(sensor_manager_t *m, const air_sample_t *merged)
 
         const log_field_t extra[] = {
             log_f32("pressure_hpa", pressure),
-            log_str("status", status_name(status)),
+            log_str("status", hal_status_name(status)),
         };
         log_slot(m, (first || status != HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_DEBUG,
                  "ambient handed over", slot, extra, sizeof(extra) / sizeof(extra[0]));
@@ -469,13 +442,7 @@ uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged)
     if (next != SENSOR_MANAGER_NO_DEADLINE && next < now) {
         next = now;  // something is still due: a slot used up its steps for this poll
     }
-    m->next_deadline_ms = next;
     return next;
-}
-
-uint64_t sensor_manager_next_deadline(const sensor_manager_t *m)
-{
-    return m->next_deadline_ms;
 }
 
 const sensor_manager_slot_t *sensor_manager_slot(const sensor_manager_t *m, size_t index)

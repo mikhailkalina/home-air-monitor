@@ -42,32 +42,6 @@ static uint64_t now_ms(const scd4x_source_t *s)
     return s->cfg.clock->now_ms(s->cfg.clock);
 }
 
-static const char *status_name(hal_status_t status)
-{
-    switch (status) {
-        case HAL_OK:
-            return "ok";
-        case HAL_ERR_TIMEOUT:
-            return "timeout";
-        case HAL_ERR_IO:
-            return "io";
-        case HAL_ERR_NOT_FOUND:
-            return "not_found";
-        case HAL_ERR_INVALID_ARG:
-            return "invalid_arg";
-        case HAL_ERR_NO_MEM:
-            return "no_mem";
-        case HAL_ERR_UNSUPPORTED:
-            return "unsupported";
-        case HAL_ERR_BUSY:
-            return "busy";
-        case HAL_ERR_NOT_READY:
-            return "not_ready";
-        default:
-            return "?";
-    }
-}
-
 static const char *mode_name(scd4x_mode_t mode)
 {
     return mode == SCD4X_MODE_SINGLE_SHOT ? "single_shot" : "periodic";
@@ -133,7 +107,7 @@ static void log_failure(const scd4x_source_t *s, const char *msg, const char *st
 {
     const log_field_t fields[] = {
         log_str("step", step),
-        log_str("status", status_name(status)),
+        log_str("status", hal_status_name(status)),
         log_u64("address", s->cfg.address),
     };
     port_log_write(s->cfg.log, LOG_LEVEL_WARN, LOG_TAG, msg, fields,

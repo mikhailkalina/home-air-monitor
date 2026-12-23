@@ -135,7 +135,7 @@ static void log_failure(const bme68x_bsec_source_t *s, const char *msg, const ch
 {
     const log_field_t fields[] = {
         log_str("step", step),
-        log_str("status", bme68x_status_name(status)),
+        log_str("status", hal_status_name(status)),
         log_u64("address", s->cfg.address),
     };
     port_log_write(s->cfg.log, LOG_LEVEL_WARN, LOG_TAG, msg, fields,

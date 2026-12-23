@@ -458,16 +458,3 @@ void reporter_status(const reporter_t *r, reporter_status_t *out)
     out->published = r->published;
     out->last_published_ms = r->last_published_ms;
 }
-
-const char *reporter_state_name(reporter_state_t state)
-{
-    switch (state) {
-        case REPORTER_OFFLINE:
-            return "offline";
-        case REPORTER_CONNECTING:
-            return "connecting";
-        case REPORTER_ONLINE:
-            return "online";
-    }
-    return "?";
-}

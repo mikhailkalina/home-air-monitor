@@ -26,6 +26,34 @@ typedef enum {
     HAL_ERR_NOT_READY,
 } hal_status_t;
 
+// A status as one word, for log lines and the console: the same word from every
+// module, so that a log can be searched for it. Never NULL.
+static inline const char *hal_status_name(hal_status_t status)
+{
+    switch (status) {
+        case HAL_OK:
+            return "ok";
+        case HAL_ERR_TIMEOUT:
+            return "timeout";
+        case HAL_ERR_IO:
+            return "io";
+        case HAL_ERR_NOT_FOUND:
+            return "not_found";
+        case HAL_ERR_INVALID_ARG:
+            return "invalid_arg";
+        case HAL_ERR_NO_MEM:
+            return "no_mem";
+        case HAL_ERR_UNSUPPORTED:
+            return "unsupported";
+        case HAL_ERR_BUSY:
+            return "busy";
+        case HAL_ERR_NOT_READY:
+            return "not_ready";
+        default:
+            return "?";
+    }
+}
+
 #ifdef __cplusplus
 }
 #endif

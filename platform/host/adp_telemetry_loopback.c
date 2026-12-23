@@ -231,19 +231,6 @@ static adp_telemetry_loopback_t *impl_of(const port_telemetry_t *port)
     return (adp_telemetry_loopback_t *)port->impl;
 }
 
-static bool session_ok(const telemetry_session_t *s)
-{
-    if (s == NULL || !port_telemetry_client_id_ok(s->client_id)) {
-        return false;
-    }
-    if (s->will_topic == NULL) {
-        return true;
-    }
-    return port_telemetry_topic_ok(s->will_topic) && s->will_qos <= 2u &&
-           s->will_len < PORT_TELEMETRY_PAYLOAD_MAX &&
-           (s->will_payload != NULL || s->will_len == 0u);
-}
-
 // A session already holding the id ends as if its network had failed, and a
 // will still pending for the id -- a session dropped and not yet noticed --
 // is published now: the broker learns at once that it is gone.
@@ -271,7 +258,7 @@ static hal_status_t lb_connect(port_telemetry_t *port, const telemetry_session_t
 {
     adp_telemetry_loopback_t *c = impl_of(port);
     loopback_broker_t *b = c->broker;
-    if (!session_ok(s)) {
+    if (!port_telemetry_session_ok(s)) {
         return HAL_ERR_INVALID_ARG;
     }
     loopback_broker_service(b);

@@ -76,8 +76,8 @@ static bool draws_another_status(const measurement_f32_t *a, const measurement_f
 }
 
 // Whether a wall time is known: the footer's "updated --:--" becomes a time
-// of day when the clock is first set -- at the console, or in phase 4 by
-// SNTP -- and the screen should say so without waiting for a reading to move.
+// of day when the clock is first set -- by SNTP, or at the console -- and the
+// screen should say so without waiting for a reading to move.
 // Only whether, never the time itself, which changes at every poll.
 static bool wall_time_known(const air_reading_t *r)
 {
@@ -234,107 +234,106 @@ static uint64_t full_allowed_at(const update_policy_t *p, uint64_t now_ms)
 
 // --- evaluation ------------------------------------------------------------
 
+// What a redraw draws, which decides what may hold it back or make it full.
+typedef enum {
+    REDRAW_READINGS,  // the home screen's: the sensor cycle, the budget, the panel's interval
+    REDRAW_CONTENT,   // the diagnostics screen's: at once, partial past any count (ADR 0038)
+    REDRAW_PROGRESS,  // an update's milestone: as content, and no interval holds it (ADR 0039)
+} redraw_kind_t;
+
+// One redraw per sensor cycle: one that comes due sooner after the last waits,
+// and takes whatever else changes meanwhile with it. Not across a clock
+// restart, where the old stamp means nothing.
+static bool held_for_the_cycle(const update_policy_t *p, uint64_t now_ms, update_decision_t *out)
+{
+    const uint64_t redraw_at = p->last_refresh_ms + (uint64_t)p->cfg.min_redraw_interval_ms;
+    if (now_ms < p->last_refresh_ms || now_ms >= redraw_at) {
+        return false;
+    }
+    out->held_for_redraw_interval = true;
+    out->next_deadline_ms = redraw_at;
+    return true;
+}
+
+// A full refresh is wanted: the first frame, or the budget is spent.
+static void decide_full(const update_policy_t *p, redraw_kind_t kind, uint64_t now_ms,
+                        update_decision_t *out)
+{
+    out->full_forced_by_budget = (out->reason != UPDATE_REASON_FIRST_FRAME);
+    const uint64_t allowed_at = (kind == REDRAW_PROGRESS) ? now_ms : full_allowed_at(p, now_ms);
+    if (now_ms >= allowed_at) {
+        out->action = UPDATE_FULL;
+        return;
+    }
+    const uint64_t most_partials = (uint64_t)p->limits.max_partial_refreshes_before_full *
+                                   UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET;
+    if (p->partials_since_full < most_partials) {
+        // Past the budget, before a full refresh is allowed: keep the screen
+        // current with a partial one. The first redraw that is due once the
+        // interval has elapsed is full, since partial_allowed() stays false
+        // until a full refresh resets the count. Nothing is redrawn only
+        // because the interval elapsed (docs/adr/0019-partials-past-the-budget.md).
+        out->action = UPDATE_PARTIAL;
+        out->full_forced_by_budget = false;
+        out->partial_past_budget = true;
+        return;
+    }
+    // A panel with no partial mode has nothing to keep the screen current
+    // with, and one past the budget by the budget again has had what it may
+    // take: the redraw waits for the full refresh.
+    out->deferred_by_min_interval = true;
+    out->next_deadline_ms = allowed_at;
+}
+
 // What the panel allows for a redraw due for `reason`, at the clock's time.
-static void decide(const update_policy_t *p, update_reason_t reason, bool partial_only,
-                   bool immediate, update_decision_t *out)
+static void decide(const update_policy_t *p, update_reason_t reason, redraw_kind_t kind,
+                   update_decision_t *out)
 {
     const uint64_t now_ms = p->clock->now_ms(p->clock);
 
     memset(out, 0, sizeof(*out));
     out->action = UPDATE_NONE;
-    out->reason = UPDATE_REASON_NONE;
-    out->next_deadline_ms = UPDATE_POLICY_NO_DEADLINE;  // nothing changes with time alone
-
+    out->reason = reason;
     if (reason == UPDATE_REASON_NONE) {
+        out->next_deadline_ms = UPDATE_POLICY_NO_DEADLINE;  // nothing changes with time alone
         return;
     }
-    out->reason = reason;
-
-    // One redraw per cycle: one that comes due sooner after the last waits,
-    // and takes whatever else changes meanwhile with it. Not the first frame,
-    // not a redraw a person asked for, not the diagnostics screen's content
-    // (partial_only: a developer watching it wants each change as it comes,
-    // docs/adr/0038-the-diagnostics-screen-is-a-developers.md, "Amendment"),
-    // and not across a clock restart, where the old stamp means nothing.
-    if (!immediate && !partial_only && reason != UPDATE_REASON_FIRST_FRAME &&
-        reason != UPDATE_REASON_REQUEST && now_ms >= p->last_refresh_ms) {
-        const uint64_t redraw_at = p->last_refresh_ms + (uint64_t)p->cfg.min_redraw_interval_ms;
-        if (now_ms < redraw_at) {
-            out->action = UPDATE_NONE;
-            out->held_for_redraw_interval = true;
-            out->next_deadline_ms = redraw_at;
-            return;
-        }
-    }
+    out->next_deadline_ms = now_ms;  // due now, unless something below holds it
 
     // A change of screen a person asked for is a full refresh, at once,
     // whatever the budget and the panel's interval: drawn partially, the new
     // screen showed through with the old one's outlines and read badly. The
     // interval is a guard against the flashing refresh coming at the
     // sensors' pace, not a measured limit (board_config.h); a person's taps
-    // are paced by the 3.3 s the refresh itself takes
+    // are paced by the time the refresh itself takes
     // (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md).
     if (reason == UPDATE_REASON_REQUEST) {
         out->action = UPDATE_FULL;
-        out->next_deadline_ms = now_ms;
         return;
     }
 
-    // The diagnostics screen's own content stays live with partial refreshes,
-    // at once and without a count limit. Screen changes above and the first
-    // frame stay full (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
-    // On a panel with no partial mode it falls through to the full refresh
-    // below, and the panel's minimum full-refresh interval still holds it.
-    if (partial_only && reason != UPDATE_REASON_FIRST_FRAME &&
-        p->limits.max_partial_refreshes_before_full > 0u) {
+    // The first frame is always full: there is no previous image for a partial
+    // refresh to build on.
+    if (reason == UPDATE_REASON_FIRST_FRAME) {
+        decide_full(p, kind, now_ms, out);
+        return;
+    }
+
+    if (kind == REDRAW_READINGS && held_for_the_cycle(p, now_ms, out)) {
+        return;
+    }
+
+    // Content is partial for as long as the panel has a partial mode at all.
+    // Without one it falls through to a full refresh, which the panel's
+    // interval holds as it does any other.
+    const bool content =
+        kind != REDRAW_READINGS && p->limits.max_partial_refreshes_before_full > 0u;
+    if (content || partial_allowed(p)) {
         out->action = UPDATE_PARTIAL;
         out->partial_past_budget = !partial_allowed(p);
-        out->next_deadline_ms = now_ms;
         return;
     }
-
-    // A due redraw is partial unless the panel says otherwise. The first frame
-    // is always full: there is no previous image for a partial refresh to
-    // build on.
-    bool want_full = (reason == UPDATE_REASON_FIRST_FRAME);
-    if (!want_full && !partial_allowed(p)) {
-        want_full = true;
-        out->full_forced_by_budget = true;
-    }
-
-    if (want_full) {
-        const uint64_t allowed_at = immediate ? now_ms : full_allowed_at(p, now_ms);
-        const uint64_t most_partials = (uint64_t)p->limits.max_partial_refreshes_before_full *
-                                       UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET;
-        if (now_ms < allowed_at) {
-            if (p->limits.max_partial_refreshes_before_full > 0u &&
-                p->partials_since_full < most_partials) {
-                // Past the budget, before a full refresh is allowed: keep the
-                // screen current with a partial one. The first redraw that is
-                // due once the interval has elapsed is full, since
-                // partial_allowed() stays false until a full refresh resets
-                // the count. Nothing is redrawn only because the interval
-                // elapsed (docs/adr/0019-partials-past-the-budget.md).
-                out->action = UPDATE_PARTIAL;
-                out->full_forced_by_budget = false;
-                out->partial_past_budget = true;
-                out->next_deadline_ms = now_ms;
-                return;
-            }
-            // A panel with no partial mode has nothing to keep the screen
-            // current with, and one past the budget by the budget again has
-            // had what it may take: the redraw waits for the full refresh.
-            out->action = UPDATE_NONE;
-            out->deferred_by_min_interval = true;
-            out->next_deadline_ms = allowed_at;
-            return;
-        }
-        out->action = UPDATE_FULL;
-    } else {
-        out->action = UPDATE_PARTIAL;
-    }
-
-    out->next_deadline_ms = now_ms;  // due now
+    decide_full(p, kind, now_ms, out);
 }
 
 void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
@@ -342,7 +341,7 @@ void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
 {
     const uint64_t now_ms = p->clock->now_ms(p->clock);
     observe_offsets(p, reading, now_ms);
-    decide(p, due_reason(p, reading, now_ms), false, false, out);
+    decide(p, due_reason(p, reading, now_ms), REDRAW_READINGS, out);
 
     // Nothing due: the next thing that can change the answer without new data
     // is an offset reaching settle_after_ms.
@@ -362,22 +361,17 @@ static update_reason_t content_reason(const update_policy_t *p, bool changed)
     return changed ? UPDATE_REASON_STATUS : UPDATE_REASON_NONE;
 }
 
-void update_policy_evaluate_content(const update_policy_t *p, bool changed, update_decision_t *out)
-{
-    decide(p, content_reason(p, changed), false, false, out);
-}
-
 void update_policy_evaluate_partial_content(const update_policy_t *p, bool changed,
                                             update_decision_t *out)
 {
-    decide(p, content_reason(p, changed), true, false, out);
+    decide(p, content_reason(p, changed), REDRAW_CONTENT, out);
 }
 
 void update_policy_evaluate_progress(const update_policy_t *p, bool changed, update_decision_t *out)
 {
-    // Progress is paced by the updater and the synchronous panel flush, not
-    // the sensor cycle. It must be visible before the next update stage.
-    decide(p, content_reason(p, changed), true, true, out);
+    // Paced by the updater, which waits for the flush: the milestone must be
+    // visible before the next stage.
+    decide(p, content_reason(p, changed), REDRAW_PROGRESS, out);
 }
 
 void update_policy_request(update_policy_t *p)

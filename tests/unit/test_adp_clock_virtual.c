@@ -51,27 +51,19 @@ static void scale_converts_real_time_to_virtual_time(void)
 
     HAC_CHECK_EQ_U64(adp_clock_virtual_scale_ms(&vc, 1000u), 60000u);
     HAC_CHECK_EQ_U64(adp_clock_virtual_scale_ms(&vc, 0u), 0u);
-    HAC_CHECK(adp_clock_virtual_scale(&vc) == 60.0);
 
     // scale_ms() is pure: it never touches now_ms on its own.
     HAC_CHECK_EQ_U64(adp_clock_virtual_port(&vc)->now_ms(adp_clock_virtual_port(&vc)), 0u);
-
-    adp_clock_virtual_set_scale(&vc, 3600.0);
-    HAC_CHECK(adp_clock_virtual_scale(&vc) == 3600.0);
-    HAC_CHECK_EQ_U64(adp_clock_virtual_scale_ms(&vc, 24u), 86400u);
 }
 
 static void a_non_positive_scale_falls_back_to_one_to_one(void)
 {
     adp_clock_virtual_t vc;
     adp_clock_virtual_init(&vc, 0.0);
-    HAC_CHECK(adp_clock_virtual_scale(&vc) == 1.0);
+    HAC_CHECK_EQ_U64(adp_clock_virtual_scale_ms(&vc, 1000u), 1000u);
 
     adp_clock_virtual_init(&vc, -5.0);
-    HAC_CHECK(adp_clock_virtual_scale(&vc) == 1.0);
-
-    adp_clock_virtual_set_scale(&vc, 0.0);
-    HAC_CHECK(adp_clock_virtual_scale(&vc) == 1.0);
+    HAC_CHECK_EQ_U64(adp_clock_virtual_scale_ms(&vc, 1000u), 1000u);
 }
 
 static void wall_clock_tracks_the_monotonic_clock_once_synced(void)

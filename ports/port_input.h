@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The input port: touch panel and buttons, normalized to panel coordinates.
+// The input port: the touch panel, normalized to panel coordinates.
 //
 // On hardware the adapter drains a GT911 interrupt queue; in the simulator it
 // translates mouse events (docs/architecture.md 5.6, 7.2). Either way the core
@@ -20,14 +20,13 @@ typedef enum {
     INPUT_TOUCH_DOWN,
     INPUT_TOUCH_UP,
     INPUT_TOUCH_MOVE,
-    INPUT_BUTTON,
 } input_kind_t;
 
 typedef struct {
     input_kind_t kind;
     uint16_t x;  // panel coordinates, already unscaled by any window zoom
     uint16_t y;
-    uint8_t id;      // touch point index; 0 for the first finger and for buttons
+    uint8_t id;      // touch point index; 0 for the first finger
     uint64_t ts_ms;  // from port_clock, so replayed input keeps its timing
 } input_event_t;
 

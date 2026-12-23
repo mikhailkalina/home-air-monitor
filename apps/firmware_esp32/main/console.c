@@ -48,11 +48,11 @@
 // What board_config.h says is on the bus, each entry printed with the name of
 // the constant it came from so a surprise in the scan points straight at the
 // line to correct. The GT911's second address is a candidate: it latches one
-// of the two at power-up, and only 0x5D has been seen (board_config.h,
-// "touch panel"). So is the BME68x's: SDO picks one of two, and this module
-// answers at 0x77 (board_config.h, "sensors"). A candidate is printed only
-// when it answers. The sensors are required, so a board without them wired
-// says MISSING -- which is the point of the scan.
+// of the two at power-up, as a rule 0x5D (board_config.h, "touch panel"). So
+// is the BME68x's: SDO picks one of two, and this module answers at 0x77
+// (board_config.h, "sensors"). A candidate is printed only when it answers.
+// The sensors are required, so a board without them wired says MISSING --
+// which is the point of the scan.
 //
 // EXPECT() expands to the fields only; the braces stay at the use site. A
 // braced initializer as a macro body is laid out differently by clang-format
@@ -86,31 +86,6 @@ static console_deps_t s_deps;
 // A signed 64-bit number of milliseconds as text, or "none".
 #define STEP_TEXT_LEN 24u
 #define MINUTES_PER_HOUR 60
-static const char *hal_status_text(hal_status_t s)
-{
-    switch (s) {
-        case HAL_OK:
-            return "ok";
-        case HAL_ERR_TIMEOUT:
-            return "timeout";
-        case HAL_ERR_IO:
-            return "io";
-        case HAL_ERR_NOT_FOUND:
-            return "not_found";
-        case HAL_ERR_INVALID_ARG:
-            return "invalid_arg";
-        case HAL_ERR_NO_MEM:
-            return "no_mem";
-        case HAL_ERR_UNSUPPORTED:
-            return "unsupported";
-        case HAL_ERR_BUSY:
-            return "busy";
-        case HAL_ERR_NOT_READY:
-            return "not_ready";
-        default:
-            return "?";
-    }
-}
 
 static const char *level_text(bool high)
 {
@@ -156,7 +131,7 @@ void console_print_i2c_scan(adp_i2c_t *bus)
     if (result.status != HAL_OK) {
         printf("I2C_SCAN stopped at 0x%02X: %s -- addresses from there on were not probed; "
                "try i2c_recover\n",
-               result.scanned_end, hal_status_text(result.status));
+               result.scanned_end, hal_status_name(result.status));
     }
     printf("I2C_SCAN_RESULT answered=%u missing=%u unexpected=%u scan=%s scan_ms=%lld\n",
            (unsigned)i2c_scan_count(&result), missing, unexpected,
@@ -268,7 +243,7 @@ static void print_time(void)
 
     if (rtc.chip.verdict == PCF8563_TIME_NOT_ANSWERING) {
         printf("TIME_RTC %s (bus: %s)\n", wall_clock_rtc_reason(&rtc),
-               hal_status_text(rtc.chip.bus));
+               hal_status_name(rtc.chip.bus));
         return;
     }
     char held[UTC_TEXT_LEN] = "?";
@@ -280,18 +255,16 @@ static void print_time(void)
            held, wall_clock_rtc_reason(&rtc), g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], g[8]);
 }
 
-static int cmd_time(void *context, int argc, char **argv)
+static int cmd_time(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     print_time();
     return 0;
 }
 
-static int cmd_time_set(void *context, int argc, char **argv)
+static int cmd_time_set(int argc, char **argv)
 {
-    (void)context;
     if (argc != 2) {
         printf("TIME_SET usage: time_set YYYY-MM-DDTHH:MM:SSZ -- UTC, e.g. "
                "time_set 2026-10-16T12:00:00Z\n");
@@ -319,16 +292,16 @@ static int cmd_time_set(void *context, int argc, char **argv)
     if (system == HAL_OK) {
         *s_deps.wall_source = WALL_CLOCK_SOURCE_CONSOLE;
     }
-    printf("TIME_SET %s rtc=%s system=%s\n", argv[1], hal_status_text(rtc),
-           hal_status_text(system));
+    printf("TIME_SET %s rtc=%s system=%s\n", argv[1], hal_status_name(rtc),
+           hal_status_name(system));
     if (rtc != HAL_OK) {
         printf("TIME_SET the RTC was not written: this time will not survive a reset\n");
     }
 
     const log_field_t fields[] = {
         log_str("utc", argv[1]),
-        log_str("rtc", hal_status_text(rtc)),
-        log_str("system", hal_status_text(system)),
+        log_str("rtc", hal_status_name(rtc)),
+        log_str("system", hal_status_name(system)),
     };
     port_log_write(s_deps.log,
                    (rtc == HAL_OK && system == HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR,
@@ -347,9 +320,8 @@ static int cmd_time_set(void *context, int argc, char **argv)
 // (docs/hardware/board_notes.md, open item "Time from the network on the
 // board"). The system time is left as it is; time_set, or SNTP's next
 // answer, starts the RTC again.
-static int cmd_rtc_stop(void *context, int argc, char **argv)
+static int cmd_rtc_stop(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     const hal_status_t st = pcf8563_stop(adp_i2c_port(s_deps.bus), BOARD_RTC_I2C_ADDRESS);
@@ -357,8 +329,8 @@ static int cmd_rtc_stop(void *context, int argc, char **argv)
     net_time_forget_rtc_mark();
     printf("TIME_RTC_STOP %s: the RTC stands still -- a boot now finds no time in it; "
            "time_set or the network's next answer starts it again\n",
-           hal_status_text(st));
-    const log_field_t fields[] = {log_str("status", hal_status_text(st))};
+           hal_status_name(st));
+    const log_field_t fields[] = {log_str("status", hal_status_name(st))};
     port_log_write(s_deps.log, (st == HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, "console",
                    "rtc_stop", fields, 1u);
     print_time();
@@ -384,7 +356,7 @@ static bool ask_card(card_writer_cmd_t cmd, const char *prefix)
 {
     const hal_status_t status = card_writer_request(cmd, &s_card, CARD_REQUEST_TIMEOUT_MS);
     if (status != HAL_OK) {
-        printf("%s the card's task did not answer: %s\n", prefix, hal_status_text(status));
+        printf("%s the card's task did not answer: %s\n", prefix, hal_status_name(status));
         return false;
     }
     return true;
@@ -430,9 +402,8 @@ static void print_usb_disk(void)
            (unsigned long)u->slowest_write_us);
 }
 
-static int cmd_sd(void *context, int argc, char **argv)
+static int cmd_sd(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     if (!ask_card(CARD_WRITER_SPACE, "SD")) {
@@ -443,22 +414,20 @@ static int cmd_sd(void *context, int argc, char **argv)
     return 0;
 }
 
-static int cmd_sd_mount(void *context, int argc, char **argv)
+static int cmd_sd_mount(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     if (!ask_card(CARD_WRITER_MOUNT, "SD_MOUNT")) {
         return 1;
     }
-    printf("SD_MOUNT %s\n", hal_status_text(s_card.result));
+    printf("SD_MOUNT %s\n", hal_status_name(s_card.result));
     print_card();
     return (s_card.result == HAL_OK) ? 0 : 1;
 }
 
-static int cmd_sd_eject(void *context, int argc, char **argv)
+static int cmd_sd_eject(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     if (!ask_card(CARD_WRITER_EJECT, "SD_EJECT")) {
@@ -469,16 +438,15 @@ static int cmd_sd_eject(void *context, int argc, char **argv)
     return 0;
 }
 
-static int cmd_usb_disk(void *context, int argc, char **argv)
+static int cmd_usb_disk(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     if (!ask_card(CARD_WRITER_LEND, "USB_DISK")) {
         return 1;
     }
     if (s_card.result != HAL_OK) {
-        printf("USB_DISK refused: %s -- %s\n", hal_status_text(s_card.result),
+        printf("USB_DISK refused: %s -- %s\n", hal_status_name(s_card.result),
                (s_card.result == HAL_ERR_BUSY) ? "lent already" : "no card answers");
         return 1;
     }
@@ -491,9 +459,8 @@ static int cmd_usb_disk(void *context, int argc, char **argv)
     return 0;
 }
 
-static int cmd_rec(void *context, int argc, char **argv)
+static int cmd_rec(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     if (!ask_card(CARD_WRITER_STATUS, "REC")) {
@@ -530,9 +497,8 @@ static int cmd_rec(void *context, int argc, char **argv)
 // Static: about 0.5 KB, and only the console's task uses it.
 static adp_input_status_t s_touch;
 
-static int cmd_touch(void *context, int argc, char **argv)
+static int cmd_touch(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     adp_input_status(s_deps.touch, &s_touch);
@@ -544,7 +510,7 @@ static int cmd_touch(void *context, int argc, char **argv)
     if (!s_touch.found) {
         printf("TOUCH not found: %s -- looked for again every minute, touch_wake now; %lu looks, "
                "%lu losses\n",
-               hal_status_text(s_touch.init_status), (unsigned long)s_touch.stats.init_attempts,
+               hal_status_name(s_touch.init_status), (unsigned long)s_touch.stats.init_attempts,
                (unsigned long)s_touch.stats.losses);
         return 1;
     }
@@ -567,7 +533,7 @@ static int cmd_touch(void *context, int argc, char **argv)
            "at least\n",
            (unsigned long)s_touch.interrupts, (unsigned long)st->reads, (unsigned long)st->reports,
            (unsigned long)st->empty_reads, (unsigned long)st->read_errors,
-           hal_status_text(st->last_error), (unsigned long)st->events,
+           hal_status_name(st->last_error), (unsigned long)st->events,
            (unsigned long)(st->dropped + s_touch.queue_dropped), (unsigned long)st->timed_out_lifts,
            (unsigned long)s_touch.stack_free_min_bytes);
     printf("TOUCH lost %lu times, found again %lu, %lu looks in all\n", (unsigned long)st->losses,
@@ -581,25 +547,23 @@ static int cmd_touch(void *context, int argc, char **argv)
     return 0;
 }
 
-static int cmd_touch_sleep(void *context, int argc, char **argv)
+static int cmd_touch_sleep(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     const hal_status_t st = adp_input_sleep(s_deps.touch);
-    printf("TOUCH_SLEEP %s%s\n", hal_status_text(st),
+    printf("TOUCH_SLEEP %s%s\n", hal_status_name(st),
            (st == HAL_OK) ? ": INT held low, nothing reported until touch_wake or a reset" : "");
     return (st == HAL_OK) ? 0 : 1;
 }
 
-static int cmd_touch_wake(void *context, int argc, char **argv)
+static int cmd_touch_wake(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     const int64_t start = esp_timer_get_time();
     const hal_status_t st = adp_input_wake(s_deps.touch);
-    printf("TOUCH_WAKE %s in %lld ms\n", hal_status_text(st),
+    printf("TOUCH_WAKE %s in %lld ms\n", hal_status_name(st),
            (long long)((esp_timer_get_time() - start) / 1000));
     return (st == HAL_OK) ? 0 : 1;
 }
@@ -643,9 +607,8 @@ static void print_duration(uint64_t ms)
     }
 }
 
-static int cmd_wifi(void *context, int argc, char **argv)
+static int cmd_wifi(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     const char *device =
@@ -665,7 +628,7 @@ static int cmd_wifi(void *context, int argc, char **argv)
     if (s_net.init_status != HAL_OK) {
         printf("WIFI FAILED: the station was not set up (%s) -- see the boot log's adp_net "
                "lines\n",
-               hal_status_text(s_net.init_status));
+               hal_status_name(s_net.init_status));
     } else if (s_net.state == NET_UP) {
         printf("WIFI UP \"%s\" %d dBm, address %u.%u.%u.%u, gateway %u.%u.%u.%u, channel %u, "
                "AP %02x:%02x:%02x:%02x:%02x:%02x, up for ",
@@ -714,9 +677,8 @@ static int cmd_wifi(void *context, int argc, char **argv)
 // The status, static: about 0.2 KB, and only the console's task uses it.
 static adp_mqtt_status_t s_mqtt;
 
-static int cmd_mqtt(void *context, int argc, char **argv)
+static int cmd_mqtt(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     if (s_deps.mqtt == NULL) {
@@ -730,7 +692,7 @@ static int cmd_mqtt(void *context, int argc, char **argv)
     if (s_mqtt.init_status != HAL_OK) {
         printf("MQTT FAILED: the client was not set up (%s) -- see the boot log's adp_mqtt "
                "lines\n",
-               hal_status_text(s_mqtt.init_status));
+               hal_status_name(s_mqtt.init_status));
         return 1;
     }
     printf("MQTT %s, attempt %lu (%lu sessions), broker %s:%u, %s%s%s\n",
@@ -795,9 +757,8 @@ static int cmd_mqtt(void *context, int argc, char **argv)
 #define VBAT_READS 32u
 #define VBAT_READ_GAP_US 20000u
 
-static int cmd_vbat(void *context, int argc, char **argv)
+static int cmd_vbat(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     if (!board_battery_ready()) {
@@ -827,60 +788,31 @@ static int cmd_vbat(void *context, int argc, char **argv)
 
 // --- i2c ----------------------------------------------------------------------------
 
-static int cmd_i2c_scan(void *context, int argc, char **argv)
+static int cmd_i2c_scan(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
-    console_print_i2c_scan((adp_i2c_t *)context);
+    console_print_i2c_scan(s_deps.bus);
     return 0;
 }
 
-static int cmd_i2c_recover(void *context, int argc, char **argv)
+static int cmd_i2c_recover(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
-    adp_i2c_t *bus = (adp_i2c_t *)context;
+    adp_i2c_t *bus = s_deps.bus;
     port_i2c_t *port = adp_i2c_port(bus);
 
     const hal_status_t status = port->recover(port);
     bool sda_high = false;
     bool scl_high = false;
     adp_i2c_lines(bus, &sda_high, &scl_high);
-    printf("I2C_RECOVER status=%s pulses=%u lines sda=%s scl=%s\n", hal_status_text(status),
+    printf("I2C_RECOVER status=%s pulses=%u lines sda=%s scl=%s\n", hal_status_name(status),
            bus->last_recover_pulses, level_text(sda_high), level_text(scl_high));
     return status == HAL_OK ? 0 : 1;
 }
 
-// A software reset on demand: what a panic or the watchdog would do, minus
-// the fault. It was added to answer one question by eye -- does a software
-// reset drop the switched 3V3 that powers the sensors, as pressing RST does?
-// The blue LED sits on that rail (docs/hardware/board_notes.md, "Power rails
-// and connectors"). It does not: the LED stayed lit (2026-10-16), so after
-// such a reboot the SCD41 is found still measuring. Kept for checking
-// exactly that path once the sensor drivers run.
 // --- firmware (docs/adr/0037) ----------------------------------------------------------
-
-static const char *slot_state(const esp_partition_t *part)
-{
-    esp_ota_img_states_t state;
-    if (part == NULL || esp_ota_get_state_partition(part, &state) != ESP_OK) {
-        return "flashed";  // no otadata entry readable (esptool's flash reads valid)
-    }
-    switch (state) {
-        case ESP_OTA_IMG_NEW:
-            return "new";
-        case ESP_OTA_IMG_PENDING_VERIFY:
-            return "pending_verify";
-        case ESP_OTA_IMG_VALID:
-            return "valid";
-        case ESP_OTA_IMG_INVALID:
-            return "invalid";
-        case ESP_OTA_IMG_ABORTED:
-            return "aborted";
-        default:
-            return "undefined";
-    }
-}
 
 static void print_slot(const char *role, const esp_partition_t *part)
 {
@@ -891,17 +823,16 @@ static void print_slot(const char *role, const esp_partition_t *part)
     esp_app_desc_t desc;
     if (esp_ota_get_partition_description(part, &desc) != ESP_OK) {
         printf("FW %s %s at 0x%lx: no image, %s\n", role, part->label, (unsigned long)part->address,
-               slot_state(part));
+               fw_update_slot_state_name(part));
         return;
     }
     printf("FW %s %s at 0x%lx: %s %s, built %s %s, ESP-IDF %s, %s\n", role, part->label,
            (unsigned long)part->address, desc.project_name, desc.version, desc.date, desc.time,
-           desc.idf_ver, slot_state(part));
+           desc.idf_ver, fw_update_slot_state_name(part));
 }
 
-static int cmd_fw(void *context, int argc, char **argv)
+static int cmd_fw(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     const esp_partition_t *running = esp_ota_get_running_partition();
@@ -929,9 +860,13 @@ static int cmd_fw(void *context, int argc, char **argv)
     return 0;
 }
 
-static int cmd_restart(void *context, int argc, char **argv)
+// A software reset on demand: what a panic or the watchdog would do, minus
+// the fault. The switched 3V3 stays up through it, unlike RST's (seen by its
+// blue LED, 2026-10-16), and the sensors keep their power either way since
+// they moved to VDD3V3 (docs/hardware/board_notes.md): after it the SCD41 is
+// found still measuring.
+static int cmd_restart(int argc, char **argv)
 {
-    (void)context;
     (void)argc;
     (void)argv;
     printf("RESTART esp_restart() now -- watch the blue LED: dark for a moment = the sensors' "
@@ -943,9 +878,8 @@ static int cmd_restart(void *context, int argc, char **argv)
 }
 
 // The watchdog tried for real (docs/adr/0045-a-hung-firmware-restarts.md).
-static int cmd_hang(void *context, int argc, char **argv)
+static int cmd_hang(int argc, char **argv)
 {
-    (void)context;
     const bool update = argc == 2 && strcmp(argv[1], "update") == 0;
     if (argc != 1 && !update) {
         printf("HANG usage: hang, or hang update\n");
@@ -962,187 +896,133 @@ static int cmd_hang(void *context, int argc, char **argv)
     return 0;
 }
 
-static esp_err_t register_commands(adp_i2c_t *bus)
-{
-    const esp_console_cmd_t scan = {
+// --- the commands --------------------------------------------------------------------
+
+// In the order `help` lists them, and the boot's line names them.
+static const esp_console_cmd_t COMMANDS[] = {
+    {
         .command = "i2c_scan",
         .help = "Probe every I2C address and compare with board_config.h",
-        .func_w_context = cmd_i2c_scan,
-        .context = bus,
-    };
-    const esp_console_cmd_t recover = {
+        .func = cmd_i2c_scan,
+    },
+    {
         .command = "i2c_recover",
         .help = "Clock a stuck I2C slave free (up to nine SCL pulses, then STOP)",
-        .func_w_context = cmd_i2c_recover,
-        .context = bus,
-    };
-    const esp_console_cmd_t restart = {
+        .func = cmd_i2c_recover,
+    },
+    {
         .command = "restart",
         .help = "Software reset (esp_restart): does the sensors' 3V3 drop, as with RST?",
-        .func_w_context = cmd_restart,
-        .context = NULL,
-    };
-    const esp_console_cmd_t time_cmd = {
+        .func = cmd_restart,
+    },
+    {
         .command = "time",
         .help = "The system time (UTC and local), where it came from, and what the RTC holds",
-        .func_w_context = cmd_time,
-        .context = NULL,
-    };
-    const esp_console_cmd_t time_set_cmd = {
+        .func = cmd_time,
+    },
+    {
         .command = "time_set",
         .help = "Set the RTC and the system time to a UTC time: time_set YYYY-MM-DDTHH:MM:SSZ",
         .hint = "<YYYY-MM-DDTHH:MM:SSZ>",
-        .func_w_context = cmd_time_set,
-        .context = NULL,
-    };
-    const esp_console_cmd_t rtc_stop_cmd = {
+        .func = cmd_time_set,
+    },
+    {
         .command = "rtc_stop",
         .help = "Stop the RTC, so that a boot finds no time in it (time_set or SNTP restarts it)",
-        .func_w_context = cmd_rtc_stop,
-        .context = NULL,
-    };
-    const esp_console_cmd_t sd_cmd = {
+        .func = cmd_rtc_stop,
+    },
+    {
         .command = "sd",
         .help = "The microSD card: mounted or not and why, its size and free space, the files",
-        .func_w_context = cmd_sd,
-        .context = NULL,
-    };
-    const esp_console_cmd_t sd_mount_cmd = {
+        .func = cmd_sd,
+    },
+    {
         .command = "sd_mount",
         .help = "Mount the card now, showing ESP-IDF's SD lines if it fails",
-        .func_w_context = cmd_sd_mount,
-        .context = NULL,
-    };
-    const esp_console_cmd_t fw_cmd = {
-        .command = "fw",
-        .help = "The firmware in each OTA slot, which runs, and the last update from the card",
-        .func_w_context = cmd_fw,
-        .context = NULL,
-    };
-    const esp_console_cmd_t usb_disk_cmd = {
-        .command = "usb_disk",
-        .help = "Lend the card to the PC as a USB disk: this port goes until the disk is ejected",
-        .func_w_context = cmd_usb_disk,
-        .context = NULL,
-    };
-    const esp_console_cmd_t sd_eject_cmd = {
+        .func = cmd_sd_mount,
+    },
+    {
         .command = "sd_eject",
         .help = "Flush and close every file and unmount the card: safe to remove",
-        .func_w_context = cmd_sd_eject,
-        .context = NULL,
-    };
-    const esp_console_cmd_t rec_cmd = {
+        .func = cmd_sd_eject,
+    },
+    {
+        .command = "usb_disk",
+        .help = "Lend the card to the PC as a USB disk: this port goes until the disk is ejected",
+        .func = cmd_usb_disk,
+    },
+    {
+        .command = "fw",
+        .help = "The firmware in each OTA slot, which runs, and the last update from the card",
+        .func = cmd_fw,
+    },
+    {
         .command = "rec",
         .help = "Recording: on or off, the files, rows and bytes since boot, the log file",
-        .func_w_context = cmd_rec,
-        .context = NULL,
-    };
-    const esp_console_cmd_t touch_cmd = {
+        .func = cmd_rec,
+    },
+    {
         .command = "touch",
         .help = "The touch controller: product ID, firmware, its configuration, the last events",
-        .func_w_context = cmd_touch,
-        .context = NULL,
-    };
-    const esp_console_cmd_t touch_sleep_cmd = {
+        .func = cmd_touch,
+    },
+    {
         .command = "touch_sleep",
         .help = "Put the touch controller to sleep (INT held low) until touch_wake or a reset",
-        .func_w_context = cmd_touch_sleep,
-        .context = NULL,
-    };
-    const esp_console_cmd_t touch_wake_cmd = {
+        .func = cmd_touch_sleep,
+    },
+    {
         .command = "touch_wake",
         .help = "Wake the touch controller (INT pulsed high), or look for it again",
-        .func_w_context = cmd_touch_wake,
-        .context = NULL,
-    };
-    const esp_console_cmd_t wifi_cmd = {
+        .func = cmd_touch_wake,
+    },
+    {
         .command = "wifi",
         .help = "Wi-Fi: state, network, signal, address, reconnections, the last failure",
-        .func_w_context = cmd_wifi,
-        .context = NULL,
-    };
-    const esp_console_cmd_t mqtt_cmd = {
-        .command = "mqtt",
-        .help = "MQTT: session, broker, published, refused, queued, the event loop's longest call",
-        .func_w_context = cmd_mqtt,
-        .context = NULL,
-    };
-    const esp_console_cmd_t vbat_cmd = {
+        .func = cmd_wifi,
+    },
+    {
         .command = "vbat",
         .help = "Read the battery's divider on GPIO14 (ADC2, shared with Wi-Fi) 32 times",
-        .func_w_context = cmd_vbat,
-        .context = NULL,
-    };
-    const esp_console_cmd_t hang_cmd = {
+        .func = cmd_vbat,
+    },
+    {
+        .command = "mqtt",
+        .help = "MQTT: session, broker, published, refused, queued, the event loop's longest call",
+        .func = cmd_mqtt,
+    },
+    {
         .command = "hang",
         .help = "Stop the event loop, for the watchdog to restart the board; hang update: stop "
                 "the next update from the card before its first frame",
-        .func_w_context = cmd_hang,
-        .context = NULL,
-    };
-    esp_err_t err = esp_console_cmd_register(&scan);
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&recover);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&restart);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&time_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&time_set_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&rtc_stop_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&sd_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&sd_mount_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&sd_eject_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&usb_disk_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&fw_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&rec_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&touch_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&touch_sleep_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&touch_wake_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&wifi_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&vbat_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&mqtt_cmd);
-    }
-    if (err == ESP_OK) {
-        err = esp_console_cmd_register(&hang_cmd);
+        .func = cmd_hang,
+    },
+};
+#define COMMAND_COUNT (sizeof(COMMANDS) / sizeof(COMMANDS[0]))
+
+// "help i2c_scan ...": cut, should the names outgrow it.
+#define COMMAND_NAMES_LEN 192u
+
+static esp_err_t register_commands(void)
+{
+    esp_err_t err = esp_console_register_help_command();
+    for (size_t i = 0u; err == ESP_OK && i < COMMAND_COUNT; ++i) {
+        err = esp_console_cmd_register(&COMMANDS[i]);
     }
     return err;
+}
+
+static void name_commands(char *dst, size_t cap)
+{
+    size_t len = (size_t)snprintf(dst, cap, "help");
+    for (size_t i = 0u; i < COMMAND_COUNT && len < cap; ++i) {
+        len += (size_t)snprintf(dst + len, cap - len, " %s", COMMANDS[i].command);
+    }
 }
 
 hal_status_t console_start(const console_deps_t *deps)
 {
     s_deps = *deps;
-    adp_i2c_t *bus = deps->bus;
-    const port_log_t *log = deps->log;
 
     esp_console_repl_t *repl = NULL;
     esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
@@ -1152,24 +1032,20 @@ hal_status_t console_start(const console_deps_t *deps)
 
     esp_err_t err = esp_console_new_repl_usb_serial_jtag(&dev_config, &repl_config, &repl);
     if (err == ESP_OK) {
-        err = esp_console_register_help_command();
-    }
-    if (err == ESP_OK) {
-        err = register_commands(bus);
+        err = register_commands();
     }
     if (err == ESP_OK) {
         err = esp_console_start_repl(repl);
     }
 
+    char names[COMMAND_NAMES_LEN];
+    name_commands(names, sizeof(names));
     const log_field_t fields[] = {
         log_str("prompt", CONSOLE_PROMPT),
-        log_str("commands",
-                "help i2c_scan i2c_recover restart time time_set rtc_stop sd "
-                "sd_mount sd_eject usb_disk fw rec touch touch_sleep touch_wake wifi vbat mqtt "
-                "hang"),
+        log_str("commands", names),
         log_i64("esp_err", (int64_t)err),
     };
-    port_log_write(log, err == ESP_OK ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, "console",
+    port_log_write(s_deps.log, err == ESP_OK ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, "console",
                    err == ESP_OK ? "console ready on USB-Serial-JTAG" : "console failed to start",
                    fields, sizeof(fields) / sizeof(fields[0]));
 

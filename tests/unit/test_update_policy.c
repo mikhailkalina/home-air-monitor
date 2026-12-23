@@ -1096,6 +1096,33 @@ static void past_the_budget_with_fresh_data_the_next_change_is_the_full_one(void
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
 }
 
+// A clock that starts over holds nothing: the last refreshes are in its future
+// then, and their times mean nothing.
+static void a_clock_that_starts_over_holds_nothing(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, 1u);
+    f.policy.cfg.min_redraw_interval_ms = UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS;
+    fake_clock_advance(&f.clock, 100000u);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
+
+    // Not for the sensors' cycle.
+    f.clock.now_ms = 1000u;
+    air_reading_t r = reading_at(&f, 680.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
+    HAC_CHECK(!d.held_for_redraw_interval);
+    update_policy_commit(&f.policy, &r, &d);
+
+    // Nor, the budget of one spent, for the panel's interval.
+    fake_clock_advance(&f.clock, UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS);
+    r = reading_at(&f, 740.0f, 22.0f, 45.0f);
+    update_policy_evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK(d.full_forced_by_budget);
+}
+
 // At the firmware's pace the budget is passed by one. The two sensors are read
 // at different moments of each 5 s cycle (phase 3c's log: CO2 at x.08 s, the
 // BME68x at x.70 s), so readings move up to every 2.5 s -- but one redraw per
@@ -1309,6 +1336,24 @@ static void a_panel_without_a_partial_mode_only_ever_refreshes_fully(void)
     HAC_CHECK(d.full_forced_by_budget);
 }
 
+// An update waits for each of its milestones to be shown (ADR 0039), so no
+// interval holds one, not even where only a full refresh can show it.
+static void an_updates_progress_waits_for_no_interval(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, /*max_partials=*/0u);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
+
+    fake_clock_advance(&f.clock, 1u);
+    update_decision_t d;
+    update_policy_evaluate_progress(&f.policy, /*changed=*/true, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK(!d.deferred_by_min_interval);
+
+    update_policy_evaluate_progress(&f.policy, /*changed=*/false, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
+}
+
 // --- a person's redraw (docs/adr/0025-touch-input-gt911.md) ----------------------
 
 // A fixture with the firmware's one-redraw-per-cycle limit in place.
@@ -1448,70 +1493,41 @@ static void a_request_before_the_first_frame_is_the_first_frame(void)
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);  // the first frame answered it
 }
 
-static void a_screen_that_compares_its_own_content_follows_the_same_rules(void)
-{
-    fixture_t f;
-    fixture_init_with_cycle(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
-    update_decision_t d;
-    update_policy_evaluate_content(&f.policy, false, &d);
-    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_FIRST_FRAME);
-    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
-    const air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
-    update_policy_commit(&f.policy, &r, &d);
-
-    update_policy_evaluate_content(&f.policy, false, &d);
-    HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
-
-    // Changed within the cycle: held, then partial.
-    fake_clock_advance(&f.clock, 1000u);
-    update_policy_evaluate_content(&f.policy, true, &d);
-    HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
-    HAC_CHECK(d.held_for_redraw_interval);
-    fake_clock_advance(&f.clock, UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS);
-    update_policy_evaluate_content(&f.policy, true, &d);
-    HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
-    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
-
-    // A request on it goes out at once too, as a full refresh.
-    update_policy_commit(&f.policy, &r, &d);
-    update_policy_request(&f.policy);
-    update_policy_evaluate_content(&f.policy, false, &d);
-    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
-    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
-    HAC_CHECK(strcmp(update_policy_reason_name(d.reason), "request") == 0);
-}
-
-// A redraw source faster than the sensors' cycle -- a screen whose content
-// changes every 1.2 s from just after a full refresh: past the budget by the
-// budget again, then it waits for the full refresh, which it then is. A
-// request meanwhile does not wait.
+// Readings that move faster than a sensor's cycle -- every 1.2 s from just after
+// a full refresh, with nothing holding a redraw to the cycle: past the budget by
+// the budget again, then the redraw waits for the full refresh, which it then
+// is. A request meanwhile does not wait.
 static void past_the_budget_by_the_budget_again_a_redraw_waits(void)
 {
     fixture_t f;
     fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
-    const air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
     const uint32_t most = TEST_MAX_PARTIALS * UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET;
     update_decision_t d;
     for (uint32_t i = 0u; i < most; ++i) {
         fake_clock_advance(&f.clock, 1200u);
-        update_policy_evaluate_content(&f.policy, true, &d);
+        const air_reading_t r = reading_at(&f, (i % 2u == 0u) ? 700.0f : 620.0f, 22.0f, 45.0f);
+        update_policy_evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
+        HAC_CHECK(d.partial_past_budget == (i >= TEST_MAX_PARTIALS));
         update_policy_commit(&f.policy, &r, &d);
     }
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&f.policy), (int)most);
 
     fake_clock_advance(&f.clock, 1200u);
-    update_policy_evaluate_content(&f.policy, true, &d);
+    const air_reading_t moved = reading_at(&f, 900.0f, 22.0f, 45.0f);
+    update_policy_evaluate(&f.policy, &moved, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK(d.deferred_by_min_interval);
-    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, TEST_MIN_FULL_INTERVAL_MS);  // the first frame was at 0
 
     update_policy_request(&f.policy);
-    update_policy_evaluate_content(&f.policy, true, &d);
+    update_policy_evaluate(&f.policy, &moved, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
-    update_policy_commit(&f.policy, &r, &d);
+    HAC_CHECK(strcmp(update_policy_reason_name(d.reason), "request") == 0);
+    update_policy_commit(&f.policy, &moved, &d);
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&f.policy), 0);
 }
 
@@ -1578,10 +1594,9 @@ static void diagnostics_content_stays_partial_without_a_count_limit(void)
     }
 }
 
-// On a panel with no partial mode, partial-only means nothing: full, as
-// update_policy_evaluate_content() would say -- the panel's minimum
-// full-refresh interval included, a guard of the panel's, where the sensor
-// cycle's pacing is gone (docs/adr/0038's amendment).
+// On a panel with no partial mode, partial-only means nothing: full, once the
+// panel's minimum full-refresh interval allows it, a guard of the panel's, where
+// the sensor cycle's pacing is gone (docs/adr/0038's amendment).
 static void partial_only_on_a_panel_without_partials_is_full(void)
 {
     fixture_t f;
@@ -1678,18 +1693,19 @@ int main(void)
     HAC_RUN(a_budget_spent_exactly_waits_for_the_next_change);
     HAC_RUN(past_the_budget_data_going_stale_is_the_full_one);
     HAC_RUN(past_the_budget_with_fresh_data_the_next_change_is_the_full_one);
+    HAC_RUN(a_clock_that_starts_over_holds_nothing);
     HAC_RUN(at_the_firmwares_pace_the_budget_is_passed_by_one);
     HAC_RUN(a_second_redraw_within_one_cycle_waits_for_the_cycle);
     HAC_RUN(a_status_change_waits_no_longer_than_one_cycle);
     HAC_RUN(past_the_budget_is_bounded_by_the_budget_again);
     HAC_RUN(a_panel_without_a_partial_mode_defers_until_a_full_refresh_is_allowed);
     HAC_RUN(a_panel_without_a_partial_mode_only_ever_refreshes_fully);
+    HAC_RUN(an_updates_progress_waits_for_no_interval);
     HAC_RUN(a_request_goes_out_at_once_without_waiting_for_the_cycle);
     HAC_RUN(a_request_stays_due_until_a_redraw_reaches_the_panel);
     HAC_RUN(requests_are_full_however_soon_after_a_full_refresh);
     HAC_RUN(a_request_past_the_budget_is_full_and_starts_the_budget_over);
     HAC_RUN(a_request_before_the_first_frame_is_the_first_frame);
-    HAC_RUN(a_screen_that_compares_its_own_content_follows_the_same_rules);
     HAC_RUN(past_the_budget_by_the_budget_again_a_redraw_waits);
     HAC_RUN(diagnostics_content_stays_partial_without_a_count_limit);
     HAC_RUN(partial_only_on_a_panel_without_partials_is_full);

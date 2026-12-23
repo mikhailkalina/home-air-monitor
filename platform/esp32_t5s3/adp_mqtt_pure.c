@@ -108,11 +108,6 @@ void adp_mqtt_ring_commit(adp_mqtt_ring_t *r)
     }
 }
 
-void adp_mqtt_ring_cancel(adp_mqtt_ring_t *r)
-{
-    r->reserved = false;
-}
-
 int adp_mqtt_ring_peek(const adp_mqtt_ring_t *r)
 {
     return (r->count > 0u) ? (int)r->head : -1;
@@ -328,21 +323,6 @@ const char *adp_mqtt_end_name(adp_mqtt_end_t end)
             return "network";
         case ADP_MQTT_END_NOT_STARTED:
             return "not started";
-    }
-    return "?";
-}
-
-const char *adp_mqtt_state_name(adp_mqtt_state_t state)
-{
-    switch (state) {
-        case ADP_MQTT_STATE_IDLE:
-            return "idle";
-        case ADP_MQTT_STATE_CONNECTING:
-            return "connecting";
-        case ADP_MQTT_STATE_CONNECTED:
-            return "connected";
-        case ADP_MQTT_STATE_OVER:
-            return "over";
     }
     return "?";
 }

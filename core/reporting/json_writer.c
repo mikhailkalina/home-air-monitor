@@ -180,13 +180,6 @@ void json_u64(json_writer_t *w, uint64_t value)
     after_value(w);
 }
 
-void json_bool(json_writer_t *w, bool value)
-{
-    before_value(w);
-    put_raw(w, value ? "true" : "false");
-    after_value(w);
-}
-
 void json_null(json_writer_t *w)
 {
     before_value(w);

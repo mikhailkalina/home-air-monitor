@@ -47,32 +47,6 @@ hal_status_t bme68x_vendor_status(const struct bme68x_dev *dev, int8_t rslt)
     }
 }
 
-const char *bme68x_status_name(hal_status_t status)
-{
-    switch (status) {
-        case HAL_OK:
-            return "ok";
-        case HAL_ERR_TIMEOUT:
-            return "timeout";
-        case HAL_ERR_IO:
-            return "io";
-        case HAL_ERR_NOT_FOUND:
-            return "not_found";
-        case HAL_ERR_INVALID_ARG:
-            return "invalid_arg";
-        case HAL_ERR_NO_MEM:
-            return "no_mem";
-        case HAL_ERR_UNSUPPORTED:
-            return "unsupported";
-        case HAL_ERR_BUSY:
-            return "busy";
-        case HAL_ERR_NOT_READY:
-            return "not_ready";
-        default:
-            return "?";
-    }
-}
-
 hal_status_t bme68x_bring_up(struct bme68x_dev *dev, bme68x_hal_t *hal, const char **failed_step)
 {
     // The supply may have risen only just now (bme68x_limits.h).

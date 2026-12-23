@@ -100,8 +100,6 @@ static void stray_events_start_over_rather_than_guess(void)
     (void)feed(INPUT_TOUCH_DOWN, 0u, 700u, 400u, 5000u);
     HAC_CHECK(feed(INPUT_TOUCH_UP, 0u, 700u, 400u, 5100u));
     HAC_CHECK_EQ_INT(g_out.x, 700);
-    // A button is not a touch.
-    HAC_CHECK(!feed(INPUT_BUTTON, 0u, 0u, 0u, 6000u));
 }
 
 int main(void)
