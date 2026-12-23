@@ -22,7 +22,7 @@ whenever a dependency is added or removed.
 | Xinyuan-LilyGO/LilyGo-EPD47 | — | **GPL-3.0 — not a dependency** | nowhere (read, never linked) | No — see below |
 | Sensirion `embedded-i2c-scd4x` (tag `1.2.0`, commit `d953712213957544b5429542381fd7629cbb3786`) | 1.2.0 | BSD-3-Clause | `drivers/scd4x/scd4x_source.c` (through `drivers/scd4x/scd4x_hal.c`) | Yes — vendored unmodified in `drivers/scd4x/vendor/`; see below |
 | Bosch BME68x Sensor API (tag `v4.4.8`, commit `80ea120a8b8ac987d7d79eb68a9ed796736be845`) | 4.4.8 | BSD-3-Clause | `drivers/bme68x/bme68x_source.c` (through `drivers/bme68x/bme68x_hal.c`) | Yes — vendored unmodified in `drivers/bme68x/vendor/`; see below |
-| Bosch BSEC2 library (`libalgobsec.a`), its headers and the `bme680_iaq_33v_3s_4d` configuration | 2.6.1.0 | **Proprietary — Bosch Sensortec license agreement; headers and configuration marked "Confidential"** | `drivers/bme68x/bme68x_bsec_source.c`, only in a build with `CONFIG_HAC_BSEC` / `HAC_BSEC` (off by default) | **No — nothing of it, not even the headers; see below** |
+| Bosch BSEC2 library (`libalgobsec.a`), its headers and the `bme680_iaq_33v_300s_4d` configuration | 2.6.1.0 | **Proprietary — Bosch Sensortec license agreement; headers and configuration marked "Confidential"** | `drivers/bme68x/bme68x_bsec_source.c`, only in a build with `CONFIG_HAC_BSEC` / `HAC_BSEC` (off by default) | **No — nothing of it, not even the headers; see below** |
 | SDL2 | 2.x | Zlib | `platform/host/adp_display_sdl.c`, `platform/host/adp_input_sdl.c`, later `platform/host/sim_gui` | No (system package; optional, see below) |
 | Eclipse Mosquitto client (`libmosquitto`) | 2.0.x, 2.0 or later (the build checks); run with 2.0.22 (Ubuntu 26.04) and CI's | EPL-2.0 or EDL-1.0 -- **used under EDL-1.0** (BSD-3-Clause) | `platform/host/adp_telemetry_mqtt.c`: the simulator's `--broker`, and two host tests | No -- system package, linked dynamically, host only, optional; never in a firmware image (see below) |
 | Eclipse Mosquitto broker (`mosquitto`, `mosquitto_passwd`) | the same source package as the client | EPL-2.0 or EDL-1.0 | `tests/`: a private broker the `port_telemetry` contract and `tests/cli/simulator_broker.py` start | No -- run as a separate process by tests, never linked (see below) |
@@ -349,7 +349,7 @@ point `HAC_BSEC_DIR` at it; `cmake/bsec.cmake` names the files the builds use:
   `algo/bsec_IAQ/bin/gcc/Linux/m64/libalgobsec.a` for the host tests;
 - `algo/bsec_IAQ/inc/` -- `bsec_datatypes.h`, `bsec_interface.h`,
   `bsec_interface_multi.h`;
-- `algo/bsec_IAQ/config/bme680/bme680_iaq_33v_3s_4d/bsec_iaq.c` and `.h`,
+- `algo/bsec_IAQ/config/bme680/bme680_iaq_33v_300s_4d/bsec_iaq.c` and `.h`,
   the configuration, compiled where it lies.
 
 **What the licence covers, as checked in that archive.** It holds no licence

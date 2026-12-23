@@ -182,7 +182,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| `ports/port_storage.h` with its adapters and contract; the state that survives a restart (4.2); `core/config/`, the settings | 5 |
+| `ports/port_storage.h` with its adapters and contract; the state that survives a sleep (4.2); `core/config/`, the settings | 5 |
 | `port_power`'s sleeps; `core/app/power_policy.c`, the battery's duty cycle | 5 |
 | A screen with graphs; a touch menu | 6 |
 | A Matter reporter beside MQTT's | 7 |
@@ -276,7 +276,7 @@ What this buys directly against the requirements:
 
 ### 4.2 State that survives deep sleep
 
-To come with phase 5c (`docs/phase-5-plan.md`):
+To come with the battery cycle, phase 5d (`docs/phase-5-plan.md`). What BSEC has learnt survives every restart already, by its driver's own record in NVS (ADR 0050).
 
 ```c
 /* core/domain/device_state.h — lives in RTC slow memory on the ESP32 */
@@ -485,7 +485,7 @@ struct port_telemetry_s {
     void *impl;
 };
 
-/* ports/port_storage.h -- to come with phase 5c */
+/* ports/port_storage.h -- to come with phase 5d */
 typedef struct port_storage_s port_storage_t;
 struct port_storage_s {
     hal_status_t (*kv_get)(port_storage_t*, const char *k, void *buf, size_t *len);
@@ -636,7 +636,7 @@ sensor_manager_set_priority(&mgr, QUANTITY_PRESSURE,    only_bme68x,   1u);
 sensor_manager_set_priority(&mgr, QUANTITY_CO2,         only_scd4x,    1u); /* SCD41 only */
 ```
 
-The logic: drive each source through `init()`, `start()`, `ready_in_ms()` and `read()` on its own schedule; for each quantity take, among the sources its priority names, the best status — `VAL_OK`, then `VAL_STALE`, `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` — and of equals the one named first; record `source_id`. A failing source's fields become `VAL_ERROR` at once, a fallback takes over where there is one, and three failures in a row start the source over with `init()` after a doubling backoff. The poll never waits and returns its next deadline, which `app_core` combines with `update_policy`'s. The §15.1 requirement that "the device must not hang when a single sensor fails" is a unit test instead of a field trial involving a desoldered sensor (`tests/unit/test_sensor_manager.c`). ADR 0017 has the details and the reasoning.
+The logic: drive each source through `init()`, `start()`, `ready_in_ms()` and `read()` on its own schedule; for each quantity take, among the sources its priority names, the best status — `VAL_OK`, then `VAL_STALE`, `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` — and of equals the one named first; record `source_id`. A failing source's fields become `VAL_ERROR` at once, a fallback takes over where there is one, and three failures in a row start the source over with `init()` after a doubling backoff. A source may be slow, as BSEC's is with a reading every 300 s: its reading stays good for two of its intervals, and between two of them a quantity moves with a quicker source its priority names -- the BME680's level, the SCD41's movement (ADR 0049). The poll never waits and returns its next deadline, which `app_core` combines with `update_policy`'s. The §15.1 requirement that "the device must not hang when a single sensor fails" is a unit test instead of a field trial involving a desoldered sensor (`tests/unit/test_sensor_manager.c`). ADR 0017 has the details and the reasoning.
 
 ---
 

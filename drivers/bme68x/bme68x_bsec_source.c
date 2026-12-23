@@ -33,7 +33,10 @@ _Static_assert(HAC_BSEC_STATE_BYTES == BSEC_MAX_STATE_BLOB_SIZE,
 #define US_PER_MS 1000u
 #define PA_PER_HPA 100.0f
 
-// What BSEC is asked for, all at the low-power rate: what the screen and the
+_Static_assert(sizeof HAC_BSEC_CONFIG_NAME <= HAC_BSEC_CONFIG_NAME_BYTES,
+               "HAC_BSEC_CONFIG_NAME_BYTES must hold the configuration's name");
+
+// What BSEC is asked for, all at the rate of HAC_BSEC_PERIOD_MS: what the screen and the
 // log show, and the two statuses the gas reading's is judged by. Not
 // BSEC_OUTPUT_CO2_EQUIVALENT: an estimate from VOCs that must never be shown
 // or published as CO2 (docs/requirements.md 4.1) is safest never computed.
@@ -52,9 +55,9 @@ static const uint8_t SUBSCRIBED[] = {
 };
 #define SUBSCRIBED_COUNT (sizeof SUBSCRIBED / sizeof SUBSCRIBED[0])
 
-// The scratch space BSEC parses its configuration and state blobs in. Only
-// init() uses it, and init() is never re-entered: one task drives every
-// source. Static rather than on the stack: 4 KB is half the event loop's.
+// The scratch space BSEC works on its configuration and state blobs in. Used
+// within a call and by one task, which drives every source. Static rather than on the stack: 4 KB
+// is half the event loop's.
 static uint8_t s_work[BSEC_MAX_WORKBUFFER_SIZE];
 
 static bme68x_bsec_source_t *self_of(sensor_source_t *port)
@@ -67,20 +70,24 @@ static uint64_t now_ms(const bme68x_bsec_source_t *s)
     return s->cfg.clock->now_ms(s->cfg.clock);
 }
 
-// BSEC counts in nanoseconds; port_clock in milliseconds since boot, which
-// is what both are measured from.
-static int64_t ns_of(uint64_t ms)
+// BSEC's time, in milliseconds, at the clock's `at_ms`: it goes on across the
+// restarts the clock starts from zero at (ahead_after_restart()).
+static int64_t bsec_ms(const bme68x_bsec_source_t *s, uint64_t at_ms)
 {
-    return (int64_t)ms * NS_PER_MS;
+    return (int64_t)at_ms + s->bsec_ahead_ms;
 }
 
-// Rounded up: a call at the millisecond before BSEC's time would be early.
-static uint64_t ms_of(int64_t ns)
+static int64_t bsec_ns(const bme68x_bsec_source_t *s, uint64_t at_ms)
 {
-    if (ns <= 0) {
-        return 0u;
-    }
-    return ((uint64_t)ns + (uint64_t)NS_PER_MS - 1u) / (uint64_t)NS_PER_MS;
+    return bsec_ms(s, at_ms) * NS_PER_MS;
+}
+
+// The clock's time at BSEC's `ns`. Rounded up: a call at the millisecond before
+// BSEC's time would be early.
+static uint64_t clock_ms(const bme68x_bsec_source_t *s, int64_t ns)
+{
+    const int64_t at_ms = (ns + NS_PER_MS - 1) / NS_PER_MS - s->bsec_ahead_ms;
+    return (at_ms > 0) ? (uint64_t)at_ms : 0u;
 }
 
 static bool within(float value, float min, float max)
@@ -170,7 +177,7 @@ static void format_version(const bsec_version_t *v, char out[BME68X_BSEC_VERSION
 }
 
 // The bus, the sensor or BSEC failed: every capability VAL_ERROR, and the
-// measurement abandoned -- BSEC's next call starts another.
+// measurement abandoned -- the next start() may take it again (step()).
 static hal_status_t fail(bme68x_bsec_source_t *s, sensor_sample_t *out, hal_status_t status,
                          const char *step)
 {
@@ -185,41 +192,30 @@ static hal_status_t fail(bme68x_bsec_source_t *s, sensor_sample_t *out, hal_stat
 
 // --- BSEC's instance ---------------------------------------------------------
 
-// BSEC reset into this source's instance, configured and subscribed; what it
-// had learnt before, if it ran, given back.
-static hal_status_t start_bsec(bme68x_bsec_source_t *s)
+static bool instance_fits(const bme68x_bsec_source_t *s)
 {
     const size_t needed = bsec_get_instance_size_m();
-    if (needed > sizeof s->instance) {
-        const log_field_t fields[] = {
-            log_u64("needed_bytes", needed),
-            log_u64("reserved_bytes", sizeof s->instance),
-        };
-        port_log_write(s->cfg.log, LOG_LEVEL_ERROR, LOG_TAG,
-                       "BSEC needs more than HAC_BSEC_INSTANCE_BYTES", fields,
-                       sizeof fields / sizeof fields[0]);
-        return HAL_ERR_NO_MEM;
+    if (needed <= sizeof s->instance) {
+        return true;
     }
+    const log_field_t fields[] = {
+        log_u64("needed_bytes", needed),
+        log_u64("reserved_bytes", sizeof s->instance),
+    };
+    port_log_write(s->cfg.log, LOG_LEVEL_ERROR, LOG_TAG,
+                   "BSEC needs more than HAC_BSEC_INSTANCE_BYTES", fields,
+                   sizeof fields / sizeof fields[0]);
+    return false;
+}
 
-    uint32_t state_len = 0u;
-    bool have_state = false;
-    if (s->bsec_started) {
-        const bsec_library_return_t r =
-            bsec_get_state_m(s->instance, 0u, s->state, (uint32_t)sizeof s->state, s_work,
-                             (uint32_t)sizeof s_work, &state_len);
-        have_state = (r == BSEC_OK && state_len > 0u);
-        if (r != BSEC_OK) {
-            log_bsec(s, LOG_LEVEL_WARN, "BSEC state not saved", "bsec_get_state", r);
-        }
-    }
-
+// BSEC with this configuration and nothing learnt.
+static hal_status_t reset_bsec(bme68x_bsec_source_t *s)
+{
     bsec_library_return_t r = bsec_init_m(s->instance);
     if (r != BSEC_OK) {
         log_bsec(s, LOG_LEVEL_ERROR, "BSEC refused", "bsec_init", r);
         return HAL_ERR_IO;
     }
-    s->bsec_started = true;
-
     bsec_version_t version;
     memset(&version, 0, sizeof version);
     (void)bsec_get_version_m(s->instance, &version);
@@ -231,37 +227,20 @@ static hal_status_t start_bsec(bme68x_bsec_source_t *s)
         log_bsec(s, LOG_LEVEL_ERROR, "BSEC refused its configuration", "bsec_set_configuration", r);
         return HAL_ERR_UNSUPPORTED;  // a configuration for another version or solution
     }
+    return HAL_OK;
+}
 
-    s->state_restored = false;
-    if (have_state) {
-        r = bsec_set_state_m(s->instance, s->state, state_len, s_work, (uint32_t)sizeof s_work);
-        s->state_restored = (r == BSEC_OK);
-        if (r != BSEC_OK) {
-            // Whatever it took of the blob, start clean rather than half-restored.
-            log_bsec(s, LOG_LEVEL_WARN, "BSEC state not restored; starting afresh",
-                     "bsec_set_state", r);
-            r = bsec_init_m(s->instance);
-            if (r == BSEC_OK) {
-                r = bsec_set_configuration_m(s->instance, bsec_config_iaq,
-                                             (uint32_t)sizeof bsec_config_iaq, s_work,
-                                             (uint32_t)sizeof s_work);
-            }
-            if (r != BSEC_OK) {
-                log_bsec(s, LOG_LEVEL_ERROR, "BSEC refused", "bsec_init", r);
-                return HAL_ERR_IO;
-            }
-        }
-    }
-
+static hal_status_t subscribe(bme68x_bsec_source_t *s)
+{
     bsec_sensor_configuration_t requested[SUBSCRIBED_COUNT];
     for (size_t i = 0u; i < SUBSCRIBED_COUNT; ++i) {
-        requested[i].sample_rate = BSEC_SAMPLE_RATE_LP;
+        requested[i].sample_rate = BSEC_SAMPLE_RATE_ULP;
         requested[i].sensor_id = SUBSCRIBED[i];
     }
     bsec_sensor_configuration_t required[BSEC_MAX_PHYSICAL_SENSOR];
     uint8_t n_required = BSEC_MAX_PHYSICAL_SENSOR;
-    r = bsec_update_subscription_m(s->instance, requested, (uint8_t)SUBSCRIBED_COUNT, required,
-                                   &n_required);
+    const bsec_library_return_t r = bsec_update_subscription_m(
+        s->instance, requested, (uint8_t)SUBSCRIBED_COUNT, required, &n_required);
     if (r != BSEC_OK) {
         // A warning too: BSEC_W_SU_SAMPLERATEMISMATCH means the configuration
         // linked is for another rate than HAC_BSEC_PERIOD_MS (cmake/bsec.cmake).
@@ -270,6 +249,142 @@ static hal_status_t start_bsec(bme68x_bsec_source_t *s)
         return HAL_ERR_UNSUPPORTED;
     }
     return HAL_OK;
+}
+
+// --- what BSEC has learnt ----------------------------------------------------
+
+// The instance's state into s->record, with the time it is of. False, logged, if
+// BSEC does not give it.
+static bool take_state(bme68x_bsec_source_t *s)
+{
+    bme68x_bsec_record_t *record = &s->record;
+    memset(record, 0, sizeof *record);
+    const bsec_library_return_t r =
+        bsec_get_state_m(s->instance, 0u, record->state, (uint32_t)sizeof record->state, s_work,
+                         (uint32_t)sizeof s_work, &record->state_len);
+    if (r != BSEC_OK) {
+        log_bsec(s, LOG_LEVEL_WARN, "BSEC gave no state", "bsec_get_state", r);
+        return false;
+    }
+    memcpy(record->config, HAC_BSEC_CONFIG_NAME, sizeof HAC_BSEC_CONFIG_NAME);
+    record->bsec_ms = bsec_ms(s, now_ms(s));
+    record->wall_ms = s->cfg.clock->wall_ms(s->cfg.clock);
+    return true;
+}
+
+// The stored state into s->record. False if there is none, or none of this
+// configuration: BSEC takes another's without a word, and with it an accuracy it
+// has not earned.
+static bool load_state(bme68x_bsec_source_t *s)
+{
+    const bme68x_bsec_store_t *store = &s->cfg.store;
+    bme68x_bsec_record_t *record = &s->record;
+    if (store->load == NULL) {
+        return false;
+    }
+    const hal_status_t status = store->load(store->ctx, record, sizeof *record);
+    if (status != HAL_OK) {
+        if (status != HAL_ERR_NOT_FOUND) {
+            log_failure(s, "stored BSEC state not read", "load", status);
+        }
+        return false;
+    }
+    record->config[sizeof record->config - 1u] = '\0';
+    if (strcmp(record->config, HAC_BSEC_CONFIG_NAME) != 0 ||
+        record->state_len > sizeof record->state) {
+        const log_field_t fields[] = {
+            log_str("stored_config", record->config),
+            log_u64("stored_bytes", record->state_len),
+        };
+        port_log_write(s->cfg.log, LOG_LEVEL_WARN, LOG_TAG,
+                       "stored BSEC state is not this configuration's", fields,
+                       sizeof fields / sizeof fields[0]);
+        return false;
+    }
+    return true;
+}
+
+// How far BSEC's time is ahead of the clock's after a restart: at what it was
+// when s->record was taken, plus the time since by the wall clock. BSEC then
+// judges the gap itself. Where the wall clock cannot tell, 0: BSEC sees time gone
+// back, and runs in again.
+static int64_t ahead_after_restart(const bme68x_bsec_source_t *s)
+{
+    const bme68x_bsec_record_t *record = &s->record;
+    const uint64_t wall_ms = s->cfg.clock->wall_ms(s->cfg.clock);
+    if (record->wall_ms == 0u || wall_ms < record->wall_ms) {
+        return 0;
+    }
+    return record->bsec_ms + (int64_t)(wall_ms - record->wall_ms) - (int64_t)now_ms(s);
+}
+
+// The state to start BSEC with, into s->record, and where it is from; NULL if
+// there is none.
+static const char *find_state(bme68x_bsec_source_t *s)
+{
+    if (s->bsec_started) {
+        return take_state(s) ? "kept_since_boot" : NULL;
+    }
+    s->next_save_ms = now_ms(s) + HAC_BSEC_STATE_SAVE_INTERVAL_MS;
+    if (!load_state(s)) {
+        return NULL;
+    }
+    s->bsec_ahead_ms = ahead_after_restart(s);
+    return "restored";
+}
+
+// BSEC reset, configured and subscribed; what it had learnt before, in this boot
+// or by the store, given back.
+static hal_status_t start_bsec(bme68x_bsec_source_t *s)
+{
+    if (!instance_fits(s)) {
+        return HAL_ERR_NO_MEM;
+    }
+    const char *from = find_state(s);
+    hal_status_t status = reset_bsec(s);
+    if (status == HAL_OK && from != NULL) {
+        const bsec_library_return_t r = bsec_set_state_m(
+            s->instance, s->record.state, s->record.state_len, s_work, (uint32_t)sizeof s_work);
+        if (r != BSEC_OK) {
+            // Whatever it took of the blob, start clean rather than half-restored.
+            log_bsec(s, LOG_LEVEL_WARN, "BSEC state not taken; starting afresh", "bsec_set_state",
+                     r);
+            from = NULL;
+            s->bsec_ahead_ms = 0;
+            status = reset_bsec(s);
+        }
+    }
+    if (status != HAL_OK) {
+        return status;
+    }
+    s->bsec_started = true;
+    s->state_from = (from != NULL) ? from : "fresh";
+    return subscribe(s);
+}
+
+// Every HAC_BSEC_STATE_SAVE_INTERVAL_MS. A save that failed waits as long.
+static void save_state_if_due(bme68x_bsec_source_t *s)
+{
+    const bme68x_bsec_store_t *store = &s->cfg.store;
+    const uint64_t now = now_ms(s);
+    if (store->save == NULL || now < s->next_save_ms) {
+        return;
+    }
+    s->next_save_ms = now + HAC_BSEC_STATE_SAVE_INTERVAL_MS;
+    if (!take_state(s)) {
+        return;
+    }
+    const hal_status_t status = store->save(store->ctx, &s->record, sizeof s->record);
+    if (status != HAL_OK) {
+        log_failure(s, "BSEC state not saved", "save", status);
+        return;
+    }
+    const log_field_t fields[] = {
+        log_str("accuracy", bme68x_bsec_accuracy_name(s->iaq_accuracy)),
+        log_u64("measurements", s->measurements),
+    };
+    port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "BSEC state saved", fields,
+                   sizeof fields / sizeof fields[0]);
 }
 
 // --- the measurement BSEC asks for --------------------------------------------
@@ -289,8 +404,24 @@ static void log_heater_change(bme68x_bsec_source_t *s, uint16_t temp_c, uint16_t
                    sizeof fields / sizeof fields[0]);
 }
 
-// Configures the sensor as `set` says and starts a forced measurement.
-static hal_status_t measure(bme68x_bsec_source_t *s, const bsec_bme_settings_t *set, uint64_t now)
+// What BSEC asks for, for measure().
+static void take_settings(bme68x_bsec_source_t *s, const bsec_bme_settings_t *set)
+{
+    s->conf.os_temp = set->temperature_oversampling;
+    s->conf.os_pres = set->pressure_oversampling;
+    s->conf.os_hum = set->humidity_oversampling;
+    s->conf.filter = HAC_BME68X_FILTER;
+    s->conf.odr = BME68X_ODR_NONE;
+
+    memset(&s->heater, 0, sizeof s->heater);
+    s->heater.enable = (set->run_gas != 0u) ? BME68X_ENABLE : BME68X_DISABLE;
+    s->heater.heatr_temp = set->heater_temperature;
+    s->heater.heatr_dur = set->heater_duration;
+    s->process_data = set->process_data;
+}
+
+// Configures the sensor as BSEC last asked and starts a forced measurement.
+static hal_status_t measure(bme68x_bsec_source_t *s, uint64_t now)
 {
     // Asleep first: Bosch's bme68x_set_op_mode(), under every call below,
     // would otherwise wait for it with no bound (bme68x_common.h).
@@ -299,20 +430,11 @@ static hal_status_t measure(bme68x_bsec_source_t *s, const bsec_bme_settings_t *
         return status;
     }
 
-    s->conf.os_temp = set->temperature_oversampling;
-    s->conf.os_pres = set->pressure_oversampling;
-    s->conf.os_hum = set->humidity_oversampling;
-    s->conf.filter = HAC_BME68X_FILTER;
-    s->conf.odr = BME68X_ODR_NONE;
     status = bme68x_vendor_status(&s->dev, bme68x_set_conf(&s->conf, &s->dev));
     if (status != HAL_OK) {
         return status;
     }
 
-    memset(&s->heater, 0, sizeof s->heater);
-    s->heater.enable = (set->run_gas != 0u) ? BME68X_ENABLE : BME68X_DISABLE;
-    s->heater.heatr_temp = set->heater_temperature;
-    s->heater.heatr_dur = set->heater_duration;
     status = bme68x_vendor_status(&s->dev,
                                   bme68x_set_heatr_conf(BME68X_FORCED_MODE, &s->heater, &s->dev));
     if (status != HAL_OK) {
@@ -326,7 +448,7 @@ static hal_status_t measure(bme68x_bsec_source_t *s, const bsec_bme_settings_t *
     // Bosch's estimate of the conversions, plus the heater's time, as in
     // bme68x_source.c.
     const uint32_t heater_us =
-        (set->run_gas != 0u) ? (uint32_t)set->heater_duration * US_PER_MS : 0u;
+        (s->heater.enable == BME68X_ENABLE) ? (uint32_t)s->heater.heatr_dur * US_PER_MS : 0u;
     const uint32_t us = bme68x_get_meas_dur(BME68X_FORCED_MODE, &s->conf, &s->dev) + heater_us;
     const uint32_t ms = us / US_PER_MS + ((us % US_PER_MS) != 0u ? 1u : 0u);
 
@@ -334,9 +456,8 @@ static hal_status_t measure(bme68x_bsec_source_t *s, const bsec_bme_settings_t *
     s->measured_at_ms = now;
     s->ready_at_ms = now + ms;
     s->next_read_ms = s->ready_at_ms;
-    s->process_data = set->process_data;
     s->measurements++;
-    log_heater_change(s, set->heater_temperature, set->heater_duration);
+    log_heater_change(s, s->heater.heatr_temp, s->heater.heatr_dur);
     return HAL_OK;
 }
 
@@ -345,7 +466,8 @@ static hal_status_t call_bsec(bme68x_bsec_source_t *s, uint64_t now)
 {
     bsec_bme_settings_t set;
     memset(&set, 0, sizeof set);
-    const bsec_library_return_t r = bsec_sensor_control_m(s->instance, ns_of(now), &set);
+    s->owed = false;  // whatever the call before this one asked for, its time is over
+    const bsec_library_return_t r = bsec_sensor_control_m(s->instance, bsec_ns(s, now), &set);
     if (r < BSEC_OK) {
         log_bsec(s, LOG_LEVEL_WARN, "BSEC refused the call", "bsec_sensor_control", r);
         return HAL_ERR_IO;
@@ -367,7 +489,7 @@ static hal_status_t call_bsec(bme68x_bsec_source_t *s, uint64_t now)
         log_bsec(s, LOG_LEVEL_WARN, "BSEC warned", "bsec_sensor_control", r);
     }
 
-    s->next_call_ms = ms_of(set.next_call);
+    s->next_call_ms = clock_ms(s, set.next_call);
     s->next_call_known = true;
     if (set.trigger_measurement == 0u) {
         return HAL_OK;  // nothing to measure at this call
@@ -380,17 +502,27 @@ static hal_status_t call_bsec(bme68x_bsec_source_t *s, uint64_t now)
                        fields, 1u);
         return HAL_ERR_UNSUPPORTED;
     }
-    return measure(s, &set, now);
+    take_settings(s, &set);
+    s->owed = true;
+    s->asked_ms = now;
+    return measure(s, now);
 }
 
 // Makes BSEC's call if its time has come and no measurement is waiting to be
-// collected. Never early.
+// collected. Never early. Between two calls, a measurement that failed is taken
+// again, while BSEC would still take it for the one it asked for.
 static hal_status_t step(bme68x_bsec_source_t *s, uint64_t now)
 {
-    if (s->measuring || now < s->next_call_ms) {
+    if (s->measuring) {
         return HAL_OK;
     }
-    return call_bsec(s, now);
+    if (now >= s->next_call_ms) {
+        return call_bsec(s, now);
+    }
+    if (s->owed && now - s->asked_ms <= HAC_BSEC_LATE_TOLERANCE_MS) {
+        return measure(s, now);
+    }
+    return HAL_OK;
 }
 
 // --- BSEC's outputs ----------------------------------------------------------
@@ -509,6 +641,8 @@ static void fill_sample(bme68x_bsec_source_t *s, sensor_sample_t *out, const out
 }
 
 // The finished measurement handed to BSEC, and its outputs into `out`.
+// HAL_ERR_NOT_READY, `out` untouched, if BSEC has none of it: the measurements
+// that condition the heater after a start give nothing.
 static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
                             const struct bme68x_data *d)
 {
@@ -545,7 +679,7 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
         s->gas_failing = false;
     }
 
-    const int64_t ts = ns_of(s->measured_at_ms);
+    const int64_t ts = bsec_ns(s, s->measured_at_ms);
     bsec_input_t inputs[BSEC_MAX_PHYSICAL_SENSOR];
     uint8_t n = 0u;
     if (wants(s->process_data, BSEC_INPUT_HEATSOURCE)) {
@@ -580,6 +714,10 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
         s->bsec_warning = false;
     }
 
+    if (n_out == 0u) {
+        return HAL_ERR_NOT_READY;
+    }
+
     outputs_t o;
     collect_outputs(outputs, n_out, &o);
     log_verdicts(s, &o);
@@ -588,6 +726,7 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
         s->failing = false;
         port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "reading again", NULL, 0u);
     }
+    save_state_if_due(s);
     return HAL_OK;
 }
 
@@ -663,7 +802,7 @@ static hal_status_t src_init(sensor_source_t *self)
         log_str("variant", bme68x_variant_name(s->variant_id)),
         log_str("bsec", s->bsec_version_text),
         log_str("config", HAC_BSEC_CONFIG_NAME),
-        log_str("state", s->state_restored ? "kept_since_boot" : "fresh"),
+        log_str("state", s->state_from),
     };
     port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "sensor ready", fields,
                    sizeof fields / sizeof fields[0]);
@@ -740,6 +879,7 @@ static hal_status_t src_read(sensor_source_t *self, sensor_sample_t *out)
     }
 
     s->measuring = false;  // collected; BSEC's next call starts another
+    s->owed = false;
     return process(s, out, &data);
 }
 

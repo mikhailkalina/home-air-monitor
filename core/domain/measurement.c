@@ -163,12 +163,3 @@ void air_reading_init(air_reading_t *r)
 {
     memset(r, 0, sizeof(*r));
 }
-
-void air_reading_apply_age(air_reading_t *r, uint64_t now_ms, uint32_t max_age_ms)
-{
-    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
-        measurement_apply_age(&r->air.by_quantity[q], now_ms, max_age_ms);
-    }
-    measurement_apply_age(&r->battery_percent, now_ms, max_age_ms);
-    measurement_apply_age(&r->battery_mv, now_ms, max_age_ms);
-}

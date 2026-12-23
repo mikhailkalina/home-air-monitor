@@ -611,7 +611,7 @@ model made of these).
 | ... the SCD41's periodic measurement | 13.4 |
 | ... Wi-Fi in modem sleep | 10.6 |
 | ... the touch controller awake | 5.0 |
-| ... BSEC's heater every 3 s | 1.7 |
+| ... BSEC's heater every 3 s, as it was then; every 300 s since (ADR 0049), not measured | 1.7 |
 | The switched rail up, on top of anything | 58 awake, 64 asleep |
 | Automatic light sleep while awake | 35 less |
 | Light sleep, the rail down | 2.9-3.1 |
@@ -679,8 +679,10 @@ its entry.
   the board")
 - **Whether 50 is the right boundary** between IAQ's "Excellent" and "Good" in a
   room that rests at 51-53. The owner's (ADR 0021). ("BSEC on the board")
-- **BSEC's state across a reboot**: phase 5c. ("BSEC's state restarts at every
-  boot")
+- **BSEC every 300 s, and its state across a restart**: no call late at a redraw,
+  the accuracy back after a restart and an update, temperature and humidity moving
+  between its readings; and what the slower heater does to the BME680's temperature.
+  ("BSEC every 300 s, its state kept")
 - **What the SCD41 refuses while it is busy**, its address or the command byte:
   `adp_i2c`'s log at DEBUG tells. ("What the SCD41 does where its datasheet is
   silent")
@@ -700,7 +702,7 @@ its entry.
 - **A boot with nothing in the RTC**: `rtc_stop`, then all power off, and no
   `time_set` after. ("The RTC on the board", "Time from the network on the
   board")
-- **`now_ms()` across a deep sleep**: phase 5c takes it from the RTC timer.
+- **`now_ms()` across a deep sleep**: phase 5e takes it from the RTC timer.
   ("`now_ms()` across a deep sleep", "`now_ms()` and `persisted_state_t`")
 
 **The panel**

@@ -841,6 +841,9 @@ calibration lost. The configuration's four-day history
 (`bme680_iaq_33v_3s_4d`) was chosen with this in mind; revisit it
 when the state persists.
 
+**Built 2026-12-23** (phase 5c, ADR 0050), four days kept: "BSEC every 300 s, its
+state kept", at the end of this file.
+
 ## Which addresses the sensors answer at
 
 **Resolved 2026-10-16**
@@ -3821,3 +3824,24 @@ on the glass, and the rail raised for each but a boot's first. BSEC called late
 nine times outside the updates, seven of them at a full redraw.
 
 Still to see: a day from the card.
+
+## BSEC every 300 s, its state kept (phase 5c, ADR 0049, 0050)
+
+**Not run yet.** Verified on the host, against Bosch's x86-64 library. What the board
+has to show, by its log:
+
+- *A boot*: `sensor ready ... config=bme680_iaq_33v_300s_4d state=fresh` the first
+  time; `heater_c=380 heater_ms=1000`, then `heater_c=400 heater_ms=1943`; the first
+  BME680 reading 3-10 s after the sensor is ready, `iaq accuracy ... to=low` some five
+  minutes later.
+- *A day*: no `BSEC called late` at any redraw, full ones included; a `BSEC state saved`
+  every hour; the accuracy up to `high` again.
+- *Between two of BSEC's readings*: temperature and humidity on the screen follow a
+  window opened or a breath within seconds, and do not jump by more than a tenth or two
+  at the reading after.
+- *A restart, more than an hour after the boot* -- `restart` at the console, an update
+  from the card, the power off for some minutes: `state=restored`, and the first
+  reading's accuracy that of the last one before.
+- *The BME680 against the SCD41 before and after*: the heater is on a tenth of the
+  time, so the level may move by some tenths of a degree.
+- `test_board_nvs.c` in the test app: a blob kept by the board's own NVS.

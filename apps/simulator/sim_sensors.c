@@ -69,7 +69,9 @@ static bool recording_source_id(const char *path, uint8_t *id)
 }
 
 // A recording replays as the source that wrote it, claiming what its header
-// shows. Interpolated like a scenario, between rows a few seconds apart.
+// shows. Interpolated like a scenario: between BSEC's rows, 300 s apart, the
+// temperature and the humidity go in a line to the next one, where on the board
+// they moved with the SCD41 (docs/adr/0049).
 static bool add_recording(sim_sensors_rig_t *r, const char *path, const port_clock_t *clock)
 {
     uint8_t id = 0u;

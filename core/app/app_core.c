@@ -298,7 +298,6 @@ static void complete_reading(app_core_t *c, uint64_t now_ms)
     if (c->deps.power != NULL) {
         power_status_step(c->deps.power, now_ms, &c->reading);
     }
-    air_reading_apply_age(&c->reading, now_ms, c->deps.sensors->cfg.max_age_ms);
 
     const app_hooks_t *h = &c->deps.hooks;
     if (h->on_reading != NULL) {
@@ -315,7 +314,7 @@ uint64_t app_core_step(app_core_t *c)
     const uint64_t sensors_due = sensor_manager_poll(c->deps.sensors, &c->reading.air);
     // The time after the poll, not before it: the drivers wait out their
     // sensors' command times inside it, and a reading stamped later than the
-    // time it is aged against counts as stale (sensor_manager_poll()).
+    // time it is held against is of unknown age (sensor_manager_poll()).
     const uint64_t now_ms = c->deps.clock->now_ms(c->deps.clock);
     complete_reading(c, now_ms);
 

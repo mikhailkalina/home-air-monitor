@@ -218,9 +218,9 @@ static void bme68x_source_satisfies_the_sensor_source_contract(void)
 }
 
 #if HAC_BSEC
-// BSEC decides when the sensor measures; the suite's advance() moves the
-// clock as far as ready_in_ms() asks, so it waits out BSEC's 3 s, and its
-// second init() starts BSEC over -- keeping what it learnt (bme68x_bsec_source.h).
+// BSEC decides when the sensor measures: after each of the suite's two init()s
+// it conditions the heater first, and the reading comes a few seconds later
+// (bme68x_bsec_source.h).
 static void bme68x_bsec_source_satisfies_the_sensor_source_contract(void)
 {
     static adp_clock_virtual_t clock;
@@ -242,10 +242,10 @@ static void bme68x_bsec_source_satisfies_the_sensor_source_contract(void)
     HAC_CHECK_EQ_INT(bme68x_bsec_source_setup(&source, &cfg), HAL_OK);
     run(&source.port, &clock, "bme68x_bsec_source+bme680_model");
 
-    // Two measurements, as BSEC asked for them, and nothing read early or
-    // written while the sensor measured.
-    HAC_CHECK_EQ_INT((int)sensor.stats.completed, 2);
-    HAC_CHECK_EQ_INT((int)source.measurements, 2);
+    // Every measurement BSEC asked for, and nothing read early or written while
+    // the sensor measured.
+    HAC_CHECK(source.measurements > 2u);
+    HAC_CHECK_EQ_INT((int)sensor.stats.completed, (int)source.measurements);
     HAC_CHECK_EQ_INT((int)sensor.stats.early_reads, 0);
     HAC_CHECK_EQ_INT((int)sensor.stats.ignored_writes, 0);
     HAC_CHECK_EQ_INT((int)sensor.stats.address_nacks, 0);

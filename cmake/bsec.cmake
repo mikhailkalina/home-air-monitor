@@ -48,15 +48,16 @@ set(HAC_BSEC_VERSION "2.6.1.0")
 #           hands the chip has not been measured -- an ESTIMATE, which matters
 #           only to BSEC's self-heating compensation (board_log.md, "BSEC on
 #           the board")
-#   3s      low-power mode, a measurement every 3 s: the rate
+#   300s    ultra-low-power mode, a measurement every 300 s: the rate
 #           bme68x_bsec_source.c subscribes at. The two must agree, which is
 #           why both are named only here and there (BSEC warns
 #           BSEC_W_SU_SAMPLERATEMISMATCH otherwise, and init() fails on it)
 #   4d      four days of history for the IAQ's background calibration rather
-#           than 28. BSEC's state restarts at every boot until phase 5 keeps
-#           it (board_log.md, "BSEC's state restarts at every boot"), so a
-#           28-day window would never fill; revisit with that
-set(HAC_BSEC_CONFIG_NAME "bme680_iaq_33v_3s_4d")
+#           than 28 (docs/adr/0049)
+#
+# Never change it for a sensor in use: what BSEC has learnt under one is of no
+# use to another, and the source starts it afresh (docs/adr/0050).
+set(HAC_BSEC_CONFIG_NAME "bme680_iaq_33v_300s_4d")
 
 set(HAC_BSEC_ALGO_DIR "${HAC_BSEC_DIR}/algo/bsec_IAQ")
 set(HAC_BSEC_CONFIG_DIR "${HAC_BSEC_ALGO_DIR}/config/bme680/${HAC_BSEC_CONFIG_NAME}")

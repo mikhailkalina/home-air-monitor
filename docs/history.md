@@ -958,3 +958,24 @@ what they were written with.
 Verified on the host. The firmware is unchanged: the BSEC image's code and data, built from this
 branch and from `main` before it, are the same to the byte but for the version and the build's time.
 So that image's run on the board, under "Cleanup" above, is this branch's too.
+
+## Phase 5c: BSEC every 300 s, and what it has learnt kept
+
+On branch `phase-5c-persisted-state` (ADR 0049, 0050). BSEC runs in ultra-low-power mode on USB too,
+the one mode for this sensor's life, so no redraw can make its call late any more. Between two of its
+readings, 300 s apart, temperature and humidity keep the BME680's level and move with the SCD41,
+which the sensor manager now does for any source slower than another beside it. A measurement that
+failed is taken again 5 s later. What BSEC has learnt is saved in NVS every hour and given back after
+a restart, with BSEC's own time going on by the wall clock, so that it judges the gap itself; a state
+of another configuration, which BSEC would take without a word, is not used.
+
+The plan had more in this branch: `port_storage`, `persisted_state_t`, the battery's two settings
+and the monotonic clock across a deep sleep. None has a user before the board sleeps, so they are in
+5d and 5e now.
+
+Verified on the host: against Bosch's x86-64 library for simulated days, with restarts, long gaps, a
+lost wall clock, damaged and foreign records; the simulator gives the same bytes as before it, since
+its sources have one pace. On the owner's recordings the new numbers differ from BSEC's own every 3 s
+by 0.04 C and 0.2 % on average, and there would be half the redraws. Faults put into the sensor
+manager and the BSEC source on purpose were all noticed but two, both guards against what the library
+could not be made to do. The board has not run it yet.

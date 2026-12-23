@@ -266,9 +266,19 @@ target_compile_definitions(test_net_time PRIVATE _DEFAULT_SOURCE)  # settimeofda
 target_link_libraries(test_net_time PRIVATE hac_drivers hac_platform_host)
 target_link_options(test_net_time PRIVATE -Wl,--wrap=gettimeofday -Wl,--wrap=settimeofday)
 
+# Blobs in the board's NVS, which the test plays.
+add_executable(test_board_nvs
+    unit/test_board_nvs.c
+    ${HAC_ROOT}/platform/esp32_t5s3/board_nvs.c
+)
+target_include_directories(test_board_nvs PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+
 foreach(test IN ITEMS
         test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update
-        test_net_time)
+        test_net_time test_board_nvs)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})

@@ -23,6 +23,7 @@
 
 #define CO2_ID 1u
 #define ENV_ID 2u
+#define OTHER_ID 3u
 
 #define INTERVAL_MS 5000u
 
@@ -501,6 +502,294 @@ static void a_stuck_sensor_ages_out_and_loses_to_the_fallback(void)
     fixture_dispose(&f);
 }
 
+// --- a slow source beside a quick one (docs/adr/0049) ---------------------------
+
+// The two as the board has them under BSEC: one reads every five minutes, one
+// every five seconds. What each says is the test's to set, so that a value tells
+// whose number it is and how it moved.
+#define SLOW_INTERVAL_MS 300000u
+
+typedef struct {
+    sensor_source_t port;
+    const port_clock_t *clock;
+    air_sample_t says;  // values and statuses; the read stamps them
+    hal_status_t read_result;
+    uint32_t takes_ms;  // from a start() to its reading
+    uint64_t started_ms;
+    uint32_t reads;
+    uint32_t inits;
+} told_source_t;
+
+static told_source_t *told(sensor_source_t *self)
+{
+    return (told_source_t *)self->impl;
+}
+
+static hal_status_t told_init(sensor_source_t *self)
+{
+    told(self)->inits++;
+    return HAL_OK;
+}
+
+static hal_status_t told_start(sensor_source_t *self)
+{
+    told_source_t *s = told(self);
+    s->started_ms = s->clock->now_ms(s->clock);
+    return HAL_OK;
+}
+
+static uint32_t told_ready_in_ms(const sensor_source_t *self)
+{
+    const told_source_t *s = (const told_source_t *)self->impl;
+    const uint64_t ready_ms = s->started_ms + s->takes_ms;
+    const uint64_t now = s->clock->now_ms(s->clock);
+    return (now < ready_ms) ? (uint32_t)(ready_ms - now) : 0u;
+}
+
+static hal_status_t told_read(sensor_source_t *self, sensor_sample_t *out)
+{
+    told_source_t *s = told(self);
+    s->reads++;
+    if (s->read_result != HAL_OK) {
+        return s->read_result;
+    }
+    *out = s->says;
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        out->by_quantity[q].ts_ms = s->clock->now_ms(s->clock);
+        out->by_quantity[q].source_id = self->id;
+    }
+    return HAL_OK;
+}
+
+static void told_make(told_source_t *s, uint8_t id, sensor_caps_t caps, const port_clock_t *clock)
+{
+    memset(s, 0, sizeof(*s));
+    s->clock = clock;
+    s->port.name = "told";
+    s->port.id = id;
+    s->port.caps = caps;
+    s->port.init = told_init;
+    s->port.start = told_start;
+    s->port.ready_in_ms = told_ready_in_ms;
+    s->port.read = told_read;
+    s->port.impl = s;
+}
+
+static void told_says(told_source_t *s, float temperature_c, float humidity_rh)
+{
+    s->says.temperature_c = measurement_ok(temperature_c, 0u, 0u);
+    s->says.humidity_rh = measurement_ok(humidity_rh, 0u, 0u);
+    s->says.pressure_hpa = measurement_ok(ENV_SOURCE_HPA, 0u, 0u);
+}
+
+typedef struct {
+    fake_clock_t clock;
+    told_source_t quick;
+    told_source_t slow;
+    sensor_manager_t mgr;
+    air_sample_t air;
+} pair_t;
+
+static void pair_init(pair_t *p)
+{
+    memset(p, 0, sizeof(*p));
+    fake_clock_init(&p->clock);
+    const port_clock_t *clock = fake_clock_port(&p->clock);
+    told_make(&p->quick, CO2_ID, SENS_CAP_TEMPERATURE | SENS_CAP_HUMIDITY, clock);
+    told_make(&p->slow, ENV_ID, SENS_CAP_TEMPERATURE | SENS_CAP_HUMIDITY | SENS_CAP_PRESSURE,
+              clock);
+    told_says(&p->quick, 22.0f, 40.0f);
+    told_says(&p->slow, 21.5f, 43.0f);
+    const sensor_manager_config_t cfg = sensor_manager_config_default();
+    sensor_manager_init(&p->mgr, clock, NULL, &cfg);
+    HAC_CHECK_EQ_INT(sensor_manager_add(&p->mgr, &p->quick.port, INTERVAL_MS), HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_add(&p->mgr, &p->slow.port, SLOW_INTERVAL_MS), HAL_OK);
+    set_board_priorities(&p->mgr);
+}
+
+static void pair_run_until(pair_t *p, uint64_t end_ms)
+{
+    uint64_t due = sensor_manager_poll(&p->mgr, &p->air);
+    while (due <= end_ms) {
+        fake_clock_advance(&p->clock, due - p->clock.now_ms);
+        due = sensor_manager_poll(&p->mgr, &p->air);
+    }
+    fake_clock_advance(&p->clock, end_ms - p->clock.now_ms);
+    (void)sensor_manager_poll(&p->mgr, &p->air);
+}
+
+static void a_slow_source_is_read_at_its_own_pace_and_stays_fresh_between(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 2u * SLOW_INTERVAL_MS - 1u);
+    HAC_CHECK_EQ_INT((int)p.slow.reads, 2);  // at 0 and at 300 s
+    HAC_CHECK_EQ_INT((int)p.quick.reads, 120);
+    // Five minutes old and nothing beside it: still a reading, not a stale one.
+    HAC_CHECK_EQ_INT(p.air.pressure_hpa.status, VAL_OK);
+    HAC_CHECK_EQ_U64(p.air.pressure_hpa.ts_ms, SLOW_INTERVAL_MS);
+}
+
+static void between_its_readings_the_value_moves_with_the_quicker_source(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 0u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+
+    // A window opened: the quick one falls by two degrees and seven percent.
+    told_says(&p.quick, 20.0f, 33.0f);
+    pair_run_until(&p, 60000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.5f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 36.0f, VALUE_EPS);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.source_id, ENV_ID);  // its level
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, 60000u);      // the quick one's time
+
+    // Its own next reading is what counts, whatever the sum had come to.
+    told_says(&p.slow, 19.2f, 37.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.2f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 37.0f, VALUE_EPS);
+    pair_run_until(&p, SLOW_INTERVAL_MS + 60000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.2f, VALUE_EPS);
+}
+
+static void a_sum_of_two_humidities_stays_on_the_scale(void)
+{
+    pair_t p;
+    pair_init(&p);
+    told_says(&p.slow, 21.5f, 95.0f);
+    pair_run_until(&p, 0u);
+    told_says(&p.quick, 22.0f, 60.0f);
+    pair_run_until(&p, 10000u);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 100.0f, VALUE_EPS);
+    told_says(&p.quick, 22.0f, 0.0f);
+    told_says(&p.slow, 21.5f, 5.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+    told_says(&p.quick, 22.0f, 40.0f);
+    pair_run_until(&p, 2u * SLOW_INTERVAL_MS);
+    told_says(&p.quick, 22.0f, 10.0f);
+    pair_run_until(&p, 2u * SLOW_INTERVAL_MS + 10000u);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 0.0f, VALUE_EPS);
+}
+
+static void without_the_quicker_source_the_last_reading_stands(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 0u);
+    told_says(&p.quick, 20.0f, 33.0f);
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, 60000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, 0u);
+
+    // Back, but with nothing known of it at the slow one's last reading: the
+    // number does not move until there is.
+    pair_t q;
+    pair_init(&q);
+    q.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&q, 10000u);
+    q.quick.read_result = HAL_OK;
+    pair_run_until(&q, SLOW_INTERVAL_MS - 1u);
+    HAC_CHECK_EQ_F32(q.air.temperature_c.value, 21.5f, VALUE_EPS);
+    pair_run_until(&q, SLOW_INTERVAL_MS);
+    told_says(&q.quick, 23.0f, 40.0f);
+    pair_run_until(&q, SLOW_INTERVAL_MS + 10000u);
+    HAC_CHECK_EQ_F32(q.air.temperature_c.value, 22.5f, VALUE_EPS);
+}
+
+static void a_slow_source_that_fails_is_asked_again_within_seconds(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, SLOW_INTERVAL_MS - 1u);
+    p.slow.read_result = HAL_ERR_IO;
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_INT(p.air.pressure_hpa.status, VAL_ERROR);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.source_id, CO2_ID);  // the fallback, as it is
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 22.0f, VALUE_EPS);
+
+    // The third failure is ten seconds after the first, and then its init().
+    pair_run_until(&p, SLOW_INTERVAL_MS + 2u * SENSOR_MANAGER_DEFAULT_FAILURE_RETRY_MS);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[1].failures, 3);
+    p.slow.read_result = HAL_OK;
+    pair_run_until(&p, SLOW_INTERVAL_MS + 2u * SENSOR_MANAGER_DEFAULT_FAILURE_RETRY_MS +
+                           SENSOR_MANAGER_DEFAULT_BACKOFF_FIRST_MS);
+    HAC_CHECK_EQ_INT((int)p.slow.inits, 2);
+    HAC_CHECK_EQ_INT(p.air.pressure_hpa.status, VAL_OK);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.source_id, ENV_ID);
+}
+
+static void a_slow_source_may_take_long_over_a_measurement(void)
+{
+    // As BSEC's does, whose next call may be minutes from the manager's start().
+    pair_t p;
+    pair_init(&p);
+    p.slow.takes_ms = 200000u;
+    pair_run_until(&p, 199999u);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[1].failures, 0);
+    HAC_CHECK_EQ_INT((int)p.slow.reads, 0);
+    pair_run_until(&p, 200000u);
+    HAC_CHECK_EQ_INT((int)p.slow.reads, 1);
+
+    // Patience has an end: two of its intervals.
+    p.slow.takes_ms = 0u;
+    p.slow.read_result = HAL_ERR_NOT_READY;
+    pair_run_until(&p, 3u * SLOW_INTERVAL_MS - 1u);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[1].failures, 0);
+    pair_run_until(&p, 3u * SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[1].failures, 1);
+}
+
+static void the_time_of_a_value_never_goes_back(void)
+{
+    // The slow one's reading is two seconds younger than the quick one's last.
+    pair_t p;
+    pair_init(&p);
+    p.slow.takes_ms = 2000u;
+    pair_run_until(&p, 3000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, 2000u);
+}
+
+static void a_value_moves_with_one_quicker_source_not_from_one_to_another(void)
+{
+    // Two quick ones, two degrees apart. The one the value moved with fails: the
+    // other's number, set against the first's, would be a move that never was.
+    pair_t p;
+    pair_init(&p);
+    told_source_t third;
+    told_make(&third, OTHER_ID, SENS_CAP_TEMPERATURE, fake_clock_port(&p.clock));
+    told_says(&third, 24.0f, 0.0f);
+    HAC_CHECK_EQ_INT(sensor_manager_add(&p.mgr, &third.port, INTERVAL_MS), HAL_OK);
+    static const uint8_t all[] = {ENV_ID, CO2_ID, OTHER_ID};
+    HAC_CHECK_EQ_INT(sensor_manager_set_priority(&p.mgr, QUANTITY_TEMPERATURE, all, sizeof(all)),
+                     HAL_OK);
+    pair_run_until(&p, 0u);
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, 10000u);
+    HAC_CHECK_EQ_INT((int)third.reads, 3);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+}
+
+static void two_sources_at_one_pace_do_not_move_each_other(void)
+{
+    // As without BSEC: the preferred one's number, whatever the other says
+    // between two of its readings.
+    pair_t p;
+    pair_init(&p);
+    p.mgr.slots[1].interval_ms = INTERVAL_MS;
+    p.quick.takes_ms = 2000u;
+    pair_run_until(&p, INTERVAL_MS);
+    told_says(&p.quick, 10.0f, 10.0f);
+    pair_run_until(&p, INTERVAL_MS + 3000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, INTERVAL_MS);
+}
+
 // --- the merge's order of statuses -------------------------------------------
 
 static void a_warming_primary_loses_to_a_working_fallback(void)
@@ -832,6 +1121,16 @@ int main(void)
     HAC_RUN(a_source_that_initialises_but_never_reads_still_backs_off);
     HAC_RUN(a_sensor_that_stops_delivering_goes_stale_then_error_then_is_started_over);
     HAC_RUN(a_stuck_sensor_ages_out_and_loses_to_the_fallback);
+    HAC_RUN(a_slow_source_is_read_at_its_own_pace_and_stays_fresh_between);
+    HAC_RUN(between_its_readings_the_value_moves_with_the_quicker_source);
+    HAC_RUN(a_sum_of_two_humidities_stays_on_the_scale);
+    HAC_RUN(without_the_quicker_source_the_last_reading_stands);
+    HAC_RUN(a_slow_source_that_fails_is_asked_again_within_seconds);
+    HAC_RUN(a_slow_source_may_take_long_over_a_measurement);
+    HAC_RUN(the_time_of_a_value_never_goes_back);
+    HAC_RUN(a_value_moves_with_one_quicker_source_not_from_one_to_another);
+    HAC_RUN(two_sources_at_one_pace_do_not_move_each_other);
+
     HAC_RUN(a_warming_primary_loses_to_a_working_fallback);
     HAC_RUN(a_warming_primary_beats_a_failed_fallback);
     HAC_RUN(with_both_failed_the_primary_error_is_shown);

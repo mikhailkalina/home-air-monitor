@@ -17,8 +17,8 @@
 // CHOICE: how long rows wait in RAM before they are put on the medium with
 // a flush (fsync) -- what a power cut can cost at most. Shorter costs more
 // card writes (each flush rewrites a data sector, a FAT sector and a directory
-// sector), longer loses more. Ten seconds is two SCD41 rows and about three
-// of BSEC's. A flush took 0.4 s at the longest in two months, on the card's
+// sector), longer loses more. Ten seconds is two SCD41 rows, and one of
+// BSEC's now and then. A flush took 0.4 s at the longest in two months, on the card's
 // own task; a write costs 3 mC with the card warm, 11 from cold. The wear is
 // not measured.
 #define RECORD_FLUSH_INTERVAL_MS 10000u
@@ -27,8 +27,9 @@
 #define RECORD_LOG_FLUSH_INTERVAL_MS 10000u
 
 // CHOICE: the most the recordings may hold on the medium before the oldest
-// day is removed. A day is 3.1 MB, the SCD41's rows at 5 s and BSEC's at 3 s
-// together, so 1 GiB is about 340 days.
+// day is removed. A day is 0.9 MB, nearly all of it the SCD41's rows at 5 s,
+// so 1 GiB is about three years; without BSEC, whose rows are 300 s apart, the
+// BME68x's at 5 s about double it.
 #define RECORD_DATA_DIR_CAP_BYTES (1024ull * 1024ull * 1024ull)
 
 // CHOICE: the same for the debug log: 0.4 to 1.3 MB a day, 0.7 on average, so

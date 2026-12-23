@@ -14,6 +14,10 @@ panel at once and recovered 25 s after the replug, at the fifth init, with no
 reboot (`docs/hardware/board_notes.md`, "Checks still to do on the board",
 item 6).
 
+**Amended 2026-12-23** by ADR 0049: a slow source keeps its reading for two of its
+intervals, is tried again 5 s after a failure, and moves with a quicker one between
+two readings.
+
 ## Context
 
 Phase 3c puts the two sensor drivers of phases 3a and 3b on the board and

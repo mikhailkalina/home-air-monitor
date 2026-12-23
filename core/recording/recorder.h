@@ -54,8 +54,8 @@ extern "C" {
 #define RECORDER_MAX_SOURCES SENSOR_MANAGER_MAX_SOURCES
 
 // CHOICE: rows a source buffers between flushes. A row is under 100 bytes,
-// a flush interval holds four at BSEC's pace; a fuller buffer is appended
-// early, without the flush.
+// a flush interval holds two at 5 s; a fuller buffer is appended early, without
+// the flush.
 #define RECORDER_BUFFER_BYTES 2048u
 
 // --- the watch -------------------------------------------------------------------
