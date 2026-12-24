@@ -49,6 +49,7 @@
 #define HEAD_CLEARANCE 14
 #define RULE_CLEARANCE 3
 #define HALVES_CLEARANCE 24
+#define SIGN_CLEARANCE 12  // the touch sign from the title before it
 #define LINE_CLEARANCE 4
 
 static uint8_t *g_pixels;
@@ -191,14 +192,13 @@ static void check_layout(const char *what)
                    "the CO2 label stays clear of the reading", what, __LINE__);
 
     // The two halves of the status bar and of the footer stay apart -- in the
-    // bar, the title and the battery: the link's place may hold a wider gap
-    // of its own.
+    // bar, the touch sign's place after the title and the battery: the link's
+    // place may hold a wider gap of its own.
     hac_test_check(widest_gap(0, SCREEN_HOME_BAR_RULE_Y - 1) >= HALVES_CLEARANCE,
                    "the status bar's halves stay apart", what, __LINE__);
-    const int32_t title_end = m + gfx_measure_text_ink(&font_dejavu_sans_40, "Home Air Monitor");
-    hac_test_check(
-        clear(title_end, 0, title_end + HALVES_CLEARANCE - 1, SCREEN_HOME_BAR_RULE_Y - 1),
-        "the title and the battery stay apart", what, __LINE__);
+    const int32_t sign_end = SCREEN_HOME_TOUCH_X + SCREEN_HOME_TOUCH_W;
+    hac_test_check(clear(sign_end, 0, sign_end + HALVES_CLEARANCE - 1, SCREEN_HOME_BAR_RULE_Y - 1),
+                   "the touch sign's place and the battery stay apart", what, __LINE__);
     hac_test_check(widest_gap(SCREEN_HOME_FOOT_RULE_Y + rule, PANEL_H - 1) >= HALVES_CLEARANCE,
                    "the footer's halves stay apart", what, __LINE__);
 }
@@ -554,8 +554,8 @@ static void the_co2_unit_and_mark_stay_off_every_reading(void)
     HAC_CHECK(apart);
 }
 
-// The sign that touch works changes nothing but its own square, fills it, and has clear
-// space around: every other pixel is as without it, on the fullest screen there is.
+// The sign that touch works changes nothing but its own place, fills it, and keeps off the
+// title: every other pixel is as without it, on the fullest screen there is.
 static void the_touch_sign_keeps_to_its_place(void)
 {
     static uint8_t without[PANEL_W / 2 * PANEL_H];
@@ -571,15 +571,13 @@ static void the_touch_sign_keeps_to_its_place(void)
     framebuffer_init(&before, without, sizeof(without), PANEL_W, PANEL_H, PIXFMT_GRAY4);
     rect_t changed;
     HAC_CHECK(framebuffer_diff_dirty_rect(&g_fb, &before, &changed));
-    const int32_t x = PANEL_W - SCREEN_HOME_MARGIN - SCREEN_HOME_TOUCH_SIZE;
-    HAC_CHECK(changed.x >= x && changed.x + changed.w <= PANEL_W - SCREEN_HOME_MARGIN);
+    // A changed rectangle covers whole bytes, two pixels each.
+    HAC_CHECK_EQ_INT(changed.x, SCREEN_HOME_TOUCH_X / 2 * 2);
+    HAC_CHECK_EQ_INT(changed.w, (SCREEN_HOME_TOUCH_W + 1) / 2 * 2);
     HAC_CHECK_EQ_INT(changed.y, SCREEN_HOME_TOUCH_Y);
-    HAC_CHECK_EQ_INT(changed.h, SCREEN_HOME_TOUCH_SIZE);
-    HAC_CHECK(clear(x - HALVES_CLEARANCE, SCREEN_HOME_TOUCH_Y - LINE_CLEARANCE, x - 1,
-                    SCREEN_HOME_TOUCH_Y + SCREEN_HOME_TOUCH_SIZE + LINE_CLEARANCE - 1));
-    HAC_CHECK(clear(x, SCREEN_HOME_TOUCH_Y - LINE_CLEARANCE, PANEL_W - 1, SCREEN_HOME_TOUCH_Y - 1));
-    HAC_CHECK(clear(x, SCREEN_HOME_TOUCH_Y + SCREEN_HOME_TOUCH_SIZE, PANEL_W - 1,
-                    SCREEN_HOME_TOUCH_Y + SCREEN_HOME_TOUCH_SIZE + LINE_CLEARANCE - 1));
+    HAC_CHECK_EQ_INT(changed.h, SCREEN_HOME_TOUCH_H);
+    HAC_CHECK(clear(SCREEN_HOME_TOUCH_X - SIGN_CLEARANCE, 0, SCREEN_HOME_TOUCH_X - 1,
+                    SCREEN_HOME_BAR_RULE_Y - 1));
 }
 
 int main(void)

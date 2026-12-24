@@ -253,15 +253,18 @@ Trouble is black, what is well is grey.
 
 ### The sign that touch works
 
-*Added 2026-12-24, the owner's wish.* The home screen has a finger that taps, above the CO2 band, while a
+*Added 2026-12-24, the owner's wish.* The home screen has a finger that taps, in the status bar, while a
 touch would be answered: the controller found and awake (`DIAG_DEVICE_RUNNING`, what the diagnostics
 screen calls "running"). So on USB it is always there, and gone when the controller is missing or was put
 to sleep at the console; on a battery it is there while the device is awake with touch, and off the glass
 before each deep sleep (ADR 0053). It is a field of the reading, `touch_works`, as the link is, and its
-change a redraw for `UPDATE_REASON_STATUS`: a partial refresh of its own 48 rows. It has no hold as the
+change a redraw for `UPDATE_REASON_STATUS`: a partial refresh of its own 36 rows. It has no hold as the
 link has (ADR 0031): a controller that is lost is looked for once a minute, so it cannot flap faster.
 
-It stands above the band and not in the status bar, which is full at "Battery 100 %" beside "no broker".
+It stands in the status bar, after a title cut to "Home Air" to make room: "Battery 100 %" beside
+"no broker" takes the rest. It is drawn in outline, 29 x 36 pixels with a line of two, the owner's wish of the
+same day once it had been on the glass: the filled finger of 48 x 48 above the CO2 band, which was
+there first, caught the eye before any reading did.
 The touch task wakes the event loop when it finds or loses the controller, so that the sign does not wait
 for the next reading.
 

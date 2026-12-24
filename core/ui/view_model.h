@@ -64,7 +64,7 @@
 // requirements 9.2's "Connected / Offline", which cannot tell the two ways of
 // being offline apart.
 //
-// A finger that taps, above the CO2 band, while a touch of the screen would be answered
+// A finger that taps, in the status bar, while a touch of the screen would be answered
 // (docs/adr/0025-touch-input-gt911.md): on USB whenever the controller answers; on a
 // battery only while the device is awake, the button's minute above all. Without it, a
 // touch does nothing.

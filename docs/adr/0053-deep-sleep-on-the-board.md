@@ -135,11 +135,11 @@ the radio off, the touch controller asleep, the rail down, the card last, so tha
 is on it. Each of these waits ends.
 
 **The button gives a minute with touch, and the glass says so.** The owner asked for the sign on
-2026-12-24: the finger above the CO2 band, there whenever a touch is answered (ADR 0025, amended). At a
+2026-12-24: the finger in the status bar, there whenever a touch is answered (ADR 0025, amended). At a
 press it waits for no reading, being the button's only answer. It must not outlive touch, and the glass
 keeps whatever it shows through a deep sleep; so a core that is ready for one, with the sign on the glass,
 first says `APP_SLEEP_TOUCH_SHOWN`, and the step that follows takes the sign off. That is a partial
-refresh of 48 rows, 0.33 s, once after a cold start, a press or USB's leaving: a wake by the timer has no
+refresh of its own rows, 0.33 s, once after a cold start, a press or USB's leaving: a wake by the timer has no
 touch and no sign. The step may have to wait out the 5 s between two redraws first. A panel that fails to
 take the sign off keeps nothing awake: it is asked for once, and the next wake corrects it.
 

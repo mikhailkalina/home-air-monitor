@@ -29,8 +29,8 @@
 //   usb      the normal reading on USB: "USB" in the battery's place, no
 //            percentage the charger's voltage would fake
 //            (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md)
-//   touch    the normal reading while a touch is answered: the finger above the
-//            band (docs/adr/0025-touch-input-gt911.md)
+//   touch    the normal reading while a touch is answered: the finger after
+//            the title (docs/adr/0025-touch-input-gt911.md)
 //
 // Run with UPDATE_GOLDEN=1 to adopt an intentional rendering change:
 //   UPDATE_GOLDEN=1 ./build/host-debug/tests/golden/test_golden_screen_home

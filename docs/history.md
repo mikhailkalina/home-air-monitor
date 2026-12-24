@@ -1098,4 +1098,5 @@ the owner's recorded days from 108 reports to 85 and from 60 days on a cell to 6
 a sign while touch works, taken off before a deep sleep. On the host, on USB, the home screen's frames
 differ from the ones before the branch in the sign's 48 by 48 pixels alone, the diagnostics screen's in its
 line on touch, which the simulator had left empty, and the MQTT messages not at all. Nine faults put into
-the sign on purpose were noticed. Neither has run on the board.
+the sign on purpose were noticed. Both have run on the board since; there the sign was too loud, and is
+now an outline in the status bar, whose title gave it the room: "Home Air".

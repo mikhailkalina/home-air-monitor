@@ -52,7 +52,7 @@ foreach(sensors IN ITEMS replay fake-i2c)
     expect_count("${text}" "reason=first-frame" 1 "${sensors}: first frames")
     expect_count("${text}" "\\[sleep\\] stays awake" 0 "${sensors}: reasons to stay awake")
     expect_count("${text}" "the device is asleep" 1 "${sensors}: touches lost")
-    expect_count("${text}" "rect=894,72 46x48" 1 "${sensors}: the touch sign taken off, once")
+    expect_count("${text}" "rect=220,11 30x36" 1 "${sensors}: the touch sign taken off, once")
     expect_count("${text}" "\\[screen\\]" 0 "${sensors}: changes of screen")
     expect_count("${text}" "\\[pace\\]" 0 "${sensors}: extra measurements")
     expect("${text}" "\\[sleep\\] summary: 1[23] deep sleeps, 3[45][0-9][0-9] of 3500 s asleep"
