@@ -1089,3 +1089,7 @@ default, and the owner's recorded days come to 60 on a cell by the model. The ba
 kept its state through four sleeps and stayed in none: the button's pad has a pull-down of the RTC's, on
 by default, which ended each at once. The fix has a test for the board and has not run there; nor has any
 wake by the timer.
+
+The same day, by the owner's wish: a battery's reports wait for IAQ to move by 10 and not 5, which takes
+the owner's recorded days from 108 reports to 85 and from 60 days on a cell to 64. It has not run on the
+board.

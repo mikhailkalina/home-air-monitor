@@ -958,6 +958,32 @@ static void what_a_report_began_for_goes_out_though_the_air_moved_back(void)
     HAC_CHECK_EQ_INT((int)co2_of(g.last_state), 800);
 }
 
+// The index moves fastest of all in ordinary air, and on a battery each message is a
+// session of its own. On USB the smaller step still counts.
+static void iaq_has_to_move_further_for_a_batterys_report(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    air_sample_t air = reading(800.0f);
+    air.iaq = measurement_ok(60.0f, TS, 2u);
+    (void)step(&air, NULL);
+    (void)finish_the_report(&air);
+    air.iaq.value = 60.0f + REPORT_BATTERY_IAQ_DELTA;
+    drive(now() + HOUR_MS / 2u, NULL, &air);
+    HAC_CHECK_EQ_INT((int)g.states, 1);
+    air.iaq.value += 1.0f;
+    drive(now() + 60000u, NULL, &air);
+    HAC_CHECK_EQ_INT((int)g.states, 2);
+    HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_IAQ], 1);
+
+    reporter_set_pace(&g.rep, REPORTER_CONTINUOUS, now());
+    drive(now() + 2u * REPORT_CONNECT_TIMEOUT_MS, NULL, &air);
+    const unsigned states = g.states;
+    air.iaq.value += REPORT_IAQ_DELTA + 1.0f;
+    drive(now() + REPORT_MIN_INTERVAL_MS, NULL, &air);
+    HAC_CHECK_EQ_INT((int)(g.states - states), 1);
+    HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_IAQ], 2);
+}
+
 static void a_low_battery_reports_statuses_and_the_hour_alone(void)
 {
     on_battery(true, REPORTER_SELDOM);
@@ -1336,6 +1362,7 @@ int main(void)
     HAC_RUN(discovery_expects_the_slower_heartbeat);
     HAC_RUN(the_next_report_is_for_a_change_or_near_the_hour);
     HAC_RUN(what_a_report_began_for_goes_out_though_the_air_moved_back);
+    HAC_RUN(iaq_has_to_move_further_for_a_batterys_report);
     HAC_RUN(a_low_battery_reports_statuses_and_the_hour_alone);
     HAC_RUN(without_wifi_a_report_is_given_up_and_the_next_is_later_each_time);
     HAC_RUN(a_broker_that_refuses_or_says_nothing_fails_the_report);

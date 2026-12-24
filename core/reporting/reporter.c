@@ -34,6 +34,7 @@ reporter_config_t reporter_config_default(void)
     cfg.reports.policy = publish_policy_config_default();
     cfg.reports.policy.heartbeat_ms = REPORT_BATTERY_HEARTBEAT_MS;
     cfg.reports.policy.min_interval_ms = REPORT_BATTERY_MIN_INTERVAL_MS;
+    cfg.reports.policy.iaq_delta = REPORT_BATTERY_IAQ_DELTA;
     cfg.reports.early_ms = REPORT_BATTERY_EARLY_MS;
     cfg.reports.timeout_ms = REPORT_BATTERY_TIMEOUT_MS;
     cfg.reports.retry_first_ms = REPORT_BATTERY_RETRY_FIRST_MS;

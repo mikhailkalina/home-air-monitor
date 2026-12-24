@@ -81,8 +81,8 @@ goodbye, so that the will is not published; and takes the network down.
 - **The screen shows how the last report went**, at once: there is no minute to hold it for
   (ADR 0031), and no state between two reports.
 
-**The deltas are USB's**, for the redraws (P6) and for the reports. For the reports that is a
-choice with a price, below.
+**The deltas are USB's**, for the redraws (P6) and for the reports, but for IAQ's in the reports, which is
+twice as large. The reports' have a price, below.
 
 **`--power battery` in the simulator now sleeps** whenever it may, as the board will;
 `--deep-sleep` is gone, since a battery that stays awake is nobody's device.
@@ -102,34 +102,35 @@ usable mAh, with the wake and the deep sleep as measured on 2026-12-24 (4.7 mC, 
 
 | Settings | Wakes | CO2 measured | CO2 off by over 100 ppm | Redraws, full among them | Reports | Days |
 |---|---|---|---|---|---|---|
-| every 5 minutes | 317 | 318 | 0.41 % of the time | 110, 11 | 107 | 63 |
-| **... and the looks, the default** | 878 | 344 | 0.16 % | 114, 11 | 108 | 60 |
-| every 10 minutes | 329 | 186 | 1.35 % | 108, 10 | 108 | 71 |
+| every 5 minutes | 317 | 318 | 0.41 % of the time | 110, 11 | 83 | 68 |
+| **... and the looks, the default** | 878 | 344 | 0.16 % | 115, 11 | 85 | 64 |
+| every 10 minutes | 329 | 186 | 1.35 % | 110, 10 | 82 | 77 |
 
-Before that recording the same days came to 49, 46 and 53, with a deep sleep of 0.81 mA and a wake of
-8 mC that was only hoped for.
+With IAQ's delta for the reports at USB's 5, as it was until 2026-12-24, the same days had 107 or 108
+reports and came to 63, 60 and 71; before that day's recording, with a deep sleep of 0.81 mA and a wake
+of 8 mC that was only hoped for, to 49, 46 and 53.
 
 The measurements and what they miss are the plan's, whose own simulation had 0.41-0.45 %, 341
 shots and 0.20 %. The reports are not: the plan reckoned with the hour's 24 and a few events,
-0.03-0.08 mA, and the recordings have 107, 0.4 mA in all, some six days of the cell when this was
-written and fifteen now. Half of them are for IAQ, a quarter for CO2.
+0.03-0.08 mA, and the recordings had 107, 0.4 mA in all, half of them for IAQ and a quarter for CO2.
+So the deltas were looked at again.
 
 **Wider deltas for the reports were tried on the same days**, with the looks on. What Home
-Assistant shows, against the air. The days here are from the reports' counts, 325 mC each, beside the
-60 of the table above, not from runs of their own:
+Assistant shows, against the air. The days here but the chosen row's are from the reports' counts, 325 mC
+each, beside the 60 of the first row, not from runs of their own:
 
 | Deltas: CO2, temperature, humidity, IAQ | Reports | Days | CO2 off by > 100 ppm | IAQ off by > 10, > 20 |
 |---|---|---|---|---|
-| **50 ppm, 0.2 C, 1 %, 5: USB's, chosen** | 108 | 60 | 0.70 % | 4.3 %, 1.5 % |
-| 50, 0.2, 1, 10 | 84 | 64 | 0.73 % | 7.5 %, 1.5 % |
+| 50 ppm, 0.2 C, 1 %, 5: USB's | 108 | 60 | 0.70 % | 4.3 %, 1.5 % |
+| **50, 0.2, 1, 10: chosen** | 85 | 64 | 0.73 % | 7.5 %, 1.5 % |
 | 50, 0.2, 2, 10 | 79 | 65 | 0.75 % | 7.9 %, 1.6 % |
 | 100, 0.5, 2, 10 | 65 | 68 | 1.7 % | 8.8 %, 1.6 % |
 | 100, 0.5, 2, 20 | 51 | 71 | 2.2 % | 22 %, 3.3 % |
 
-P2 is the owner's: at once for a change past the deltas. It was decided on an estimate that has
-turned out four times too low, so it is the owner's to look at again; until then it stands as
-decided. **Doubling IAQ's delta alone gives the most for the least**, some four days, and
-leaves IAQ no more often far off. It is one line in `reporter_config_default()`.
+**Doubling IAQ's delta alone gives the most for the least**, some four days, and leaves IAQ no more
+often far off: **the owner's choice of 2026-12-24**, `REPORT_BATTERY_IAQ_DELTA`. P2 stands otherwise as
+decided, at once for a change past the deltas. On USB, where a message costs nothing, and on the screen
+IAQ's delta is still 5.
 
 ## How it is known
 
@@ -144,8 +145,8 @@ leaves IAQ no more often far off. It is one line in `reporter_config_default()`.
 
 ## Consequences
 
-- **The dynamic mode costs three days or so** of nine weeks, by the wake as measured: on by default.
-- **With the deltas as they are, the owner's days come to eight and a half weeks** by the model (P8 asks
+- **The dynamic mode costs four days or so** of nearly ten weeks, by the wake as measured: on by default.
+- **With the deltas as they are, the owner's days come to nine weeks** by the model (P8 asks
   for six or more, measured), where it had been six and little more before the wake was.
 - **A device whose sensors have all failed still reports**, an interval after a report is due:
   nothing else would wake it.

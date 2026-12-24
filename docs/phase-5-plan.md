@@ -71,9 +71,9 @@ few percent of self-discharge over two months):
 | ... with the looks, 864 wakes and 2.4 mC a look | 0.06 mA |
 | **Total** | **0.9-1.3 mA: 10-13 weeks** |
 
-By the simulator over the owner's recordings, whose reports are 107 a day and not the 24 and a few of
-this table (ADR 0052): **63 days, 60 with the looks**. The floor and the measurements are half of it, the
-reports a third.
+By the simulator over the owner's recordings, whose reports are 85 a day and not the 24 and a few of
+this table (ADR 0052): **68 days, 64 with the looks**. The floor and the measurements are half of it, the
+reports a quarter.
 
 The wake's cost is read from the third probe recording: the first 0.8-0.85 s of two boots
 after a deep sleep. Two parts of it are ESP-IDF's and need not run at every wake: the
@@ -241,7 +241,7 @@ then the default of a setting ("The interval and the dynamic mode").
 | # | Decision | Recommendation |
 |---|---|---|
 | P1 | The wake interval on a battery | **300 s**: BSEC's ULP period, and the interval the SCD41's automatic self-calibration (ASC) in single shot assumes. Every wake measures both sensors; the screen and Home Assistant see a reading at most 5 minutes old. Shorter is possible for the SCD41 alone (BSEC's ULP stays at 300 s), at 93 mC a measurement: about 6 weeks at 120 s, 4.5 at 60 s (ESTIMATES) |
-| P2 | The report interval on a battery | **At once for a change past the deltas or a status change; otherwise a heartbeat every hour** (the owner's idea and choice, 2026-12-22). Stable air then costs one join an hour. `expire_after` follows the heartbeat, about three hours |
+| P2 | The report interval on a battery | **At once for a change past the deltas or a status change; otherwise a heartbeat every hour** (the owner's idea and choice, 2026-12-22). Stable air then costs one join an hour. `expire_after` follows the heartbeat, about three hours. IAQ's delta is twice USB's (the owner's, 2026-12-24) |
 | P3 | The rail on USB | **Down between redraws**: less heat by the sensors, about 0.2 W, and the rises at a USB pace prove it daily |
 | P4 | The touch controller on a battery | **Asleep**; the button wakes the screen for a minute of taps |
 | P5 | The SCD41 between shots | **Idle, always powered** (settled 2026-12-23; `power_down` before that, unless its datasheet asked to discard the first reading after `wake_up`). It does, and self-calibration is not supported with it ("The SCD41 between two shots") |
@@ -363,7 +363,8 @@ recordings:
   code that will run, not from a script beside it. It holds for the measurements. **The reports were
   underestimated**: 107 a day by USB's deltas, half of them IAQ's, 0.4 mA where the model above has
   0.12-0.17, and so 49 days with a lean wake and 46 with the looks (63 and 60 since the fourth
-  recording). ADR 0052 has what wider deltas would give; P2 is the owner's to look at again.
+  recording). ADR 0052 has what wider deltas would give. The owner doubled IAQ's on 2026-12-24: 85 a
+  day, and 68 and 64 days.
 - **On the board:** nothing yet; this is the model the board is then held to.
 
 ### 5e: the battery mode on the board
