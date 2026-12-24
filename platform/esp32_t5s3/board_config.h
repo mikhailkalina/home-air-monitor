@@ -96,6 +96,7 @@
 #define BOARD_EPD_CKV_GPIO 38
 #define BOARD_EPD_STH_GPIO 40
 #define BOARD_EPD_CKH_GPIO 41
+#define BOARD_EPD_CLOCK_GPIOS BOARD_EPD_CKV_GPIO, BOARD_EPD_STH_GPIO, BOARD_EPD_CKH_GPIO
 
 // --- e-paper 8-bit parallel data bus ---------------------------------------
 // src/ed047tc1.h:60-67 (CONFIG_IDF_TARGET_ESP32S3 block).
@@ -107,6 +108,9 @@
 #define BOARD_EPD_D5_GPIO 5
 #define BOARD_EPD_D6_GPIO 6
 #define BOARD_EPD_D7_GPIO 7
+#define BOARD_EPD_DATA_GPIOS                                                                       \
+    BOARD_EPD_D0_GPIO, BOARD_EPD_D1_GPIO, BOARD_EPD_D2_GPIO, BOARD_EPD_D3_GPIO, BOARD_EPD_D4_GPIO, \
+        BOARD_EPD_D5_GPIO, BOARD_EPD_D6_GPIO, BOARD_EPD_D7_GPIO
 
 // --- shared I2C bus: RTC (PCF8563) + touch + our sensors -------------------
 // src/utilities.h:39-40 (CONFIG_IDF_TARGET_ESP32S3 block), matching

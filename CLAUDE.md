@@ -227,7 +227,8 @@ cd apps/firmware_esp32 && idf.py -B build-calibration -D SDKCONFIG=build-calibra
 
 # Power probe (ADR 0042): the bench image for a Power Profiler recording, installed from
 # the card; a power-on without USB runs the program once, then the usual firmware ever
-# after. CONFIG_HAC_POWER_PROBE_PROGRAM: 3 the rises (the overlay's), 2 the floors, 1 the survey
+# after. CONFIG_HAC_POWER_PROBE_PROGRAM: 4 the wakes (the overlay's; flash its bootloader too,
+# over USB), 3 the rises, 2 the floors, 1 the survey
 cd apps/firmware_esp32 && idf.py -B build-probe -D SDKCONFIG=build-probe/sdkconfig \
     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec;sdkconfig.power_probe" build
 ```

@@ -6,9 +6,11 @@
 #include <string.h>
 
 #define PROBE_RECORD_MAGIC 0x50524F42u  // "PROB"
-#define PROBE_RECORD_VERSION 3u         // 3: started and retries; the rises' steps
+#define PROBE_RECORD_VERSION 4u         // 4: the wakes' steps, which moved DONE
 #define PROBE_RISES_MAGIC 0x52495345u   // "RISE"
 #define PROBE_RISES_VERSION 1u
+#define PROBE_WAKES_MAGIC 0x57414B45u  // "WAKE"
+#define PROBE_WAKES_VERSION 1u
 #define CHECK_SEED 0x811C9DC5u  // FNV-1a's offset basis
 #define CHECK_PRIME 0x01000193u
 
@@ -51,6 +53,8 @@ static const probe_step_info_t k_steps[PROBE_STEP_COUNT] = {
      false},
     {PROBE_STEP_DEEP_SCD41_DOWN, "deep_scd41_down", "Deep sleep, SCD41 asleep", PROBE_KIND_DEEP,
      false},
+    {PROBE_STEP_WAKES_BARE, "wakes_bare", "Wakes, nothing done", PROBE_KIND_DEEP, false},
+    {PROBE_STEP_WAKES_LOOK, "wakes_look", "Wakes, a look each", PROBE_KIND_DEEP, false},
     {PROBE_STEP_DONE, "done", "Done", PROBE_KIND_END, false},
 };
 
@@ -87,6 +91,12 @@ static const probe_step_t k_rises[] = {
     PROBE_STEP_DONE,
 };
 
+static const probe_step_t k_wakes[] = {
+    PROBE_STEP_WAKES_BARE,
+    PROBE_STEP_WAKES_LOOK,
+    PROBE_STEP_DONE,
+};
+
 static const probe_step_t *steps_of(probe_program_t program, size_t *n)
 {
     switch (program) {
@@ -99,6 +109,9 @@ static const probe_step_t *steps_of(probe_program_t program, size_t *n)
         case PROBE_PROGRAM_RISES:
             *n = sizeof(k_rises) / sizeof(k_rises[0]);
             return k_rises;
+        case PROBE_PROGRAM_WAKES:
+            *n = sizeof(k_wakes) / sizeof(k_wakes[0]);
+            return k_wakes;
     }
     *n = 0u;
     return NULL;
@@ -368,4 +381,60 @@ void probe_rises_after_reset(probe_rises_t *r, probe_rise_outcome_t outcome)
         ++r->others;
     }
     rises_seal(r);
+}
+
+// --- the wakes' count --------------------------------------------------------------------
+
+static void wakes_seal(probe_wakes_t *w)
+{
+    w->check = fnv(w, offsetof(probe_wakes_t, check));
+}
+
+void probe_wakes_init(probe_wakes_t *w, probe_step_t step)
+{
+    memset(w, 0, sizeof(*w));
+    w->magic = PROBE_WAKES_MAGIC;
+    w->version = PROBE_WAKES_VERSION;
+    w->step = (uint8_t)step;
+    w->left = PROBE_WAKES;
+    w->boot_min_us = UINT32_MAX;
+    wakes_seal(w);
+}
+
+bool probe_wakes_valid(const probe_wakes_t *w)
+{
+    return w->magic == PROBE_WAKES_MAGIC && w->version == PROBE_WAKES_VERSION &&
+           w->check == fnv(w, offsetof(probe_wakes_t, check));
+}
+
+bool probe_wakes_under_way(const probe_wakes_t *w)
+{
+    return probe_wakes_valid(w) && w->left > 0u;
+}
+
+void probe_wakes_sleep(probe_wakes_t *w, uint64_t due_us)
+{
+    w->due_us = due_us;
+    wakes_seal(w);
+}
+
+bool probe_wakes_woke(probe_wakes_t *w, uint64_t now_us, uint64_t app_us)
+{
+    // The two calibrations of the slow clock, before the sleep and after it, may
+    // disagree by more than a very quick boot took.
+    const uint32_t boot_us = (now_us > w->due_us) ? (uint32_t)(now_us - w->due_us) : 0u;
+    w->boot_min_us = (boot_us < w->boot_min_us) ? boot_us : w->boot_min_us;
+    w->boot_max_us = (boot_us > w->boot_max_us) ? boot_us : w->boot_max_us;
+    w->boot_sum_us += boot_us;
+    w->app_sum_us += (uint32_t)app_us;
+    ++w->count;
+    --w->left;
+    wakes_seal(w);
+    return w->left > 0u;
+}
+
+void probe_wakes_looked(probe_wakes_t *w)
+{
+    ++w->looks_ok;
+    wakes_seal(w);
 }

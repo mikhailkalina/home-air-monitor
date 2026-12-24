@@ -24,6 +24,7 @@
 #include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include "esp_rtc_time.h"
 #include "esp_sleep.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -103,6 +104,7 @@
 #define RISE_DOWN_MS 30000u        // the rises': the rail down, its domain emptied, before each
 #define RISE_UP_MS 2000u           // ... and up after it, the boost settled, before the next
 #define SENSE_SETTLE_MS 1000u      // the rail down this long before the bus says who powers it
+#define WAKE_SLEEP_MS 3000u        // the wakes': each deep sleep of a series
 
 // The rises' pre-charge before PWR_EN, by variant: none, then the panel's CKV,
 // STH and CKH driven high for this long -- the back-feed the floors measured,
@@ -120,6 +122,15 @@ static const uint32_t k_rise_precharge_ms[PROBE_RISE_VARIANTS] = {0u, 20u, 300u}
 #define SCD41_POWER_DOWN_MS 1u
 #define SCD41_WAKE_UP_MS 30u
 #define SCD41_COMMAND_TIMEOUT_MS 50u
+
+// The SCD41's measurement of temperature and humidity alone (its datasheet v1.7,
+// 3.11.2, and read_measurement, 3.6.2): the battery mode's look (docs/adr/0052).
+#define SCD41_LOOK_HI 0x21u
+#define SCD41_LOOK_LO 0x96u
+#define SCD41_LOOK_MS 50u
+#define SCD41_READ_HI 0xECu
+#define SCD41_READ_LO 0x05u
+#define SCD41_READ_BYTES 9u
 
 // NVS: which image's run is done, by its ELF's SHA-256; the run under way,
 // mirrored from RTC memory for a power-on reset mid-run; the rises' count; and
@@ -151,6 +162,7 @@ static const uint32_t k_rise_precharge_ms[PROBE_RISE_VARIANTS] = {0u, 20u, 300u}
 // What survives a deep sleep and a software reset; a power-on finds garbage,
 // which the record's magic and check reject.
 static RTC_NOINIT_ATTR probe_record_t s_record;
+static RTC_NOINIT_ATTR probe_wakes_t s_wakes;
 
 static probe_boot_t s_boot;
 static esp_reset_reason_t s_reason;
@@ -162,15 +174,8 @@ static bool s_usb;  // G1: VBUS on IO10 at boot
 // gate clock, start pulse and pixel clock. With the rail down, one of these
 // driving high is the likeliest feed of the 37 mA the survey found flowing
 // (board_log.md, "The power probe on the board", first run).
-static const int k_panel_data_pins[] = {
-    BOARD_EPD_D0_GPIO, BOARD_EPD_D1_GPIO, BOARD_EPD_D2_GPIO, BOARD_EPD_D3_GPIO,
-    BOARD_EPD_D4_GPIO, BOARD_EPD_D5_GPIO, BOARD_EPD_D6_GPIO, BOARD_EPD_D7_GPIO,
-};
-static const int k_panel_control_pins[] = {
-    BOARD_EPD_CKV_GPIO,
-    BOARD_EPD_STH_GPIO,
-    BOARD_EPD_CKH_GPIO,
-};
+static const int k_panel_data_pins[] = {BOARD_EPD_DATA_GPIOS};
+static const int k_panel_control_pins[] = {BOARD_EPD_CLOCK_GPIOS};
 
 typedef struct {
     power_probe_deps_t d;
@@ -373,8 +378,89 @@ static bool flag_get(const char *key)
 
 // --- the boot -------------------------------------------------------------------------
 
+// A two-byte command to the SCD41 at its address.
+static hal_status_t scd41_command(adp_i2c_t *i2c, uint8_t hi, uint8_t lo)
+{
+    port_i2c_t *bus = adp_i2c_port(i2c);
+    const uint8_t cmd[2] = {hi, lo};
+    return bus->write(bus, BOARD_SCD4X_I2C_ADDRESS, cmd, sizeof(cmd), SCD41_COMMAND_TIMEOUT_MS);
+}
+
+// --- a series of wakes (program 4) --------------------------------------------------------
+
+// Until the series' next wake. What the sleep before held is held still.
+static void sleep_in_series(void)
+{
+    probe_wakes_sleep(&s_wakes, esp_rtc_get_time_us() + (uint64_t)WAKE_SLEEP_MS * US_PER_MS);
+    gpio_deep_sleep_hold_en();
+    (void)esp_sleep_enable_timer_wakeup((uint64_t)WAKE_SLEEP_MS * US_PER_MS);
+    esp_deep_sleep_start();
+}
+
+// What a battery's wake for a look does at the least: the bus, the RTC's time, the
+// SCD41's temperature and humidity. No log: there is none yet.
+static void look(void)
+{
+    static adp_i2c_t s_i2c;
+    if (adp_i2c_init(&s_i2c, NULL) != HAL_OK) {
+        return;
+    }
+    port_i2c_t *bus = adp_i2c_port(&s_i2c);
+    pcf8563_reading_t rtc;
+    pcf8563_read(bus, BOARD_RTC_I2C_ADDRESS, &rtc);
+    if (scd41_command(&s_i2c, SCD41_LOOK_HI, SCD41_LOOK_LO) != HAL_OK) {
+        return;
+    }
+    wait_ms(SCD41_LOOK_MS + READ_RETRY_MS);  // a tick may be most of 10 ms short
+    uint8_t words[SCD41_READ_BYTES];
+    if (scd41_command(&s_i2c, SCD41_READ_HI, SCD41_READ_LO) == HAL_OK &&
+        bus->read(bus, BOARD_SCD4X_I2C_ADDRESS, words, sizeof(words), SCD41_COMMAND_TIMEOUT_MS) ==
+            HAL_OK) {
+        probe_wakes_looked(&s_wakes);
+    }
+    adp_i2c_deinit(&s_i2c);  // the last wake's boot goes on, and starts the bus itself
+}
+
+// A wake of a series: back to sleep before anything else runs. Returns after the last
+// one, and at every other boot.
+static void go_on_with_a_series(void)
+{
+    if (esp_reset_reason() != ESP_RST_DEEPSLEEP || !probe_wakes_under_way(&s_wakes)) {
+        return;
+    }
+    const uint64_t app_us = (uint64_t)esp_timer_get_time();
+    const bool more = probe_wakes_woke(&s_wakes, esp_rtc_get_time_us(), app_us);
+    if (s_wakes.step == (uint8_t)PROBE_STEP_WAKES_LOOK) {
+        look();
+    }
+    if (more) {
+        sleep_in_series();
+    }
+}
+
+// What the series this boot comes from has measured.
+static void log_series(const port_log_t *log)
+{
+    if (s_reason != ESP_RST_DEEPSLEEP || !probe_wakes_valid(&s_wakes) || s_wakes.count == 0u ||
+        s_wakes.step != (uint8_t)s_boot.sleeping) {
+        return;
+    }
+    const log_field_t fields[] = {
+        log_str("step", probe_plan_step(s_boot.sleeping)->name),
+        log_u64("wakes", s_wakes.count),
+        log_u64("boot_us", s_wakes.boot_sum_us / s_wakes.count),
+        log_u64("boot_min_us", s_wakes.boot_min_us),
+        log_u64("boot_max_us", s_wakes.boot_max_us),
+        log_u64("of_it_app_us", s_wakes.app_sum_us / s_wakes.count),
+        log_u64("looks_ok", s_wakes.looks_ok),
+    };
+    port_log_write(log, LOG_LEVEL_INFO, TAG, "power probe: wakes", fields,
+                   sizeof(fields) / sizeof(fields[0]));
+}
+
 probe_boot_t power_probe_early(void)
 {
+    go_on_with_a_series();
     // A deep sleep's holds first: a held pad ignores everything after.
     gpio_deep_sleep_hold_dis();
     board_power_hold(false);
@@ -455,6 +541,7 @@ void power_probe_log_boot(const port_log_t *log)
     };
     port_log_write(log, LOG_LEVEL_INFO, TAG, "power probe: boot", fields,
                    sizeof(fields) / sizeof(fields[0]));
+    log_series(log);
 }
 
 // --- step 0: the usual firmware -------------------------------------------------------
@@ -618,14 +705,6 @@ static bool sensors_powered(probe_t *p)
                                   log_bool("on_vdd3v3", sda && scl)};
     log_line(p, LOG_LEVEL_INFO, "sensors' supply, by the bus with the rail down", fields, 3u);
     return sda && scl;
-}
-
-// A two-byte command to the SCD41 at its address.
-static hal_status_t scd41_command(adp_i2c_t *i2c, uint8_t hi, uint8_t lo)
-{
-    port_i2c_t *bus = adp_i2c_port(i2c);
-    const uint8_t cmd[2] = {hi, lo};
-    return bus->write(bus, BOARD_SCD4X_I2C_ADDRESS, cmd, sizeof(cmd), SCD41_COMMAND_TIMEOUT_MS);
 }
 
 // The SCD41 asleep (idle first: sensors_idle()). Recorded in NVS before the
@@ -1237,6 +1316,7 @@ typedef struct {
     bool pins_low;    // the panel's lines driven low and held: the floors'
     bool quiet;       // D0 not raised through the sleep: the floors'
     bool scd41_down;  // the SCD41 powered down by command: the rises'
+    bool series;      // PROBE_WAKES sleeps of WAKE_SLEEP_MS instead of one: the wakes'
 } deep_t;
 
 // Never returns: the wake is the next boot, which carries on from the step
@@ -1280,6 +1360,10 @@ static void deep_sleep(probe_t *p, probe_step_t step, const deep_t *how)
     board_markers_hold(true);
     if (p->touch_asleep) {
         (void)gpio_hold_en((gpio_num_t)BOARD_TOUCH_IRQ_GPIO);  // INT kept low: asleep
+    }
+    if (how->series) {
+        probe_wakes_init(&s_wakes, step);
+        sleep_in_series();
     }
     gpio_deep_sleep_hold_en();
     (void)esp_sleep_enable_timer_wakeup((uint64_t)PROBE_STATE_S * US_PER_S);
@@ -1698,6 +1782,14 @@ static void run_step(probe_t *p, probe_step_t step)
             }
             const deep_t how = {
                 .clkout_on = false, .pins_low = true, .quiet = true, .scd41_down = true};
+            deep_sleep(p, step, &how);
+            break;
+        }
+        case PROBE_STEP_WAKES_BARE:
+        case PROBE_STEP_WAKES_LOOK: {
+            show(p, step, "20 wakes, 3 s apart, rail off, CLKOUT off");
+            const deep_t how = {
+                .clkout_on = false, .pins_low = true, .quiet = true, .series = true};
             deep_sleep(p, step, &how);
             break;
         }

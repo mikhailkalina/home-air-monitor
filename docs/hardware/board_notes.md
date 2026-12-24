@@ -738,6 +738,9 @@ its entry.
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
 
+- **What a wake from deep sleep costs** with the lean boot (ADR 0053): the power probe's fourth
+  program, built and not run. The dynamic mode's default waits for it.
+  (`phase-5-bench-plan.md`, "The fourth recording")
 - **The deep sleep's parts, none of them run on the board** (ADR 0051): `port_storage`'s contract
   over NVS and RTC memory and `port_sensor`'s with a source taken up again, both in the test app;
   BSEC's record found after the update to this firmware, now read by `adp_storage.c` under the same

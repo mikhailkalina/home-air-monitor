@@ -110,6 +110,11 @@
 #error "app_main needs ESP_MAIN_TASK_STACK_SIZE >= 6144: regenerate this build's sdkconfig"
 #endif
 
+// The wake a battery's 288 boots a day can afford (sdkconfig.defaults, docs/adr/0053).
+#if !CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP || CONFIG_SPIRAM_MEMTEST
+#error "a wake from deep sleep would take 0.8 s: regenerate this build's sdkconfig"
+#endif
+
 // The event loop's signs of life come well inside the watchdog's patience,
 // with as long again for a pass's own work.
 _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,

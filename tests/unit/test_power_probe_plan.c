@@ -9,6 +9,7 @@
 #include "power_probe_plan.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -17,6 +18,7 @@
 #define SURVEY PROBE_PROGRAM_SURVEY
 #define FLOORS PROBE_PROGRAM_FLOORS
 #define RISES PROBE_PROGRAM_RISES
+#define WAKES PROBE_PROGRAM_WAKES
 
 // boot() with no NVS record, as every boot before the third
 // program had.
@@ -90,11 +92,20 @@ static void the_rises_have_their_own_steps(void)
     }
 }
 
-// The deep sleeps are last but for DONE, in both: each ends in a reboot, and
+// The wakes: two series of deep sleeps, each a step.
+static void the_wakes_have_their_own_steps(void)
+{
+    HAC_CHECK_EQ_INT((int)walk(WAKES), 2);
+    HAC_CHECK_EQ_INT((int)probe_plan_first(WAKES), (int)PROBE_STEP_WAKES_BARE);
+    HAC_CHECK(!probe_plan_in(WAKES, PROBE_STEP_DEEP_SCD41_DOWN));
+    HAC_CHECK(!probe_plan_in(RISES, PROBE_STEP_WAKES_BARE));
+}
+
+// The deep sleeps are last but for DONE, in each program: each ends in a reboot, and
 // nothing after them may need what a reboot loses.
 static void deep_sleeps_come_last(void)
 {
-    const probe_program_t programs[] = {SURVEY, FLOORS, RISES};
+    const probe_program_t programs[] = {SURVEY, FLOORS, RISES, WAKES};
     for (size_t i = 0u; i < sizeof(programs) / sizeof(programs[0]); ++i) {
         bool deep_seen = false;
         for (probe_step_t s = probe_plan_first(programs[i]); s != PROBE_STEP_DONE;
@@ -412,6 +423,63 @@ static void the_rises_are_counted(void)
     HAC_CHECK(!probe_rises_valid(NULL));
 }
 
+// A series: each wake but the last goes back to sleep; how late each was is kept as
+// the least, the most and a sum.
+static void a_series_of_wakes_is_counted(void)
+{
+    probe_wakes_t w;
+    probe_wakes_init(&w, PROBE_STEP_WAKES_LOOK);
+    HAC_CHECK(probe_wakes_valid(&w));
+    HAC_CHECK_EQ_INT(w.step, (int)PROBE_STEP_WAKES_LOOK);
+
+    uint64_t now_us = 1000000u;
+    unsigned wakes = 0u;
+    bool more = true;
+    while (more && wakes < 2u * PROBE_WAKES) {
+        HAC_CHECK(probe_wakes_under_way(&w));
+        probe_wakes_sleep(&w, now_us + 3000000u);
+        HAC_CHECK(probe_wakes_under_way(&w));
+        const uint32_t boot_us = (wakes == 0u) ? 90000u : (wakes == 1u) ? 50000u : 60000u;
+        now_us += 3000000u + boot_us;
+        more = probe_wakes_woke(&w, now_us, 20000u);
+        if (wakes % 2u == 0u) {
+            probe_wakes_looked(&w);
+        }
+        ++wakes;
+    }
+    HAC_CHECK_EQ_INT((int)wakes, (int)PROBE_WAKES);
+    HAC_CHECK(!probe_wakes_under_way(&w));
+    HAC_CHECK(probe_wakes_valid(&w));  // over, and still to be told
+    HAC_CHECK_EQ_INT(w.count, (int)PROBE_WAKES);
+    HAC_CHECK_EQ_INT(w.looks_ok, (int)PROBE_WAKES / 2);
+    HAC_CHECK_EQ_INT((int)w.boot_min_us, 50000);
+    HAC_CHECK_EQ_INT((int)w.boot_max_us, 90000);
+    HAC_CHECK_EQ_INT((int)w.boot_sum_us, 90000 + 50000 + 60000 * ((int)PROBE_WAKES - 2));
+    HAC_CHECK_EQ_INT((int)w.app_sum_us, 20000 * (int)PROBE_WAKES);
+
+    // A wake that seems to come before it was due: the slow clock's two calibrations.
+    probe_wakes_init(&w, PROBE_STEP_WAKES_BARE);
+    probe_wakes_sleep(&w, 5000u);
+    HAC_CHECK(probe_wakes_woke(&w, 4000u, 1000u));
+    HAC_CHECK_EQ_INT((int)w.boot_max_us, 0);
+}
+
+// What a power-on leaves in RTC memory, or a bit gone, is no series: the chip would
+// otherwise go to sleep at a boot nobody asked to.
+static void a_damaged_series_is_none(void)
+{
+    probe_wakes_t w;
+    memset(&w, 0, sizeof(w));
+    HAC_CHECK(!probe_wakes_valid(&w));
+    HAC_CHECK(!probe_wakes_under_way(&w));
+    probe_wakes_init(&w, PROBE_STEP_WAKES_BARE);
+    for (size_t i = 0u; i < offsetof(probe_wakes_t, check) + sizeof(w.check); ++i) {
+        probe_wakes_t bad = w;
+        ((uint8_t *)&bad)[i] ^= 0x10u;
+        HAC_CHECK(!probe_wakes_under_way(&bad));
+    }
+}
+
 int main(void)
 {
     HAC_RUN(the_survey_is_the_first_runs_program);
@@ -422,9 +490,12 @@ int main(void)
     HAC_RUN(a_run_carries_on_across_restarts_and_sleeps);
     HAC_RUN(a_fault_skips_its_step_until_too_many);
     HAC_RUN(the_rises_have_their_own_steps);
+    HAC_RUN(the_wakes_have_their_own_steps);
     HAC_RUN(a_fault_at_the_boot_into_a_step_runs_it_again);
     HAC_RUN(a_power_on_mid_run_carries_it_on_from_nvs);
     HAC_RUN(the_rises_resume_after_a_reset);
     HAC_RUN(the_rises_are_counted);
+    HAC_RUN(a_series_of_wakes_is_counted);
+    HAC_RUN(a_damaged_series_is_none);
     return hac_test_summary();
 }

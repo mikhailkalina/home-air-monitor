@@ -5,13 +5,15 @@
 // power_probe.c; the plan and what each step settles are in
 // docs/hardware/phase-5-bench-plan.md, the design in docs/adr/0042.
 //
-// Three programs, one per image (CONFIG_HAC_POWER_PROBE_PROGRAM): the survey
+// Four programs, one per image (CONFIG_HAC_POWER_PROBE_PROGRAM): the survey
 // of the first run (2026-12-19), every state and action; the floors of the
 // second, what the survey left open -- the rail's back-feed, the true sleep
 // floors, the SCD41's periodic cost, a battery wake's measurement (ADR 0042,
-// amendment); and the rises of the third, how often a rise of the rail really
+// amendment); the rises of the third, how often a rise of the rail really
 // down resets the chip, plain and with the rail pre-charged, and what the
-// sensors cost on the always-on rail (ADR 0042, third amendment).
+// sensors cost on the always-on rail (ADR 0042, third amendment); and the
+// wakes, what a wake from deep sleep costs before the firmware does anything,
+// and with a look at the SCD41 (ADR 0053).
 //
 // A run: a power-on boot without USB (the cell connected through the PPK2)
 // starts it -- the survey with the usual firmware as step 0, which then
@@ -61,6 +63,9 @@ typedef enum {
     PROBE_STEP_MEASURE_NO_RAIL,  // a battery wake's measurement with the rail down
     PROBE_STEP_DEEP_SCD41_IDLE,  // deep sleep, rail down, pins low, CLKOUT off: SCD41 idle
     PROBE_STEP_DEEP_SCD41_DOWN,  // ... the SCD41 powered down by command
+    // The wakes' (program 4), each a series of deep sleeps:
+    PROBE_STEP_WAKES_BARE,  // every wake back to sleep as app_main() begins
+    PROBE_STEP_WAKES_LOOK,  // ... after the bus, the RTC's time and a look at the SCD41
     PROBE_STEP_DONE,
     PROBE_STEP_COUNT,
 } probe_step_t;
@@ -69,6 +74,7 @@ typedef enum {
     PROBE_PROGRAM_SURVEY = 1,  // the first run's: every state and action (ADR 0042)
     PROBE_PROGRAM_FLOORS = 2,  // the second's: what the first left open
     PROBE_PROGRAM_RISES = 3,   // the third's: the rail's rise, and the sensors on VDD3V3
+    PROBE_PROGRAM_WAKES = 4,   // what a wake costs
 } probe_program_t;
 
 typedef enum {
@@ -225,6 +231,45 @@ void probe_rises_end(probe_rises_t *r, probe_rise_outcome_t outcome);
 // A boot after a reset mid-step: the rise under way ended so, or, none being
 // under way, one more reset between rises.
 void probe_rises_after_reset(probe_rises_t *r, probe_rise_outcome_t outcome);
+
+// --- the wakes' count (program 4) ----------------------------------------------------
+
+// CHOICE: a series' wakes. At 3 s each (power_probe.c) a minute, and an average of
+// twenty.
+#define PROBE_WAKES 20u
+
+// A series of deep sleeps, in RTC memory through them. Times in microseconds: `boot`
+// from when the timer was to wake the chip to app_main(), `app` the part of it after
+// ESP-IDF started its own timer -- the rest is the ROM's and the bootloader's.
+typedef struct {
+    uint32_t magic;
+    uint16_t version;
+    uint8_t step;  // the series'
+    uint8_t left;  // wakes still to come
+    uint8_t count;
+    uint8_t looks_ok;
+    uint8_t pad[6];
+    uint64_t due_us;  // the RTC timer's time the next wake is due at
+    uint32_t boot_min_us;
+    uint32_t boot_max_us;
+    uint32_t boot_sum_us;
+    uint32_t app_sum_us;
+    uint32_t check;
+} probe_wakes_t;
+
+// A new series of `step`, PROBE_WAKES to come.
+void probe_wakes_init(probe_wakes_t *w, probe_step_t step);
+// A series under way: whole, and wakes left.
+bool probe_wakes_under_way(const probe_wakes_t *w);
+// Whole, under way or over: what it counted may be told.
+bool probe_wakes_valid(const probe_wakes_t *w);
+// The chip about to sleep until `due_us`.
+void probe_wakes_sleep(probe_wakes_t *w, uint64_t due_us);
+// Woken, and in app_main() at `now_us`, `app_us` after ESP-IDF's timer started. True:
+// back to sleep; false: that was the last.
+bool probe_wakes_woke(probe_wakes_t *w, uint64_t now_us, uint64_t app_us);
+// The wake's look at the SCD41 was answered.
+void probe_wakes_looked(probe_wakes_t *w);
 
 #ifdef __cplusplus
 }

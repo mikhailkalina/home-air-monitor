@@ -362,11 +362,7 @@ static hal_status_t flush_marked(adp_display_t *d, const rect_t *area, refresh_m
 
 // The panel's lines from the S3, in the order rail_saved_out_sel[] keeps them:
 // the data bus, then the gate clock, start pulse and pixel clock.
-static const int k_rail_pins[] = {
-    BOARD_EPD_D0_GPIO,  BOARD_EPD_D1_GPIO,  BOARD_EPD_D2_GPIO,  BOARD_EPD_D3_GPIO,
-    BOARD_EPD_D4_GPIO,  BOARD_EPD_D5_GPIO,  BOARD_EPD_D6_GPIO,  BOARD_EPD_D7_GPIO,
-    BOARD_EPD_CKV_GPIO, BOARD_EPD_STH_GPIO, BOARD_EPD_CKH_GPIO,
-};
+static const int k_rail_pins[] = {BOARD_EPD_DATA_GPIOS, BOARD_EPD_CLOCK_GPIOS};
 #define RAIL_PINS (sizeof(k_rail_pins) / sizeof(k_rail_pins[0]))
 _Static_assert(RAIL_PINS == sizeof(((adp_display_t *)0)->rail_saved_out_sel) / sizeof(uint32_t),
                "one saved routing per panel line");
