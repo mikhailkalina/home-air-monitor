@@ -46,9 +46,11 @@ extern "C" {
 
 // --- the pace ----------------------------------------------------------------------
 
-// CHOICE, the display's and the reports' delta: CO2 that moves by more from one
-// measurement to the next is on its way somewhere.
-#define POWER_POLICY_CO2_MOVED_PPM 50.0f
+// CHOICE, the owner's of 2026-12-24: CO2 that moves by more from one measurement to the
+// next is on its way somewhere. Twice the display's delta: beside a person a single shot
+// differs from the one before by more than 50 every other time, with nothing going on
+// (docs/hardware/board_log.md, "The battery mode on the board").
+#define POWER_POLICY_CO2_MOVED_PPM 100.0f
 
 // CHOICE, the owner's of 2026-12-22: the SCD41 alone every minute then, until this many
 // readings in a row have held still.

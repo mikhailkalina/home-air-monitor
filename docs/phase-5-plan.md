@@ -109,8 +109,8 @@ PSRAM's memory test (about 0.44 s; `CONFIG_SPIRAM_MEMTEST`). Without them a wake
   the new one, and the difference stays a partial refresh. Without this, every
   battery-mode redraw would be a full refresh at 50-70 mC.
 - **The pace adapts** (the owner's idea, 2026-12-22): after a CO2 reading that moved
-  past its delta, the SCD41 alone is measured every 60 s until two readings in a row
-  hold still, then every 300 s again. An event of 20 minutes costs some 2 C, about 0.02
+  past its delta -- twice the display's since 2026-12-24, 100 ppm --, the SCD41 alone is
+  measured every 60 s until two readings in a row hold still, then every 300 s again. An event of 20 minutes costs some 2 C, about 0.02
   mA a day for each such event (ESTIMATE). BSEC keeps its 300 s whatever the pace. This
   pace is always on; the dynamic mode (below) adds to it. The SCD41's self-calibration
   counts measurements, not hours, so its period is set for the pace ("What the makers
@@ -241,7 +241,7 @@ then the default of a setting ("The interval and the dynamic mode").
 | # | Decision | Recommendation |
 |---|---|---|
 | P1 | The wake interval on a battery | **300 s**: BSEC's ULP period, and the interval the SCD41's automatic self-calibration (ASC) in single shot assumes. Every wake measures both sensors; the screen and Home Assistant see a reading at most 5 minutes old. Shorter is possible for the SCD41 alone (BSEC's ULP stays at 300 s), at 93 mC a measurement: about 6 weeks at 120 s, 4.5 at 60 s (ESTIMATES) |
-| P2 | The report interval on a battery | **At once for a change past the deltas or a status change; otherwise a heartbeat every hour** (the owner's idea and choice, 2026-12-22). Stable air then costs one join an hour. `expire_after` follows the heartbeat, about three hours. IAQ's delta is twice USB's (the owner's, 2026-12-24) |
+| P2 | The report interval on a battery | **At once for a change past the deltas or a status change; otherwise a heartbeat every hour** (the owner's idea and choice, 2026-12-22). Stable air then costs one join an hour. `expire_after` follows the heartbeat, about three hours. CO2's and IAQ's deltas are twice USB's (the owner's, 2026-12-24) |
 | P3 | The rail on USB | **Down between redraws**: less heat by the sensors, about 0.2 W, and the rises at a USB pace prove it daily |
 | P4 | The touch controller on a battery | **Asleep**; the button wakes the screen for a minute of taps |
 | P5 | The SCD41 between shots | **Idle, always powered** (settled 2026-12-23; `power_down` before that, unless its datasheet asked to discard the first reading after `wake_up`). It does, and self-calibration is not supported with it ("The SCD41 between two shots") |
@@ -364,7 +364,8 @@ recordings:
   underestimated**: 107 a day by USB's deltas, half of them IAQ's, 0.4 mA where the model above has
   0.12-0.17, and so 49 days with a lean wake and 46 with the looks (63 and 60 since the fourth
   recording). ADR 0052 has what wider deltas would give. The owner doubled IAQ's on 2026-12-24: 85 a
-  day, and 68 and 64 days.
+  day, and 68 and 64 days; then CO2's, with what the extra measurements take for a move: 74, and 72 and
+  67 days.
 - **On the board:** nothing yet; this is the model the board is then held to.
 
 ### 5e: the battery mode on the board

@@ -749,11 +749,11 @@ its entry.
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
-- **The extra CO2 measurements while somebody is near**: 23 of 41 in the first hour, a minute apart, since
-  a single shot's CO2 moves by more than the policy's 50 ppm from one to the next, and 2 of the 3 a look
-  asked for were the sensor's own warmth. 4.6 mA then, against 1.1 in quiet air. Sensirion averages
-  several shots against noise. What counts as moved is the owner's (ADR 0052). ("The battery mode on the
-  board")
+- **The extra CO2 measurements while somebody is near**, with 100 ppm for CO2 that has moved, the owner's
+  since that hour (ADR 0052): at 50 they were 23 of 41 in the first hour, a minute apart, and the device
+  drew 4.6 mA then, against 1.1 in quiet air. How many are left, and the draw.
+- **A look that takes the sensor's own warmth for a change**, 2 of the first hour's 3: a shot soon after
+  another reads 0.1 C high. What counts as moved there is the owner's. ("The battery mode on the board")
 - **The deep sleep's parts still to see in the firmware** (ADR 0051): BSEC's record found after the update
   to it, now read by `adp_storage.c` under the same name; `assume_shown()` on the glass, a partial
   refresh over a frame drawn again.

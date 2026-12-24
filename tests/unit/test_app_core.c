@@ -1358,7 +1358,7 @@ static void co2_on_the_move_is_measured_again_and_told(void)
     start_on_battery();
     uint64_t wake_ms = 0u;
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
-    g_room.co2_ppm += 100.0f;
+    g_room.co2_ppm += 150.0f;
     boot_at(wake_ms);
     HAC_CHECK_EQ_U64(app_core_step(&g_core), SLOW_CYCLE_MS + MINUTE_MS);  // awake or not
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
@@ -1417,7 +1417,7 @@ static void nobody_need_be_told(void)
     memset(&deps.observer, 0, sizeof(deps.observer));
     init_core(&deps);
     (void)app_core_step(&g_core);
-    g_room.co2_ppm += 100.0f;
+    g_room.co2_ppm += 150.0f;
     run_until(SLOW_CYCLE_MS + 5u * MINUTE_MS);
     HAC_CHECK(g_room.reads > 3u);
 }

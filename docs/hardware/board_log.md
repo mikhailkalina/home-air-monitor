@@ -4204,5 +4204,9 @@ What it drew, at the cell, a wake at a time, its boot in it. The model is `energ
   50 mA for 1.2 s; it ended on time at every one.
 - *The recorded days with these charges*, their 344 measurements, 534 looks, 115 redraws and 85 reports a
   day: 1.7 mA, some 50 days by an ESTIMATE where the model had 64.
+- *What came of it*: the policy's 50 ppm is 100 since (ADR 0052). Of that hour's 38 steps from one
+  measurement to the next 20 pass 50 and 7 pass 100, most of the 7 at the airing and beside the person.
+  The hour's own recording, replayed in the simulator, takes 38 measurements by the one and 31 by the
+  other. Not run on the board yet.
 
 **Still to see**: a day and a night of it, and the list in `board_notes.md`, "Power".

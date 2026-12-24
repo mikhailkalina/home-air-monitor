@@ -1102,3 +1102,8 @@ differ from the ones before the branch in the sign's 48 by 48 pixels alone, the 
 line on touch, which the simulator had left empty, and the MQTT messages not at all. Nine faults put into
 the sign on purpose were noticed. Both have run on the board since; there the sign was too loud, and is
 now an outline in the status bar, whose title gave it the room: "Home Air".
+
+After that hour the owner doubled what a battery takes for CO2 that has moved, 100 ppm for the extra
+measurements and for the reports; the screen and USB keep 50. The recorded days have 74 reports and come to
+67 days by the model, for CO2 that is off by over 100 ppm in Home Assistant 1.6 % of the time and not 0.7.
+On USB the simulator's output and frames are the same bytes as before. Not run on the board yet.

@@ -204,7 +204,7 @@ static void co2_that_moves_is_measured_a_minute_later(void)
     rig(300u, false);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 299000u);
     HAC_CHECK_EQ_INT(reads(0u), 1);
-    g.co2.co2_ppm = 700.0f;
+    g.co2.co2_ppm = 800.0f;
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 330000u);
     HAC_CHECK_EQ_INT(reads(0u), 2);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 590000u);
