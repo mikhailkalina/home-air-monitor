@@ -27,6 +27,15 @@
 //     retry_ms, and the state then carries the newest reading, not the one
 //     refused.
 //
+// On a battery a session is kept for a report alone (reporter_set_pace(),
+// docs/adr/0052-the-battery-policy.md): when one is due, the network is asked for, a
+// session begun, "online", whatever discovery is owed and the state sent, the broker's
+// acknowledgements waited for, and the session and the network ended; all within
+// reports.timeout_ms, or the report has failed and the next is later each time. The
+// will is not published by a session that ends so, and Home Assistant's expire_after
+// follows the heartbeat. Nobody listens between two reports, so Home Assistant's birth
+// is not subscribed to: the broker keeps the discovery for it.
+//
 // The state message carries the air the screen shows, and what the reporter
 // adds of the device: the network's signal strength, from port_net, and the
 // uptime (mqtt_payload.h's mqtt_state_t). What the screen says about the link
@@ -74,6 +83,22 @@ typedef enum {
     REPORTER_ONLINE,       // a session
 } reporter_state_t;
 
+typedef enum {
+    REPORTER_CONTINUOUS = 0,  // a session, kept for as long as it can be
+    REPORTER_ON_CHANGE,       // one per report: for a change, or the heartbeat
+    REPORTER_SELDOM,          // ... for the heartbeat, or a value's status
+} reporter_pace_t;
+
+// The numbers of a session per report.
+typedef struct {
+    publish_policy_config_t policy;  // its heartbeat is what discovery announces
+    uint32_t early_ms;               // a heartbeat goes out this much sooner than that
+    uint32_t timeout_ms;
+    uint32_t retry_first_ms;
+    uint32_t retry_max_ms;
+    uint32_t discovery_ms;  // discovery again after this long
+} reporter_reports_config_t;
+
 typedef struct {
     uint16_t keepalive_s;
     uint32_t connect_timeout_ms;
@@ -82,11 +107,12 @@ typedef struct {
     uint32_t session_worked_ms;
     uint32_t retry_ms;
     publish_policy_config_t policy;
+    reporter_reports_config_t reports;
 } reporter_config_t;
 
 typedef struct {
     port_telemetry_t *telemetry;  // required
-    const port_net_t *net;        // may be NULL: no network to watch, the link is taken as up
+    port_net_t *net;              // may be NULL: no network to watch, the link is taken as up
     const port_log_t *log;        // may be NULL
     const mqtt_topics_t *topics;  // required, from mqtt_topics_init()
     // The discovery's device, origin, capabilities and has_rssi. Its topics
@@ -111,6 +137,9 @@ typedef struct {
     bool state_published;
     publish_reason_t reason;  // the state message's
     hal_status_t refused;     // HAL_OK, or what refused the last message tried
+    bool report_began;        // a session per report: one is under way from now
+    bool report_ended;        // ... and over
+    link_status_t outcome;    // ... having got as far as this: LINK_ONLINE if all of it
 } reporter_note_t;
 
 // What the reporter and its network say now, as plain data for the
@@ -128,9 +157,25 @@ typedef struct {
     uint64_t last_published_ms;  // and when the last one went, on port_clock
 } reporter_status_t;
 
+// What it goes on with after a deep sleep, which it does not enter with a session.
+typedef struct {
+    reporter_pace_t pace;
+    publish_policy_kept_t policy;
+    uint32_t owed_discovery;  // a bit per ha_entity_t
+    uint64_t discovery_at_ms;
+    link_status_t outcome;  // the last report's; LINK_UNKNOWN before any
+    uint64_t not_before_ms;
+    uint32_t report_retry_ms;
+    uint32_t sessions;
+    uint32_t state_messages;
+    uint32_t refusals;
+    bool published;
+    uint64_t last_published_ms;
+} reporter_kept_t;
+
 typedef struct {
     port_telemetry_t *telemetry;
-    const port_net_t *net;
+    port_net_t *net;
     const port_log_t *log;
     const mqtt_topics_t *topics;
     ha_discovery_t discovery;
@@ -143,6 +188,19 @@ typedef struct {
     uint64_t session_since_ms;     // ONLINE: when it began
     uint32_t backoff_ms;           // the last wait after a failure; 0 before any
     bool attempt_failure_logged;
+
+    // A session per report.
+    reporter_pace_t pace;
+    bool reporting;            // one is under way ...
+    publish_reason_t why;      // ... for this
+    uint64_t report_until_ms;  // ... given up at
+    bool state_sent;           // ... its state accepted by the adapter
+    bool saying_goodbye;       // ... its session ended, the broker being told
+    uint32_t owed_discovery;   // not known to have reached the broker
+    uint64_t discovery_at_ms;  // when it last did
+    link_status_t outcome;     // the last report's
+    uint64_t not_before_ms;    // the next report, after one that failed
+    uint32_t report_retry_ms;  // the last wait after a failure; 0 before any
 
     // Owed in this session, in this order.
     bool need_subscribe;
@@ -181,6 +239,22 @@ reporter_config_t reporter_config_default(void);
 hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps,
                            const reporter_config_t *cfg);
 
+// How to report from here on: a no-op for the pace it has. From a session kept to one
+// per report, and back, everything Home Assistant was told is said again, since
+// expire_after changes; from the first of them the session goes on into the first
+// report. The caller asks for the network only until the first call with another pace
+// than REPORTER_CONTINUOUS: from then on the reporter does.
+void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms);
+
+// Whether a report is under way, which a deep sleep would cut short. Never with
+// REPORTER_CONTINUOUS.
+bool reporter_busy(const reporter_t *r);
+
+// The two halves of a deep sleep: what to keep, and a reporter just set up going on
+// with it.
+void reporter_keep(const reporter_t *r, reporter_kept_t *out);
+void reporter_resume(reporter_t *r, const reporter_kept_t *kept);
+
 // One step at `now_ms` (port_clock's, after the poll) with the merged air:
 // what arrived, the session, whatever is owed. Returns when it next
 // wants to be called without anything arriving -- an attempt, a give-up, a
@@ -191,7 +265,8 @@ uint64_t reporter_step(reporter_t *r, const air_sample_t *air, uint64_t now_ms,
 
 // The link as it is now: LINK_NO_WIFI while the network is not up,
 // LINK_NO_BROKER while it is and there is no session, LINK_ONLINE with one.
-// Without a network port the network counts as up. LINK_OFF for a NULL or
+// Without a network port the network counts as up. With a session per report: how far
+// the last report got, LINK_UNKNOWN before the first is over. LINK_OFF for a NULL or
 // uninitialised reporter -- no telemetry.
 link_status_t reporter_link(const reporter_t *r);
 

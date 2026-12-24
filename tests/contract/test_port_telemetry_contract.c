@@ -126,6 +126,8 @@ typedef enum {
     MUTANT_RETAIN_LOST,       // never asks the broker to retain
     MUTANT_BLOCKING,          // publish() waits for the broker
     MUTANT_NO_MEM_SWALLOWED,  // a full queue reported as success
+    MUTANT_ALWAYS_SETTLED,    // also of messages that still wait
+    MUTANT_NEVER_SETTLED,
 } mutant_kind_t;
 
 typedef struct {
@@ -216,6 +218,13 @@ static bool mutant_is_connected(const port_telemetry_t *port)
     return (m->kind == MUTANT_STALE_CONNECTED) ? m->seen_connected : c;
 }
 
+static bool mutant_settled(const port_telemetry_t *port)
+{
+    const mutant_t *m = mutant_of(port);
+    return m->kind == MUTANT_ALWAYS_SETTLED ||
+           (m->kind != MUTANT_NEVER_SETTLED && m->inner->settled(m->inner));
+}
+
 static bool mutant_poll(port_telemetry_t *port, telemetry_message_t *out)
 {
     mutant_t *m = mutant_of(port);
@@ -248,8 +257,11 @@ static void the_suite_catches_each_broken_wrapper(void)
         {MUTANT_STALE_CONNECTED, "stale_connected", "a dropped session: not connected"},
         {MUTANT_RETAIN_LOST, "retain_lost",
          "a retained message reaches a new subscription, marked retained"},
-        {MUTANT_BLOCKING, "blocking", "publish() and poll() never wait"},
+        {MUTANT_BLOCKING, "blocking", "publish(), settled() and poll() never wait"},
         {MUTANT_NO_MEM_SWALLOWED, "no_mem_swallowed", "a full queue: publish() is HAL_ERR_NO_MEM"},
+        {MUTANT_ALWAYS_SETTLED, "always_settled", "a full queue: what waits is not settled"},
+        {MUTANT_NEVER_SETTLED, "never_settled",
+         "settled() once the broker has taken every message"},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         fresh();
@@ -262,6 +274,7 @@ static void the_suite_catches_each_broken_wrapper(void)
         m.port.publish = mutant_publish;
         m.port.subscribe = mutant_subscribe;
         m.port.is_connected = mutant_is_connected;
+        m.port.settled = mutant_settled;
         m.port.poll = mutant_poll;
         m.port.impl = &m;
         const port_telemetry_contract_env_t env = env_with(true);

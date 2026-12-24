@@ -69,7 +69,7 @@ The core must be able to serialize its state before sleeping and restore it afte
 3. `platform/<name>/` implements the ports. It contains no business logic and calls no core functions other than publishing events.
 4. `drivers/` (BME68x, SCD4x, GT911, EPD) depend only on `ports/*.h` — the bus, the clock, the log, `port_sensor.h` with the domain types it brings (`core/domain/measurement.h`), and `port_input.h` — and therefore build and test on a PC. A driver's `sensor_source_t` wrapper lives beside it in `drivers/`, not in `platform/` (ADR 0014), and so does the GT911's `port_input` implementation (ADR 0025). Vendored code under `drivers/*/vendor/` keeps its own includes.
 5. `apps/<name>/` is the only place where **composition** (wiring) happens: adapters are constructed and handed to the core.
-6. The directories of `core/` depend in one direction, with `ports/` among them: `domain`, `text`, `frame`, `ports`, `ui`, `sensing`, `recording`, `reporting`, `app`. Each includes its own headers and those of the directories before it, never of one after it (ADR 0046). A new directory gets its place in that order first.
+6. The directories of `core/` depend in one direction, with `ports/` among them: `domain`, `text`, `frame`, `ports`, `config`, `ui`, `sensing`, `recording`, `reporting`, `app`. Each includes its own headers and those of the directories before it, never of one after it (ADR 0046). A new directory gets its place in that order first.
 
 Enforced in CI by `scripts/check_sources.sh`, as an allow-list: a header that is not on it is refused, whatever its name.
 
@@ -110,6 +110,7 @@ home-air-monitor/
 │   │                               #   (ADR 0021); date and local time without time.h (ADR 0023)
 │   ├── text/                       # text without stdio
 │   ├── frame/                      # the framebuffer, port_display's too
+│   ├── config/                     # the owner's settings, over port_storage (ADR 0052)
 │   ├── ui/                         # view_model.c, diagnostics_view.c: what is drawn, decided;
 │   │                               #   screen_*.c: drawn, with gfx.c and fonts/, which is generated
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
@@ -118,7 +119,8 @@ home-air-monitor/
 │   │                               #   port_telemetry, the messages, the policy (ADR 0029, 0030)
 │   └── app/                        # app_core.c, the loop without the waiting (6.1), and what it
 │                                   #   decides with: update_policy, screen_controller, tap,
-│                                   #   battery_gauge, power_status, link_hold
+│                                   #   battery_gauge, power_status, link_hold; for a battery,
+│                                   #   power_policy and duty_cycle (ADR 0052)
 │
 ├── drivers/                        # ★ Drivers over port_i2c — they build on a PC too. A sensor's
 │   │                               #   sensor_source_t is *_source.c, its numbers *_limits.h
@@ -141,7 +143,8 @@ home-air-monitor/
 │   │                               #   epd_white_path.c the partial refresh's waveform (ADR 0035)
 │   └── host/                       # the PC: a window or PNG frames, a virtual clock, files,
 │       │                           #   scripted touches and network, a broker model or a real one;
-│       │                           #   epd_emulation.h and epd_model.c, the panel as measured
+│       │                           #   epd_emulation.h and epd_model.c, the panel as measured;
+│       │                           #   energy_model.h, what each thing on a battery costs
 │       ├── i2c_models/             # the devices on the fake bus, from their datasheets (5.4)
 │       └── replay/                 # a CSV file as a sensor_source_t (7.1)
 │
@@ -182,8 +185,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| `core/config/`, the settings; `core/app/power_policy.c`, the battery's duty cycle | 5d |
-| The board's deep sleep, and its clock across it | 5e |
+| The board's deep sleep, its clock across it, and the battery mode on it | 5e |
 | A screen with graphs; a touch menu | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
@@ -287,8 +289,10 @@ typedef struct {
                                          state: BSEC's whole instance among them */
     update_policy_kept_t policy;      /* the reading on the glass, the partial budget */
     uint64_t rendered_ms;             /* ... and when it was drawn */
-    /* the redraws' backoff, what the recorder has seen */
+    /* the redraws' backoff, what the recorder has seen, the link shown */
     power_status_kept_t power;        /* the battery gauge */
+    duty_cycle_kept_t duty;           /* the battery's pace (ADR 0052) */
+    reporter_kept_t reporter;         /* what was reported last, and what is owed */
     uint32_t crc32;
 } persisted_state_t;
 ```
@@ -381,6 +385,10 @@ struct sensor_source_s {
     void         (*deinit)(sensor_source_t *self);
     hal_status_t (*set_ambient)(sensor_source_t *self,         /* optional: NULL      */
                                 const sensor_ambient_t *ambient);
+    hal_status_t (*set_interval)(sensor_source_t *self, uint32_t interval_ms);  /* optional: how
+                                                                  often it will be asked */
+    hal_status_t (*look)(sensor_source_t *self, sensor_sample_t *out);  /* optional: something
+                                                                  quicker than a measurement */
 
     void *impl;
 };
@@ -388,7 +396,7 @@ struct sensor_source_s {
 
 This is the **substitution point for the simulator**: on hardware, `impl` is the SCD41 driver over I²C; on a PC it is CSV playback. The core sees the same `sensor_source_t` either way.
 
-Two promises were added when the sensor manager arrived (phase 3c, `ports/port_sensor.h` has the full life cycle): `init()` may be called again at any time without `deinit()`, and starts the source over, which is how a failing or replugged sensor is recovered (ADR 0017); and `set_ambient()`, optional, hands a source conditions measured elsewhere — the SCD41 takes the BME68x's pressure for its CO2 compensation (ADR 0018).
+Two promises were added when the sensor manager arrived (phase 3c, `ports/port_sensor.h` has the full life cycle): `init()` may be called again at any time without `deinit()`, and starts the source over, which is how a failing or replugged sensor is recovered (ADR 0017); and `set_ambient()`, optional, hands a source conditions measured elsewhere — the SCD41 takes the BME68x's pressure for its CO2 compensation (ADR 0018). The battery brought two more, both optional (ADR 0052): `set_interval()`, from which the SCD41's driver chooses between its periodic measurement and single shots, and `look()`, its temperature and humidity in 50 ms between two of those.
 
 ### 5.4 The I²C bus — a second, lower substitution point
 
@@ -488,6 +496,7 @@ struct port_telemetry_s {
                             uint8_t qos, bool retain);       /* copies; never waits */
     hal_status_t (*subscribe)(port_telemetry_t*, const char *filter, uint8_t qos);
     bool         (*is_connected)(const port_telemetry_t*);
+    bool         (*settled)(const port_telemetry_t*);   /* nothing accepted is on its way */
     bool         (*poll)(port_telemetry_t*, telemetry_message_t *out);  /* non-blocking */
     void *impl;
 };
@@ -513,7 +522,7 @@ struct port_power_s {
 
 **The power port** (ADR 0043) has `source()` -- USB, the battery, or unknown on a board without a sense line -- and `battery_mv()`, the battery's node in millivolts, which the core turns into a percentage itself (`core/app/power_status.h`, ADR 0040's gauge); `power_source_t` lives in `core/domain/measurement.h`, beside the reading that carries it. The sleep is not a call of it: the core only says whether the device may sleep, and the composition does it, by the platform's own means (6.1, 7.3).
 
-**Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- `online`, `no broker` or `no Wi-Fi` once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end.
+**Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). On a battery there is a session per report instead: the reporter brings the network up, says what is due, waits for `settled()`, says goodbye and takes the network down (ADR 0052). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- `online`, `no broker` or `no Wi-Fi` once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end.
 
 **The board's network is a station with a task of its own** (phase 4e, ADR 0032): `platform/esp32_t5s3/adp_net.c` over ESP-IDF's Wi-Fi, its decisions -- a lost link sought at once, failed attempts after a backoff of 1 s doubling to 30 s, an attempt without an address given up at 30 s, refused credentials never given up -- in `adp_net_pure.c`, tested on the host. `up()` and `down()` record and wake the task; the driver is the task's alone. The network and its password come from a gitignored overlay, `sdkconfig.credentials`, and never reach NVS; without them the firmware sets no station up and links no Wi-Fi. The radio starts only once the boot's first redraw is over, away from the switched rail's inrush and from any panel drive (`app_core.h`'s `first_redraw_over`).
 
@@ -576,7 +585,7 @@ Implementing the wait is the platform's job:
 |---|---|
 | ESP32, USB power | a FreeRTOS task, `apps/firmware_esp32/main/event_loop.c`: a queue read with the time left to the deadline, 10 s at most (ADR 0045) |
 | ESP32, battery (phase 5e) | `app_core_prepare_sleep()` → deep sleep until the time it gives, and a boot |
-| Simulator, `--deep-sleep` | the same, the chip's memory wiped and set up again on the virtual clock (7.3) |
+| Simulator, `--power battery` | the same, the chip's memory wiped and set up again on the virtual clock (7.3) |
 | Simulator | headless, the virtual clock jumps to the deadline; in the window or with a real broker it follows real time through `--time-scale` |
 | Tests | `while (t < end) { t = app_core_step(&core); }` — a full day in a second (`tests/scenario/`) |
 
@@ -717,7 +726,7 @@ Touch: a mouse click becomes `INPUT_TOUCH_DOWN`/`UP` in panel coordinates, one f
 
 ### 7.3 Emulating deep sleep
 
-With `--power battery:<mv> --deep-sleep`, whenever `app_core_prepare_sleep()` allows it, the simulator (ADR 0051):
+With `--power battery:<mv>`, or while `--power profile:<file>` says that USB is out, the simulator is the battery's device: whenever `app_core_prepare_sleep()` allows it, it (ADR 0051, 0052):
 
 1. fills with rubbish whatever the chip has in its RAM: the core, the sensor manager, the drivers, the framebuffers and the display driver's idea of the glass;
 2. advances the virtual clock to the wake;
@@ -867,7 +876,7 @@ TEST(scenario, battery_mode_wifi_budget) {
 }
 ```
 
-A test like this verifies in one second what would otherwise take a day of observation on the device. The sketch is the battery's, phase 5d's. `tests/scenario/test_day.c` has the days on USB: a quiet one, an afternoon of meetings, a sensor that keeps failing, a night without Wi-Fi -- each held to bounds, not to exact counts, which the simulator's CLI tests hold. `test_deep_sleep.c` has a day of deep sleeps, held to the same day awake (7.3).
+A test like this verifies in one second what would otherwise take a day of observation on the device. The sketch is the battery's. `tests/scenario/test_day.c` has the days on USB: a quiet one, an afternoon of meetings, a sensor that keeps failing, a night without Wi-Fi -- each held to bounds, not to exact counts, which the simulator's CLI tests hold. `test_deep_sleep.c` has a day of deep sleeps, held to the same day awake (7.3), and `test_battery_day.c` days on a battery: what is measured, looked at, drawn and reported in still air and in a lively room, without Wi-Fi, with USB in and out, down to an empty cell -- and what each costs by the energy model (ADR 0052).
 
 ### 9.4 CI
 

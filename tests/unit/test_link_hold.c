@@ -183,6 +183,55 @@ static void telemetry_gone_shows_nothing_at_once(void)
     HAC_CHECK(changed && link_hold_shown(&h) == LINK_OFF);
 }
 
+// --- on a battery: how far the last report got ----------------------------------------
+
+static void a_reports_outcome_is_shown_at_once(void)
+{
+    link_hold_t h;
+    const link_hold_config_t cfg = link_hold_config_default();
+    link_hold_init(&h, &cfg);
+    bool changed = false;
+    // Before the first there is a place for the word, and no word.
+    link_hold_report(&h, LINK_UNKNOWN, &changed);
+    HAC_CHECK(changed && link_hold_shown(&h) == LINK_UNKNOWN);
+    link_hold_report(&h, LINK_ONLINE, &changed);
+    HAC_CHECK(changed && link_hold_shown(&h) == LINK_ONLINE);
+    link_hold_report(&h, LINK_ONLINE, &changed);
+    HAC_CHECK(!changed);
+    link_hold_report(&h, LINK_NO_WIFI, &changed);
+    HAC_CHECK(changed && link_hold_shown(&h) == LINK_NO_WIFI);
+    HAC_CHECK_EQ_INT((int)h.changes, 3);
+}
+
+static void unplugged_the_word_stays_until_a_report_is_over(void)
+{
+    link_hold_t h = online_at(0u);
+    bool changed = true;
+    link_hold_report(&h, LINK_UNKNOWN, &changed);
+    HAC_CHECK(!changed && link_hold_shown(&h) == LINK_ONLINE);
+}
+
+static void plugged_in_the_hold_starts_over(void)
+{
+    link_hold_t h = online_at(0u);
+    bool changed = false;
+    (void)link_hold_step(&h, LINK_NO_BROKER, 2u * HOLD, &changed);  // seen before the unplugging
+    link_hold_report(&h, LINK_ONLINE, &changed);
+    HAC_CHECK_EQ_U64(link_hold_step(&h, LINK_NO_BROKER, 10u * HOLD, &changed), 11u * HOLD);
+    HAC_CHECK(!changed && link_hold_shown(&h) == LINK_ONLINE);
+}
+
+static void what_is_shown_goes_on_after_a_sleep(void)
+{
+    link_hold_t h;
+    const link_hold_config_t cfg = link_hold_config_default();
+    link_hold_init(&h, &cfg);
+    link_hold_resume(&h, LINK_NO_WIFI);
+    bool changed = true;
+    link_hold_report(&h, LINK_NO_WIFI, &changed);
+    HAC_CHECK(!changed && link_hold_shown(&h) == LINK_NO_WIFI);
+}
+
 static void the_names_say_each_state(void)
 {
     HAC_CHECK(strcmp(link_status_name(LINK_OFF), "off") == 0);
@@ -204,6 +253,10 @@ int main(void)
     HAC_RUN(a_restarted_clock_starts_the_hold_over);
     HAC_RUN(a_hold_of_zero_shows_every_state_at_once);
     HAC_RUN(telemetry_gone_shows_nothing_at_once);
+    HAC_RUN(a_reports_outcome_is_shown_at_once);
+    HAC_RUN(unplugged_the_word_stays_until_a_report_is_over);
+    HAC_RUN(plugged_in_the_hold_starts_over);
+    HAC_RUN(what_is_shown_goes_on_after_a_sleep);
     HAC_RUN(the_names_say_each_state);
     return hac_test_summary();
 }

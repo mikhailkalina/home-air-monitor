@@ -20,6 +20,11 @@
 // minute after it is done. A link that is not configured, LINK_OFF, is shown
 // at once: it is the build's or the configuration's, and does not flap.
 //
+// On a battery there is no link between two reports, and nothing to hold: what the
+// screen says is how far the last report got, shown at once (link_hold_report()). One
+// that fails is followed by the next no sooner than in five minutes
+// (REPORT_BATTERY_RETRY_FIRST_MS), which bounds the redraws as well as a hold does.
+//
 // The composition feeds it after the reporter's step, as both event loops
 // run the others, and puts link_hold_shown() into the screen's reading,
 // where update_policy redraws on a change like any other status.
@@ -77,6 +82,15 @@ void link_hold_init(link_hold_t *h, const link_hold_config_t *cfg);
 // hold under way -- or LINK_HOLD_NO_DEADLINE. `changed`, when not NULL,
 // says whether this step changed the shown state.
 uint64_t link_hold_step(link_hold_t *h, link_status_t now, uint64_t now_ms, bool *changed);
+
+// The outcome of a report, on a battery, shown at once: how far it got. LINK_UNKNOWN,
+// before the first, leaves what is shown. The hold starts over when the link is kept
+// again.
+void link_hold_report(link_hold_t *h, link_status_t outcome, bool *changed);
+
+// What it goes on with after a deep sleep: what is shown, which link_hold_init()
+// forgot.
+void link_hold_resume(link_hold_t *h, link_status_t shown);
 
 // What the screen says: the last state held for hold_ms, LINK_UNKNOWN before
 // any has been, LINK_OFF with no telemetry.

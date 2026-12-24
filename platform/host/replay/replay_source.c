@@ -602,6 +602,7 @@ static hal_status_t rs_start(sensor_source_t *self)
         rs->kept.started = true;
     }
     rs->measuring = true;
+    rs->collected = false;
     return HAL_OK;
 }
 
@@ -611,17 +612,48 @@ static uint32_t rs_ready_in_ms(const sensor_source_t *self)
     return 0u;  // replayed data has no warm-up; it is ready as soon as it starts
 }
 
+// What the file has at this moment.
+static void sample_now(const replay_source_t *rs, sensor_sample_t *out)
+{
+    const uint64_t now = rs->clock->now_ms(rs->clock);
+    const uint64_t elapsed_ms = (now >= rs->kept.start_ms) ? (now - rs->kept.start_ms) : 0u;
+    replay_timeline_sample(&rs->timeline, elapsed_ms, rs->interpolate, now, rs->port.id, out);
+}
+
 static hal_status_t rs_read(sensor_source_t *self, sensor_sample_t *out)
 {
     replay_source_t *rs = self_of(self);
-
     if (!rs->measuring) {
         return HAL_ERR_NOT_READY;
     }
+    sample_now(rs, out);
+    rs->collected = true;
+    return HAL_OK;
+}
 
-    const uint64_t now = rs->clock->now_ms(rs->clock);
-    const uint64_t elapsed_ms = (now >= rs->kept.start_ms) ? (now - rs->kept.start_ms) : 0u;
-    replay_timeline_sample(&rs->timeline, elapsed_ms, rs->interpolate, now, self->id, out);
+// A look is an SCD41's: temperature and humidity.
+static bool can_look(sensor_caps_t caps)
+{
+    return sensor_caps_have(caps, QUANTITY_TEMPERATURE) ||
+           sensor_caps_have(caps, QUANTITY_HUMIDITY);
+}
+
+// The room's temperature and humidity as they are now, as an SCD41 has them between
+// two single shots.
+static hal_status_t rs_look(sensor_source_t *self, sensor_sample_t *out)
+{
+    const replay_source_t *rs = self_of(self);
+    if (!rs->kept.started) {
+        return HAL_ERR_NOT_READY;
+    }
+    if (rs->measuring && !rs->collected) {
+        return HAL_ERR_BUSY;
+    }
+    sensor_sample_t now;
+    sample_now(rs, &now);
+    memset(out, 0, sizeof *out);
+    out->temperature_c = now.temperature_c;
+    out->humidity_rh = now.humidity_rh;
     return HAL_OK;
 }
 
@@ -678,13 +710,14 @@ hal_status_t replay_source_init(replay_source_t *out, const char *path, sensor_c
 
     out->port.name = out->name;
     out->port.id = id;
-    out->port.caps = caps;
+    out->port.caps = (caps != (sensor_caps_t)0) ? caps : replay_timeline_caps(&out->timeline);
     out->port.init = rs_init;
     out->port.start = rs_start;
     out->port.ready_in_ms = rs_ready_in_ms;
     out->port.read = rs_read;
     out->port.suspend = rs_suspend;
     out->port.resume = rs_resume;
+    out->port.look = can_look(out->port.caps) ? rs_look : NULL;
     out->port.deinit = rs_deinit;
     out->port.impl = out;
 

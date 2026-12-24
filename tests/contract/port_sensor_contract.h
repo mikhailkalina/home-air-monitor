@@ -49,10 +49,11 @@ typedef struct {
 
 // Exercises `src` from init() to deinit() -- a first measurement,
 // set_ambient() where the source has it, init() again without deinit(), suspend()
-// without a sleep and a second measurement, then suspend(), a source set up again,
-// resume() where there is something to go on with, and a third -- and
-// reports each check through `report`. Returns the number of checks that failed
-// (0 means the source satisfies the contract). The source is deinitialised when it
+// without a sleep and a second measurement; one at a quick pace and one at a slow one
+// (set_interval() where the source has it), one around a look() where it has that; then
+// suspend(), a source set up again, resume() where there is something to go on with, and
+// the last -- and reports each check through `report`. Returns the number of checks that
+// failed (0 means the source satisfies the contract). The source is deinitialised when it
 // returns.
 unsigned port_sensor_contract_run(sensor_source_t *src, const port_sensor_contract_env_t *env,
                                   contract_report_fn report, void *report_ctx);

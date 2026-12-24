@@ -136,7 +136,7 @@ HAC_CORE_HEADERS_FOR_PORTS='domain/measurement.h frame/framebuffer.h'
 # depend in: each may include its own headers and those of the ones before it,
 # never of one after it (docs/adr/0046). ports/ itself takes from core/ only
 # the headers listed above. A new directory needs its place here first.
-HAC_CORE_ORDER='domain text frame ports ui sensing recording reporting app'
+HAC_CORE_ORDER='domain text frame ports config ui sensing recording reporting app'
 
 # The one header of core/ a driver may include (docs/adr/0014).
 HAC_CORE_HEADERS_FOR_DRIVERS='domain/measurement.h'

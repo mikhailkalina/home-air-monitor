@@ -63,6 +63,20 @@ uint64_t link_hold_step(link_hold_t *h, link_status_t now, uint64_t now_ms, bool
     return LINK_HOLD_NO_DEADLINE;
 }
 
+void link_hold_report(link_hold_t *h, link_status_t outcome, bool *changed)
+{
+    *changed = false;
+    h->started = false;
+    if (outcome != LINK_UNKNOWN || h->shown == LINK_OFF) {
+        show(h, outcome, changed);
+    }
+}
+
+void link_hold_resume(link_hold_t *h, link_status_t shown)
+{
+    h->shown = shown;
+}
+
 link_status_t link_hold_shown(const link_hold_t *h)
 {
     return h->shown;

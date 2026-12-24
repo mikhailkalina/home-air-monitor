@@ -10,8 +10,9 @@
 // level; a retained message reaches a new subscription marked retained, and
 // an empty one clears it; disconnect() ends the session at once and leaves
 // no will; a session dropped with its network leaves its will; a full queue
-// is HAL_ERR_NO_MEM, and what it accepted is delivered once the broker takes
-// messages again (docs/adr/0030-telemetry-ports-and-the-reporter.md).
+// is HAL_ERR_NO_MEM, what waits in it is not settled, and what it accepted is
+// delivered once the broker takes messages again
+// (docs/adr/0030-telemetry-ports-and-the-reporter.md).
 //
 // Every topic it uses is under the runner's `topic_root`, and it clears what
 // it retains there before it ends, so it can run against a real broker

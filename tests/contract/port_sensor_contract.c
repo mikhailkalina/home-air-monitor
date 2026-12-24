@@ -76,6 +76,71 @@ static void check_set_ambient(sensor_source_t *src, contract_report_fn report, v
           src->set_ambient(src, &ambient) == HAL_OK);
 }
 
+// How far apart the suite says that it will measure: a pace at which a sensor sleeps
+// between two measurements, and one at which it need not. The battery's and USB's of
+// this device.
+#define SLOW_INTERVAL_MS 300000u
+#define QUICK_INTERVAL_MS 5000u
+
+// Another pace told, where the source has a mode for it, and a measurement in it.
+static void check_pace(sensor_source_t *src, const port_sensor_contract_env_t *env,
+                       uint32_t interval_ms, contract_report_fn report, void *ctx,
+                       unsigned *failures)
+{
+    if (src->set_interval != NULL) {
+        const hal_status_t told = src->set_interval(src, interval_ms);
+        check(report, ctx, failures, "sensor.set_interval_ok_or_unsupported",
+              told == HAL_OK || told == HAL_ERR_UNSUPPORTED);
+    }
+    sensor_sample_t sample;
+    const bool started = src->start(src) == HAL_OK;
+    check(report, ctx, failures, "sensor.read_at_another_pace_ok",
+          started && read_when_ready(src, env, &sample) == HAL_OK);
+}
+
+// Whether `s` has some quantity, each of them the source's own to give.
+static bool is_a_look(const sensor_sample_t *s, const sensor_source_t *src)
+{
+    unsigned seen = 0u;
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        seen += (s->by_quantity[q].status != VAL_UNAVAILABLE) ? 1u : 0u;
+    }
+    return seen > 0u && fields_outside_caps_are_unavailable(s, src->caps) &&
+           reported_fields_carry_the_source_id(s, src->id);
+}
+
+static void check_look_before_init(sensor_source_t *src, contract_report_fn report, void *ctx,
+                                   unsigned *failures)
+{
+    sensor_sample_t sample;
+    if (src->look != NULL) {
+        check(report, ctx, failures, "sensor.look_before_init_not_ready",
+              src->look(src, &sample) == HAL_ERR_NOT_READY);
+    }
+}
+
+// look(), where the source has it and is at a pace that leaves it time: between two
+// measurements, during one, and the measurement unharmed by it.
+static void check_look(sensor_source_t *src, const port_sensor_contract_env_t *env,
+                       contract_report_fn report, void *ctx, unsigned *failures)
+{
+    if (src->look == NULL) {
+        return;  // optional: this source has nothing quicker than a measurement
+    }
+    sensor_sample_t sample;
+    const hal_status_t status = src->look(src, &sample);
+    if (status == HAL_ERR_UNSUPPORTED) {
+        return;  // this sensor has none after all: an SCD40
+    }
+    check(report, ctx, failures, "sensor.look_sees_what_the_source_measures",
+          status == HAL_OK && is_a_look(&sample, src));
+    check(report, ctx, failures, "sensor.start_after_a_look_ok", src->start(src) == HAL_OK);
+    check(report, ctx, failures, "sensor.look_during_a_measurement_is_busy",
+          src->look(src, &sample) == HAL_ERR_BUSY);
+    check(report, ctx, failures, "sensor.read_after_a_look_ok",
+          read_when_ready(src, env, &sample) == HAL_OK);
+}
+
 // suspend()'s bytes, and more than any source has to write.
 static uint8_t s_state[PORT_SENSOR_CONTRACT_STATE_BYTES];
 
@@ -125,6 +190,7 @@ unsigned port_sensor_contract_run(sensor_source_t *src, const port_sensor_contra
 
     check(report, report_ctx, &failures, "sensor.name_present", src->name != NULL);
     check(report, report_ctx, &failures, "sensor.caps_not_empty", src->caps != 0);
+    check_look_before_init(src, report, report_ctx, &failures);
     check(report, report_ctx, &failures, "sensor.init_ok", src->init(src) == HAL_OK);
 
     sensor_sample_t sample;
@@ -156,6 +222,11 @@ unsigned port_sensor_contract_run(sensor_source_t *src, const port_sensor_contra
           src->suspend(src, s_state, &size) == HAL_OK && src->start(src) == HAL_OK);
     status = read_when_ready(src, env, &sample);
     check(report, report_ctx, &failures, "sensor.read_after_init_again_ok", status == HAL_OK);
+
+    // The slow one last: nothing sleeps between measurements seconds apart.
+    check_pace(src, env, QUICK_INTERVAL_MS, report, report_ctx, &failures);
+    check_pace(src, env, SLOW_INTERVAL_MS, report, report_ctx, &failures);
+    check_look(src, env, report, report_ctx, &failures);
 
     src = check_deep_sleep(src, env, report, report_ctx, &failures);
     src->deinit(src);  // must not crash; the source is unusable after this

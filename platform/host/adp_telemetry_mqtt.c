@@ -652,6 +652,17 @@ static bool mq_is_connected(const port_telemetry_t *port)
     return up;
 }
 
+static bool mq_settled(const port_telemetry_t *port)
+{
+    adp_telemetry_mqtt_t *m = impl_of(port);
+    const client_t *c = m->current;
+    const bool session = usable(m, c);
+    pthread_mutex_lock(&m->lock);
+    const bool settled = session ? (c->in_flight == 0u) : (m->closing == 0u);
+    pthread_mutex_unlock(&m->lock);
+    return settled;
+}
+
 static bool mq_poll(port_telemetry_t *port, telemetry_message_t *out)
 {
     adp_telemetry_mqtt_t *m = impl_of(port);
@@ -896,6 +907,7 @@ adp_telemetry_mqtt_t *adp_telemetry_mqtt_create(const adp_telemetry_mqtt_config_
     m->port.publish = mq_publish;
     m->port.subscribe = mq_subscribe;
     m->port.is_connected = mq_is_connected;
+    m->port.settled = mq_settled;
     m->port.poll = mq_poll;
     m->port.impl = m;
     return m;

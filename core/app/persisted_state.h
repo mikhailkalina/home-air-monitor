@@ -15,10 +15,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "app/duty_cycle.h"
 #include "app/power_status.h"
 #include "app/update_policy.h"
+#include "domain/measurement.h"
 #include "port_storage.h"
 #include "recording/recorder.h"
+#include "reporting/reporter.h"
 #include "sensing/sensor_manager.h"
 
 #ifdef __cplusplus
@@ -27,7 +30,7 @@ extern "C" {
 
 // Raised by a change of what any field means that leaves the size as it is; a change
 // of size is seen without it (port_storage_t's retained_get()).
-#define PERSISTED_STATE_VERSION 1u
+#define PERSISTED_STATE_VERSION 2u
 
 typedef struct {
     uint32_t magic;
@@ -43,6 +46,9 @@ typedef struct {
     bool frame_shown;
     bool redraw_over;
     power_status_kept_t power;
+    duty_cycle_kept_t duty;
+    reporter_kept_t reporter;
+    link_status_t link_shown;
     recorder_watch_t watch;
 
     uint32_t crc32;  // of every byte before it; the last field

@@ -19,6 +19,9 @@ that the status bar no longer says "offline" (below, "On the board").
 the bar's word in its title line, nor compares the held link -- the MQTT line
 says the same; its network lines are all as of the drawing.
 
+**Amended 2026-12-24 by ADR 0052**: on a battery the bar says how the last report
+went, at once; there is no link between two reports to hold.
+
 Answers ADR 0030's "Not decided here: the status bar", and departs from its
 "the network reaches the message, never the screen".
 

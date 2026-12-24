@@ -218,6 +218,7 @@ static hal_status_t mq_connect(port_telemetry_t *port, const telemetry_session_t
         copy_params(&mem_of(m)->asked, &mem_of(m)->given);
         m->stats.attempts++;
         m->mark_connecting = true;
+        m->unacknowledged = 0u;
         // What esp-mqtt says next is about this session.
         m->last_connack = -1;
         m->last_errno = 0;
@@ -308,6 +309,7 @@ static hal_status_t enqueue(adp_mqtt_t *m, uint8_t kind, const char *topic, cons
         m->stats.subscribed++;
     } else {
         m->stats.published++;
+        m->unacknowledged += (qos > 0u) ? 1u : 0u;
     }
     portEXIT_CRITICAL(&s_lock);
     wake_task(m);
@@ -378,6 +380,27 @@ static bool mq_is_connected(const port_telemetry_t *port)
     }
     note_call(m, "is_connected", t0);
     return ok;
+}
+
+static bool mq_settled(const port_telemetry_t *port)
+{
+    const int64_t t0 = esp_timer_get_time();
+    adp_mqtt_t *m = impl_of(port);
+    if (m->init_status != HAL_OK) {
+        return true;
+    }
+    const bool net = network_up(m);
+    bool ended = false;
+    portENTER_CRITICAL(&s_lock);
+    // A client let go of says goodbye as it is stopped.
+    const bool settled =
+        usable_locked(m, net, &ended) ? (m->unacknowledged == 0u) : !m->client_exists;
+    portEXIT_CRITICAL(&s_lock);
+    if (ended) {
+        wake_task(m);
+    }
+    note_call(m, "settled", t0);
+    return settled;
 }
 
 static bool mq_poll(port_telemetry_t *port, telemetry_message_t *out)
@@ -508,6 +531,9 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         case MQTT_EVENT_PUBLISHED:
             portENTER_CRITICAL(&s_lock);
             m->stats.acknowledged++;
+            if (gen == m->session.gen && m->unacknowledged > 0u) {
+                m->unacknowledged--;
+            }
             if (m->mark_inflight > 0u) {
                 m->mark_inflight--;
             }
@@ -576,6 +602,9 @@ static void start_client(adp_mqtt_t *m, uint32_t gen)
     c.buffer.out_size = (int)ADP_MQTT_OUT_BUFFER_BYTES;
     c.outbox.limit = ADP_MQTT_OUTBOX_LIMIT_BYTES;
 
+    portENTER_CRITICAL(&s_lock);
+    m->client_exists = true;
+    portEXIT_CRITICAL(&s_lock);
     // The previous client's task is gone: the handler is this client's now.
     m->handler_gen = gen;
     adp_mqtt_assembly_reset(&mem->assembly);
@@ -593,6 +622,7 @@ static void start_client(adp_mqtt_t *m, uint32_t gen)
         }
         portENTER_CRITICAL(&s_lock);
         adp_mqtt_session_not_started(&m->session, gen);
+        m->client_exists = false;
         m->stats.not_started++;
         portEXIT_CRITICAL(&s_lock);
         const log_field_t fields[] = {
@@ -620,6 +650,7 @@ static void stop_client(adp_mqtt_t *m)
     m->waiting_for_room = false;
     portENTER_CRITICAL(&s_lock);
     m->outbox_bytes = 0u;
+    m->client_exists = false;
     portEXIT_CRITICAL(&s_lock);
     const uint64_t took = now_ms(m) - start;
     const log_field_t fields[] = {log_u64("took_ms", took)};
@@ -841,6 +872,7 @@ hal_status_t adp_mqtt_init(adp_mqtt_t *m, const adp_mqtt_config_t *cfg)
     m->port.publish = mq_publish;
     m->port.subscribe = mq_subscribe;
     m->port.is_connected = mq_is_connected;
+    m->port.settled = mq_settled;
     m->port.poll = mq_poll;
     m->port.impl = m;
     m->init_status = HAL_ERR_NOT_READY;

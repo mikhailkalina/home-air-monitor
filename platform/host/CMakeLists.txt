@@ -25,6 +25,8 @@ add_library(hac_platform_host STATIC
     adp_power_sim.c
     adp_storage_host.c
     adp_telemetry_loopback.c
+    energy_meter.c
+    energy_model.c
     epd_glass.c
     epd_model.c
     host_args.c
@@ -35,6 +37,7 @@ add_library(hac_platform_host STATIC
     i2c_models/regfile_model.c
     i2c_models/scd41_model.c
     png_write.c
+    power_profile.c
     scenario_world.c
     replay/replay_source.c
     replay/fault_inject.c

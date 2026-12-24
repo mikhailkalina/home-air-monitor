@@ -79,8 +79,9 @@ extern "C" {
 // is a failure, though the source only ever said "not yet" -- a sensor that
 // stopped producing data is otherwise never started over. As long as a
 // reading stays fresh, so what the stalled source measures goes from VAL_STALE to
-// VAL_ERROR rather than straight from VAL_OK; and as long as that for a slow
-// source too.
+// VAL_ERROR rather than straight from VAL_OK. A source that said, as it was
+// started, that it would take longer than half of this is given twice what it
+// said: BSEC's next call may be minutes away.
 #define SENSOR_MANAGER_DEFAULT_STALL_TIMEOUT_MS 30000u
 
 // CHOICE: failures in a row before the source is initialised again. One
@@ -146,9 +147,12 @@ typedef struct {
     uint64_t next_start_ms;     // the next cycle's start, interval_ms after this one's
     uint64_t cycle_started_ms;  // when the measurement now awaited was first asked for
     bool in_cycle;              // cycle_started_ms is set
+    uint32_t said_ms;           // how long the source said that it would take
+    bool interval_told;         // the source knows interval_ms (its set_interval())
 
     uint32_t consecutive_failures;  // since the last successful read
     uint32_t reinit_attempts;       // re-inits since the last successful read
+    uint64_t failed_ms;             // the last failure
     bool failing;                   // a failure was logged and no read succeeded since
     bool ever_ready;                // init() has succeeded at least once
 
@@ -232,6 +236,40 @@ hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantit
 // the preferred one stands.
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged);
 
+// --- the pace, set by whoever knows the supply (core/app/duty_cycle.h) ------------
+
+// `id` is measured every `interval_ms` from here on, counted from the start of its
+// last measurement, and told so. Nothing changes for the interval it has. False for
+// an id not registered or an interval of 0.
+bool sensor_manager_set_interval(sensor_manager_t *m, uint8_t id, uint32_t interval_ms);
+
+// A measurement of `id` besides the regular ones, at the next poll: they go on when
+// they were due. Nothing happens unless the source is idle.
+void sensor_manager_measure_now(sensor_manager_t *m, uint8_t id);
+
+// The next regular measurement of `id` moved to `at_ms`, and those after it with it.
+// Nothing happens unless the source is idle.
+void sensor_manager_move_next(sensor_manager_t *m, uint8_t id, uint64_t at_ms);
+
+// The source's look() if it is idle and not failing: HAL_ERR_NOT_READY if it is not,
+// HAL_ERR_UNSUPPORTED if it has none. `out` is what it saw, and nothing else here
+// knows of it: no reading, no failure.
+hal_status_t sensor_manager_look(sensor_manager_t *m, uint8_t id, sensor_sample_t *out);
+
+// Whether a source is measuring and will be read within `within_ms`.
+bool sensor_manager_measuring(const sensor_manager_t *m, uint64_t now_ms, uint32_t within_ms);
+
+// When the slot registered `index`-th is worth waking a sleeping device for: when its
+// source can measure next, which BSEC's says itself. One that is started over again
+// and again is not worth it by itself: it rides along, or waits for its interval.
+// SENSOR_MANAGER_NO_DEADLINE past the last slot.
+uint64_t sensor_manager_wake_ms(const sensor_manager_t *m, size_t index, uint64_t now_ms);
+
+// The slot `quantity` is taken from while its source works: the first its priority
+// names that measures it. NULL if there is none.
+const sensor_manager_slot_t *sensor_manager_preferred(const sensor_manager_t *m,
+                                                      quantity_t quantity);
+
 // --- through a deep sleep (docs/adr/0051-what-survives-a-deep-sleep.md) ---------
 
 // CHOICE: room for what the sources of one device need to go on, all together
@@ -244,7 +282,7 @@ typedef struct {
     struct {
         uint8_t id;                  // the source's
         uint16_t state_bytes;        // of its state in `states`; 0: it starts over
-        sensor_manager_slot_t slot;  // but its source and interval, the new setup's
+        sensor_manager_slot_t slot;  // but its source, the new setup's
     } slots[SENSOR_MANAGER_MAX_SOURCES];
     uint8_t states[SENSOR_MANAGER_STATES_BYTES];  // one after another, in that order
 } sensor_manager_kept_t;

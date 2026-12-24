@@ -7,6 +7,9 @@ Date: 2026-12-23
 Accepted, at the owner's request after a review of the code. Verified on the
 host; no behaviour changes.
 
+**Amended 2026-12-24** by ADR 0052: `config` has its place after `ports`; it holds the owner's
+settings and needs nothing but `port_storage`.
+
 ## Context
 
 `docs/architecture.md` 2.1 says what `core/` may include from outside. It said

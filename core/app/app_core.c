@@ -40,6 +40,12 @@ static void go_on_after_a_sleep(app_core_t *c)
     if (c->deps.power != NULL) {
         power_status_resume(c->deps.power, &was->power);
     }
+    if (c->deps.reporter != NULL) {
+        reporter_resume(c->deps.reporter, &was->reporter);
+    }
+    duty_cycle_resume(&c->duty, &was->duty);
+    link_hold_resume(&c->link, was->link_shown);
+    c->reading.link = was->link_shown;
     c->policy.kept = was->policy;
     c->watch = was->watch;
     c->rendered_ms = was->rendered_ms;
@@ -73,6 +79,9 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
     link_hold_init(&c->link, &cfg->link);
     recorder_watch_init(&c->watch);
     c->shortest_sleep_ms = cfg->shortest_sleep_ms;
+    const settings_t settings =
+        (deps->storage != NULL) ? settings_load(deps->storage) : settings_default();
+    duty_cycle_init(&c->duty, deps->sensors, &settings);
     go_on_after_a_sleep(c);
     return HAL_OK;
 }
@@ -298,27 +307,85 @@ static uint64_t step_redraw(app_core_t *c, uint64_t now_ms)
 
 // --- the step ------------------------------------------------------------------
 
-// The reporter, and the link as it is after its step, held before the screen
-// shows it. Without a reporter there is no link to show.
-static uint64_t step_network(app_core_t *c, uint64_t now_ms)
+// Whether the battery's pace applies now, sleeps and reports included. Never without
+// `storage`: step_supply() leaves the mode at USB's then.
+static bool on_battery(const app_core_t *c)
+{
+    return c->duty.policy.kept.mode != POWER_MODE_USB;
+}
+
+static reporter_pace_t reports_at(power_mode_t mode)
+{
+    switch (mode) {
+        case POWER_MODE_USB:
+            return REPORTER_CONTINUOUS;
+        case POWER_MODE_BATTERY:
+            return REPORTER_ON_CHANGE;
+        case POWER_MODE_LOW:
+        case POWER_MODE_CRITICAL:
+        default:
+            return REPORTER_SELDOM;
+    }
+}
+
+// The supply, and what the pace of the sensors and of the reports is on it, a battery's
+// extra measurements and looks among it.
+static void step_supply(app_core_t *c)
+{
+    if (c->deps.power == NULL) {
+        return;
+    }
+    const uint64_t now_ms = c->deps.clock->now_ms(c->deps.clock);
+    power_status_step(c->deps.power, now_ms, &c->reading);
+    if (c->deps.storage == NULL) {
+        return;
+    }
+    const power_mode_t mode =
+        duty_cycle_supply(&c->duty, c->reading.power_source, &c->reading.battery_mv, now_ms);
+    if (c->deps.reporter != NULL) {
+        reporter_set_pace(c->deps.reporter, reports_at(mode), now_ms);
+    }
+    duty_cycle_note_t note;
+    duty_cycle_extras(&c->duty, now_ms, &note);
+    if (note.extra != POWER_EXTRA_NONE && c->deps.observer.paced != NULL) {
+        c->deps.observer.paced(c->deps.observer.ctx, &note, now_ms);
+    }
+}
+
+// The link as it is now, or how far a battery's last report got, to the screen.
+static uint64_t show_link(app_core_t *c, uint64_t now_ms)
 {
     const app_observer_t *o = &c->deps.observer;
     uint64_t due = APP_CORE_NO_DEADLINE;
-    if (c->deps.reporter != NULL) {
-        reporter_note_t note;
-        due = reporter_step(c->deps.reporter, &c->reading.air, now_ms, &note);
-        if (o->reported != NULL) {
-            o->reported(o->ctx, c->deps.reporter, &note, now_ms);
-        }
-    }
-    reporter_status(c->deps.reporter, &c->network);
     bool changed = false;
-    due = earlier(due, link_hold_step(&c->link, c->network.link, now_ms, &changed));
+    if (c->deps.reporter != NULL && on_battery(c)) {
+        link_hold_report(&c->link, c->network.link, &changed);
+        due = changed ? now_ms : APP_CORE_NO_DEADLINE;  // the redraw came first
+    } else {
+        due = link_hold_step(&c->link, c->network.link, now_ms, &changed);
+    }
     c->reading.link = link_hold_shown(&c->link);
     if (changed && o->link_changed != NULL) {
         o->link_changed(o->ctx, c->reading.link, c->link.changes, now_ms);
     }
     return due;
+}
+
+// The reporter, and the link as it is after its step. Without a reporter there is no
+// link to show.
+static uint64_t step_network(app_core_t *c, uint64_t now_ms)
+{
+    const app_observer_t *o = &c->deps.observer;
+    c->report_due_ms = APP_CORE_NO_DEADLINE;
+    if (c->deps.reporter != NULL) {
+        reporter_note_t note;
+        c->report_due_ms = reporter_step(c->deps.reporter, &c->reading.air, now_ms, &note);
+        if (o->reported != NULL) {
+            o->reported(o->ctx, c->deps.reporter, &note, now_ms);
+        }
+    }
+    reporter_status(c->deps.reporter, &c->network);
+    return show_link(c, now_ms);
 }
 
 // The rest of the reading after the poll, and the composition's look at it.
@@ -327,9 +394,6 @@ static void complete_reading(app_core_t *c, uint64_t now_ms)
     // The wall clock at the same moment, so that a value's wall time is the
     // reading's minus its age (view_model_build()).
     c->reading.wall_time_ms = c->deps.clock->wall_ms(c->deps.clock);
-    if (c->deps.power != NULL) {
-        power_status_step(c->deps.power, now_ms, &c->reading);
-    }
 
     const app_hooks_t *h = &c->deps.hooks;
     if (h->on_reading != NULL) {
@@ -339,44 +403,83 @@ static void complete_reading(app_core_t *c, uint64_t now_ms)
     }
 }
 
+// Whether a redraw and a report are to wait for a reading that is only seconds away: a
+// battery's wake shows and sends what it measured, not what it woke with, and once.
+// Somebody who looks at the screen, and a firmware update, wait for nothing.
+static bool waits_for_a_reading(const app_core_t *c, uint64_t sensors_due_ms, uint64_t now_ms)
+{
+    return on_battery(c) && screen_controller_at_rest(&c->screens) &&
+           (sensors_due_ms <= now_ms ||
+            sensor_manager_measuring(c->deps.sensors, now_ms, DUTY_CYCLE_GATHER_MS));
+}
+
+// The redraw first, then the report: the panel and the radio each draw the cell's most,
+// and the screen need not wait for the network.
+static uint64_t step_outputs_on_battery(app_core_t *c, uint64_t sensors_due_ms, uint64_t now_ms)
+{
+    const bool wait = waits_for_a_reading(c, sensors_due_ms, now_ms);
+    c->report_due_ms = APP_CORE_NO_DEADLINE;  // while it waits, its time is the reading's
+    uint64_t due = wait ? APP_CORE_NO_DEADLINE : step_redraw(c, now_ms);
+    if (!wait || reporter_busy(c->deps.reporter)) {
+        due = earlier(due, step_network(c, now_ms));
+    }
+    return due;
+}
+
 uint64_t app_core_step(app_core_t *c)
 {
     (void)app_core_take_input(c);
 
-    const uint64_t sensors_due = sensor_manager_poll(c->deps.sensors, &c->reading.air);
+    step_supply(c);
+    uint64_t sensors_due = sensor_manager_poll(c->deps.sensors, &c->reading.air);
     // The time after the poll, not before it: the drivers wait out their
     // sensors' command times inside it, and a reading stamped later than the
     // time it is held against is of unknown age (sensor_manager_poll()).
     const uint64_t now_ms = c->deps.clock->now_ms(c->deps.clock);
     complete_reading(c, now_ms);
+    sensors_due = earlier(sensors_due, duty_cycle_next_ms(&c->duty, now_ms));
 
-    uint64_t due = earlier(sensors_due, step_network(c, now_ms));
+    uint64_t due = on_battery(c) ? APP_CORE_NO_DEADLINE : step_network(c, now_ms);
     if (c->deps.hooks.work != NULL) {
         due = earlier(due, c->deps.hooks.work(c->deps.hooks.ctx, now_ms));
     }
     due = earlier(due, screen_controller_tick(&c->screens, &c->policy, now_ms));
-    c->next_step_ms = earlier(due, step_redraw(c, now_ms));
-    return c->next_step_ms;
+    c->others_due_ms = earlier(due, on_battery(c) ? step_outputs_on_battery(c, sensors_due, now_ms)
+                                                  : step_redraw(c, now_ms));
+    return earlier(earlier(sensors_due, c->others_due_ms), c->report_due_ms);
 }
 
 // --- deep sleep ----------------------------------------------------------------
 
+// When to wake: for the sensors, or for what else is due. A report waits for either,
+// but no longer than an interval: a device whose sensors all failed still reports.
+static uint64_t wake_for(const app_core_t *c, uint64_t now_ms)
+{
+    if (c->duty.policy.kept.mode == POWER_MODE_CRITICAL) {
+        return APP_CORE_NO_DEADLINE;
+    }
+    const uint64_t report_ms = (c->report_due_ms == APP_CORE_NO_DEADLINE)
+                                   ? APP_CORE_NO_DEADLINE
+                                   : c->report_due_ms + DUTY_CYCLE_OTHERS_MS;
+    return earlier(earlier(duty_cycle_wake_ms(&c->duty, now_ms), report_ms), c->others_due_ms);
+}
+
 // Whether anything but the sensors and the storage is in the way.
-static app_sleep_t may_sleep(const app_core_t *c, uint64_t now_ms)
+static app_sleep_t may_sleep(const app_core_t *c, uint64_t now_ms, uint64_t wake_ms)
 {
     if (c->deps.storage == NULL) {
         return APP_SLEEP_NO_ROOM;
     }
-    if (c->reading.power_source != POWER_SOURCE_BATTERY) {
+    if (c->duty.policy.kept.mode == POWER_MODE_USB) {
         return APP_SLEEP_ON_USB;
     }
-    if (c->deps.reporter != NULL) {
+    if (reporter_busy(c->deps.reporter)) {
         return APP_SLEEP_NETWORK;
     }
     if (!screen_controller_at_rest(&c->screens)) {
         return APP_SLEEP_SCREEN;
     }
-    if (c->next_step_ms < now_ms + c->shortest_sleep_ms) {
+    if (wake_ms < now_ms + c->shortest_sleep_ms) {
         return APP_SLEEP_TOO_SOON;
     }
     return APP_SLEEP_READY;
@@ -392,14 +495,21 @@ static void keep(const app_core_t *c, persisted_state_t *s)
     s->frame_shown = c->frame_shown;
     s->redraw_over = c->redraw_over;
     s->watch = c->watch;
+    duty_cycle_keep(&c->duty, &s->duty);
+    s->link_shown = link_hold_shown(&c->link);
     if (c->deps.power != NULL) {
         power_status_keep(c->deps.power, &s->power);
+    }
+    if (c->deps.reporter != NULL) {
+        reporter_keep(c->deps.reporter, &s->reporter);
     }
 }
 
 app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms)
 {
-    const app_sleep_t verdict = may_sleep(c, c->deps.clock->now_ms(c->deps.clock));
+    const uint64_t now_ms = c->deps.clock->now_ms(c->deps.clock);
+    const uint64_t until_ms = wake_for(c, now_ms);
+    const app_sleep_t verdict = may_sleep(c, now_ms, until_ms);
     if (verdict != APP_SLEEP_READY) {
         return verdict;
     }
@@ -415,7 +525,7 @@ app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms)
         sensor_manager_stay_awake(c->deps.sensors);
         return APP_SLEEP_NOT_STORED;
     }
-    *wake_ms = c->next_step_ms;
+    *wake_ms = until_ms;
     return APP_SLEEP_READY;
 }
 

@@ -34,6 +34,11 @@
 // DATASHEET, Table 9: measure_single_shot's maximum duration.
 #define SCD4X_SINGLE_SHOT_MS 5000u
 
+// DATASHEET: the interval between single shots that the sensor's self-calibration is
+// made for, its memory lasting the sensor's life (Sensirion's operation guide for low
+// power, 4.2.2 and 4.2.4).
+#define SCD4X_CALIBRATION_INTERVAL_MS 300000u
+
 // DATASHEET, Table 1: the CO2 output range is 0 - 40,000 ppm.
 #define SCD4X_CO2_MAX_PPM 40000u
 
@@ -74,7 +79,9 @@
 // minutes or more without power it reads 1.1 C low and 3 % RH high at first,
 // 0.5 C low at four minutes, and at eight is within 0.2 C, what redraws the
 // screen, in five starts of seven. After a mere reset it starts 1 C high and is
-// there in three.
+// there in three. After a change of mode the sensor's own warmth changes too: taken
+// to be over as soon, an ESTIMATE until the battery mode has run on the board
+// (docs/phase-5-plan.md, 5e).
 #define SCD4X_RHT_WARMUP_MS 480000u
 
 // ESTIMATE: how long past a single shot's 5000 ms a refused address still

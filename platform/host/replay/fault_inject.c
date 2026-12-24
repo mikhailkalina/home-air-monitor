@@ -119,6 +119,19 @@ static hal_status_t fi_set_ambient(sensor_source_t *self, const sensor_ambient_t
     return fi->inner->set_ambient(fi->inner, ambient);
 }
 
+static hal_status_t fi_set_interval(sensor_source_t *self, uint32_t interval_ms)
+{
+    fault_inject_t *fi = self_of(self);
+    return fi->inner->set_interval(fi->inner, interval_ms);
+}
+
+static hal_status_t fi_look(sensor_source_t *self, sensor_sample_t *out)
+{
+    fault_inject_t *fi = self_of(self);
+    fi->calls.looks++;
+    return (fi->kind == FAULT_ABSENT) ? HAL_ERR_NOT_FOUND : fi->inner->look(fi->inner, out);
+}
+
 void fault_inject_init(fault_inject_t *fi, sensor_source_t *inner)
 {
     memset(fi, 0, sizeof(*fi));
@@ -136,6 +149,8 @@ void fault_inject_init(fault_inject_t *fi, sensor_source_t *inner)
     fi->port.resume = fi_resume;
     fi->port.deinit = fi_deinit;
     fi->port.set_ambient = (inner->set_ambient != NULL) ? fi_set_ambient : NULL;
+    fi->port.set_interval = (inner->set_interval != NULL) ? fi_set_interval : NULL;
+    fi->port.look = (inner->look != NULL) ? fi_look : NULL;
     fi->port.impl = fi;
 }
 

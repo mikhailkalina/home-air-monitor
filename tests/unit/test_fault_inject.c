@@ -14,6 +14,7 @@
 typedef struct {
     sensor_source_t port;
     int read_count;
+    uint32_t interval_ms;
 } dummy_source_t;
 
 static hal_status_t dummy_init(sensor_source_t *self)
@@ -55,6 +56,19 @@ static hal_status_t dummy_resume(sensor_source_t *self, const void *state, size_
 {
     dummy_source_t *d = (dummy_source_t *)self->impl;
     return sensor_state_read(state, size, &d->read_count, sizeof d->read_count);
+}
+
+static hal_status_t dummy_set_interval(sensor_source_t *self, uint32_t interval_ms)
+{
+    ((dummy_source_t *)self->impl)->interval_ms = interval_ms;
+    return HAL_OK;
+}
+
+static hal_status_t dummy_look(sensor_source_t *self, sensor_sample_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->temperature_c = measurement_ok(21.0f, 0u, self->id);
+    return HAL_OK;
 }
 
 static void dummy_deinit(sensor_source_t *self)
@@ -220,6 +234,29 @@ static void every_other_call_is_forwarded_to_the_inner_source(void)
     HAC_CHECK_EQ_INT(fi.port.id, SRC_ID);
 }
 
+// What a source need not have, its wrapper has only if it does.
+static void the_optional_calls_are_the_inner_sources(void)
+{
+    dummy_source_t dummy;
+    dummy_source_init(&dummy);
+    fault_inject_t fi;
+    fault_inject_init(&fi, &dummy.port);
+    HAC_CHECK(fi.port.set_interval == NULL);
+    HAC_CHECK(fi.port.look == NULL);
+
+    dummy.port.set_interval = dummy_set_interval;
+    dummy.port.look = dummy_look;
+    fault_inject_init(&fi, &dummy.port);
+    HAC_CHECK_EQ_INT(fi.port.set_interval(&fi.port, 300000u), HAL_OK);
+    HAC_CHECK_EQ_INT(dummy.interval_ms, 300000);
+    sensor_sample_t sample;
+    HAC_CHECK_EQ_INT(fi.port.look(&fi.port, &sample), HAL_OK);
+    HAC_CHECK_EQ_F32(sample.temperature_c.value, 21.0f, 0.01f);
+    fault_inject_set(&fi, FAULT_ABSENT);
+    HAC_CHECK_EQ_INT(fi.port.look(&fi.port, &sample), HAL_ERR_NOT_FOUND);
+    HAC_CHECK_EQ_INT(fi.calls.looks, 2);
+}
+
 int main(void)
 {
     HAC_RUN(a_fresh_wrapper_passes_reads_through_unchanged);
@@ -230,5 +267,6 @@ int main(void)
     HAC_RUN(force_status_overwrites_status_but_keeps_timestamp_and_source);
     HAC_RUN(clear_restores_pass_through);
     HAC_RUN(every_other_call_is_forwarded_to_the_inner_source);
+    HAC_RUN(the_optional_calls_are_the_inner_sources);
     return hac_test_summary();
 }

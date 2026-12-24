@@ -261,10 +261,10 @@ static void bme68x_source_satisfies_the_sensor_source_contract(void)
         "bme68x_source+bme680_model");
 
     // Over the real register protocol: nothing read early, nothing written
-    // that the sensor dropped, nothing refused. Three measurements: one before
-    // the suite's second init(), one after, one after the sleep, which reset
-    // nothing.
-    HAC_CHECK_EQ_INT((int)rig.sensor.stats.completed, 3);
+    // that the sensor dropped, nothing refused. Five measurements: one before
+    // the suite's second init(), one after, one at each pace, and one after the
+    // sleep, which reset nothing.
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.completed, 5);
     HAC_CHECK_EQ_INT((int)rig.sensor.stats.soft_resets, 2);
     HAC_CHECK_EQ_INT((int)rig.sensor.stats.early_reads, 0);
     HAC_CHECK_EQ_INT((int)rig.sensor.stats.ignored_writes, 0);
@@ -334,6 +334,14 @@ typedef enum {
     MUTANT_RESUME_FAILS,              // resume() refuses its own bytes
     MUTANT_RESUME_TAKES_ANYTHING,     // resume() takes part of the state
     MUTANT_RESUME_MEASURES,           // read() gives a reading right after resume()
+    MUTANT_INTERVAL_REFUSED,          // set_interval() reports a failure
+    MUTANT_INTERVAL_STOPS_IT,         // and once told another pace, start() fails
+    MUTANT_LOOKS_BEFORE_INIT,
+    MUTANT_LOOKS_AT_NOTHING,       // look() gives an empty sample
+    MUTANT_LOOKS_OUTSIDE_CAPS,     // look() fills a field it has no capability for
+    MUTANT_LOOKS_WHILE_MEASURING,  // look() never is busy
+    MUTANT_LOOK_HARMS_START,       // start() fails after a look()
+    MUTANT_LOOK_HARMS_READ,        // read() fails once after a look() was busy
 } mutant_kind_t;
 
 typedef struct {
@@ -343,6 +351,9 @@ typedef struct {
     unsigned inits;
     bool suspended;
     bool resumed;
+    bool told;    // another pace
+    bool looked;  // since the last start()
+    bool refused_a_look;
 } mutant_t;
 
 static hal_status_t mutant_init(sensor_source_t *self)
@@ -373,11 +384,16 @@ static hal_status_t mutant_start(sensor_source_t *self)
 {
     mutant_t *m = (mutant_t *)self->impl;
     m->resumed = false;
-    const hal_status_t status = m->inner->start(m->inner);
-    if (m->kind == MUTANT_START_FAILS_ONCE_SUSPENDED && m->suspended) {
-        return HAL_ERR_NOT_READY;  // the inner source did start; only the answer lies
+    if (m->kind == MUTANT_INTERVAL_STOPS_IT && m->told) {
+        m->told = false;
+        return HAL_ERR_NOT_READY;
     }
-    return status;
+    const hal_status_t status = m->inner->start(m->inner);
+    const bool lies = (m->kind == MUTANT_START_FAILS_ONCE_SUSPENDED && m->suspended) ||
+                      (m->kind == MUTANT_LOOK_HARMS_START && m->looked);
+    m->looked = false;
+    m->suspended = false;
+    return lies ? HAL_ERR_NOT_READY : status;  // the inner source did start
 }
 
 static uint32_t mutant_ready_in_ms(const sensor_source_t *self)
@@ -398,6 +414,37 @@ static hal_status_t mutant_read(sensor_source_t *self, sensor_sample_t *out)
     }
     if (m->kind == MUTANT_REPORTS_OUTSIDE_CAPS && status == HAL_OK) {
         out->pressure_hpa = measurement_ok(1013.0f, 0u, self->id);
+    }
+    if (m->kind == MUTANT_LOOK_HARMS_READ && m->refused_a_look) {
+        return HAL_ERR_IO;
+    }
+    return status;
+}
+
+static hal_status_t mutant_set_interval(sensor_source_t *self, uint32_t interval_ms)
+{
+    mutant_t *m = (mutant_t *)self->impl;
+    const hal_status_t status = m->inner->set_interval(m->inner, interval_ms);
+    m->told = true;
+    m->refused_a_look = false;
+    return (m->kind == MUTANT_INTERVAL_REFUSED) ? HAL_ERR_IO : status;
+}
+
+static hal_status_t mutant_look(sensor_source_t *self, sensor_sample_t *out)
+{
+    mutant_t *m = (mutant_t *)self->impl;
+    hal_status_t status = m->inner->look(m->inner, out);
+    m->looked = status == HAL_OK;
+    m->refused_a_look = status == HAL_ERR_BUSY;
+    if (m->kind == MUTANT_LOOKS_AT_NOTHING && status == HAL_OK) {
+        memset(out, 0, sizeof *out);
+    }
+    if (m->kind == MUTANT_LOOKS_OUTSIDE_CAPS && status == HAL_OK) {
+        out->pressure_hpa = measurement_ok(1013.0f, 0u, self->id);
+    }
+    if ((m->kind == MUTANT_LOOKS_BEFORE_INIT && status == HAL_ERR_NOT_READY) ||
+        (m->kind == MUTANT_LOOKS_WHILE_MEASURING && status == HAL_ERR_BUSY)) {
+        status = HAL_OK;
     }
     return status;
 }
@@ -477,6 +524,8 @@ static sensor_source_t *mutant_set_up(void *ctx)
     r->mutant.port.resume = mutant_resume;
     r->mutant.port.deinit = mutant_deinit;
     r->mutant.port.set_ambient = mutant_set_ambient;
+    r->mutant.port.set_interval = mutant_set_interval;
+    r->mutant.port.look = mutant_look;
     r->mutant.port.impl = &r->mutant;
     return &r->mutant.port;
 }
@@ -556,6 +605,29 @@ static void the_contract_catches_a_source_that_suspends_or_resumes_wrongly(void)
     }
 }
 
+static void the_contract_catches_a_pace_or_a_look_gone_wrong(void)
+{
+    static const struct {
+        mutant_kind_t kind;
+        const char *check;
+        int failures;
+    } CASES[] = {
+        {MUTANT_INTERVAL_REFUSED, "sensor.set_interval_ok_or_unsupported", 2},  // both paces
+        {MUTANT_INTERVAL_STOPS_IT, "sensor.read_at_another_pace_ok", 2},
+        {MUTANT_LOOKS_BEFORE_INIT, "sensor.look_before_init_not_ready", 1},
+        {MUTANT_LOOKS_AT_NOTHING, "sensor.look_sees_what_the_source_measures", 1},
+        {MUTANT_LOOKS_OUTSIDE_CAPS, "sensor.look_sees_what_the_source_measures", 1},
+        {MUTANT_LOOKS_WHILE_MEASURING, "sensor.look_during_a_measurement_is_busy", 1},
+        {MUTANT_LOOK_HARMS_START, "sensor.start_after_a_look_ok", 1},
+        {MUTANT_LOOK_HARMS_READ, "sensor.read_after_a_look_ok", 1},
+    };
+    for (unsigned i = 0u; i < sizeof CASES / sizeof CASES[0]; ++i) {
+        const failure_log_t log = run_against_mutant(CASES[i].kind);
+        HAC_CHECK(failed(&log, CASES[i].check));
+        HAC_CHECK_EQ_INT((int)log.count, CASES[i].failures);
+    }
+}
+
 int main(void)
 {
     HAC_RUN(replay_source_satisfies_the_sensor_source_contract);
@@ -573,5 +645,6 @@ int main(void)
     HAC_RUN(the_contract_catches_set_ambient_refusing_an_unmeasured_pressure);
     HAC_RUN(the_contract_catches_set_ambient_refusing_a_plausible_pressure);
     HAC_RUN(the_contract_catches_a_source_that_suspends_or_resumes_wrongly);
+    HAC_RUN(the_contract_catches_a_pace_or_a_look_gone_wrong);
     return hac_test_summary();
 }

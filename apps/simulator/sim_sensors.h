@@ -35,6 +35,11 @@
 extern "C" {
 #endif
 
+// The sources' ids, which every measurement carries as its source_id: the same two the
+// firmware gives the same two sensors.
+#define SIM_CO2_SOURCE_ID 1u  // the SCD41, or its replay stand-in
+#define SIM_ENV_SOURCE_ID 2u  // the BME68x, or its replay stand-in
+
 // Everything either mode builds. Keep it static: the drivers' state and the
 // device models are too large for comfort on the stack, and the SCD4x driver
 // allows one instance per image anyway.
@@ -70,9 +75,9 @@ void sim_sensors_reboot(sim_sensors_rig_t *r, const sim_args_t *args, const port
                         const port_log_t *log);
 
 // The sensor manager over them, set up with the priorities, each read as often as the
-// board reads it, or as it will on a battery with --deep-sleep.
-void sim_sensors_compose(sensor_manager_t *m, const sim_sensors_rig_t *r, const sim_args_t *args,
-                         const port_clock_t *clock, const port_log_t *log);
+// board reads it on USB: on a battery the core says.
+void sim_sensors_compose(sensor_manager_t *m, const sim_sensors_rig_t *r, const port_clock_t *clock,
+                         const port_log_t *log);
 
 // Each source under the tag the board records it by.
 void sim_sensors_record(recorder_t *rec, const sim_sensors_rig_t *r);

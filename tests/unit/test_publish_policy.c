@@ -213,6 +213,27 @@ static void deltas_count_from_the_last_message_not_the_last_reading(void)
     HAC_CHECK_EQ_INT((int)published, 2);  // past 50 at +60, past 50 again at +120
 }
 
+// On a battery other numbers come into force between two messages: against the same last
+// one, so that the change of pace itself publishes nothing.
+static void other_numbers_count_from_the_same_message(void)
+{
+    air_sample_t r = reading();
+    publish_policy_t p = committed_at(1000u, &r);
+    publish_policy_config_t cfg = publish_policy_config_default();
+    cfg.heartbeat_ms = REPORT_BATTERY_HEARTBEAT_MS;
+    cfg.min_interval_ms = REPORT_BATTERY_MIN_INTERVAL_MS;
+    publish_policy_configure(&p, &cfg);
+    publish_decision_t d = at(&p, &r, 2000u);
+    HAC_CHECK(!d.due);
+    HAC_CHECK_EQ_U64(d.next_deadline_ms, 1000u + REPORT_BATTERY_HEARTBEAT_MS);
+    r.co2_ppm.value += 100.0f;
+    d = at(&p, &r, 1000u + REPORT_BATTERY_MIN_INTERVAL_MS - 1u);
+    HAC_CHECK(!d.due && d.held_for_interval);
+    d = at(&p, &r, 1000u + REPORT_BATTERY_MIN_INTERVAL_MS);
+    HAC_CHECK(d.due);
+    HAC_CHECK_EQ_INT(d.reason, PUBLISH_REASON_CO2);
+}
+
 static void reasons_have_names(void)
 {
     static const char *const names[] = {"none",     "session",  "status", "co2",      "temperature",
@@ -234,6 +255,7 @@ int main(void)
     HAC_RUN(one_message_per_sensor_cycle);
     HAC_RUN(a_restarted_clock_publishes);
     HAC_RUN(deltas_count_from_the_last_message_not_the_last_reading);
+    HAC_RUN(other_numbers_count_from_the_same_message);
     HAC_RUN(reasons_have_names);
     return hac_test_summary();
 }

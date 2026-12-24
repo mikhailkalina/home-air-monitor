@@ -24,6 +24,11 @@ publish_policy_config_t publish_policy_config_default(void)
 void publish_policy_init(publish_policy_t *p, const publish_policy_config_t *cfg)
 {
     memset(p, 0, sizeof(*p));
+    publish_policy_configure(p, cfg);
+}
+
+void publish_policy_configure(publish_policy_t *p, const publish_policy_config_t *cfg)
+{
     p->cfg = *cfg;
     if (p->cfg.heartbeat_ms == 0u) {
         p->cfg.heartbeat_ms = 1u;
@@ -32,7 +37,7 @@ void publish_policy_init(publish_policy_t *p, const publish_policy_config_t *cfg
 
 void publish_policy_reset(publish_policy_t *p)
 {
-    p->have_last = false;
+    p->kept.have_last = false;
 }
 
 // The status of every quantity the state message carries, and IAQ's accuracy,
@@ -66,7 +71,8 @@ static publish_reason_t moved_reason(const publish_policy_t *p, const air_sample
     };
     for (size_t i = 0u; i < sizeof(deltas) / sizeof(deltas[0]); ++i) {
         const quantity_t q = deltas[i].quantity;
-        if (measurement_moved(&air->by_quantity[q], &p->last.by_quantity[q], deltas[i].delta)) {
+        if (measurement_moved(&air->by_quantity[q], &p->kept.last.by_quantity[q],
+                              deltas[i].delta)) {
             return deltas[i].reason;
         }
     }
@@ -76,19 +82,18 @@ static publish_reason_t moved_reason(const publish_policy_t *p, const air_sample
 static publish_reason_t due_reason(const publish_policy_t *p, const air_sample_t *air,
                                    uint64_t now_ms)
 {
-    if (!p->have_last) {
+    if (!p->kept.have_last) {
         return PUBLISH_REASON_SESSION;
     }
-    if (statuses_differ(air, &p->last)) {
+    if (statuses_differ(air, &p->kept.last)) {
         return PUBLISH_REASON_STATUS;
     }
     const publish_reason_t moved = moved_reason(p, air);
     if (moved != PUBLISH_REASON_NONE) {
         return moved;
     }
-    // The clock restarted (deep sleep is a cold boot): the old stamp means
-    // nothing, and the heartbeat is due.
-    if (now_ms < p->last_ms || now_ms - p->last_ms >= (uint64_t)p->cfg.heartbeat_ms) {
+    // The clock restarted: the old stamp means nothing, and the heartbeat is due.
+    if (now_ms < p->kept.last_ms || now_ms - p->kept.last_ms >= (uint64_t)p->cfg.heartbeat_ms) {
         return PUBLISH_REASON_HEARTBEAT;
     }
     return PUBLISH_REASON_NONE;
@@ -101,13 +106,13 @@ void publish_policy_evaluate(const publish_policy_t *p, const air_sample_t *air,
     out->reason = due_reason(p, air, now_ms);
 
     if (out->reason == PUBLISH_REASON_NONE) {
-        out->next_deadline_ms = p->last_ms + (uint64_t)p->cfg.heartbeat_ms;
+        out->next_deadline_ms = p->kept.last_ms + (uint64_t)p->cfg.heartbeat_ms;
         return;
     }
     // One message per cycle, the session's first excepted, and not across a
     // clock restart.
-    if (out->reason != PUBLISH_REASON_SESSION && now_ms >= p->last_ms) {
-        const uint64_t allowed_at = p->last_ms + (uint64_t)p->cfg.min_interval_ms;
+    if (out->reason != PUBLISH_REASON_SESSION && now_ms >= p->kept.last_ms) {
+        const uint64_t allowed_at = p->kept.last_ms + (uint64_t)p->cfg.min_interval_ms;
         if (now_ms < allowed_at) {
             out->held_for_interval = true;
             out->next_deadline_ms = allowed_at;
@@ -120,9 +125,9 @@ void publish_policy_evaluate(const publish_policy_t *p, const air_sample_t *air,
 
 void publish_policy_commit(publish_policy_t *p, const air_sample_t *published, uint64_t now_ms)
 {
-    p->last = *published;
-    p->have_last = true;
-    p->last_ms = now_ms;
+    p->kept.last = *published;
+    p->kept.have_last = true;
+    p->kept.last_ms = now_ms;
 }
 
 const char *publish_policy_reason_name(publish_reason_t reason)

@@ -83,4 +83,40 @@
 // takes nothing for longer ends in a dropped session anyway.
 #define REPORT_RETRY_MS 1000u
 
+// --- a session per report, on a battery (docs/adr/0052-the-battery-policy.md) -----
+
+// CHOICE, the owner's of 2026-12-22: the longest a battery goes without a report. A
+// join and a session cost 325 mC, 48 s of staying connected. expire_after is three.
+#define REPORT_BATTERY_HEARTBEAT_MS 3600000u
+
+// CHOICE: a heartbeat goes out this much early, so that the wake nearest to the hour
+// takes it and none is needed for it alone: half of the longest between two wakes.
+#define REPORT_BATTERY_EARLY_MS 150000u
+
+// ESTIMATE: the least between two reports: of air on the move one per five-minute
+// measurement, each a little sooner or later, and not one a minute. To replace: a
+// battery's day on the board.
+#define REPORT_BATTERY_MIN_INTERVAL_MS 240000u
+
+// CHOICE: a report is given up after this long, whatever it waits for. One takes some
+// 7 s on the board; the radio costs 100 mA all that time.
+#define REPORT_BATTERY_TIMEOUT_MS 30000u
+
+// CHOICE: after a report that failed, the next is this far away, doubling to an hour
+// while they keep failing: a night without Wi-Fi costs some twelve attempts.
+#define REPORT_BATTERY_RETRY_FIRST_MS 300000u
+#define REPORT_BATTERY_RETRY_MAX_MS 3600000u
+
+// CHOICE: the discovery is said again once a day. The broker keeps it, unless it lost
+// what it kept.
+#define REPORT_BATTERY_DISCOVERY_MS 86400000u
+
+// CHOICE: how often to look whether the broker has taken everything, which no event
+// tells.
+#define REPORT_SETTLE_POLL_MS 50u
+
+// CHOICE: the goodbye after a report is waited for this long, and then the radio goes
+// off all the same.
+#define REPORT_GOODBYE_MS 2000u
+
 #endif  // HAC_CORE_REPORTING_REPORT_LIMITS_H

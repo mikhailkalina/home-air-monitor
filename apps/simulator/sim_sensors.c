@@ -10,15 +10,6 @@
 #include "hal_status.h"
 #include "recording/record_files.h"
 
-// The sources' ids, which every measurement carries as its source_id, and
-// which the priorities below are written in -- the same two the firmware
-// gives the same two sensors.
-#define SIM_CO2_SOURCE_ID 1u  // the SCD41, or its replay stand-in
-#define SIM_ENV_SOURCE_ID 2u  // the BME68x, or its replay stand-in
-
-// CHOICE: how often both are read on a battery (docs/phase-5-plan.md).
-#define SIM_BATTERY_INTERVAL_MS 300000u
-
 // The tags the two sources' recordings carry in their file names, the
 // firmware's: what --record writes and what --recording reads a file's
 // source from.
@@ -95,7 +86,6 @@ static bool add_recording(sim_sensors_rig_t *r, const char *path, const port_clo
         fprintf(stderr, "cannot load %s (status %d)\n", path, (int)st);
         return false;
     }
-    rs->port.caps = replay_timeline_caps(&rs->timeline);
     r->recording_count++;
     add_source(r, rs);
 
@@ -154,8 +144,7 @@ static bool build_replay(sim_sensors_rig_t *r, const sim_args_t *args, const por
     return true;
 }
 
-// The board's own drivers over the bus, at the addresses the sensors have there. On a
-// battery the SCD41 measures when it is asked, not all the time.
+// The board's own drivers over the bus, at the addresses the sensors have there.
 static void set_up_drivers(sim_sensors_rig_t *r, const sim_args_t *args, const port_clock_t *clock,
                            const port_log_t *log)
 {
@@ -166,7 +155,7 @@ static void set_up_drivers(sim_sensors_rig_t *r, const sim_args_t *args, const p
             .log = log,
             .address = BOARD_SCD4X_I2C_ADDRESS,
             .id = SIM_CO2_SOURCE_ID,
-            .mode = args->deep_sleep ? SCD4X_MODE_SINGLE_SHOT : SCD4X_MODE_PERIODIC,
+            .mode = SCD4X_MODE_PERIODIC,
         };
         (void)scd4x_source_setup(&r->scd4x, &cfg);
     }
@@ -258,15 +247,13 @@ static void set_priorities(sensor_manager_t *m)
     (void)sensor_manager_set_priority(m, QUANTITY_IAQ, only_env, 1u);
 }
 
-void sim_sensors_compose(sensor_manager_t *m, const sim_sensors_rig_t *r, const sim_args_t *args,
-                         const port_clock_t *clock, const port_log_t *log)
+void sim_sensors_compose(sensor_manager_t *m, const sim_sensors_rig_t *r, const port_clock_t *clock,
+                         const port_log_t *log)
 {
     const sensor_manager_config_t cfg = sensor_manager_config_default();
     sensor_manager_init(m, clock, log, &cfg);
     for (size_t i = 0u; i < r->count; ++i) {
-        (void)sensor_manager_add(m, r->sources[i],
-                                 args->deep_sleep ? SIM_BATTERY_INTERVAL_MS
-                                                  : SENSOR_MANAGER_DEFAULT_INTERVAL_MS);
+        (void)sensor_manager_add(m, r->sources[i], SENSOR_MANAGER_DEFAULT_INTERVAL_MS);
     }
     set_priorities(m);
 }

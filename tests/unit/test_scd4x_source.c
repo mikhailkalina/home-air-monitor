@@ -104,6 +104,9 @@ static rig_t g_rig;
 // Room for suspend()'s bytes.
 #define STATE_BYTES 128u
 
+// Further apart than the sensor measures by itself.
+#define BATTERY_INTERVAL_MS 300000u
+
 static void source_make(rig_t *r, scd4x_mode_t mode)
 {
     const scd4x_source_config_t cfg = {
@@ -719,7 +722,7 @@ static void after_a_deep_sleep_the_single_shots_go_on(void)
     rig_done(r);
 }
 
-static void resume_takes_only_its_own_state_in_single_shot_mode(void)
+static void resume_takes_only_its_own_state(void)
 {
     rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
     HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
@@ -727,12 +730,177 @@ static void resume_takes_only_its_own_state_in_single_shot_mode(void)
     HAC_CHECK_EQ_INT(r->src->suspend(r->src, s_state, &s_state_size), HAL_ERR_NO_MEM);
     HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
     HAC_CHECK_EQ_INT(r->src->resume(r->src, s_state, s_state_size + 1u), HAL_ERR_INVALID_ARG);
-
-    // The USB's mode: the sensor is to be started over, and measured continuously.
-    source_make(r, SCD4X_MODE_PERIODIC);
-    HAC_CHECK_EQ_INT(r->src->resume(r->src, s_state, s_state_size), HAL_ERR_INVALID_ARG);
-    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
     rig_done(r);
+}
+
+// Only single shots leave a state, so a source set up for a USB supply goes on with
+// them too, until it hears of another interval.
+static void what_goes_on_after_a_sleep_goes_on_in_single_shots(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
+    HAC_CHECK(s_state_size > 0u);
+    source_make(r, SCD4X_MODE_PERIODIC);
+    HAC_CHECK_EQ_INT(r->src->resume(r->src, s_state, s_state_size), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+    HAC_CHECK(r->sensor.single_shot_pending);
+    rig_done(r);
+}
+
+// --- the interval, and what it makes of the mode ----------------------------------
+
+static void the_interval_chooses_the_mode_before_init(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    const uint32_t transfers = r->bus.transfers;
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, SCD4X_PERIODIC_INTERVAL_MS), HAL_OK);
+    HAC_CHECK(r->source.mode == SCD4X_MODE_PERIODIC);  // as often as it measures itself
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, SCD4X_PERIODIC_INTERVAL_MS + 1u), HAL_OK);
+    HAC_CHECK(r->source.mode == SCD4X_MODE_SINGLE_SHOT);
+    HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);
+
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(log_count(&r->log, "mode=single_shot"), 1);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.single_shot_pending);
+    rig_done(r);
+}
+
+static void a_longer_interval_ends_the_periodic_measurement(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    start_and_warm_up(r);
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+    const uint64_t changed_ms = r->clock.now_ms;
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);
+    HAC_CHECK_EQ_INT(r->src->look(r->src, &s), HAL_OK);  // no measurement is under way
+    // Said again, it is no change.
+    const uint32_t transfers = r->bus.transfers;
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, 2u * BATTERY_INTERVAL_MS), HAL_OK);
+    HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);
+
+    // CO2 goes on; temperature and humidity settle again, by the sensor's new warmth.
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP && s.humidity_rh.status == VAL_WARMUP);
+    advance(r, changed_ms + SCD4X_RHT_WARMUP_MS - r->clock.now_ms);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK && s.humidity_rh.status == VAL_OK);
+    HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 0);
+    rig_done(r);
+}
+
+static void a_shorter_interval_waits_for_the_shot_under_way(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    start_and_warm_up(r);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, SCD4X_PERIODIC_INTERVAL_MS), HAL_ERR_BUSY);
+    HAC_CHECK(r->source.mode == SCD4X_MODE_SINGLE_SHOT);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, SCD4X_PERIODIC_INTERVAL_MS), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+    rig_done(r);
+}
+
+static void an_scd40_goes_on_as_it_can(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    r->sensor.variant_word = SCD41_MODEL_VARIANT_SCD40;
+    start_and_warm_up(r);
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_ERR_UNSUPPORTED);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
+    rig_done(r);
+}
+
+// The sensor did not hear the stop: the failure is told, and init() brings it to the
+// mode it was asked for.
+static void a_change_that_fails_is_kept_for_init(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    start_and_warm_up(r);
+    r->sensor.faults.nack_address = 1u;
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_ERR_NOT_FOUND);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.single_shot_pending);
+    rig_done(r);
+}
+
+// --- a look at temperature and humidity ---------------------------------------------
+
+static void a_look_reads_temperature_and_humidity_alone(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    start_and_warm_up(r);
+    r->air.temperature_c = 23.0f;
+    r->air.humidity_rh = 55.0f;
+    const uint64_t before_ms = r->clock.now_ms;
+    sensor_sample_t s;
+    memset(&s, 0xA5, sizeof s);
+    HAC_CHECK_EQ_INT(r->src->look(r->src, &s), HAL_OK);
+    HAC_CHECK(r->clock.now_ms - before_ms <= 60u);  // 50 ms of the sensor's, and the bus
+    HAC_CHECK_EQ_F32(s.temperature_c.value, 23.0f, 0.01f);
+    HAC_CHECK_EQ_F32(s.humidity_rh.value, 55.0f, 0.01f);
+    HAC_CHECK(s.temperature_c.status == VAL_OK && s.humidity_rh.status == VAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_UNAVAILABLE);
+    HAC_CHECK(s.pressure_hpa.status == VAL_UNAVAILABLE);
+    HAC_CHECK_EQ_INT(s.temperature_c.source_id, SOURCE_ID);
+
+    // The next shot goes on as if nothing had been.
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK_EQ_F32(s.co2_ppm.value, 650.0f, 0.5f);
+    HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 0);
+    rig_done(r);
+}
+
+static void a_look_is_refused_when_the_sensor_cannot(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(r->src->look(r->src, &s), HAL_ERR_NOT_READY);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->look(r->src, &s), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    const uint32_t transfers = r->bus.transfers;
+    HAC_CHECK_EQ_INT(r->src->look(r->src, &s), HAL_ERR_BUSY);
+    HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);
+    HAC_CHECK_EQ_INT(r->src->look(r->src, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);  // a look's too
+    r->sensor.faults.nack_address = 1u;
+    HAC_CHECK_EQ_INT(r->src->look(r->src, &s), HAL_ERR_NOT_FOUND);
+    HAC_CHECK_EQ_INT(log_count(&r->log, "failed"), 0);  // no reading's failure
+    rig_done(r);
+
+    r = rig_make(SCD4X_MODE_PERIODIC, true);
+    start_and_warm_up(r);
+    HAC_CHECK_EQ_INT(r->src->look(r->src, &s), HAL_ERR_UNSUPPORTED);
+    rig_done(r);
+}
+
+static void measuring_more_often_wears_the_calibrations_memory(void)
+{
+    HAC_CHECK_EQ_INT(scd4x_self_calibration_life_percent(300000u), 100);
+    HAC_CHECK_EQ_INT(scd4x_self_calibration_life_percent(600000u), 100);
+    HAC_CHECK_EQ_INT(scd4x_self_calibration_life_percent(150000u), 50);
+    HAC_CHECK_EQ_INT(scd4x_self_calibration_life_percent(60000u), 20);
 }
 
 static void the_hal_sleeps_at_least_as_long_as_asked(void)
@@ -818,7 +986,16 @@ int main(void)
     HAC_RUN(ambient_pressure_reaches_the_sensor_within_its_range);
     HAC_RUN(suspend_stops_periodic_measurement_and_start_resumes_it);
     HAC_RUN(after_a_deep_sleep_the_single_shots_go_on);
-    HAC_RUN(resume_takes_only_its_own_state_in_single_shot_mode);
+    HAC_RUN(resume_takes_only_its_own_state);
+    HAC_RUN(what_goes_on_after_a_sleep_goes_on_in_single_shots);
+    HAC_RUN(the_interval_chooses_the_mode_before_init);
+    HAC_RUN(a_longer_interval_ends_the_periodic_measurement);
+    HAC_RUN(a_shorter_interval_waits_for_the_shot_under_way);
+    HAC_RUN(an_scd40_goes_on_as_it_can);
+    HAC_RUN(a_change_that_fails_is_kept_for_init);
+    HAC_RUN(a_look_reads_temperature_and_humidity_alone);
+    HAC_RUN(a_look_is_refused_when_the_sensor_cannot);
+    HAC_RUN(measuring_more_often_wears_the_calibrations_memory);
     HAC_RUN(the_hal_sleeps_at_least_as_long_as_asked);
     HAC_RUN(an_unclaimed_hal_touches_no_bus);
     HAC_RUN(the_hal_reports_what_the_port_said);

@@ -6,18 +6,23 @@
 // over the fake bus and its SCD41 model exactly as the board runs it over
 // adp_i2c (docs/adr/0014-sensor-sources-live-in-drivers.md).
 //
-// Two modes, one source -- the mode is configuration, not a second driver:
+// Two modes, one source -- set up in one of them, and in the one the pace asks for
+// once set_interval() has said it:
 //
-//   * periodic (docs/requirements.md 11.2, USB power): start() starts the
-//     sensor's own measurement, a new reading every 5 s; read() asks
-//     get_data_ready_status and, when there is one, read_measurement.
-//   * single shot (battery, phase 5; SCD41 and SCD43 only): each start()
-//     triggers one measurement, and read() collects it 5 s later.
+//   * periodic (docs/requirements.md 11.2, USB power), when a reading is wanted
+//     as often as the sensor gives one: start() starts the sensor's own
+//     measurement, a new reading every 5 s; read() asks get_data_ready_status
+//     and, when there is one, read_measurement.
+//   * single shot (battery; SCD41 and SCD43 only), when it is wanted less often:
+//     each start() triggers one measurement, and read() collects it 5 s later.
+//     Between two of them look() reads temperature and humidity alone, by a
+//     measure_single_shot_rht_only of 50 ms.
 //
 // Waiting. A command's execution time -- 1 ms for most, 500 ms for
 // stop_periodic_measurement -- is waited inside Sensirion's call, through
-// port_clock's delay_ms(): short, bounded, and only in init(), suspend() and
-// scd4x_source_set_ambient_pressure(). A measurement is never waited for.
+// port_clock's delay_ms(): short, bounded, and only in init(), suspend(),
+// set_interval(), look() and scd4x_source_set_ambient_pressure(). A measurement
+// of CO2 is never waited for.
 // ready_in_ms() says when to call read(), and read() before then returns
 // HAL_ERR_NOT_READY; in single-shot mode it does not even touch the bus,
 // because the sensor must not be addressed while it measures.
@@ -36,8 +41,10 @@
 //                      status: VAL_ERROR outside the datasheet's range
 //                      (scd4x_limits.h), else VAL_WARMUP after the first
 //                      start(), CO2 for SCD4X_CO2_WARMUP_MS, temperature and
-//                      humidity for SCD4X_RHT_WARMUP_MS, else VAL_OK. Every
-//                      other field VAL_UNAVAILABLE.
+//                      humidity for SCD4X_RHT_WARMUP_MS -- and for that long
+//                      after a change of mode, which changes how warm the sensor
+//                      keeps itself -- else VAL_OK. Every other field
+//                      VAL_UNAVAILABLE.
 //   HAL_ERR_NOT_READY  untouched: nothing new yet; ask again after
 //                      ready_in_ms().
 //   anything else      CO2, temperature and humidity VAL_ERROR: the bus or the
@@ -95,7 +102,7 @@ typedef struct {
     const port_log_t *log;  // may be NULL
     uint8_t address;        // BOARD_SCD4X_I2C_ADDRESS on the board
     uint8_t id;             // becomes source_id on every reading
-    scd4x_mode_t mode;
+    scd4x_mode_t mode;      // until set_interval() says otherwise
 } scd4x_source_config_t;
 
 // "0x" and twelve hex digits: the 48-bit serial number, for the log.
@@ -103,10 +110,11 @@ typedef struct {
 
 // What a deep sleep leaves of a source in single-shot mode (suspend(), resume()).
 typedef struct {
-    bool started;  // since init(); the warm-ups count from first_start_ms
+    bool started;  // since init(): the warm-ups count from the two times
     uint64_t first_start_ms;
-    bool failing;     // the last read failed; logged once per streak
-    uint64_t serial;  // 48 bits, read by init()
+    uint64_t rht_from_ms;  // the same, or the last change of mode
+    bool failing;          // the last read failed; logged once per streak
+    uint64_t serial;       // 48 bits, read by init()
     scd4x_variant_t variant;
 } scd4x_kept_t;
 
@@ -114,6 +122,7 @@ typedef struct {
     sensor_source_t port;
     scd4x_source_config_t cfg;
     scd4x_kept_t kept;
+    scd4x_mode_t mode;  // the configuration's, until set_interval()
 
     bool initialized;
     bool measuring;          // periodic: running; single shot: a shot not yet collected
@@ -124,7 +133,8 @@ typedef struct {
 } scd4x_source_t;
 
 // Wires `s->port` up as a sensor_source_t named "scd4x", with CO2,
-// temperature and humidity capabilities and set_ambient() for the pressure.
+// temperature and humidity capabilities, set_ambient() for the pressure,
+// set_interval() and look().
 // Touches no bus: init() does that.
 // `s` and everything `cfg` points to must outlive the source.
 // HAL_ERR_INVALID_ARG on a NULL bus or clock.
@@ -141,6 +151,11 @@ hal_status_t scd4x_source_setup(scd4x_source_t *s, const scd4x_source_config_t *
 hal_status_t scd4x_source_set_ambient_pressure(scd4x_source_t *s, float pressure_hpa);
 
 const char *scd4x_variant_name(scd4x_variant_t variant);
+
+// How much of the sensor's life the memory of its self-calibration lasts when it
+// measures every `interval_ms`, in percent, 100 at most: it is made for a shot every
+// five minutes, and lasts proportionally less at more (scd4x_limits.h).
+uint32_t scd4x_self_calibration_life_percent(uint32_t interval_ms);
 
 #ifdef __cplusplus
 }

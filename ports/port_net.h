@@ -16,13 +16,13 @@
 //                   retry fixes by itself (credentials refused, nothing
 //                   configured). up() again tries again.
 //
-// The composition calls up() once, at start, and the core only reads state(),
-// rssi_dbm() and info(); the battery mode (docs/phase-5-plan.md, 5e) will be
-// the caller of down(). What uses the link -- the MQTT client behind
-// port_telemetry -- notices a loss on its own; this port is how the core
-// knows why, the signal strength the state message carries, and the
-// network's name and the device's address the diagnostics screen shows
-// (docs/adr/0031-the-network-on-the-screen.md).
+// On USB the link is kept: the composition calls up() once, at start. On a
+// battery it is there for each report alone, and the reporter calls up() and
+// down() around it (docs/adr/0052-the-battery-policy.md). What uses the link
+// -- the MQTT client behind port_telemetry -- notices a loss on its own; this
+// port is how the core knows why, the signal strength the state message
+// carries, and the network's name and the device's address the diagnostics
+// screen shows (docs/adr/0031-the-network-on-the-screen.md).
 //
 // The adapter wakes the event loop when the state changes, as port_input's
 // does when a touch arrives: through a waker the composition gives it, which
