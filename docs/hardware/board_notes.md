@@ -690,8 +690,11 @@ its entry.
   the board")
 - **Whether 50 is the right boundary** between IAQ's "Excellent" and "Good" in a
   room that rests at 51-53. The owner's (ADR 0021). ("BSEC on the board")
-- **IAQ's scale a day after a restart**: each takes some 20 points off at first, and by the host's
-  library a day of ordinary air brings them back. ("BSEC's first reading after a start")
+- **IAQ's scale after a restart**: one moved it by some 20 points, and fourteen hours did not bring
+  it back; how long it takes is not known. To try on the host: a start's two measurements kept from
+  what BSEC learns by. ("BSEC's first reading after a start")
+- **IAQ after an airing**: its first reading was 22 points worse, in fresher and drier air. Whether
+  the next ones are is still to be seen. ("BSEC's first reading after a start")
 - **Days of BSEC every 300 s**: its accuracy kept through a power cut as it was through
   restarts and an update; no call late at a full redraw.
   ("BSEC every 300 s, its state kept")
@@ -723,7 +726,8 @@ its entry.
 
 - **Ordinary days with the budget of 10**, by eye: outlines, residue in greys,
   stripes in white. And how many full refreshes they take: 40 a day by an
-  ESTIMATE, against 21 under a budget of 20 partials. ("The vendor's full
+  ESTIMATE, against 21 under a budget of 20 partials; a quiet night and morning
+  had 4 in 14 hours. ("BSEC's first reading after a start", "The vendor's full
   refresh", "Residue that survives full refreshes", "Vertical stripes in white
   after a full refresh")
 - **The greys under ADR 0035's full refresh**, which darkens them from white

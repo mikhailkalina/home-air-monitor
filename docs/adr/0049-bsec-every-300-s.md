@@ -145,9 +145,11 @@ burst like the board's: a fresh start's run-in takes four readings and not two, 
 fifteen minutes the board took; a restored accuracy is medium for a reading or two and
 then high again, as the board's was; and the scale shifts. On the board each of two
 restarts within five hours of a fresh start took some 20 points off the IAQ of the same
-gas resistance. How much, and which way, depends on what BSEC has seen: on the host it
-goes either way, and in a room whose air changes through the day it is gone within a day.
-Only air that never changes keeps it for longer. So it is left as it is.
+gas resistance, and the fourteen hours after the second did not give them back. How much,
+and which way, depends on what BSEC has seen: on the host it goes either way. How long it
+lasts is not known: there it was gone within a day in a made-up room whose air changes, and
+still there after five in the board's own recordings, repeated. It is left as it is for now;
+what to try is among the open items of `board_notes.md`.
 
 **On a battery BSEC must not be started at every wake**, or there would be no IAQ at all.
 On the host its whole instance, kept in memory and put back, goes on as if nothing had

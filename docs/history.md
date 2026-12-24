@@ -1014,7 +1014,7 @@ whole instance kept through a sleep, where its state would start it anew at ever
 Verified on the host: the tests failed before the change, and nine faults put into it on purpose were
 all noticed. On the board, at an update from the card, the first reading was 0.03 C from what the
 SCD41's movement since the last one gave. The run showed one thing more: each restart shifts IAQ's
-scale, there by 20 points, which by the host's library a day of ordinary air undoes.
+scale, there by 20 points, and fourteen hours later it had not come back.
 
 ## Phase 5d, first half: a deep sleep, in the simulator
 

@@ -4032,4 +4032,36 @@ some 19 too high before. In a made-up room whose gas changes through the day the
 within a day; in one that never changes it stays for three days, and after five restarts in a row for
 the two weeks looked at.
 
-**Still to see**: IAQ a day after a restart, back on its scale; and a start after a power cut.
+**The night after it**, to 2026-12-24 12:40 UTC (the same image and boot, on USB; the card's log and
+recordings): 14 h 26 min without a reset, a late call, or an error after the boot's; `high`
+throughout.
+- *BSEC*: every reading 300 s after the last, its state saved every hour.
+- *The two sensors* between 22:54 and 12:40: temperature -0.14 to 0.26 C apart, the BME680's humidity
+  0.4-2.2 % higher.
+- *The network and the clock*: one MQTT session, none lost. The RTC landed 486 ms behind at its first
+  write after the boot, by the default first tick, and within 8 ms at each of the fourteen after it.
+- *The glass*: from 22:44 to 12:39, 39 partial redraws and 4 full ones, each of those by the budget.
+
+**The scale did not come back in those hours.** At some 837 kOhm, 121.5 before the restart: 101.4
+twenty minutes after it, 108 at 02:44, when the room was cooler, 98.0 at 10:14 and 94.0 at 11:24.
+One function of the gas and the humidity fits the readings within 2.4 points after the first hour
+and a half, and within 4.2 before, but for the last one. The library, given the recorded day with
+its four restarts and a first measurement 20 % low at each -- a guess, as is the last one's second,
+10 % high, which the recording no longer has -- follows the board to 12:39 at 2.9 points below it,
+2.8 to 3.3 at every reading; with 10 % low it stays some 25 above. So the board does what the
+library does, and what is not logged, the first measurement of a start, decides how far the scale
+goes.
+
+- *How long it lasts is not known.* The same recordings played to the library over and over, with
+  the restarts and without, were still 50 points apart after five days, by either guess. That is a
+  day of 17 hours repeated and not a room, but the made-up room's one day is no better a promise.
+- *A way out to try, on the host first*: keep a start's two measurements, before the burst and just
+  after it, from what BSEC learns by.
+
+**An airing raises IAQ.** At 12:35 UTC the room was aired, by the look of it: CO2 from 1,213 to 690
+ppm and humidity from 55.5 to 44.9 % in five minutes, and IAQ from 99.6 to 121.8, though the gas
+resistance rose from 789 to 869 kOhm. The library does the same with those numbers, 96.7 to 118.5:
+by its correction for humidity, as it reads. One reading, the first after it.
+
+**Still to see**: when IAQ is back on its scale, over days without a restart; what it says a while
+after an airing; and a start after a power cut.
