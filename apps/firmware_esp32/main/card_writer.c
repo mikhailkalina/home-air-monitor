@@ -10,6 +10,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -37,15 +38,25 @@
 // console's terminal shows it too.
 #define UPDATE_RESTART_DELAY_MS 200u
 
-// The most passes over the log's ring before an update's restart, each
-// LOG_LINES_PER_WAKE lines: the whole ring, 1024 lines, and then some.
-#define UPDATE_LOG_DRAIN_PASSES 32u
+// The most passes over the log's ring before an update's restart or a deep
+// sleep, each LOG_LINES_PER_WAKE lines: the whole ring, 1024 lines, and then some.
+#define WHOLE_LOG_DRAIN_PASSES 32u
 
 typedef struct {
     card_writer_cmd_t cmd;
     card_writer_status_t *out;
     uint32_t ticket;
 } request_t;
+
+// What the task goes on with after a deep sleep, in RTC memory: at every other boot ESP-IDF
+// loads it empty from the image.
+typedef struct {
+    bool put_away;  // the card was: `recorder` is the last boot's
+    recorder_kept_t recorder;
+    uint64_t no_mount_before_ms;  // a wake finding no card: when one looks again
+} kept_t;
+
+static RTC_DATA_ATTR kept_t s_kept;
 
 typedef struct {
     card_writer_deps_t deps;
@@ -77,6 +88,11 @@ typedef struct {
     // screen (card_writer_recorder_state()): one aligned word each.
     volatile uint32_t published_rec_state;
     volatile uint32_t running;
+    volatile uint32_t updating;  // card_writer_busy()'s, as is the next
+    volatile uint32_t lent;
+
+    bool resumed;   // the recorder goes on from the last boot's files
+    bool finished;  // the card is put away: nothing more in this boot
 } writer_t;
 
 static writer_t s_w;
@@ -111,7 +127,10 @@ static void choose_undated_seq(void)
 
 static void on_mounted(void)
 {
-    choose_undated_seq();
+    if (!s_w.resumed) {  // its number of undated files goes on too, for the first mount
+        choose_undated_seq();
+    }
+    s_w.resumed = false;
     // Not its free space: counting it can mean reading the whole FAT, seconds
     // of the card working at boot. `sd` asks for it.
     adp_sd_card_info_t info;
@@ -133,10 +152,12 @@ static void on_mounted(void)
 
     // Every mount -- at boot, sd_mount, the minute's, after a USB disk
     // session -- looks for firmware in the card's root (docs/adr/0037).
+    s_w.updating = 1u;
     if (fw_update_from_card(ADP_SD_MOUNT_POINT, s_w.deps.update_progress,
                             s_w.deps.update_progress_ctx) == FW_UPDATE_RESULT_INSTALLED) {
         restart_into_update();
     }
+    s_w.updating = 0u;
 }
 
 static hal_status_t try_mount(bool quiet, uint64_t now)
@@ -232,6 +253,16 @@ static void drain_log(uint64_t now, bool all)
                        "held off PSRAM while the panel's rail came up");
 }
 
+// Everything in the ring, before what follows takes it away.
+static void drain_whole_log(uint64_t now)
+{
+    log_ring_t *ring = log_tee_ring();
+    for (unsigned i = 0u; i < WHOLE_LOG_DRAIN_PASSES && ring != NULL && log_ring_used(ring) > 0u;
+         ++i) {
+        drain_log(now, true);
+    }
+}
+
 // --- the card as a USB disk (docs/adr/0036) -------------------------------------------
 
 static bool lent_or_pending(void)
@@ -248,6 +279,7 @@ static hal_status_t prepare_lend(uint64_t now, const char *by)
     if (lent_or_pending()) {
         return HAL_ERR_BUSY;
     }
+    s_w.lent = 1u;
     drain_log(now, false);
     recorder_close(s_w.deps.recorder, now);
     log_file_close(s_w.deps.log_file, now);
@@ -261,6 +293,7 @@ static hal_status_t prepare_lend(uint64_t now, const char *by)
         port_log_write(s_w.deps.log, LOG_LEVEL_WARN, TAG, "the card could not be lent to USB",
                        fields, sizeof(fields) / sizeof(fields[0]));
         s_w.next_mount_ms = now;  // the attempt unmounted it: mount it again at once
+        s_w.lent = 0u;
         return status;
     }
     uint32_t sectors = 0u;
@@ -303,6 +336,7 @@ static void take_back(uint64_t now, const char *why)
                    sizeof(fields) / sizeof(fields[0]));
     (void)try_mount(false, now);
     note_state(now);
+    s_w.lent = 0u;
 }
 
 // Each pass: the PHY's switch when it is due, the button, and the session's
@@ -351,16 +385,55 @@ static void usb_step(uint64_t now)
 static void restart_into_update(void)
 {
     const uint64_t now = now_ms();
-    log_ring_t *ring = log_tee_ring();
-    for (unsigned i = 0u; i < UPDATE_LOG_DRAIN_PASSES && ring != NULL && log_ring_used(ring) > 0u;
-         ++i) {
-        drain_log(now, true);
-    }
+    drain_whole_log(now);
     recorder_close(s_w.deps.recorder, now);
     log_file_close(s_w.deps.log_file, now);
     adp_sd_unmount(s_w.deps.sd, ADP_SD_EJECTED);
     vTaskDelay(pdMS_TO_TICKS(UPDATE_RESTART_DELAY_MS));
     esp_restart();
+}
+
+// --- a battery's deep sleep (docs/adr/0053) -------------------------------------------
+
+// The card mounted, by now or for these last lines: a wake's one attempt, and none for an
+// hour once there was no card.
+static bool card_for_the_last_lines(uint64_t now)
+{
+    if (adp_sd_mounted(s_w.deps.sd)) {
+        return true;
+    }
+    if (now < s_kept.no_mount_before_ms) {
+        return false;
+    }
+    if (s_w.deps.for_a_wake && adp_sd_mount(s_w.deps.sd, true) == HAL_OK) {
+        return true;
+    }
+    s_kept.no_mount_before_ms = now + CARD_WRITER_MOUNT_RETRY_ON_BATTERY_MS;
+    return false;
+}
+
+static void record_posted(void)
+{
+    recorder_event_t ev;
+    while (xQueueReceive(s_w.events, &ev, 0) == pdTRUE) {
+        recorder_record(s_w.deps.recorder, &ev);
+    }
+}
+
+// What waits onto the card, its files closed for the next boot to go on in, the card
+// unmounted. Without a card what waits is lost with the RAM.
+static void put_away(uint64_t now)
+{
+    const bool card = card_for_the_last_lines(now);
+    record_posted();
+    drain_whole_log(now);
+    recorder_suspend(s_w.deps.recorder, now, &s_kept.recorder);
+    log_file_close(s_w.deps.log_file, now);
+    if (card) {
+        adp_sd_unmount(s_w.deps.sd, ADP_SD_EJECTED);
+    }
+    s_kept.put_away = true;
+    s_w.finished = true;
 }
 
 // --- the console's requests ----------------------------------------------------------
@@ -465,14 +538,19 @@ static void handle_request(const request_t *req, uint64_t now)
         case CARD_WRITER_LEND:
             result = prepare_lend(now, "console");
             break;
+        case CARD_WRITER_PUT_AWAY:
+            put_away(now);
+            break;
         case CARD_WRITER_STATUS:
         case CARD_WRITER_SPACE:
         default:
             break;
     }
-    note_state(now);
-    fill_status(req->out, req->cmd == CARD_WRITER_SPACE);
-    req->out->result = result;
+    if (req->cmd != CARD_WRITER_PUT_AWAY) {
+        note_state(now);
+        fill_status(req->out, req->cmd == CARD_WRITER_SPACE);
+        req->out->result = result;
+    }
     s_w.answered = req->ticket;
     (void)xSemaphoreGive(s_w.done);
 }
@@ -521,9 +599,20 @@ static TickType_t wait_ticks(uint64_t now)
     return pdMS_TO_TICKS(ms);
 }
 
-static void writer_task(void *arg)
+// A battery's wake: nothing until the card is to be put away.
+static void wait_for_the_last_lines(void)
 {
-    (void)arg;
+    s_w.running = 1u;
+    while (!s_w.finished) {
+        request_t req;
+        if (xQueueReceive(s_w.requests, &req, portMAX_DELAY) == pdTRUE) {
+            handle_request(&req, now_ms());
+        }
+    }
+}
+
+static void keep_the_card(void)
+{
     uint64_t now = now_ms();
     (void)try_mount(true, now);
     note_state(now);
@@ -531,7 +620,7 @@ static void writer_task(void *arg)
     s_w.published_rec_state = (uint32_t)s_w.deps.recorder->medium.state;
     s_w.running = 1u;
 
-    for (;;) {
+    while (!s_w.finished) {
         // Lent, TinyUSB's wait takes this task's: the host's reads and
         // writes run inside it, and the queue is looked at between them.
         if (usb_disk_active()) {
@@ -539,15 +628,17 @@ static void writer_task(void *arg)
         }
         recorder_event_t ev;
         if (xQueueReceive(s_w.events, &ev, wait_ticks(now_ms())) == pdTRUE) {
-            do {
-                recorder_record(s_w.deps.recorder, &ev);
-            } while (xQueueReceive(s_w.events, &ev, 0) == pdTRUE);
+            recorder_record(s_w.deps.recorder, &ev);
+            record_posted();
         }
         now = now_ms();
 
         request_t req;
         while (xQueueReceive(s_w.requests, &req, 0) == pdTRUE) {
             handle_request(&req, now);
+        }
+        if (s_w.finished) {
+            return;
         }
         usb_step(now);
         if (!adp_sd_mounted(s_w.deps.sd) && !lent_or_pending() && s_w.auto_mount &&
@@ -564,6 +655,31 @@ static void writer_task(void *arg)
             s_w.next_stats_ms = now + CARD_WRITER_STATS_INTERVAL_MS;
         }
         track_stack();
+    }
+}
+
+static void writer_task(void *arg)
+{
+    (void)arg;
+    if (s_w.deps.for_a_wake) {
+        wait_for_the_last_lines();
+    } else {
+        keep_the_card();
+    }
+    for (;;) {
+        vTaskDelay(portMAX_DELAY);  // the deep sleep takes the task with it
+    }
+}
+
+// The files of the boot before the deep sleep, for the first rows of this one. Once: a
+// boot that does not put the card away leaves none.
+static void go_on_in_the_last_files(void)
+{
+    s_w.resumed = s_kept.put_away;
+    s_kept.put_away = false;
+    if (s_w.resumed) {
+        recorder_resume(s_w.deps.recorder, &s_kept.recorder);
+        log_file_set_undated_seq(s_w.deps.log_file, s_kept.recorder.undated_seq);
     }
 }
 
@@ -585,6 +701,7 @@ bool card_writer_start(const card_writer_deps_t *deps, uint32_t stack_bytes, int
                        0u);
         return false;
     }
+    go_on_in_the_last_files();
     // Stack bytes, not words, on ESP-IDF (event_loop.c).
     if (xTaskCreatePinnedToCore(writer_task, "hac_card", stack_bytes, NULL, (UBaseType_t)priority,
                                 NULL, (BaseType_t)core_id) != pdPASS) {
@@ -635,6 +752,19 @@ hal_status_t card_writer_request(card_writer_cmd_t cmd, card_writer_status_t *ou
         }
     } while (s_w.answered != req.ticket);
     return HAL_OK;
+}
+
+bool card_writer_put_away(void)
+{
+    if (s_w.events == NULL) {
+        return false;
+    }
+    return card_writer_request(CARD_WRITER_PUT_AWAY, NULL, CARD_WRITER_PUT_AWAY_MS) == HAL_OK;
+}
+
+bool card_writer_busy(void)
+{
+    return s_w.events != NULL && (s_w.running == 0u || s_w.updating != 0u || s_w.lent != 0u);
 }
 
 bool card_writer_recorder_state(recorder_state_t *out)

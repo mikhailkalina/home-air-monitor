@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// ESP-IDF's esp_attr.h, as far as hang_watch.c and adp_storage.c use it: on a PC
+// ESP-IDF's esp_attr.h, as far as hang_watch.c, card_writer.c and adp_storage.c use it: on a PC
 // nothing restarts, so RTC memory is any memory.
 
 #ifndef HAC_TESTS_SUPPORT_FAKE_RTOS_ESP_ATTR_H

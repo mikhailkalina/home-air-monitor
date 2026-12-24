@@ -1063,3 +1063,23 @@ messages too, and the day awake and asleep is still the same to the bit, now wit
 or lost the line. The firmware builds in all its variants and does nothing new: it gives the core no
 storage, so a battery there is used as USB is until phase 5e. The contract suites for the sensors and
 the telemetry have new cases for the board.
+
+## Phase 5e, the part without the board: the battery mode
+
+On branch `phase-5e-battery-on-the-board` (ADR 0053). What 5d has in the simulator, for the board: a
+deep sleep with its pads held and three things that end it, a clock that goes on through it, a boot
+that knows whether it is a wake and sets up only what that wake needs, light sleep while the SCD41
+measures, the card written once before each sleep in the file of the wake before and a join straight to
+the last access point. Two of ESP-IDF's checks no longer
+run at a wake, and the power probe has a fourth program to say what is left.
+
+Three things were found while it was written. The SCD41 counts single shots for its self-calibration's
+week, so another interval than five minutes needs other periods. The RTC's tick is stamped with
+esp_timer's time, which is `now_ms()` only until the first sleep. And a sleep in the middle of the
+RTC's hourly measurement would have left its alarm holding INT low.
+
+Verified on the host: on USB the simulator gives the same bytes as before the branch; some 90 faults
+put into the new code on purpose were noticed, or got a test. The firmware builds in all its variants.
+**Nothing has run on the board**, and little of what is new can be seen anywhere else: the pads, the
+wake sources, light sleep, the late start of EPDiy and the times are all its to show. The settings
+are still to come.

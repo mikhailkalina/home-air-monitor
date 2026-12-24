@@ -15,6 +15,7 @@
 
 #include "board_config.h"
 #include "board_gpio_isr.h"
+#include "board_sleep.h"
 
 #define TAG "adp_input"
 
@@ -264,6 +265,7 @@ hal_status_t adp_input_init(adp_input_t *a, const adp_input_config_t *cfg)
         return a->init_status;
     }
 
+    board_sleep_give_back_touch();
     // An input, no pull: the GT911 drives INT, and the board fits no
     // pull-up on it (docs/hardware/board_notes.md, "Connectors": N5 is NC).
     (void)gpio_reset_pin(BOARD_TOUCH_IRQ_GPIO);

@@ -180,6 +180,11 @@ adp_net_action_t adp_net_machine_tick(adp_net_machine_t *m, uint64_t now_ms)
     return ADP_NET_ACT_NONE;
 }
 
+bool adp_net_machine_first_attempt(const adp_net_machine_t *m)
+{
+    return m->phase == ADP_NET_PHASE_JOINING && m->stats.attempts == 1u;
+}
+
 uint64_t adp_net_machine_next_ms(const adp_net_machine_t *m)
 {
     switch (m->phase) {

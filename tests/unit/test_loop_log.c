@@ -298,6 +298,29 @@ static void the_link_on_the_screen(void)
     fake_esp_log_expect("I event_loop: link on the screen shown=online changes=2 now_ms=78552\n");
 }
 
+static void a_look_and_an_extra_measurement(void)
+{
+    (void)setup();
+    duty_cycle_note_t note;
+    memset(&note, 0, sizeof(note));
+    note.extra = POWER_EXTRA_LOOK;
+    note.seen.temperature_c = measurement_ok(22.5f, 100000u, 1u);
+    note.seen.humidity_rh = measurement_ok(45.0f, 100000u, 1u);
+    note.moved = true;
+    g_core_says.paced(g_core_says.ctx, &note, 100050u);
+    memset(&note, 0, sizeof(note));
+    note.extra = POWER_EXTRA_LOOK;
+    note.status = HAL_ERR_IO;
+    g_core_says.paced(g_core_says.ctx, &note, 200050u);
+    note.extra = POWER_EXTRA_MEASUREMENT;
+    note.status = HAL_OK;
+    g_core_says.paced(g_core_says.ctx, &note, 260050u);
+    fake_esp_log_expect(
+        "I event_loop: a look status=ok t_c=22.500 rh=45.000 moved=true now_ms=100050\n"
+        "I event_loop: a look status=io t_c=n/a rh=n/a moved=false now_ms=200050\n"
+        "I event_loop: CO2 on the move: measuring again now_ms=260050\n");
+}
+
 int main(void)
 {
     fake_clock_init(&g_clock);
@@ -312,6 +335,7 @@ int main(void)
     HAC_RUN(what_the_reporter_published);
     HAC_RUN(the_hours_counts);
     HAC_RUN(the_link_on_the_screen);
+    HAC_RUN(a_look_and_an_extra_measurement);
     fake_rtos_stop();
     return hac_test_summary();
 }

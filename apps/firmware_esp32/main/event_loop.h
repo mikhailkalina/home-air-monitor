@@ -37,6 +37,11 @@ extern "C" {
 // the pump still turns (hang_watch.h).
 typedef void (*event_loop_alive_fn)(void *ctx);
 
+// Called on the pump's task after each pass, unless another task has posted something, with
+// how long the pump would now wait: the composition may spend the time in a sleep of its own
+// (battery_rest.h). Returns what is left to wait.
+typedef uint32_t (*event_loop_rest_fn)(void *ctx, uint32_t wait_ms);
+
 typedef struct {
     app_core_t *core;  // app_core_init()-ed; the pump's alone from here on
     const port_clock_t *clock;
@@ -44,6 +49,8 @@ typedef struct {
 
     event_loop_alive_fn alive;  // may be NULL
     void *alive_ctx;
+    event_loop_rest_fn rest;  // may be NULL
+    void *rest_ctx;
 } event_loop_deps_t;
 
 // Starts the task: forever, it steps the core and sleeps until the deadline

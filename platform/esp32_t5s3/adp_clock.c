@@ -2,23 +2,59 @@
 
 #include "adp_clock.h"
 
+#include <stdbool.h>
+#include <string.h>
 #include <sys/time.h>
 #include <sys/types.h>
 #include <time.h>
 
+#include "esp_attr.h"
 #include "esp_rom_sys.h"
+#include "esp_rtc_time.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#define MS_PER_S 1000u
+#define US_PER_MS 1000u
+
+// In RTC memory, which only a deep sleep keeps: at any other boot it is zero again.
+static RTC_DATA_ATTR adp_clock_kept_t s_kept;
+
+static adp_clock_start_t s_start;
+static bool s_started;
+
+const adp_clock_start_t *adp_clock_boot(void)
+{
+    if (!s_started) {
+        s_start = adp_clock_start(&s_kept, esp_rtc_get_time_us(), (uint64_t)esp_timer_get_time());
+        memset(&s_kept, 0, sizeof(s_kept));
+        s_started = true;
+    }
+    return &s_start;
+}
+
+uint64_t adp_clock_ms_at(uint64_t timer_us)
+{
+    return adp_clock_boot()->base_ms + timer_us / US_PER_MS;
+}
+
+static uint64_t now_ms(void)
+{
+    return adp_clock_ms_at((uint64_t)esp_timer_get_time());
+}
+
+void adp_clock_prepare_sleep(void)
+{
+    s_kept.now_ms = now_ms();
+    s_kept.rtc_us = esp_rtc_get_time_us();
+}
+
 static uint64_t clk_now_ms(const port_clock_t *port)
 {
     (void)port;
-    return (uint64_t)(esp_timer_get_time() / 1000);
+    return now_ms();
 }
-
-#define MS_PER_S 1000u
-#define US_PER_MS 1000u
 
 static uint64_t clk_wall_ms(const port_clock_t *port)
 {

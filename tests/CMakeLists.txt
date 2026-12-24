@@ -190,6 +190,17 @@ add_test(NAME test_event_loop COMMAND test_event_loop)
 # through: a failure here, not a wait for ctest's 25 minutes.
 set_tests_properties(test_event_loop PROPERTIES TIMEOUT 60)
 
+# What the board does with the time between that loop's steps on a battery
+# (docs/adr/0053-deep-sleep-on-the-board.md).
+add_executable(test_battery_rest
+    unit/test_battery_rest.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/battery_rest.c
+)
+target_include_directories(test_battery_rest PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_link_libraries(test_battery_rest PRIVATE hac_test_support)
+hac_apply_warnings(test_battery_rest)
+add_test(NAME test_battery_rest COMMAND test_battery_rest)
+
 # What that loop says in the log, through the board's port_log: the lines as the
 # card holds them (docs/adr/0047-app-core.md).
 add_executable(test_loop_log
@@ -557,6 +568,19 @@ target_include_directories(test_adp_net_pure PRIVATE
 target_link_libraries(test_adp_net_pure PRIVATE hac_test_support)
 hac_apply_warnings(test_adp_net_pure)
 add_test(NAME test_adp_net_pure COMMAND test_adp_net_pure)
+
+# What the board's clock goes on from after a deep sleep
+# (docs/adr/0053-deep-sleep-on-the-board.md).
+add_executable(test_adp_clock_pure
+    unit/test_adp_clock_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_clock_pure.c
+)
+target_include_directories(test_adp_clock_pure PRIVATE
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+target_link_libraries(test_adp_clock_pure PRIVATE hac_test_support)
+hac_apply_warnings(test_adp_clock_pure)
+add_test(NAME test_adp_clock_pure COMMAND test_adp_clock_pure)
 
 # The partial refresh's mode "through white", built at boot from EPDiy's GL16
 # and WHITE_TO_GL16 -- compiled from where the firmware compiles it

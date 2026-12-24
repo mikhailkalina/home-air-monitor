@@ -20,6 +20,11 @@
 //
 // The radio starts once the first redraw is over (first_redraw_over()).
 //
+// On a battery the board is in deep sleep between its measurements, and each wake is a boot
+// through here (docs/adr/0053). One by the timer, 288 a day, is lean (board_t's `lean`): it
+// sets up only what a measurement, a redraw and a report need. One by the button or by USB
+// sets up everything, over the state the sleep left.
+//
 // No network, no broker, no card and no touch controller are normal states: the
 // rest runs without each. Without a display nothing does.
 
@@ -32,6 +37,9 @@
 #include "esp_app_desc.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "adp_clock.h"
 #include "adp_display.h"
@@ -49,9 +57,12 @@
 #include "board_config.h"
 #include "board_gpio_isr.h"
 #include "board_power.h"
+#include "board_sleep.h"
 
 #include "app/app_core.h"
 #include "app/battery_gauge.h"
+#include "app/persisted_state.h"
+#include "app/power_policy.h"
 #include "app/power_status.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
@@ -75,6 +86,7 @@
 #include "port_sensor.h"
 #include "scd4x_source.h"
 
+#include "battery_rest.h"
 #include "bench/epd_calibration.h"
 #include "bench/epd_test_pattern.h"
 #include "bench/power_probe.h"
@@ -114,6 +126,23 @@
 #if !CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP || CONFIG_SPIRAM_MEMTEST
 #error "a wake from deep sleep would take 0.8 s: regenerate this build's sdkconfig"
 #endif
+
+// Whether this image puts the board to sleep on a battery (docs/adr/0053). Not on a board
+// whose sensors hang on the switched rail, which is down between redraws and through a
+// sleep; not a bench image, which steps the board itself; and not without the panel's
+// adapter, which hands the panel's lines over to the sleep and back.
+#if BOARD_SENSORS_ON_VDD3V3 && !CONFIG_HAC_DISPLAY_NULL && !CONFIG_HAC_POWER_PROBE && \
+    !CONFIG_HAC_EPD_CALIBRATION
+#define SLEEPS_ON_A_BATTERY true
+#else
+#define SLEEPS_ON_A_BATTERY false
+#endif
+
+_Static_assert(BATTERY_REST_NO_TIMER == BOARD_SLEEP_NO_TIMER, "one word for no timer");
+
+// CHOICE: how long a deep sleep waits for the radio to be off, which the station's task has
+// been asked for long before, as a rule: esp_wifi_stop() takes some tens of milliseconds.
+#define RADIO_OFF_WAIT_MS 1000u
 
 // The event loop's signs of life come well inside the watchdog's patience,
 // with as long again for a pass's own work.
@@ -236,6 +265,7 @@ typedef struct {
     adp_net_t net_adapter;
     adp_power_t power_adapter;
     adp_sd_t sd;
+    adp_storage_t storage_adapter;
 
     // The adapters above as ports, as each comes up.
     const port_log_t *log;
@@ -243,6 +273,7 @@ typedef struct {
     port_display_t *display;  // NULL: it did not start
     port_net_t *net;          // NULL without a network in this image
     adp_mqtt_t *mqtt;         // NULL without a broker
+    port_storage_t *storage;
 
     scd4x_source_t scd4x;
     bme68x_composed_t bme68x;
@@ -257,6 +288,12 @@ typedef struct {
     wall_clock_rtc_health_t rtc_health;  // the boot's verdict, then every write's
     bool net_time;                       // the loop steps net_time
     loop_log_t loop_log;
+
+    board_wake_t wake;  // from deep sleep, by what; or this boot is none
+    bool lean;          // by the timer: no touch, no console, no time from the network
+    battery_rest_t rest;
+    volatile bool boot_over;  // app_main() is through: the event loop may put the board to sleep
+    bool unconfirmed;         // an update that has not reached its first frame (docs/adr/0037)
 #if CONFIG_HAC_POWER_PROBE
     probe_boot_t probe;
 #endif
@@ -297,8 +334,9 @@ static void name_device(board_t *b)
 // life. app_main() has HANG_WATCH_TIMEOUT_MS to get to it, and takes about a
 // second; where it gives up on the way -- no display, no memory for the loop --
 // the watchdog tries again with a restart (docs/adr/0045).
-static void start_hang_watch(const board_t *b)
+static void start_hang_watch(board_t *b)
 {
+    b->unconfirmed = fw_update_unconfirmed();
 #if CONFIG_HAC_EPD_CALIBRATION
     const bool event_loop_follows = false;
 #elif CONFIG_HAC_POWER_PROBE
@@ -307,7 +345,7 @@ static void start_hang_watch(const board_t *b)
     const bool event_loop_follows = true;
 #endif
     if (event_loop_follows) {
-        hang_watch_start(b->log, fw_update_unconfirmed());
+        hang_watch_start(b->log, b->unconfirmed);
     }
 }
 
@@ -330,36 +368,64 @@ static void log_banner(const port_log_t *log)
                    NULL, 0u);
 }
 
-static void start_log(board_t *b)
+// A wake from deep sleep, by whom, and how long it was by the RTC timer, which now_ms() goes
+// on from; the line's own time is the wall clock's, set from the RTC chip.
+static void log_wake(const board_t *b)
 {
-    // Before anything logs: every line from here on reaches the card's file.
-    const hal_status_t tee = log_tee_start((esp_log_level_t)CONFIG_HAC_LOG_FILE_LEVEL);
-    adp_log_init(&b->log_adapter);
-    b->log = adp_log_port(&b->log_adapter);
-    adp_clock_init(&b->clock_adapter, b->log);
-    b->clock = adp_clock_port(&b->clock_adapter);
-    b->zone = time_zone_eu(LOCAL_STANDARD_OFFSET_MIN);
+    const log_field_t fields[] = {
+        log_str("by", board_wake_name(b->wake)),
+        log_u64("slept_ms", adp_clock_boot()->slept_ms),
+        log_u64("now_ms", b->clock->now_ms(b->clock)),
+    };
+    port_log_write(b->log, LOG_LEVEL_INFO, "main", "woken from deep sleep", fields,
+                   sizeof(fields) / sizeof(fields[0]));
+}
 
+// What a boot says of itself and checks, once: a battery's wakes do not repeat it.
+static void report_boot(const board_t *b)
+{
     log_banner(b->log);
     boot_report_reset(b->log);
 #if CONFIG_HAC_POWER_PROBE
     power_probe_log_boot(b->log);
 #endif
     fw_update_boot(b->log);  // which slot runs; an update rolled back (docs/adr/0037)
-    start_hang_watch(b);
     boot_report_memory(b->log);
+    boot_report_contracts(b->clock, b->log);
+}
+
+static void start_log(board_t *b)
+{
+    b->wake = SLEEPS_ON_A_BATTERY ? board_sleep_wake() : BOARD_WAKE_NONE;
+    b->lean = b->wake == BOARD_WAKE_TIMER;
+    // Before anything logs: every line from here on reaches the card's file.
+    const hal_status_t tee =
+        log_tee_start((esp_log_level_t)CONFIG_HAC_LOG_FILE_LEVEL, adp_clock_boot()->base_ms);
+    adp_log_init(&b->log_adapter);
+    b->log = adp_log_port(&b->log_adapter);
+    adp_clock_init(&b->clock_adapter, b->log);
+    b->clock = adp_clock_port(&b->clock_adapter);
+    b->zone = time_zone_eu(LOCAL_STANDARD_OFFSET_MIN);
+
+    start_hang_watch(b);
+    if (b->wake != BOARD_WAKE_NONE) {
+        log_wake(b);
+    }
+    if (!b->lean) {
+        report_boot(b);
+    }
     name_device(b);
     if (tee != HAL_OK) {
         port_log_write(b->log, LOG_LEVEL_ERROR, "main", "no memory for the log's ring: no log file",
                        NULL, 0u);
     }
-    boot_report_contracts(b->clock, b->log);
 }
 
 // --- 2. the display, the rail and the bus ------------------------------------------
 
 // The display, and with it the switched 3V3: EPDiy's init raises PWR_EN, and
-// without EPDiy board_power.c does the same for the sensors' sake.
+// without EPDiy board_power.c does the same for the sensors' sake. In a lean wake neither:
+// the first redraw starts EPDiy, if one comes.
 static hal_status_t start_display(board_t *b)
 {
 #if CONFIG_HAC_DISPLAY_NULL
@@ -368,6 +434,11 @@ static hal_status_t start_display(board_t *b)
     board_power_switched_3v3_on(b->log);
     b->display = (st == HAL_OK) ? adp_display_null_port(&b->display_adapter) : NULL;
 #else
+    if (b->lean) {
+        adp_display_init_late(&b->display_adapter, BOARD_EPD_WIDTH, BOARD_EPD_HEIGHT, b->log);
+        b->display = adp_display_port(&b->display_adapter);
+        return HAL_OK;
+    }
     const hal_status_t st =
         adp_display_init(&b->display_adapter, BOARD_EPD_WIDTH, BOARD_EPD_HEIGHT, b->log);
     b->display = (st == HAL_OK) ? adp_display_port(&b->display_adapter) : NULL;
@@ -393,14 +464,20 @@ static hal_status_t start_display(board_t *b)
 // The port_i2c contract suite is deliberately NOT run here, unlike port_clock
 // and port_log above: it hangs and stalls the shared bus on purpose, which
 // has no place in an ordinary boot. It runs in the test app (ADR 0011).
+//
+// In a lean wake the rail stays down, and nobody reads the scan.
 static void bring_up_i2c(board_t *b)
 {
-    b->clock->delay_ms(b->clock, BOARD_SWITCHED_3V3_SETTLE_MS);
+    if (!b->lean) {
+        b->clock->delay_ms(b->clock, BOARD_SWITCHED_3V3_SETTLE_MS);
+    }
     const hal_status_t status = adp_i2c_init(&b->i2c, b->log);
     if (status != HAL_OK) {
         log_status(b->log, "adp_i2c_init failed", (int64_t)status);
     }
-    console_print_i2c_scan(&b->i2c);
+    if (!b->lean) {
+        console_print_i2c_scan(&b->i2c);
+    }
 }
 
 // The touch task has queued input: the event loop looks now.
@@ -455,8 +532,10 @@ static void start_display_and_bus(board_t *b)
 #endif
     port_i2c_t *bus = adp_i2c_port(&b->i2c);
     b->wall_source = boot_clock_from_rtc(bus, &b->clock_adapter, b->log, &b->rtc_health);
-    boot_clock_clkout_off(bus, b->log);
-    start_touch(b);
+    if (!b->lean) {
+        boot_clock_clkout_off(bus, b->log);
+        start_touch(b);
+    }
     if (display != HAL_OK) {
         log_status(b->log, "the display did not start: nothing runs without one", (int64_t)display);
     }
@@ -487,6 +566,7 @@ static port_net_t *start_network(board_t *b)
         .ssid = CONFIG_HAC_WIFI_SSID,
         .password = CONFIG_HAC_WIFI_PASSWORD,
         .hostname = (b->device_id[0] != '\0') ? b->device_id : NULL,
+        .for_one_report = b->lean,
         .clock = b->clock,
         .log = b->log,
         .task_stack_bytes = NET_TASK_STACK_BYTES,
@@ -506,10 +586,11 @@ static port_net_t *start_network(board_t *b)
 // when SNTP starts; the rest is the event loop's, through net_time_step().
 // The condition is a constant, as start_network()'s: without a network
 // nothing here is called, and the linker drops SNTP with the rest of the
-// stack. True when the event loop is to step it.
+// stack. Nor in a lean wake, whose few seconds of a link are the report's: on a battery the
+// RTC keeps the time alone (docs/adr/0053). True when the event loop is to step it.
 static bool start_net_time(board_t *b)
 {
-    if (CONFIG_HAC_WIFI_SSID[0] == '\0' || b->net == NULL) {
+    if (CONFIG_HAC_WIFI_SSID[0] == '\0' || b->net == NULL || b->lean) {
         return false;
     }
     const net_time_config_t cfg = {
@@ -531,20 +612,21 @@ static bool start_net_time(board_t *b)
 // pressure, gas and IAQ from the BME68x alone -- IAQ only where BSEC is
 // linked, and never CO2 from it. Nothing touches the bus here: the event
 // loop's first poll initialises both, on its own task.
+//
+// What outlives the RAM with them: BSEC's record goes there, and the core's state.
 static void compose_sensors(board_t *b)
 {
+    adp_storage_init(&b->storage_adapter);
+    b->storage = adp_storage_port(&b->storage_adapter);
     const scd4x_source_config_t scd4x_cfg = {
         .bus = adp_i2c_port(&b->i2c),
         .clock = b->clock,
         .log = b->log,
         .address = BOARD_SCD4X_I2C_ADDRESS,
         .id = SCD4X_SOURCE_ID,
-        .mode = SCD4X_MODE_PERIODIC,  // USB power (requirements 11.2); single shot is phase 5e's
+        // On USB; single shots at a battery's pace, which the core sets (docs/adr/0052).
+        .mode = SCD4X_MODE_PERIODIC,
     };
-#if CONFIG_HAC_BSEC
-    static adp_storage_t s_storage;  // for what BSEC has learnt (docs/adr/0050)
-    adp_storage_init(&s_storage);
-#endif
     const bme68x_composed_config_t bme68x_cfg = {
         .bus = adp_i2c_port(&b->i2c),
         .clock = b->clock,
@@ -552,7 +634,7 @@ static void compose_sensors(board_t *b)
         .address = BOARD_BME68X_I2C_ADDRESS,
         .id = BME68X_SOURCE_ID,
 #if CONFIG_HAC_BSEC
-        .storage = adp_storage_port(&s_storage),
+        .storage = b->storage,  // for what BSEC has learnt (docs/adr/0050)
 #endif
     };
     (void)scd4x_source_setup(&b->scd4x, &scd4x_cfg);
@@ -781,8 +863,10 @@ static void facts(void *ctx, screen_inputs_t *in)
     in->recorder.present = card_writer_recorder_state(&state);
     in->recorder.state = state;
     in->clock_source = screen_facts_clock_word(b->wall_source);
-    adp_input_health_t touch;
-    adp_input_health(&b->touch, &touch);
+    adp_input_health_t touch = {.asleep = b->lean};  // not set up in a lean wake
+    if (!b->lean) {
+        adp_input_health(&b->touch, &touch);
+    }
     in->touch = screen_facts_touch(&touch);
     // The constant first, as in start_net_time(): without a network net_time is
     // not referenced at all.
@@ -825,8 +909,9 @@ static void rail_rising(void *ctx, bool rising)
 // before it back.
 static void first_frame_shown(void *ctx)
 {
-    (void)ctx;
+    board_t *b = ctx;
     fw_update_confirm_running();
+    b->unconfirmed = fw_update_unconfirmed();
 }
 
 // The radio on, now that the switched rail has long settled and the panel has
@@ -839,11 +924,14 @@ static void first_frame_shown(void *ctx)
 // its content redraws at once since ADR 0038's amendment, so a partial refresh
 // for what changed during the first frame's flush may start within milliseconds
 // of this, beside the RF calibration. A rare path, not guarded.
+//
+// Not on a battery, where the reporter brings the network up, a report at a time, and keeps
+// it up once USB is in.
 static void first_redraw_over(void *ctx, bool shown)
 {
     board_t *b = ctx;
     loop_log_first_frame(&b->loop_log, shown, b->clock->now_ms(b->clock));
-    if (b->net != NULL) {
+    if (b->net != NULL && b->core.duty.policy.kept.mode == POWER_MODE_USB) {
         (void)b->net->up(b->net);
     }
 }
@@ -854,6 +942,101 @@ static void loop_alive(void *ctx)
     (void)ctx;
     hang_watch_hang_if_asked();
     hang_watch_feed();
+}
+
+// --- the battery's sleeps (battery_rest.h), `ctx` the board --------------------------
+
+static app_sleep_t prepare_core(void *ctx, uint64_t *wake_ms)
+{
+    board_t *b = ctx;
+    return app_core_prepare_sleep(&b->core, wake_ms);
+}
+
+// An image that has not confirmed itself is to run on to its first frame, or to be rolled
+// back by a reset, which a wake from deep sleep is not. Nor is the RTC left in the middle of being
+// set (net_time_busy()).
+static bool kept_awake(void *ctx)
+{
+    const board_t *b = ctx;
+    // The constant first, as in start_net_time().
+    const bool rtc_busy = CONFIG_HAC_WIFI_SSID[0] != '\0' && b->net_time && net_time_busy();
+    return !b->boot_over || b->unconfirmed || rtc_busy || card_writer_busy();
+}
+
+static void wait_for_the_radio(board_t *b)
+{
+    const uint64_t until_ms = b->clock->now_ms(b->clock) + RADIO_OFF_WAIT_MS;
+    while (!adp_net_radio_off(&b->net_adapter) && b->clock->now_ms(b->clock) < until_ms) {
+        vTaskDelay(1);
+    }
+}
+
+// The card the last: what the others say on their way is still on it.
+static void lay_down(void *ctx)
+{
+    board_t *b = ctx;
+    if (b->net != NULL) {
+        (void)b->net->down(b->net);
+        wait_for_the_radio(b);
+    }
+    if (!b->lean) {
+        (void)adp_input_sleep(&b->touch);
+    }
+#if !CONFIG_HAC_DISPLAY_NULL
+    adp_display_rail_release(&b->display_adapter);
+#endif
+    (void)card_writer_put_away();
+}
+
+static void deep_sleep(void *ctx, uint64_t ms)
+{
+    const board_t *b = ctx;
+    board_sleep_for(ms, b->log);
+}
+
+// Every task stands still in it, so only with nothing on but the sensors.
+static bool light_sleep(void *ctx, uint32_t ms)
+{
+    board_t *b = ctx;
+    const bool radio_off = b->net == NULL || adp_net_radio_off(&b->net_adapter);
+    return b->boot_over && radio_off && board_sleep_lightly(ms) == HAL_OK;
+}
+
+// A lean wake cannot become the board that USB wants, so it starts again as one, and the
+// sensors warm up anew. A plug that comes during the sleep, as nearly all do, wakes the board
+// with everything and its state.
+static void usb_came(void *ctx)
+{
+    board_t *b = ctx;
+    port_log_write(b->log, LOG_LEVEL_INFO, "main", "USB is in: restarting with everything", NULL,
+                   0u);
+    lay_down(b);
+    esp_restart();
+}
+
+static void set_up_rest(board_t *b)
+{
+    const uint64_t now_ms = b->clock->now_ms(b->clock);
+    const battery_rest_deps_t deps = {
+        .clock = b->clock,
+        .log = b->log,
+        .ctx = b,
+        .prepare_core = prepare_core,
+        .kept_awake = kept_awake,
+        .lay_down = lay_down,
+        .deep_sleep = deep_sleep,
+        .light_sleep = b->lean ? light_sleep : NULL,
+        .usb_came = b->lean ? usb_came : NULL,
+        .awake_until_ms = (b->wake == BOARD_WAKE_BUTTON) ? now_ms + BATTERY_REST_BUTTON_MS : 0u,
+    };
+    battery_rest_init(&b->rest, &deps);
+}
+
+// app_main() is through; the loop, if it wanted to sleep meanwhile, looks again.
+static void end_boot(board_t *b)
+{
+    b->boot_over = true;
+    event_loop_post_input();
 }
 
 static void log_panel(const board_t *b)
@@ -876,7 +1059,7 @@ static app_core_deps_t core_deps(board_t *b)
     const app_core_deps_t deps = {
         .clock = b->clock,
         .display = b->display,
-        .input = adp_input_port(&b->touch),
+        .input = b->lean ? NULL : adp_input_port(&b->touch),
         .zone = &b->zone,
         .sensors = &b->sensors,
         .power = &b->power,
@@ -886,6 +1069,11 @@ static app_core_deps_t core_deps(board_t *b)
         // "Memory budget").
         .glass_pixels = heap_caps_malloc(frame_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
         .glass_pixels_size = frame_bytes,
+        // Without them the core never lets the board sleep.
+        .storage = SLEEPS_ON_A_BATTERY ? b->storage : NULL,
+        .sleep_room = SLEEPS_ON_A_BATTERY
+                          ? heap_caps_malloc(sizeof(persisted_state_t), MALLOC_CAP_SPIRAM)
+                          : NULL,
         .observer = loop_log_observer(&b->loop_log),
         .hooks =
             {
@@ -916,11 +1104,18 @@ static bool start_loop(board_t *b)
         log_status(b->log, "the core did not start: no memory for the glass's frame?", (int64_t)st);
         return false;
     }
+    if (b->wake == BOARD_WAKE_USB && b->reporter == NULL && b->net != NULL) {
+        // For the clock alone: first_redraw_over() was in a boot before the sleep.
+        (void)b->net->up(b->net);
+    }
+    set_up_rest(b);
     const event_loop_deps_t loop = {
         .core = &b->core,
         .clock = b->clock,
         .log = b->log,
         .alive = loop_alive,
+        .rest = SLEEPS_ON_A_BATTERY ? battery_rest : NULL,
+        .rest_ctx = &b->rest,
     };
     return event_loop_start(&loop, EVENT_LOOP_TASK_STACK_BYTES, EVENT_LOOP_TASK_PRIORITY,
                             EVENT_LOOP_TASK_CORE);
@@ -983,6 +1178,7 @@ static void start_card(board_t *b)
         .recorder = rec,
         .log_file = log_file,
         .update_progress = show_update_progress,
+        .for_a_wake = b->lean,
     };
     (void)card_writer_start(&deps, CARD_WRITER_TASK_STACK_BYTES, CARD_WRITER_TASK_PRIORITY,
                             CARD_WRITER_TASK_CORE);
@@ -1039,23 +1235,35 @@ void app_main(void)
     // (docs/adr/0043).
     if (BOARD_SENSORS_ON_VDD3V3) {
         adp_display_rail_idle_off(&b->display_adapter, rail_rising, NULL);
+        if (b->wake != BOARD_WAKE_NONE) {
+            // The picture is on the glass already: the next redraw may be hours away.
+            adp_display_rail_release(&b->display_adapter);
+        }
     }
 #endif
     b->net = start_network(b);
     b->net_time = start_net_time(b);
-    log_panel(b);
+    if (!b->lean) {
+        log_panel(b);
+    }
     compose_sensors(b);
     b->reporter = start_telemetry(b);
     start_battery(b);
+    if (b->lean) {
+        start_card(b);  // no update is looked for, and the first sample is 50 ms away
+    }
     if (!start_loop(b)) {
         return;
     }
-    start_card(b);
-    start_console(b);
+    if (!b->lean) {
+        start_card(b);
+        start_console(b);
 #if CONFIG_HAC_POWER_PROBE
-    if (b->probe.mode == PROBE_MODE_BASELINE) {
-        power_probe_baseline(b->log);  // step 0: this firmware, then the program
-    }
+        if (b->probe.mode == PROBE_MODE_BASELINE) {
+            power_probe_baseline(b->log);  // step 0: this firmware, then the program
+        }
 #endif
-    boot_report_main_stack(b->log);
+        boot_report_main_stack(b->log);
+    }
+    end_boot(b);
 }

@@ -236,6 +236,27 @@ static void a_connect_the_driver_refuses_is_a_failed_attempt(void)
 // A wrong password is refused for as long as it is wrong, and the machine
 // keeps asking: never NET_FAILED, which would leave the device offline after
 // a power cut that brought the access point up slower than the device.
+// The access point of the session before a deep sleep is tried once, not after a failure
+// nor after a link that was lost.
+static void only_the_first_attempt_may_go_straight_to_a_known_access_point(void)
+{
+    fresh();
+    HAC_CHECK(!adp_net_machine_first_attempt(&g_m));
+    joining_at(T0);
+    HAC_CHECK(adp_net_machine_first_attempt(&g_m));
+    (void)adp_net_machine_disconnected(&g_m, ADP_NET_REASON_NO_AP_FOUND, T0 + 300u);
+    HAC_CHECK(!adp_net_machine_first_attempt(&g_m));
+    HAC_CHECK_EQ_INT(adp_net_machine_tick(&g_m, T0 + 300u + ADP_NET_BACKOFF_FIRST_MS),
+                     ADP_NET_ACT_CONNECT);
+    HAC_CHECK(!adp_net_machine_first_attempt(&g_m));
+
+    up_at(T0);
+    HAC_CHECK(!adp_net_machine_first_attempt(&g_m));
+    HAC_CHECK_EQ_INT(adp_net_machine_disconnected(&g_m, ADP_NET_REASON_BEACON_TIMEOUT, T0 + 60000u),
+                     ADP_NET_ACT_CONNECT);
+    HAC_CHECK(!adp_net_machine_first_attempt(&g_m));
+}
+
 static void refused_credentials_are_counted_and_never_given_up(void)
 {
     joining_at(T0);
@@ -448,6 +469,7 @@ int main(void)
     HAC_RUN(the_backoff_never_overflows_past_its_ceiling);
     HAC_RUN(an_attempt_without_an_address_is_given_up_at_its_timeout);
     HAC_RUN(a_connect_the_driver_refuses_is_a_failed_attempt);
+    HAC_RUN(only_the_first_attempt_may_go_straight_to_a_known_access_point);
     HAC_RUN(refused_credentials_are_counted_and_never_given_up);
     HAC_RUN(down_stops_the_radio_from_any_phase_and_later_events_are_ignored);
     HAC_RUN(down_from_failed_or_idle_has_no_radio_to_stop);

@@ -64,6 +64,8 @@ typedef struct {
     int temperature_c;
     bool temperature_measured;
 
+    bool start_due;  // EPDiy is yet to start (adp_display_init_late())
+
     // The switched rail between flushes (adp_display_rail_idle_off()).
     bool rail_idle_off;
     bool rail_down;
@@ -91,6 +93,14 @@ typedef struct {
 // failures, so there is no HAL_ERR_NO_MEM path left to report.
 hal_status_t adp_display_init(adp_display_t *d, uint16_t width, uint16_t height,
                               const port_log_t *log);
+
+// The same for a wake from deep sleep, most of which draw nothing: the port at once, with
+// the panel's size and limits, and EPDiy, its 142 KB of internal RAM and the rail only when
+// the first redraw comes, from adp_display_rail_prepare(). Until then get_framebuffer() is
+// NULL, and so it stays, the redraw failing, while the internal RAM has no room for EPDiy
+// beside a radio that is on. adp_display_rail_idle_off() must follow.
+void adp_display_init_late(adp_display_t *d, uint16_t width, uint16_t height,
+                           const port_log_t *log);
 
 port_display_t *adp_display_port(adp_display_t *d);
 
@@ -135,11 +145,13 @@ void adp_display_rail_idle_off(adp_display_t *d, void (*hook)(void *ctx, bool ri
 // left of it. The pump calls this as a redraw is decided, so that the
 // settling passes while the frame is rendered, not on the pump's task after
 // it (docs/adr/0043, amendment: 140 ms from a decision to the flush against
-// 80 without the rail). Nothing without adp_display_rail_idle_off().
+// 80 without the rail). After adp_display_init_late() the first call starts EPDiy.
+// Nothing without adp_display_rail_idle_off().
 void adp_display_rail_prepare(adp_display_t *d);
 
-// No flush came after adp_display_rail_prepare() -- the redraw found nothing
-// to send: the rail down again. Nothing after a flush, which lowers it itself.
+// The rail down, whatever raised it: a redraw that found nothing to send, EPDiy's own
+// start. Nothing after a flush, which lowers it itself, and without
+// adp_display_rail_idle_off().
 void adp_display_rail_release(adp_display_t *d);
 
 #ifdef __cplusplus

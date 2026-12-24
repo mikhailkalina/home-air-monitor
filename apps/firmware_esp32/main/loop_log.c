@@ -41,6 +41,29 @@ void loop_log_init(loop_log_t *l, const port_log_t *log, const sensor_manager_t 
     l->source = POWER_SOURCE_UNKNOWN;
 }
 
+static const char *status_text(value_status_t status)
+{
+    switch (status) {
+        case VAL_OK:
+            return "ok";
+        case VAL_WARMUP:
+            return "warmup";
+        case VAL_STALE:
+            return "stale";
+        case VAL_ERROR:
+            return "error";
+        case VAL_UNAVAILABLE:
+        default:
+            return "n/a";
+    }
+}
+
+// A value if it is VAL_OK, else its status, under one key.
+static log_field_t value_field(const char *key, const measurement_f32_t *m)
+{
+    return (m->status == VAL_OK) ? log_f32(key, m->value) : log_str(key, status_text(m->status));
+}
+
 // --- what the core tells ---------------------------------------------------------
 
 static void tapped(void *ctx, const input_event_t *up, screen_id_t next)
@@ -125,6 +148,27 @@ static void reported(void *ctx, const reporter_t *r, const reporter_note_t *note
                        COUNT_OF(fields));
     }
     log_hour(l, r, now_ms);
+}
+
+// A battery's extra measurement, or a look at the SCD41's temperature and humidity and
+// what came of it: `moved` calls for a measurement (core/app/duty_cycle.h).
+static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
+{
+    const loop_log_t *l = ctx;
+    if (note->extra != POWER_EXTRA_LOOK) {
+        const log_field_t fields[] = {log_u64("now_ms", now_ms)};
+        port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "CO2 on the move: measuring again", fields,
+                       COUNT_OF(fields));
+        return;
+    }
+    const log_field_t fields[] = {
+        log_str("status", hal_status_name(note->status)),
+        value_field("t_c", &note->seen.temperature_c),
+        value_field("rh", &note->seen.humidity_rh),
+        log_bool("moved", note->moved),
+        log_u64("now_ms", now_ms),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "a look", fields, COUNT_OF(fields));
 }
 
 static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms)
@@ -223,6 +267,7 @@ app_observer_t loop_log_observer(loop_log_t *l)
         .ctx = l,
         .tapped = tapped,
         .reported = reported,
+        .paced = paced,
         .link_changed = link_changed,
         .redraw_begins = redraw_begins,
         .redraw_ended = redraw_ended,
@@ -232,29 +277,6 @@ app_observer_t loop_log_observer(loop_log_t *l)
 }
 
 // --- the readings ------------------------------------------------------------------
-
-static const char *status_text(value_status_t status)
-{
-    switch (status) {
-        case VAL_OK:
-            return "ok";
-        case VAL_WARMUP:
-            return "warmup";
-        case VAL_STALE:
-            return "stale";
-        case VAL_ERROR:
-            return "error";
-        case VAL_UNAVAILABLE:
-        default:
-            return "n/a";
-    }
-}
-
-// A value if it is VAL_OK, else its status, under one key.
-static log_field_t value_field(const char *key, const measurement_f32_t *m)
-{
-    return (m->status == VAL_OK) ? log_f32(key, m->value) : log_str(key, status_text(m->status));
-}
 
 // What a sample's line says, in its order and by its short names.
 static const struct {

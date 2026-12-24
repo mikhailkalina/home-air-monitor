@@ -75,7 +75,7 @@ static void on_int(void *ctx, uint64_t at_us)
     (void)ctx;
     if (g_board.interrupting) {
         g_board.edge.count++;
-        g_board.edge.at_us = at_us;
+        g_board.edge.at_ms = at_us / 1000u;
     }
 }
 
@@ -352,6 +352,7 @@ static void before_its_init_there_is_nothing(void)
     g_board.chip.int_low = true;  // as a pin nobody has set up reads
     HAC_CHECK(!status().started);
     HAC_CHECK(!status().int_low);
+    HAC_CHECK(!net_time_busy());
     net_time_forget_rtc_mark();
     HAC_CHECK_EQ_U64(g_woken, 0u);
 }
@@ -538,6 +539,25 @@ static void the_rtc_is_measured_and_set(void)
     HAC_CHECK_EQ_U64(g_rtc_health.failures, 0u);
 }
 
+// What a deep sleep waits for: while the alarm is armed, nobody else would let INT go.
+static void it_is_busy_until_the_rtc_has_landed(void)
+{
+    boot_and_connect(-12918);
+    HAC_CHECK(!net_time_busy());
+    answer(utc_ms());
+    (void)step();
+    const uint64_t since = now_ms();
+    HAC_CHECK(alarm_armed());
+    while (net_time_busy() && now_ms() < since + HOUR_MS) {
+        run(LOOP_TICK_MS);
+    }
+    HAC_CHECK_EQ_U64(status().writes, 1u);
+    HAC_CHECK_EQ_INT(status().phase, RTC_SYNC_IDLE);
+    HAC_CHECK(status().landed_known);
+    HAC_CHECK(!alarm_armed());
+    HAC_CHECK(now_ms() < since + SYNC_MS);
+}
+
 // The board's own chip: 21 ppm slow, its first tick a second after a start.
 static void an_hour_later_there_is_a_drift(void)
 {
@@ -709,6 +729,7 @@ int main(void)
     HAC_RUN(a_time_no_clock_here_can_have_is_refused);
     HAC_RUN(an_answer_during_a_step_waits_for_the_next);
     HAC_RUN(the_rtc_is_measured_and_set);
+    HAC_RUN(it_is_busy_until_the_rtc_has_landed);
     HAC_RUN(an_hour_later_there_is_a_drift);
     HAC_RUN(a_write_that_missed_its_moment_is_a_warning);
     HAC_RUN(without_an_edge_the_rtc_is_set_unmeasured);

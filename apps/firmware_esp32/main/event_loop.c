@@ -98,6 +98,16 @@ static uint32_t pass(event_loop_state_t *s)
     return wait_ms;
 }
 
+// `wait_ms` less what the composition slept of it. Not with something posted: it is looked
+// at first.
+static uint32_t rest(event_loop_state_t *s, uint32_t wait_ms)
+{
+    if (s->deps.rest == NULL || uxQueueMessagesWaiting(s->queue) > 0u) {
+        return wait_ms;
+    }
+    return s->deps.rest(s->deps.rest_ctx, wait_ms);
+}
+
 static void pump_task(void *arg)
 {
     event_loop_state_t *s = (event_loop_state_t *)arg;
@@ -107,7 +117,7 @@ static void pump_task(void *arg)
         // At least one tick is always waited: a deadline that is "due now" at
         // every pass would otherwise spin this task at 100% CPU and starve the
         // idle task.
-        const TickType_t ticks = pdMS_TO_TICKS(pass(s));
+        const TickType_t ticks = pdMS_TO_TICKS(rest(s, pass(s)));
         pump_event_t ignored;
         (void)xQueueReceive(s->queue, &ignored, (ticks > 0u) ? ticks : (TickType_t)1u);
     }

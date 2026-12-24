@@ -8,21 +8,23 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 
+#include "adp_clock.h"
 #include "board_config.h"
 #include "board_gpio_isr.h"
 
 #define TAG "board_rtc_int"
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
-static board_rtc_int_edge_t s_edge;
+static uint32_t s_count;
+static uint64_t s_at_us;  // esp_timer's, at the last one
 
 static void IRAM_ATTR on_edge(void *arg)
 {
     (void)arg;
     const int64_t now_us = esp_timer_get_time();
     portENTER_CRITICAL_ISR(&s_lock);
-    s_edge.count++;
-    s_edge.at_us = (uint64_t)now_us;
+    s_count++;
+    s_at_us = (uint64_t)now_us;
     portEXIT_CRITICAL_ISR(&s_lock);
 }
 
@@ -57,8 +59,11 @@ hal_status_t board_rtc_int_start(const port_log_t *log)
 void board_rtc_int_edge(board_rtc_int_edge_t *out)
 {
     portENTER_CRITICAL(&s_lock);
-    *out = s_edge;
+    const uint32_t count = s_count;
+    const uint64_t at_us = s_at_us;
     portEXIT_CRITICAL(&s_lock);
+    out->count = count;
+    out->at_ms = adp_clock_ms_at(at_us);
 }
 
 bool board_rtc_int_low(void)

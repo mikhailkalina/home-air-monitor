@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The PCF8563's INT on IO9 (BOARD_RTC_INT_GPIO), each falling edge stamped
-// with esp_timer's time in an interrupt (phase 4f,
+// with the clock's time in an interrupt (phase 4f,
 // docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md, "Amendment
 // (phase 4f): time from the network"). The chip's alarm drives the pin low
 // at its own tick, so the stamp is when the RTC ticked, to the interrupt's
@@ -38,7 +38,7 @@ extern "C" {
 
 typedef struct {
     uint32_t count;  // falling edges since board_rtc_int_start()
-    uint64_t at_us;  // the last one's esp_timer time; 0 before one
+    uint64_t at_ms;  // now_ms() at the last one; of no meaning before one
 } board_rtc_int_edge_t;
 
 // IO9 an input with its pull-up, interrupting on a falling edge, the handler

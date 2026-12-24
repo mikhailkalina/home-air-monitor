@@ -29,6 +29,8 @@ idf_component_register(
         # or net_time_step().
         net_time.c
         rtc_sync.c
+        # The battery's sleeps between two steps of the core (docs/adr/0053).
+        battery_rest.c
         # Firmware from the card (docs/adr/0037): the update into the other
         # OTA slot, and the image's header.
         fw_update.c

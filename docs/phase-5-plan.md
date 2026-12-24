@@ -365,41 +365,42 @@ recordings:
 
 ### 5e: the battery mode on the board
 
-- **The lean wake measured first**: ESP-IDF's two options above, then a recording of bare
-  wakes. The dynamic mode is on by default only if a wake costs about 8 mC, not 45.
-- **`adp_power`'s sleeps:** deep sleep with the timer, `ext0` on the button and `ext1`
-  on IO10; the 74HC4094's lines and the panel's held through it.
-- **A lean wake path** in `main.c`: no EPDiy, no Wi-Fi and no touch unless due; the bus
-  up with the rail down; the card written at each wake.
-- **The core's sleep on the board** (ADR 0051), built and tested on the host in 5d: the frame on the
-  glass drawn again before a partial refresh, the SCD41 and BSEC taken up at a wake without `init()`.
-- **The card's recorder across a wake** (its half in the core built, ADR 0053): its files are never
-  reopened after a boot (ADR 0024), and a battery's day has 288 boots.
-- **The SCD41 in single shot,** idle between two shots:
-  - its self-calibration's periods set for the rate, and again when the setting changes;
-  - its temperature against the BME680's in this mode, and at a change between USB and battery.
-- **`now_ms()` across a deep sleep**: on the board from the RTC timer, which runs through it, not
-  `esp_timer`, which restarts. The `port_clock` contract gains the case, and the board measures
-  it against SNTP and the BM8563.
-- **BSEC across the sleeps**, seen on the board: a wake goes on with BSEC's instance from the
-  retained block and does not start it (ADR 0051). Its state from NVS stays for a loss of power.
-- **A fast join:**
-  - the channel and BSSID from the retained block;
-  - the lease's time measured;
-  - attempts bounded per wake, so a missing access point costs one bounded try and the
-    next report waits.
-- **The reporter's battery session** (built in 5d) over the board's own adapters: whether
-  `settled()` holds over esp-mqtt, and the goodbye before the radio goes off; the network left to
-  the reporter, which `main.c` brings up itself today.
-- **The settings from the console**, which says what an interval under 5 minutes costs the SCD41.
-- **The settings from Home Assistant**: two retained commands the reporter reads at each
-  session.
+**The part that needs no board**, built 2026-12-24 (ADR 0053), tested on the host as far as a host
+can; nothing of it has run on the board:
+
+- **The lean wake**: ESP-IDF's two options above, and the power probe's fourth program, which
+  measures a bare wake and one with a look.
+- **The board's deep sleep** (`platform/esp32_t5s3/board_sleep.c`): the timer, `ext0` on the button
+  and `ext1` on IO10; the 74HC4094's lines and the panel's held through it.
+- **A lean wake path** in `main.c`: no touch and no console; EPDiy at the first redraw, the Wi-Fi
+  driver at the first report, the card once before the sleep; the SCD41's 5 s in light sleep.
+- **`now_ms()` across a deep sleep** from the RTC timer. The `port_clock` contract has no case of
+  it, which this plan had asked for: a contract does not live through a boot.
+- **The card's recordings go on through a sleep**, in the same file.
+- **The SCD41's self-calibration** set for the interval, and again when it changes.
+- **The fast join**: the last access point's channel and BSSID from RTC memory, and a scan if that
+  fails. Attempts are bounded by the reporter's session (30 s, ADR 0052).
+- **The network left to the reporter** on a battery.
 - **The button's interactive minute;** USB plugged in returns to the continuous mode.
-- **On the board:**
-  - a PPK2 recording of the battery firmware for an hour, the marker lines kept in a
-    debug build, against 5d's prediction term by term (the wake's own cost first);
-  - then a day on the cell with the card: wakes, reports, redraws and IAQ's accuracy
-    with BSEC in ULP.
+
+**Still to build**, after the first run on the board:
+
+- **The settings**, from the console and from Home Assistant: two retained commands the reporter reads at each session.
+- **The marker lines** of the power probe in a debug build of the battery firmware, for the recording
+  below.
+- **The CPU's sleep while a report is under way**: awake for its 7 s now. The recording says whether
+  ESP-IDF's automatic light sleep is worth its cost there.
+
+**On the board**, in this order:
+
+1. The fourth recording (`docs/hardware/phase-5-bench-plan.md`). The dynamic mode is on by default
+   only if a look costs about 8 mC, not 45.
+2. The battery firmware on USB for an evening: nothing changed there.
+3. The battery firmware on the cell for an hour with the card: the items of `board_notes.md`, "Power".
+4. A PPK2 recording of it for an hour against 5d's prediction, term by term.
+5. A day on the cell with the card: wakes, reports, redraws and IAQ's accuracy with BSEC in ULP; the
+   SCD41's temperature against the BME680's in this mode, and at a change between USB and battery;
+   `now_ms()` against SNTP and the BM8563; the time the lease takes.
 
 ### 5f: low battery and the cut-off
 

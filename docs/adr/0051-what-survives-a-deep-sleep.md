@@ -6,7 +6,7 @@ Date: 2026-12-24
 
 Accepted, phase 5d, first half (`docs/phase-5-plan.md`). Verified on the host, against
 Bosch's library too, and in the simulator. No board has slept by it yet: the sleep itself,
-the clock across it and the wake's own path are phase 5e's.
+the clock across it and the wake's own path are phase 5e's (**since**: ADR 0053).
 
 **Amended 2026-12-24** by ADR 0052: a reporter keeps the device awake for a report alone, the
 block has the battery's pace and the reporter in it too, and the simulator sleeps on

@@ -48,7 +48,11 @@ extern "C" {
 // Allocates the ring in PSRAM and installs the hook. Call it first in
 // app_main(), so the boot's own lines are in the file. HAL_ERR_NO_MEM, and no
 // hook, without the memory.
-hal_status_t log_tee_start(esp_log_level_t file_level);
+//
+// `base_ms` is now_ms() when this boot's own timer was at 0 (adp_clock_boot()): the
+// lines' ages are taken against that clock (card_writer.c), which goes on through a deep
+// sleep where the timer starts again.
+hal_status_t log_tee_start(esp_log_level_t file_level, uint64_t base_ms);
 
 // The ring, for its one consumer; NULL before log_tee_start() succeeded.
 log_ring_t *log_tee_ring(void);

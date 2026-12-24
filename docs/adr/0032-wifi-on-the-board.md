@@ -182,7 +182,8 @@ memory taken, their tasks running, the radio off. The NVS read it does is in
 `app_main` on purpose, before the first frame: a flash access disables the
 cache, and an IRAM-less interrupt EPDiy's row loop waits on (the RMT's) would
 wait with it. It costs the first frame the init's time, logged as `adp_net:
-station ready took_ms=`.
+station ready took_ms=`. (**Since ADR 0053** a battery's wake by the timer sets the
+driver up at the first `up()` instead: most of them report nothing.)
 
 **The radio starts once the first frame is over.** The event loop calls the
 composition back once its first redraw -- the boot's full refresh, about

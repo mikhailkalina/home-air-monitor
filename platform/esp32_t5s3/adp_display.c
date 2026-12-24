@@ -38,6 +38,7 @@
 #include "board_config.h"
 #include "board_markers.h"
 #include "board_power.h"
+#include "board_sleep.h"
 #include "epd_white_path.h"
 
 // The panel this adapter drives. Named once and used by both epd_init() and
@@ -68,6 +69,12 @@ static const EpdDisplay_t *const s_panel = &ED047TC1;
 // it); EPDiy's difference decides *how to drive each pixel inside that
 // region*, which needs the previous pixel value and is waveform business.
 static EpdiyHighlevelState s_hl;
+
+// MEASURED 2026-12-23: what EPDiy's start takes of the internal RAM, 142 KB
+// (docs/hardware/board_notes.md, "Memory budget"), its lookup table, EPD_LUT_64K, in one
+// piece. It asserts when it cannot have it.
+#define EPDIY_INTERNAL_BYTES (144u * 1024u)
+#define EPDIY_LARGEST_PIECE_BYTES (64u * 1024u)
 
 // The partial refresh's mode, "through white" (epd_white_path.h), added at
 // boot to EPDiy's waveform for this panel under a type number that waveform
@@ -525,12 +532,30 @@ static hal_status_t flush_marked(adp_display_t *d, const rect_t *area, refresh_m
     }
 }
 
-hal_status_t adp_display_init(adp_display_t *d, uint16_t width, uint16_t height,
-                              const port_log_t *log)
+// What the core is told of the panel, before EPDiy has started.
+static void describe(adp_display_t *d, uint16_t width, uint16_t height, const port_log_t *log)
 {
     memset(d, 0, sizeof(*d));
     d->log = log;
+    d->temperature_c = BOARD_EPD_ASSUMED_TEMPERATURE_C;  // until a reading arrives
+    d->temperature_measured = false;
 
+    d->port.width = width;
+    d->port.height = height;
+    d->port.format = PIXFMT_GRAY4;
+    d->port.min_full_refresh_interval_ms = BOARD_EPD_MIN_FULL_REFRESH_INTERVAL_MS;
+    d->port.max_partial_refreshes_before_full = BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
+    d->port.get_framebuffer = adp_get_framebuffer;
+    d->port.flush = adp_flush;
+    d->port.assume_shown = adp_assume_shown;
+    d->port.impl = d;
+}
+
+static hal_status_t start_epdiy(adp_display_t *d)
+{
+    const uint16_t width = d->port.width;
+    const uint16_t height = d->port.height;
+    const port_log_t *log = d->log;
     const size_t fb_size = framebuffer_required_size(width, height, PIXFMT_GRAY4);
 
     // EPD_LUT_64K buys the largest lookup table EPDiy offers, which is what
@@ -589,21 +614,37 @@ hal_status_t adp_display_init(adp_display_t *d, uint16_t width, uint16_t height,
     };
     port_log_write(log, LOG_LEVEL_INFO, "adp_display", "memory budget", heap_fields,
                    sizeof(heap_fields) / sizeof(heap_fields[0]));
-
-    d->temperature_c = BOARD_EPD_ASSUMED_TEMPERATURE_C;  // until a reading arrives
-    d->temperature_measured = false;
-
-    d->port.width = width;
-    d->port.height = height;
-    d->port.format = PIXFMT_GRAY4;
-    d->port.min_full_refresh_interval_ms = BOARD_EPD_MIN_FULL_REFRESH_INTERVAL_MS;
-    d->port.max_partial_refreshes_before_full = BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
-    d->port.get_framebuffer = adp_get_framebuffer;
-    d->port.flush = adp_flush;
-    d->port.assume_shown = adp_assume_shown;
-    d->port.impl = d;
-
     return HAL_OK;
+}
+
+hal_status_t adp_display_init(adp_display_t *d, uint16_t width, uint16_t height,
+                              const port_log_t *log)
+{
+    describe(d, width, height, log);
+    board_sleep_give_back_panel();
+    return start_epdiy(d);
+}
+
+void adp_display_init_late(adp_display_t *d, uint16_t width, uint16_t height, const port_log_t *log)
+{
+    describe(d, width, height, log);
+    d->start_due = true;
+}
+
+static bool room_for_epdiy(const adp_display_t *d)
+{
+    const size_t free_bytes = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    if (free_bytes >= EPDIY_INTERNAL_BYTES && largest >= EPDIY_LARGEST_PIECE_BYTES) {
+        return true;
+    }
+    const log_field_t fields[] = {
+        log_u64("free_internal", free_bytes),
+        log_u64("largest_free_internal", largest),
+    };
+    port_log_write(d->log, LOG_LEVEL_WARN, "adp_display", "no room for EPDiy now: no frame", fields,
+                   sizeof(fields) / sizeof(fields[0]));
+    return false;
 }
 
 port_display_t *adp_display_port(adp_display_t *d)
@@ -648,20 +689,49 @@ void adp_display_rail_idle_off(adp_display_t *d, void (*hook)(void *ctx, bool ri
                    "the switched rail down between flushes from the next one", fields, 1u);
 }
 
+// The rail first, its lines low as at every other rise, then EPDiy, which finds it up; the
+// settling passes while it starts.
+static void start_late(adp_display_t *d)
+{
+    if (!room_for_epdiy(d)) {
+        return;
+    }
+    d->start_due = false;
+    const int64_t start_us = esp_timer_get_time();
+    board_sleep_give_back_panel();
+    rail_rise(d);
+    d->rail_settling = false;  // EPDiy routes the lines itself: none are kept to give back
+    const hal_status_t status = start_epdiy(d);
+    wait_since(d->rail_risen_us, BOARD_SWITCHED_3V3_SETTLE_MS);
+    const log_field_t fields[] = {
+        log_i64("status", (int64_t)status),
+        log_u64("took_ms", (uint64_t)((esp_timer_get_time() - start_us) / 1000)),
+    };
+    port_log_write(d->log, (status == HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, "adp_display",
+                   "EPDiy started for a redraw", fields, sizeof(fields) / sizeof(fields[0]));
+}
+
 void adp_display_rail_prepare(adp_display_t *d)
 {
-    if (d->rail_idle_off && d->rail_down) {
+    if (!d->rail_idle_off) {
+        return;
+    }
+    if (d->start_due) {
+        start_late(d);
+    } else if (d->rail_down) {
         rail_rise(d);
     }
 }
 
 void adp_display_rail_release(adp_display_t *d)
 {
-    // Risen and not settled: the lines are still held low and their routing
-    // still the one saved when the rail went down, so only PWR_EN changes.
     if (d->rail_settling) {
+        // Risen and not settled: the lines are still held low and their routing
+        // still the one saved when the rail went down, so only PWR_EN changes.
         board_power_switched_3v3(false);
         d->rail_settling = false;
         d->rail_down = true;
+    } else if (d->rail_idle_off && !d->start_due && !d->rail_down) {
+        rail_lower(d);
     }
 }

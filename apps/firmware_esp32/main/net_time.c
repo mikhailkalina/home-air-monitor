@@ -373,9 +373,7 @@ uint64_t net_time_step(void *ctx, uint64_t now_ms)
 
     board_rtc_int_edge_t stamped;
     board_rtc_int_edge(&stamped);
-    // esp_timer's microseconds to port_clock's now_ms(), which is the same
-    // counter in milliseconds (adp_clock.c).
-    const rtc_sync_edge_t edge = {.count = stamped.count, .at_ms = stamped.at_us / US_PER_MS};
+    const rtc_sync_edge_t edge = {.count = stamped.count, .at_ms = stamped.at_ms};
     rtc_sync_note_t notes[RTC_SYNC_NOTES_MAX];
     size_t n = 0u;
     const uint64_t due = rtc_sync_step(&s_t.sync, &edge, now_ms, notes, &n);
@@ -401,6 +399,11 @@ void net_time_forget_rtc_mark(void)
     s_t.box.forget = true;
     taskEXIT_CRITICAL(&s_lock);
     wake();
+}
+
+bool net_time_busy(void)
+{
+    return s_t.initialised && s_t.sync.phase != RTC_SYNC_IDLE;
 }
 
 void net_time_status(net_time_status_t *out)

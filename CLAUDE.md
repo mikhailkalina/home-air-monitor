@@ -364,10 +364,12 @@ silent addition.
 Done: phases 0 to 4 -- the core and the simulator, the board, the sensors with BSEC, the
 clock, the card, touch, MQTT into Home Assistant -- and, of phase 5 (`docs/phase-5-plan.md`),
 5a, USB sensed and the rail down when idle, 5b, the loop in the core, 5c, BSEC every 300 s
-and what it has learnt kept across restarts, and 5d, the battery's cycle in the simulator: the deep
-sleep, the policy, the settings and the energy model.
+and what it has learnt kept across restarts, 5d, the battery's cycle in the simulator: the deep
+sleep, the policy, the settings and the energy model, and, of 5e, the battery mode on the board, what
+could be built without the board (ADR 0053): none of it has run there.
 
-Next: phase 5e, the battery mode on the board, its lean wake first. What the board still owes is in the open items of
+Next: 5e's runs on the board, the fourth probe recording first, and what the plan leaves to build
+after them. What the board still owes is in the open items of
 `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over unattended
 days, which are the acceptance of requirements 16, "Phase 3", and the sensors' temperature
 against a reference beside the device.

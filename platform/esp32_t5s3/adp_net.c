@@ -9,6 +9,7 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
+#include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
@@ -110,6 +111,16 @@ typedef struct {
 } task_view_t;
 
 static task_view_t s_view;
+
+// The access point the last session had, for the first attempt of the next wake
+// (cfg.for_one_report). In RTC memory: only a deep sleep keeps it.
+typedef struct {
+    bool known;
+    uint8_t channel;
+    uint8_t bssid[ADP_NET_MAC_LEN];
+} known_ap_t;
+
+static RTC_DATA_ATTR known_ap_t s_last_ap;
 
 static uint64_t now_ms(const adp_net_t *a)
 {
@@ -343,16 +354,52 @@ static void log_memory(const adp_net_t *a, const char *message, uint64_t took_ms
               sizeof(fields) / sizeof(fields[0]));
 }
 
+static esp_err_t set_up_station(adp_net_t *a);
+
 // The radio on: the RF calibration's current, the reason up() waits for the
 // first frame (adp_net.h).
 static adp_net_action_t start_radio(adp_net_t *a)
 {
     const uint64_t start = now_ms(a);
-    const esp_err_t err = esp_wifi_start();
+    esp_err_t err = set_up_station(a);
+    if (err == ESP_OK) {
+        err = esp_wifi_start();
+    }
     log_memory(a, (err == ESP_OK) ? "radio started" : "radio did not start: given up until up()",
                now_ms(a) - start, err);
     return (err == ESP_OK) ? ADP_NET_ACT_NONE
                            : adp_net_machine_started(&a->machine, false, now_ms(a));
+}
+
+// The attempt about to begin at the last session's access point alone, or at the strongest
+// of the network's name again.
+static void aim(adp_net_t *a)
+{
+    const bool straight =
+        a->cfg.for_one_report && s_last_ap.known && adp_net_machine_first_attempt(&a->machine);
+    if (straight == a->aimed) {
+        return;
+    }
+    wifi_config_t wc;
+    esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &wc);
+    if (err == ESP_OK) {
+        wc.sta.scan_method = straight ? WIFI_FAST_SCAN : WIFI_ALL_CHANNEL_SCAN;
+        wc.sta.channel = straight ? s_last_ap.channel : 0u;
+        wc.sta.bssid_set = straight;
+        memcpy(wc.sta.bssid, s_last_ap.bssid, sizeof(wc.sta.bssid));
+        err = esp_wifi_set_config(WIFI_IF_STA, &wc);
+    }
+    if (err == ESP_OK) {
+        a->aimed = straight;
+    }
+    const log_field_t fields[] = {
+        log_u64("channel", s_last_ap.channel),
+        log_i64("esp_err", (int64_t)err),
+    };
+    log_write(a, (err == ESP_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_WARN,
+              straight ? "straight to the last session's access point"
+                       : "looking for the strongest access point again",
+              fields, sizeof(fields) / sizeof(fields[0]));
 }
 
 // What the machine answered, done; what that answers in turn, done too.
@@ -368,6 +415,7 @@ static void act(adp_net_t *a, adp_net_action_t action)
                 next = start_radio(a);
                 break;
             case ADP_NET_ACT_CONNECT:
+                aim(a);
                 err = esp_wifi_connect();
                 if (err != ESP_OK) {
                     const log_field_t fields[] = {log_i64("esp_err", (int64_t)err)};
@@ -490,6 +538,9 @@ static void handle(adp_net_t *a, const net_msg_t *m)
             if (before == ADP_NET_PHASE_UP && !changed) {
                 break;  // a lease renewed
             }
+            s_last_ap.channel = s_view.channel;
+            memcpy(s_last_ap.bssid, s_view.bssid, sizeof(s_last_ap.bssid));
+            s_last_ap.known = true;
             read_rssi(a, now);
             char address[ADDRESS_TEXT_MAX];
             char gateway[ADDRESS_TEXT_MAX];
@@ -795,12 +846,40 @@ static esp_err_t set_up_driver(adp_net_t *a, const adp_net_config_t *cfg, const 
     return err;
 }
 
+// NVS, the driver and the station's configuration, once: what came of it at every call
+// after. The password is handed to the driver, and kept nowhere here from then on.
+static esp_err_t set_up_station(adp_net_t *a)
+{
+    if (a->set_up) {
+        return a->set_up_err;
+    }
+    a->set_up = true;
+    const uint64_t start = now_ms(a);
+    const char *password = (a->cfg.password != NULL) ? a->cfg.password : "";
+    a->cfg.password = NULL;
+    open_nvs(a);
+    a->set_up_err = set_up_driver(a, &a->cfg, password);
+    if (a->set_up_err != ESP_OK) {
+        log_memory(a, "station not set up: no Wi-Fi", now_ms(a) - start, a->set_up_err);
+        return a->set_up_err;
+    }
+    // The name, never the password; its length says whether there is one.
+    const log_field_t fields[] = {
+        log_str("ssid", a->ssid),
+        log_u64("password_len", strlen(password)),
+        log_str("hostname", (a->cfg.hostname != NULL) ? a->cfg.hostname : "-"),
+        log_u64("took_ms", now_ms(a) - start),
+        log_u64("free_internal", heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+        log_u64("free_psram", heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
+    };
+    log_write(a, LOG_LEVEL_INFO, "station ready", fields, sizeof(fields) / sizeof(fields[0]));
+    return ESP_OK;
+}
+
 hal_status_t adp_net_init(adp_net_t *a, const adp_net_config_t *cfg)
 {
-    const char *password = (cfg->password != NULL) ? cfg->password : "";
     memset(a, 0, sizeof(*a));
     a->cfg = *cfg;
-    a->cfg.password = NULL;  // handed to the driver below, and kept nowhere here
     a->port.up = net_up;
     a->port.down = net_down;
     a->port.state = net_state;
@@ -831,11 +910,8 @@ hal_status_t adp_net_init(adp_net_t *a, const adp_net_config_t *cfg)
     }
     s_station_taken = true;
 
-    const uint64_t start = now_ms(a);
-    open_nvs(a);
-    const esp_err_t err = set_up_driver(a, cfg, password);
+    const esp_err_t err = cfg->for_one_report ? ESP_OK : set_up_station(a);
     if (err != ESP_OK) {
-        log_memory(a, "station not set up: no Wi-Fi", now_ms(a) - start, err);
         a->init_status = status_of(err);
         return a->init_status;
     }
@@ -851,18 +927,6 @@ hal_status_t adp_net_init(adp_net_t *a, const adp_net_config_t *cfg)
     }
     a->task = task;
     a->init_status = HAL_OK;
-
-    // The name, never the password; its length says whether there is one.
-    const log_field_t fields[] = {
-        log_str("ssid", a->ssid),
-        log_u64("password_len", strlen(password)),
-        log_str("hostname", (cfg->hostname != NULL) ? cfg->hostname : "-"),
-        log_u64("took_ms", now_ms(a) - start),
-        log_u64("free_internal", heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
-        log_u64("free_psram", heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
-    };
-    log_write(a, LOG_LEVEL_INFO, "station ready, the radio off until up()", fields,
-              sizeof(fields) / sizeof(fields[0]));
     return HAL_OK;
 }
 
@@ -882,6 +946,15 @@ void adp_net_set_waker(adp_net_t *a, adp_net_waker_fn fn, void *ctx)
 hal_status_t adp_net_station_mac(uint8_t out[ADP_NET_MAC_LEN])
 {
     return status_of(esp_read_mac(out, ESP_MAC_WIFI_STA));
+}
+
+bool adp_net_radio_off(adp_net_t *a)
+{
+    portENTER_CRITICAL(&s_lock);
+    const bool off = a->requests == a->served && (a->shown.phase == ADP_NET_PHASE_IDLE ||
+                                                  a->shown.phase == ADP_NET_PHASE_FAILED);
+    portEXIT_CRITICAL(&s_lock);
+    return off;
 }
 
 void adp_net_status(adp_net_t *a, adp_net_status_t *out)

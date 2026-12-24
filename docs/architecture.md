@@ -138,7 +138,8 @@ home-air-monitor/
 │   │                               #   *_pure.c         an adapter's decisions, without ESP-IDF
 │   │                               #                    and tested on the host
 │   │                               #   board_*.c        what no port covers: the button, the rail,
-│   │                               #                    the RTC's INT, the battery's divider
+│   │                               #                    the RTC's INT, the battery's divider,
+│   │                               #                    the deep sleep
 │   │                               #   usb_disk.c       the card lent to a PC (ADR 0036)
 │   │                               #   epd_white_path.c the partial refresh's waveform (ADR 0035)
 │   └── host/                       # the PC: a window or PNG frames, a virtual clock, files,
@@ -185,7 +186,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| The board's deep sleep, its clock across it, and the battery mode on it | 5e |
+| The battery's settings, at the console and from Home Assistant | 5e, its rest |
 | A screen with graphs; a touch menu | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
@@ -337,7 +338,7 @@ struct port_clock_s {
 };
 ```
 
-`now_ms()` goes on through a deep sleep, by its length: what is kept through one is full of times (ADR 0051). The board's does not yet, and the board does not sleep yet; both come with phase 5e.
+`now_ms()` goes on through a deep sleep, by its length: what is kept through one is full of times (ADR 0051). The board's esp_timer restarts at every boot, so its clock goes on from the RTC timer, which does not (ADR 0053).
 
 The core **never** calls `esp_timer_get_time()`, `xTaskGetTickCount()` or `time()`. Consequences:
 
@@ -584,7 +585,7 @@ Implementing the wait is the platform's job:
 | Platform | Loop implementation |
 |---|---|
 | ESP32, USB power | a FreeRTOS task, `apps/firmware_esp32/main/event_loop.c`: a queue read with the time left to the deadline, 10 s at most (ADR 0045) |
-| ESP32, battery (phase 5e) | `app_core_prepare_sleep()` → deep sleep until the time it gives, and a boot |
+| ESP32, battery | the same task; between two steps `apps/firmware_esp32/main/battery_rest.c` asks `app_core_prepare_sleep()` → deep sleep until the time it gives, and a boot, a lean one by the timer; light sleep while a sensor measures (ADR 0053) |
 | Simulator, `--power battery` | the same, the chip's memory wiped and set up again on the virtual clock (7.3) |
 | Simulator | headless, the virtual clock jumps to the deadline; in the window or with a real broker it follows real time through `--time-scale` |
 | Tests | `while (t < end) { t = app_core_step(&core); }` — a full day in a second (`tests/scenario/`) |

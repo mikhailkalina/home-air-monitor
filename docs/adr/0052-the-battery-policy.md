@@ -7,7 +7,7 @@ Date: 2026-12-24
 Accepted, phase 5d, second half (`docs/phase-5-plan.md`, whose decisions P1, P2, P6 and P7
 it carries out). Verified on the host, in the simulator and on the owner's recordings. No
 board has run by it: `apps/firmware_esp32` gives the core no storage yet, so there a battery
-is used as USB is, awake, until phase 5e.
+is used as USB is, awake, until phase 5e (**since**: ADR 0053, not yet run on a board).
 
 ## Context
 
@@ -150,5 +150,5 @@ leaves IAQ no more often far off. It is one line in `reporter_config_default()`.
   simulator says so when it starts; the console is to say it too (5e).
 - **What the model leaves out**: EPDiy's start at a redraw's wake, the cell's voltage, its
   resistance and its age. 5e's recording and 5g's discharge are what it is held to then.
-- **For 5e**: the board's compositions, which now call `net->up()` at start, must leave the
-  network to the reporter on a battery.
+- **The board's composition leaves the network to the reporter on a battery** (ADR 0053); on USB
+  it still calls `net->up()` at the start.

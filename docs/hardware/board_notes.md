@@ -714,9 +714,10 @@ its entry.
 - **A boot with nothing in the RTC**: `rtc_stop`, then all power off, and no
   `time_set` after. ("The RTC on the board", "Time from the network on the
   board")
-- **`now_ms()` across a deep sleep**: `port_clock` promises it since ADR 0051, the board does not
-  keep it yet; phase 5e takes it from the RTC timer.
+- **`now_ms()` across a deep sleep**, from the RTC timer since ADR 0053: how far its RC oscillator is
+  off, by a wake's `slept_ms` beside the lines' own time. BSEC wants its call within 18.75 s of its 300.
   ("`now_ms()` across a deep sleep", "`now_ms()` and `persisted_state_t`")
+- **The RTC alone on a battery**, 1.8 s a day behind until SNTP is asked again.
 
 **The panel**
 
@@ -737,7 +738,6 @@ its entry.
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
-
 - **What a wake from deep sleep costs** with the lean boot (ADR 0053): the power probe's fourth
   program, built and not run. The dynamic mode's default waits for it.
   (`phase-5-bench-plan.md`, "The fourth recording")
@@ -745,7 +745,23 @@ its entry.
   over NVS and RTC memory and `port_sensor`'s with a source taken up again, both in the test app;
   BSEC's record found after the update to this firmware, now read by `adp_storage.c` under the same
   name; `assume_shown()` on the glass, a partial refresh over a frame drawn again.
-- **The battery's policy, none of it run on the board** (ADR 0052), which 5e brings there:
+- **The battery mode's own parts, none of them run on the board** (ADR 0053):
+  - the pads held through the sleep and the boot after it: the blue LED dark through a day of wakes,
+    0.81 mA between them, and the panel driven as before once they are given back, after a crash in a
+    wake too;
+  - light sleep while the SCD41 measures: that it ends on time, the tasks and the watchdog live
+    through it, and from which length it pays (`BATTERY_REST_SHORTEST_LIGHT_MS`, an ESTIMATE);
+  - EPDiy started for a redraw (`EPDiy started for a redraw took_ms=`), its charge, and its room in
+    internal RAM beside a report's radio: `no room for EPDiy now` should not appear;
+  - the straight join (`straight to the last session's access point`), how often it fails, and what
+    DHCP takes after it;
+  - the card at a wake: how long the mount, the listing of `data/` with a year's files, and the write
+    take; the rows going on in one file;
+  - a wake by the button, with its minute of touch, and by USB, both with the state kept; USB plugged
+    in during a lean wake, which restarts; whether the radio's start beside the first redraw of a USB
+    wake does any harm;
+  - the owner's: whether the button's minute wants a sign on the glass.
+- **The battery's policy, none of it run on the board** (ADR 0052):
   - `port_sensor`'s `set_interval()` and `look()` against both real sensors, in the test app;
   - whether a look reads the temperature and humidity that a full single shot does a moment
     later, which its thresholds of 0.1 C and 0.5 % take for granted;

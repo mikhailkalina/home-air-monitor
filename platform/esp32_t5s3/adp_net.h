@@ -22,6 +22,10 @@
 //     strength every ADP_NET_RSSI_REFRESH_MS, and wakes the event loop
 //     through the waker the composition gives it whenever the state the port
 //     shows changes;
+//   * for a battery's wake (cfg.for_one_report, docs/adr/0053) the same with less: the driver
+//     set up by the first up(), since most wakes report nothing, and its first attempt made
+//     straight at the access point the last session had, by its channel and BSSID, which are
+//     kept through the deep sleep in RTC memory. A full scan of the 2.4 s only if that fails;
 //   * what the port shows, under a spinlock the task holds only to copy a few
 //     bytes: state(), rssi_dbm() and info() never wait. Until the task has
 //     acted on an up() or a down(), the port shows what was asked --
@@ -63,6 +67,7 @@ typedef struct {
     const char *ssid;      // 1..PORT_NET_SSID_MAX octets
     const char *password;  // "" for an open network, else 8..64 characters; never logged
     const char *hostname;  // what DHCP tells the router; NULL keeps ESP-IDF's
+    bool for_one_report;   // a battery's wake; `password` and `hostname` are then borrowed
     const port_clock_t *clock;
     const port_log_t *log;
     uint32_t task_stack_bytes;
@@ -106,6 +111,9 @@ typedef struct {
 
     // The task's alone.
     adp_net_machine_t machine;
+    bool set_up;     // ESP-IDF's station, tried: once
+    int set_up_err;  // ... and its esp_err_t
+    bool aimed;      // the driver's configuration names one access point
     uint64_t rssi_due_ms;
     uint16_t logged_reason;  // the last failure reason logged at INFO
     net_state_t woken_for;   // the state the waker was last called for
@@ -137,6 +145,10 @@ void adp_net_set_waker(adp_net_t *a, adp_net_waker_fn fn, void *ctx);
 hal_status_t adp_net_station_mac(uint8_t out[ADP_NET_MAC_LEN]);
 
 void adp_net_status(adp_net_t *a, adp_net_status_t *out);
+
+// Whether the radio is off and stays so: down() acted on, not only asked, or up() never
+// called. What a deep sleep has to wait for.
+bool adp_net_radio_off(adp_net_t *a);
 
 #ifdef __cplusplus
 }

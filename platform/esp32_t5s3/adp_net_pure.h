@@ -158,6 +158,11 @@ adp_net_action_t adp_net_machine_disconnected(adp_net_machine_t *m, uint16_t rea
 // start given up at its deadline.
 adp_net_action_t adp_net_machine_tick(adp_net_machine_t *m, uint64_t now_ms);
 
+// Whether the attempt under way is the first since adp_net_machine_init(): the one that may
+// go straight to an access point known from before. If it fails, the point may have gone, or
+// changed its channel, and the next looks for the strongest as usual.
+bool adp_net_machine_first_attempt(const adp_net_machine_t *m);
+
 // When tick() next has something to do, or ADP_NET_NO_DEADLINE.
 uint64_t adp_net_machine_next_ms(const adp_net_machine_t *m);
 
