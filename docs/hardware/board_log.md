@@ -4106,7 +4106,7 @@ and was awake again; no wake by the timer, no lean one, came.
 - *What fits*: a boot is 110 ms of the 157, the same each time, so the pad took some 40 to fall. *What
   does not quite*: with `C13`'s 4.7 uF, as printed, it should take a few times that.
 - *Fixed* by `board_button_pull_up_asleep()`, before each such sleep. The test app has the pad in the
-  RTC's hands both ways, `test_board_button.c`, and prints how long it stays high. Not run yet.
+  RTC's hands both ways, `test_board_button.c`, and prints how long it stays high (its run is below).
 
 **What worked**, seen in the same log:
 - *The state through a deep sleep*: `now_ms()` went on; the gauge, the readings and BSEC's instance were
@@ -4117,5 +4117,28 @@ and was awake again; no wake by the timer, no lean one, came.
   the lease; the straight join is a lean wake's, and none came.
 - *The card*: mounted again at each boot, its log going on in the same file.
 - *The RTC's sync kept the board awake*, as meant: 108 s from the power-on to the first sleep.
+
+**The test app, the same day, twice, 14:12-14:31 and 15:09-15:28 UTC** (ELF `71f11a6e1...`, the BSEC
+variant with the overlay, built from what became `641c6e8` and `3448bde`; the owner's YAT logs, the
+first without its first forty seconds): `15 Tests 0 Failures 0 Ignored`, then **`15 Tests 1 Failures`**,
+the telemetry's; 19 minutes each, 15 of them BSEC's three waits of 300 s.
+- *The button's pad*, both times: `high for, ms: 50 with the default pulls, 3000 pulled up, of 3000`. So
+  the chip's pull-down is what ended the sleeps, in about the time those took, and
+  `board_button_pull_up_asleep()` holds the pad for as long as the test looks. Why `C13` slows the fall
+  so little is still not known.
+- *The SCD41*: told another interval it went to its periodic measurement and back, took a look in some
+  60 ms, refused one while it measured, and measured after it; and it went on with the state it had been
+  suspended with. BSEC's source did too, its call 300 s after the one before.
+- *`port_storage`* over NVS and RTC memory: every check but the power cut, which it cannot make.
+- *`settled()`* over esp-mqtt, against the owner's broker: true once every message was taken, and some 80
+  and 280 ms after `disconnect()`, once the broker had been told.
+- *esp-mqtt's stack*: 3,512 bytes free at least of 6,144, when the network went from under its session.
+- *The failure*, in the second run alone: `a message published reaches a subscription, once`. It came more
+  than once: 29 messages received where the first run had 27, with 30 published and 30 acknowledged in
+  both. What fits, not proven: esp-mqtt sends a QoS 1 message again when a second has passed without its
+  acknowledgement (`MQTT_DEFAULT_RETRANSMIT_TIMEOUT_MS`), the broker passes on both, and by the log's
+  times this one was about a second on its way, where the first run's took some 0.7 s. QoS 1 promises
+  "at least once", so the check asks for more than the protocol gives on a slow link. The firmware loses
+  nothing by it: every message it sends may come twice (`core/reporting/topics.h`).
 
 **Still to see**: everything a lean wake does, and the list in `board_notes.md`, "Power".

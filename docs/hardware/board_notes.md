@@ -749,12 +749,11 @@ its entry.
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
 - **The button's pad through a deep sleep**: the first run's sleeps were each ended at once by a pull-down
-  of the chip's own. Fixed and not run: `test_board_button.c` in the test app, then sleeps that last,
+  of the chip's own. Pulled up it stays high in the test app; still to see are sleeps that last,
   `by=timer`, and a press that ends one. ("The battery mode on the board")
-- **The deep sleep's parts, none of them run on the board** (ADR 0051): `port_storage`'s contract
-  over NVS and RTC memory and `port_sensor`'s with a source taken up again, both in the test app;
-  BSEC's record found after the update to this firmware, now read by `adp_storage.c` under the same
-  name; `assume_shown()` on the glass, a partial refresh over a frame drawn again.
+- **The deep sleep's parts still to see in the firmware** (ADR 0051): BSEC's record found after the update
+  to it, now read by `adp_storage.c` under the same name; `assume_shown()` on the glass, a partial
+  refresh over a frame drawn again.
 - **The battery mode's own parts** (ADR 0053), of which only whole boots have run, not one lean wake:
   - the pads held through the sleep and the boot after it: the blue LED dark through a day of wakes,
     about 0.4 mA between them, and the panel driven as before once they are given back, after a crash
@@ -773,8 +772,7 @@ its entry.
   - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
     there at once after a press of the button and gone before the sleep; and by eye, whether it leaves
     a trace in the white it goes from.
-- **The battery's policy, none of it run on the board** (ADR 0052):
-  - `port_sensor`'s `set_interval()` and `look()` against both real sensors, in the test app;
+- **The battery's policy, of which only its ports' contracts have run on the board** (ADR 0052):
   - whether a look reads the temperature and humidity that a full single shot does a moment
     later, which its thresholds of 0.1 C and 0.5 % take for granted;
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
@@ -782,8 +780,8 @@ its entry.
     (ADR 0053). Whether its looks count as shots is Sensirion's to say;
   - how far the SCD41's temperature shifts at a change between its two modes, and whether 8
     minutes are enough (`SCD4X_RHT_WARMUP_MS`);
-  - `port_telemetry`'s `settled()` over esp-mqtt, in the test app and against the broker: every
-    message there before the goodbye, and no will published after the radio is off;
+  - a battery's session at the broker: every message there before the goodbye, and no will published
+    after the radio is off;
   - the energy model's charges, each an ESTIMATE until a recording of the battery firmware.
 
 **The network**
@@ -796,6 +794,9 @@ its entry.
   ("Wi-Fi on the board", "MQTT on the board")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
+- **A message that comes twice**: esp-mqtt sends it again after a second without its acknowledgement, as it
+  reads, and the telemetry's contract then fails its "once", in one run of two on 2026-12-24. Either the
+  check allows what QoS 1 does, or the adapter waits longer. ("The battery mode on the board")
 - **The broker's ACL**, whose `pattern` lines bind every user and not the
   board's alone: whether the file on the Pi has been corrected is not recorded.
   ("MQTT on the board")

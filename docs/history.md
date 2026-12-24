@@ -1087,8 +1087,9 @@ On the board, 2026-12-24: the fourth recording has a wake at 0.11 s and 4.7 mC w
 44-47, 7.1 with a look, and deep sleep at 0.39-0.42 mA where it had been 0.81. So the dynamic mode is on by
 default, and the owner's recorded days come to 60 on a cell by the model. The battery mode's own first run
 kept its state through four sleeps and stayed in none: the button's pad has a pull-down of the RTC's, on
-by default, which ended each at once. The fix has a test for the board and has not run there; nor has any
-wake by the timer.
+by default, which ended each at once. The fix has a test for the board, which passed there twice the same
+day, and so did the test app's contracts but for one check of the telemetry's in the second run, whose
+message came twice; no wake by the timer has been seen yet.
 
 The same day, by the owner's wish: a battery's reports wait for IAQ to move by 10 and not 5, which takes
 the owner's recorded days from 108 reports to 85 and from 60 days on a cell to 64; and the home screen has
