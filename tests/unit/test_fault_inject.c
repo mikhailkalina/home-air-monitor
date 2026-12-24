@@ -45,10 +45,16 @@ static hal_status_t dummy_read(sensor_source_t *self, sensor_sample_t *out)
     return HAL_OK;
 }
 
-static hal_status_t dummy_suspend(sensor_source_t *self)
+static hal_status_t dummy_suspend(sensor_source_t *self, void *state, size_t *size)
 {
-    (void)self;
-    return HAL_OK;
+    const dummy_source_t *d = (const dummy_source_t *)self->impl;
+    return sensor_state_write(state, size, &d->read_count, sizeof d->read_count);
+}
+
+static hal_status_t dummy_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    dummy_source_t *d = (dummy_source_t *)self->impl;
+    return sensor_state_read(state, size, &d->read_count, sizeof d->read_count);
 }
 
 static void dummy_deinit(sensor_source_t *self)
@@ -67,6 +73,7 @@ static void dummy_source_init(dummy_source_t *d)
     d->port.ready_in_ms = dummy_ready_in_ms;
     d->port.read = dummy_read;
     d->port.suspend = dummy_suspend;
+    d->port.resume = dummy_resume;
     d->port.deinit = dummy_deinit;
     d->port.impl = d;
 }
@@ -200,7 +207,13 @@ static void every_other_call_is_forwarded_to_the_inner_source(void)
     HAC_CHECK_EQ_INT(fi.port.init(&fi.port), HAL_OK);
     HAC_CHECK_EQ_INT(fi.port.start(&fi.port), HAL_OK);
     HAC_CHECK_EQ_U64(fi.port.ready_in_ms(&fi.port), 0u);
-    HAC_CHECK_EQ_INT(fi.port.suspend(&fi.port), HAL_OK);
+    dummy.read_count = 3;
+    unsigned char state[16];
+    size_t size = sizeof state;
+    HAC_CHECK_EQ_INT(fi.port.suspend(&fi.port, state, &size), HAL_OK);
+    dummy.read_count = 0;
+    HAC_CHECK_EQ_INT(fi.port.resume(&fi.port, state, size), HAL_OK);
+    HAC_CHECK_EQ_INT((int)dummy.read_count, 3);
     fi.port.deinit(&fi.port);  // must not crash
 
     HAC_CHECK_EQ_INT(fi.port.caps, SENS_CAP_CO2);

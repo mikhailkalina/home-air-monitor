@@ -30,6 +30,20 @@ static void copy_area(uint8_t *to, const uint8_t *from, const rect_t *area)
     }
 }
 
+// What the drive changes: the bytes of the frame that differ from the driver's model
+// of the glass. Where the model is wrong, old ink stays.
+static void drive_what_differs(fake_panel_t *p, const rect_t *area)
+{
+    for (size_t y = area->y; y < (size_t)area->y + area->h; ++y) {
+        const size_t row = y * (FAKE_PANEL_W / 2u);
+        for (size_t i = row + area->x / 2u; i < row + (area->x + area->w) / 2u; ++i) {
+            if (p->frame[i] != p->model[i]) {
+                p->glass[i] = p->frame[i];
+            }
+        }
+    }
+}
+
 static framebuffer_t *get_framebuffer(port_display_t *self)
 {
     fake_panel_t *p = self->impl;
@@ -70,13 +84,27 @@ static hal_status_t flush(port_display_t *self, const rect_t *area, refresh_mode
     }
     p->idle_since_ms = p->clock->now_ms;
 
-    copy_area(p->model, p->frame, &driven);
-    if (p->failures_left > 0u) {
+    const bool fails = p->failures_left > 0u;
+    if (fails) {
         p->failures_left -= (p->failures_left == FAKE_PANEL_FAILS_FOR_EVER) ? 0u : 1u;
-        return HAL_ERR_IO;
+    } else {
+        drive_what_differs(p, &driven);
     }
-    copy_area(p->glass, p->frame, &driven);
-    return HAL_OK;
+    copy_area(p->model, p->frame, &driven);
+    return fails ? HAL_ERR_IO : HAL_OK;
+}
+
+static void assume_shown(port_display_t *self)
+{
+    fake_panel_t *p = self->impl;
+    p->assumed++;
+    memcpy(p->model, p->frame, FAKE_PANEL_BYTES);
+}
+
+void fake_panel_restart(fake_panel_t *p)
+{
+    memset(p->frame, 0, FAKE_PANEL_BYTES);
+    memset(p->model, WHITE_BYTE, FAKE_PANEL_BYTES);
 }
 
 void fake_panel_init(fake_panel_t *p, fake_clock_t *clock)
@@ -91,6 +119,7 @@ void fake_panel_init(fake_panel_t *p, fake_clock_t *clock)
     p->port.max_partial_refreshes_before_full = FAKE_PANEL_MAX_PARTIALS;
     p->port.get_framebuffer = get_framebuffer;
     p->port.flush = flush;
+    p->port.assume_shown = assume_shown;
     p->port.impl = p;
 }
 
@@ -108,9 +137,18 @@ bool fake_panel_shows_the_last_frame(const fake_panel_t *p)
 
 // --- the room --------------------------------------------------------------------
 
-static hal_status_t room_init_or_start(sensor_source_t *self)
+static hal_status_t room_init(sensor_source_t *self)
 {
-    const fake_room_t *r = self->impl;
+    fake_room_t *r = self->impl;
+    r->inits++;
+    r->measuring = false;
+    return r->failing ? HAL_ERR_NOT_FOUND : HAL_OK;
+}
+
+static hal_status_t room_start(sensor_source_t *self)
+{
+    fake_room_t *r = self->impl;
+    r->measuring = !r->failing;
     return r->failing ? HAL_ERR_NOT_FOUND : HAL_OK;
 }
 
@@ -126,6 +164,10 @@ static hal_status_t room_read(sensor_source_t *self, sensor_sample_t *out)
     if (r->failing) {
         return HAL_ERR_NOT_FOUND;
     }
+    if (!r->measuring) {
+        return HAL_ERR_NOT_READY;
+    }
+    r->measuring = false;
     fake_clock_advance(r->clock, r->read_takes_ms);
     const uint64_t now = r->clock->now_ms;
     out->co2_ppm = measurement_ok(r->co2_ppm, now, self->id);
@@ -137,6 +179,26 @@ static hal_status_t room_read(sensor_source_t *self, sensor_sample_t *out)
     return HAL_OK;
 }
 
+static hal_status_t room_suspend(sensor_source_t *self, void *state, size_t *size)
+{
+    fake_room_t *r = self->impl;
+    if (r->periodic) {
+        r->measuring = false;
+        *size = 0u;
+        return HAL_OK;
+    }
+    if (r->measuring) {
+        return HAL_ERR_BUSY;
+    }
+    return sensor_state_write(state, size, &r->reads, sizeof(r->reads));
+}
+
+static hal_status_t room_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    fake_room_t *r = self->impl;
+    return sensor_state_read(state, size, &r->reads, sizeof(r->reads));
+}
+
 void fake_room_init(fake_room_t *r, fake_clock_t *clock)
 {
     memset(r, 0, sizeof(*r));
@@ -145,10 +207,12 @@ void fake_room_init(fake_room_t *r, fake_clock_t *clock)
     r->port.id = 1u;
     r->port.caps = (sensor_caps_t)(SENS_CAP_CO2 | SENS_CAP_TEMPERATURE | SENS_CAP_HUMIDITY |
                                    SENS_CAP_PRESSURE);
-    r->port.init = room_init_or_start;
-    r->port.start = room_init_or_start;
+    r->port.init = room_init;
+    r->port.start = room_start;
     r->port.ready_in_ms = room_ready_in_ms;
     r->port.read = room_read;
+    r->port.suspend = room_suspend;
+    r->port.resume = room_resume;
     r->port.impl = r;
     r->co2_ppm = 620.0f;
     r->temperature_c = 22.0f;

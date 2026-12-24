@@ -105,8 +105,8 @@ typedef enum {
     BATTERY_GAUGE_SILENT,         // no good burst for max_silence_ms
 } battery_gauge_state_t;
 
+// What a gauge goes on with after a deep sleep.
 typedef struct {
-    battery_gauge_config_t cfg;
     uint16_t window[BATTERY_GAUGE_WINDOW];
     size_t window_count;
     size_t window_next;
@@ -119,6 +119,11 @@ typedef struct {
     uint64_t silent_from_ms;  // the last good burst, or the first attempt before one
     uint64_t next_sample_ms;
     bool silent;
+} battery_gauge_kept_t;
+
+typedef struct {
+    battery_gauge_config_t cfg;
+    battery_gauge_kept_t kept;
 } battery_gauge_t;
 
 // The cadence, the step, the hysteresis and the silence above. The table, the

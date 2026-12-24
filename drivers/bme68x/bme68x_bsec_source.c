@@ -77,7 +77,7 @@ static uint64_t now_ms(const bme68x_bsec_source_t *s)
 // restarts the clock starts from zero at (ahead_after_restart()).
 static int64_t bsec_ms(const bme68x_bsec_source_t *s, uint64_t at_ms)
 {
-    return (int64_t)at_ms + s->bsec_ahead_ms;
+    return (int64_t)at_ms + s->kept.bsec_ahead_ms;
 }
 
 static int64_t bsec_ns(const bme68x_bsec_source_t *s, uint64_t at_ms)
@@ -89,7 +89,7 @@ static int64_t bsec_ns(const bme68x_bsec_source_t *s, uint64_t at_ms)
 // BSEC's time would be early.
 static uint64_t clock_ms(const bme68x_bsec_source_t *s, int64_t ns)
 {
-    const int64_t at_ms = (ns + NS_PER_MS - 1) / NS_PER_MS - s->bsec_ahead_ms;
+    const int64_t at_ms = (ns + NS_PER_MS - 1) / NS_PER_MS - s->kept.bsec_ahead_ms;
     return (at_ms > 0) ? (uint64_t)at_ms : 0u;
 }
 
@@ -186,9 +186,9 @@ static hal_status_t fail(bme68x_bsec_source_t *s, sensor_sample_t *out, hal_stat
 {
     sensor_sample_set_status(out, s->port.caps, VAL_ERROR, now_ms(s), s->cfg.id);
     s->measuring = false;
-    if (!s->failing) {
+    if (!s->kept.failing) {
         log_failure(s, "read failed", step, status);  // once, not every measurement
-        s->failing = true;
+        s->kept.failing = true;
     }
     return status;
 }
@@ -198,12 +198,12 @@ static hal_status_t fail(bme68x_bsec_source_t *s, sensor_sample_t *out, hal_stat
 static bool instance_fits(const bme68x_bsec_source_t *s)
 {
     const size_t needed = bsec_get_instance_size_m();
-    if (needed <= sizeof s->instance) {
+    if (needed <= sizeof s->kept.instance) {
         return true;
     }
     const log_field_t fields[] = {
         log_u64("needed_bytes", needed),
-        log_u64("reserved_bytes", sizeof s->instance),
+        log_u64("reserved_bytes", sizeof s->kept.instance),
     };
     port_log_write(s->cfg.log, LOG_LEVEL_ERROR, LOG_TAG,
                    "BSEC needs more than HAC_BSEC_INSTANCE_BYTES", fields,
@@ -214,18 +214,18 @@ static bool instance_fits(const bme68x_bsec_source_t *s)
 // BSEC with this configuration and nothing learnt.
 static hal_status_t reset_bsec(bme68x_bsec_source_t *s)
 {
-    bsec_library_return_t r = bsec_init_m(s->instance);
+    bsec_library_return_t r = bsec_init_m(s->kept.instance);
     if (r != BSEC_OK) {
         log_bsec(s, LOG_LEVEL_ERROR, "BSEC refused", "bsec_init", r);
         return HAL_ERR_IO;
     }
     bsec_version_t version;
     memset(&version, 0, sizeof version);
-    (void)bsec_get_version_m(s->instance, &version);
+    (void)bsec_get_version_m(s->kept.instance, &version);
     format_version(&version, s->bsec_version_text);
 
-    r = bsec_set_configuration_m(s->instance, bsec_config_iaq, (uint32_t)sizeof bsec_config_iaq,
-                                 s_work, (uint32_t)sizeof s_work);
+    r = bsec_set_configuration_m(s->kept.instance, bsec_config_iaq,
+                                 (uint32_t)sizeof bsec_config_iaq, s_work, (uint32_t)sizeof s_work);
     if (r != BSEC_OK) {
         log_bsec(s, LOG_LEVEL_ERROR, "BSEC refused its configuration", "bsec_set_configuration", r);
         return HAL_ERR_UNSUPPORTED;  // a configuration for another version or solution
@@ -243,7 +243,7 @@ static hal_status_t subscribe(bme68x_bsec_source_t *s)
     bsec_sensor_configuration_t required[BSEC_MAX_PHYSICAL_SENSOR];
     uint8_t n_required = BSEC_MAX_PHYSICAL_SENSOR;
     const bsec_library_return_t r = bsec_update_subscription_m(
-        s->instance, requested, (uint8_t)SUBSCRIBED_COUNT, required, &n_required);
+        s->kept.instance, requested, (uint8_t)SUBSCRIBED_COUNT, required, &n_required);
     if (r != BSEC_OK) {
         // A warning too: BSEC_W_SU_SAMPLERATEMISMATCH means the configuration
         // linked is for another rate than HAC_BSEC_PERIOD_MS (cmake/bsec.cmake).
@@ -263,8 +263,8 @@ static bool take_state(bme68x_bsec_source_t *s)
     bme68x_bsec_record_t *record = &s->record;
     memset(record, 0, sizeof *record);
     const bsec_library_return_t r =
-        bsec_get_state_m(s->instance, 0u, record->state, (uint32_t)sizeof record->state, s_work,
-                         (uint32_t)sizeof s_work, &record->state_len);
+        bsec_get_state_m(s->kept.instance, 0u, record->state, (uint32_t)sizeof record->state,
+                         s_work, (uint32_t)sizeof s_work, &record->state_len);
     if (r != BSEC_OK) {
         log_bsec(s, LOG_LEVEL_WARN, "BSEC gave no state", "bsec_get_state", r);
         return false;
@@ -280,12 +280,13 @@ static bool take_state(bme68x_bsec_source_t *s)
 // has not earned.
 static bool load_state(bme68x_bsec_source_t *s)
 {
-    const bme68x_bsec_store_t *store = &s->cfg.store;
+    port_storage_t *storage = s->cfg.storage;
     bme68x_bsec_record_t *record = &s->record;
-    if (store->load == NULL) {
+    if (storage == NULL) {
         return false;
     }
-    const hal_status_t status = store->load(store->ctx, record, sizeof *record);
+    const hal_status_t status =
+        storage->kv_get(storage, BME68X_BSEC_STATE_KEY, record, sizeof *record);
     if (status != HAL_OK) {
         if (status != HAL_ERR_NOT_FOUND) {
             log_failure(s, "stored BSEC state not read", "load", status);
@@ -328,16 +329,16 @@ static const char *find_state(bme68x_bsec_source_t *s)
     if (s->bsec_started) {
         return take_state(s) ? "kept_since_boot" : NULL;
     }
-    s->next_save_ms = now_ms(s) + HAC_BSEC_STATE_SAVE_INTERVAL_MS;
+    s->kept.next_save_ms = now_ms(s) + HAC_BSEC_STATE_SAVE_INTERVAL_MS;
     if (!load_state(s)) {
         return NULL;
     }
-    s->bsec_ahead_ms = ahead_after_restart(s);
+    s->kept.bsec_ahead_ms = ahead_after_restart(s);
     return "restored";
 }
 
 // BSEC reset, configured and subscribed; what it had learnt before, in this boot
-// or by the store, given back.
+// or stored, given back.
 static hal_status_t start_bsec(bme68x_bsec_source_t *s)
 {
     if (!instance_fits(s)) {
@@ -346,14 +347,15 @@ static hal_status_t start_bsec(bme68x_bsec_source_t *s)
     const char *from = find_state(s);
     hal_status_t status = reset_bsec(s);
     if (status == HAL_OK && from != NULL) {
-        const bsec_library_return_t r = bsec_set_state_m(
-            s->instance, s->record.state, s->record.state_len, s_work, (uint32_t)sizeof s_work);
+        const bsec_library_return_t r =
+            bsec_set_state_m(s->kept.instance, s->record.state, s->record.state_len, s_work,
+                             (uint32_t)sizeof s_work);
         if (r != BSEC_OK) {
             // Whatever it took of the blob, start clean rather than half-restored.
             log_bsec(s, LOG_LEVEL_WARN, "BSEC state not taken; starting afresh", "bsec_set_state",
                      r);
             from = NULL;
-            s->bsec_ahead_ms = 0;
+            s->kept.bsec_ahead_ms = 0;
             status = reset_bsec(s);
         }
     }
@@ -368,23 +370,24 @@ static hal_status_t start_bsec(bme68x_bsec_source_t *s)
 // Every HAC_BSEC_STATE_SAVE_INTERVAL_MS. A save that failed waits as long.
 static void save_state_if_due(bme68x_bsec_source_t *s)
 {
-    const bme68x_bsec_store_t *store = &s->cfg.store;
+    port_storage_t *storage = s->cfg.storage;
     const uint64_t now = now_ms(s);
-    if (store->save == NULL || now < s->next_save_ms) {
+    if (storage == NULL || now < s->kept.next_save_ms) {
         return;
     }
-    s->next_save_ms = now + HAC_BSEC_STATE_SAVE_INTERVAL_MS;
+    s->kept.next_save_ms = now + HAC_BSEC_STATE_SAVE_INTERVAL_MS;
     if (!take_state(s)) {
         return;
     }
-    const hal_status_t status = store->save(store->ctx, &s->record, sizeof s->record);
+    const hal_status_t status =
+        storage->kv_set(storage, BME68X_BSEC_STATE_KEY, &s->record, sizeof s->record);
     if (status != HAL_OK) {
         log_failure(s, "BSEC state not saved", "save", status);
         return;
     }
     const log_field_t fields[] = {
-        log_str("accuracy", bme68x_bsec_accuracy_name(s->iaq_accuracy)),
-        log_u64("measurements", s->measurements),
+        log_str("accuracy", bme68x_bsec_accuracy_name(s->kept.iaq_accuracy)),
+        log_u64("measurements", s->kept.measurements),
     };
     port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "BSEC state saved", fields,
                    sizeof fields / sizeof fields[0]);
@@ -394,11 +397,11 @@ static void save_state_if_due(bme68x_bsec_source_t *s)
 
 static void log_heater_change(bme68x_bsec_source_t *s, uint16_t temp_c, uint16_t dur_ms)
 {
-    if (temp_c == s->heater_temp_c && dur_ms == s->heater_dur_ms) {
+    if (temp_c == s->kept.heater_temp_c && dur_ms == s->kept.heater_dur_ms) {
         return;
     }
-    s->heater_temp_c = temp_c;
-    s->heater_dur_ms = dur_ms;
+    s->kept.heater_temp_c = temp_c;
+    s->kept.heater_dur_ms = dur_ms;
     const log_field_t fields[] = {
         log_u64("heater_c", temp_c),
         log_u64("heater_ms", dur_ms),
@@ -459,7 +462,7 @@ static hal_status_t measure(bme68x_bsec_source_t *s, uint64_t now)
     s->measured_at_ms = now;
     s->ready_at_ms = now + ms;
     s->next_read_ms = s->ready_at_ms;
-    s->measurements++;
+    s->kept.measurements++;
     log_heater_change(s, s->heater.heatr_temp, s->heater.heatr_dur);
     return HAL_OK;
 }
@@ -470,21 +473,22 @@ static hal_status_t call_bsec(bme68x_bsec_source_t *s, uint64_t now)
     bsec_bme_settings_t set;
     memset(&set, 0, sizeof set);
     s->owed = false;  // whatever the call before this one asked for, its time is over
-    const bsec_library_return_t r = bsec_sensor_control_m(s->instance, bsec_ns(s, now), &set);
+    const bsec_library_return_t r = bsec_sensor_control_m(s->kept.instance, bsec_ns(s, now), &set);
     if (r < BSEC_OK) {
         log_bsec(s, LOG_LEVEL_WARN, "BSEC refused the call", "bsec_sensor_control", r);
         return HAL_ERR_IO;
     }
     if (r == BSEC_W_SC_CALL_TIMING_VIOLATION) {
-        if (s->late_calls < UINT32_MAX) {
-            s->late_calls++;
+        if (s->kept.late_calls < UINT32_MAX) {
+            s->kept.late_calls++;
         }
         const log_field_t fields[] = {
-            log_u64("late_ms",
-                    (s->next_call_known && now > s->next_call_ms) ? now - s->next_call_ms : 0u),
+            log_u64("late_ms", (s->kept.next_call_known && now > s->kept.next_call_ms)
+                                   ? now - s->kept.next_call_ms
+                                   : 0u),
             log_u64("tolerance_ms", HAC_BSEC_LATE_TOLERANCE_MS),
-            log_bool("first_since_init", !s->next_call_known),
-            log_u64("late_calls", s->late_calls),
+            log_bool("first_since_init", !s->kept.next_call_known),
+            log_u64("late_calls", s->kept.late_calls),
         };
         port_log_write(s->cfg.log, LOG_LEVEL_WARN, LOG_TAG, "BSEC called late", fields,
                        sizeof fields / sizeof fields[0]);
@@ -492,8 +496,8 @@ static hal_status_t call_bsec(bme68x_bsec_source_t *s, uint64_t now)
         log_bsec(s, LOG_LEVEL_WARN, "BSEC warned", "bsec_sensor_control", r);
     }
 
-    s->next_call_ms = clock_ms(s, set.next_call);
-    s->next_call_known = true;
+    s->kept.next_call_ms = clock_ms(s, set.next_call);
+    s->kept.next_call_known = true;
     if (set.trigger_measurement == 0u) {
         return HAL_OK;  // nothing to measure at this call
     }
@@ -519,7 +523,7 @@ static hal_status_t step(bme68x_bsec_source_t *s, uint64_t now)
     if (s->measuring) {
         return HAL_OK;
     }
-    if (now >= s->next_call_ms) {
+    if (now >= s->kept.next_call_ms) {
         return call_bsec(s, now);
     }
     if (s->owed && now - s->asked_ms <= HAC_BSEC_LATE_TOLERANCE_MS) {
@@ -581,32 +585,34 @@ static void collect_outputs(const bsec_output_t *o, uint8_t n, outputs_t *out)
 // What changed in BSEC's verdicts, said once per change.
 static void log_verdicts(bme68x_bsec_source_t *s, const outputs_t *o)
 {
-    if (o->have_iaq && (!s->have_accuracy || o->iaq_accuracy != s->iaq_accuracy)) {
+    if (o->have_iaq && (!s->kept.have_accuracy || o->iaq_accuracy != s->kept.iaq_accuracy)) {
         const log_field_t fields[] = {
-            log_str("from", s->have_accuracy ? bme68x_bsec_accuracy_name(s->iaq_accuracy) : "-"),
+            log_str("from",
+                    s->kept.have_accuracy ? bme68x_bsec_accuracy_name(s->kept.iaq_accuracy) : "-"),
             log_str("to", bme68x_bsec_accuracy_name(o->iaq_accuracy)),
             log_f32("iaq", o->iaq),
-            log_u64("measurements", s->measurements),
+            log_u64("measurements", s->kept.measurements),
         };
         port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "iaq accuracy", fields,
                        sizeof fields / sizeof fields[0]);
-        s->have_accuracy = true;
-        s->iaq_accuracy = o->iaq_accuracy;
+        s->kept.have_accuracy = true;
+        s->kept.iaq_accuracy = o->iaq_accuracy;
     }
-    const bool stabilized = o->have_stabilization ? o->stabilized : s->stabilized;
-    const bool run_in_done = o->have_run_in ? o->run_in_done : s->run_in_done;
+    const bool stabilized = o->have_stabilization ? o->stabilized : s->kept.stabilized;
+    const bool run_in_done = o->have_run_in ? o->run_in_done : s->kept.run_in_done;
     if ((o->have_stabilization || o->have_run_in) &&
-        (!s->have_gas_state || stabilized != s->stabilized || run_in_done != s->run_in_done)) {
+        (!s->kept.have_gas_state || stabilized != s->kept.stabilized ||
+         run_in_done != s->kept.run_in_done)) {
         const log_field_t fields[] = {
             log_bool("stabilized", stabilized),
             log_bool("run_in_done", run_in_done),
-            log_u64("measurements", s->measurements),
+            log_u64("measurements", s->kept.measurements),
         };
         port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "gas sensor status", fields,
                        sizeof fields / sizeof fields[0]);
-        s->have_gas_state = true;
-        s->stabilized = stabilized;
-        s->run_in_done = run_in_done;
+        s->kept.have_gas_state = true;
+        s->kept.stabilized = stabilized;
+        s->kept.run_in_done = run_in_done;
     }
 }
 
@@ -635,7 +641,7 @@ static void fill_sample(bme68x_bsec_source_t *s, sensor_sample_t *out, const out
                             : measurement_status(VAL_ERROR, now, id);
 
     const value_status_t gas_status =
-        bme68x_bsec_gas_status(gas_valid && o->have_gas, s->stabilized, s->run_in_done);
+        bme68x_bsec_gas_status(gas_valid && o->have_gas, s->kept.stabilized, s->kept.run_in_done);
     out->gas_resistance_ohm = (gas_status == VAL_OK) ? measurement_ok(o->gas_ohm, now, id)
                                                      : measurement_status(gas_status, now, id);
 
@@ -652,12 +658,12 @@ static void fill_sample(bme68x_bsec_source_t *s, sensor_sample_t *out, const out
 // before it heats, so these are of a sensor nothing has warmed yet.
 static void keep_unheated(bme68x_bsec_source_t *s, const struct bme68x_data *d, uint64_t now)
 {
-    if (s->unheated_kept) {
+    if (s->kept.unheated_kept) {
         return;
     }
-    s->unheated_temperature_c = measurement_ok(d->temperature, now, s->cfg.id);
-    s->unheated_humidity_rh = humidity(s, d->humidity, now);
-    s->unheated_kept = true;
+    s->kept.unheated_temperature_c = measurement_ok(d->temperature, now, s->cfg.id);
+    s->kept.unheated_humidity_rh = humidity(s, d->humidity, now);
+    s->kept.unheated_kept = true;
 }
 
 // The first reading since init() comes 3 s after the burst that conditions the
@@ -668,12 +674,12 @@ static void keep_unheated(bme68x_bsec_source_t *s, const struct bme68x_data *d, 
 // board, and with it IAQ too good; nothing has those two right.
 static void correct_first_reading(bme68x_bsec_source_t *s, sensor_sample_t *out, uint64_t now)
 {
-    if (s->first_reading_given) {
+    if (s->kept.first_reading_given) {
         return;
     }
-    s->first_reading_given = true;
-    out->temperature_c = s->unheated_temperature_c;
-    out->humidity_rh = s->unheated_humidity_rh;
+    s->kept.first_reading_given = true;
+    out->temperature_c = s->kept.unheated_temperature_c;
+    out->humidity_rh = s->kept.unheated_humidity_rh;
     if (out->gas_resistance_ohm.status == VAL_OK) {
         out->gas_resistance_ohm = measurement_status(VAL_WARMUP, now, s->cfg.id);
     }
@@ -707,20 +713,20 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
     // (bsec_integration.c in the BSEC archive) hands BSEC every valid gas
     // value, and BSEC's run-in judges the element. Logged, once per streak.
     if (!gas_valid || !heat_stab) {
-        if (!s->gas_failing) {
+        if (!s->kept.gas_failing) {
             const log_field_t fields[] = {
                 log_bool("gas_valid", gas_valid),
                 log_bool("heat_stab", heat_stab),
-                log_u64("heater_c", s->heater_temp_c),
-                log_u64("heater_ms", s->heater_dur_ms),
+                log_u64("heater_c", s->kept.heater_temp_c),
+                log_u64("heater_ms", s->kept.heater_dur_ms),
             };
             port_log_write(s->cfg.log, gas_valid ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, LOG_TAG,
                            gas_valid ? "gas valid, heater not stable" : "gas not measured", fields,
                            sizeof fields / sizeof fields[0]);
-            s->gas_failing = true;
+            s->kept.gas_failing = true;
         }
     } else {
-        s->gas_failing = false;
+        s->kept.gas_failing = false;
     }
 
     const int64_t ts = bsec_ns(s, s->measured_at_ms);
@@ -744,18 +750,18 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
 
     bsec_output_t outputs[BSEC_NUMBER_OUTPUTS];
     uint8_t n_out = BSEC_NUMBER_OUTPUTS;
-    const bsec_library_return_t r = bsec_do_steps_m(s->instance, inputs, n, outputs, &n_out);
+    const bsec_library_return_t r = bsec_do_steps_m(s->kept.instance, inputs, n, outputs, &n_out);
     if (r < BSEC_OK) {
         log_bsec(s, LOG_LEVEL_WARN, "BSEC refused the measurement", "bsec_do_steps", r);
         return fail(s, out, HAL_ERR_IO, "bsec_do_steps");
     }
     if (r > BSEC_OK) {
-        if (!s->bsec_warning) {
+        if (!s->kept.bsec_warning) {
             log_bsec(s, LOG_LEVEL_WARN, "BSEC warned", "bsec_do_steps", r);
-            s->bsec_warning = true;
+            s->kept.bsec_warning = true;
         }
     } else {
-        s->bsec_warning = false;
+        s->kept.bsec_warning = false;
     }
 
     if (n_out == 0u) {
@@ -767,8 +773,8 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
     log_verdicts(s, &o);
     fill_sample(s, out, &o, gas_valid, now);
     correct_first_reading(s, out, now);
-    if (s->failing) {
-        s->failing = false;
+    if (s->kept.failing) {
+        s->kept.failing = false;
         port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "reading again", NULL, 0u);
     }
     save_state_if_due(s);
@@ -777,40 +783,41 @@ static hal_status_t process(bme68x_bsec_source_t *s, sensor_sample_t *out,
 
 // --- sensor_source_t ---------------------------------------------------------
 
+// All but what BSEC has learnt, with its time, and what is counted since setup.
+static void forget_since_init(bme68x_bsec_kept_t *k)
+{
+    k->running = false;
+    k->next_call_known = false;
+    k->next_call_ms = 0u;
+    k->heater_temp_c = 0u;
+    k->heater_dur_ms = 0u;
+    k->unheated_kept = false;
+    k->first_reading_given = false;
+    k->have_accuracy = false;
+    k->have_gas_state = false;
+    k->stabilized = false;
+    k->run_in_done = false;
+    k->failing = false;
+    k->gas_failing = false;
+    k->bsec_warning = false;
+}
+
 static hal_status_t src_init(sensor_source_t *self)
 {
     bme68x_bsec_source_t *s = self_of(self);
     s->initialized = false;
-    s->running = false;
-    s->next_call_known = false;
-    s->next_call_ms = 0u;
     s->measuring = false;
+    s->owed = false;
     s->ready_at_ms = 0u;
     s->next_read_ms = 0u;
-    s->heater_temp_c = 0u;
-    s->heater_dur_ms = 0u;
-    s->have_accuracy = false;
-    s->have_gas_state = false;
-    s->stabilized = false;
-    s->run_in_done = false;
-    s->failing = false;
-    s->gas_failing = false;
-    s->bsec_warning = false;
-    s->unheated_kept = false;
-    s->first_reading_given = false;
-    s->chip_id = 0u;
-    s->variant_id = 0u;
+    forget_since_init(&s->kept);
     bme68x_format_id(0u, s->chip_id_text);
     bme68x_format_id(0u, s->variant_id_text);
 
     // Start-up time, soft reset, ids, calibration, asleep (bme68x_common.h).
-    s->hal.bus = s->cfg.bus;
-    s->hal.clock = s->cfg.clock;
-    s->hal.address = s->cfg.address;
     const char *step = "init";
     hal_status_t status = bme68x_bring_up(&s->dev, &s->hal, &step);
-    s->chip_id = s->dev.chip_id;
-    bme68x_format_id(s->chip_id, s->chip_id_text);
+    bme68x_format_id(s->dev.chip_id, s->chip_id_text);
     if (status == HAL_ERR_UNSUPPORTED) {
         const log_field_t fields[] = {
             log_str("chip_id", s->chip_id_text),
@@ -824,13 +831,14 @@ static hal_status_t src_init(sensor_source_t *self)
         log_failure(s, "sensor not usable", step, status);
         return status;
     }
-    s->variant_id = (uint8_t)s->dev.variant_id;
-    bme68x_format_id(s->variant_id, s->variant_id_text);
-    if (s->variant_id != BME68X_VARIANT_GAS_LOW) {
+    bme68x_identity_of(&s->dev, &s->kept.identity);
+    const uint8_t variant_id = s->kept.identity.variant_id;
+    bme68x_format_id(variant_id, s->variant_id_text);
+    if (variant_id != BME68X_VARIANT_GAS_LOW) {
         // The configuration is a BME680's (cmake/bsec.cmake): BSEC runs, but
         // its heater profile and models are not this part's.
         const log_field_t fields[] = {
-            log_str("variant", bme68x_variant_name(s->variant_id)),
+            log_str("variant", bme68x_variant_name(variant_id)),
             log_str("config", HAC_BSEC_CONFIG_NAME),
         };
         port_log_write(s->cfg.log, LOG_LEVEL_WARN, LOG_TAG, "BSEC configuration is a BME680's",
@@ -846,7 +854,7 @@ static hal_status_t src_init(sensor_source_t *self)
     const log_field_t fields[] = {
         log_u64("address", s->cfg.address),
         log_str("chip_id", s->chip_id_text),
-        log_str("variant", bme68x_variant_name(s->variant_id)),
+        log_str("variant", bme68x_variant_name(variant_id)),
         log_str("bsec", s->bsec_version_text),
         log_str("config", HAC_BSEC_CONFIG_NAME),
         log_str("state", s->state_from),
@@ -867,18 +875,18 @@ static hal_status_t src_start(sensor_source_t *self)
     if (!s->initialized) {
         return HAL_ERR_INVALID_ARG;
     }
-    s->running = true;
+    s->kept.running = true;
     return step(s, now_ms(s));
 }
 
 static uint32_t src_ready_in_ms(const sensor_source_t *self)
 {
     const bme68x_bsec_source_t *s = (const bme68x_bsec_source_t *)self->impl;
-    if (!s->initialized || !s->running) {
+    if (!s->initialized || !s->kept.running) {
         return 0u;
     }
     const uint64_t now = now_ms(s);
-    const uint64_t at = s->measuring ? s->next_read_ms : s->next_call_ms;
+    const uint64_t at = s->measuring ? s->next_read_ms : s->kept.next_call_ms;
     if (at <= now) {
         return 0u;
     }
@@ -889,7 +897,7 @@ static uint32_t src_ready_in_ms(const sensor_source_t *self)
 static hal_status_t src_read(sensor_source_t *self, sensor_sample_t *out)
 {
     bme68x_bsec_source_t *s = self_of(self);
-    if (!s->initialized || !s->running) {
+    if (!s->initialized || !s->kept.running) {
         return HAL_ERR_NOT_READY;
     }
     if (!s->measuring) {
@@ -930,19 +938,32 @@ static hal_status_t src_read(sensor_source_t *self, sensor_sample_t *out)
     return process(s, out, &data);
 }
 
-static hal_status_t src_suspend(sensor_source_t *self)
+// Between forced measurements the sensor sleeps by itself: nothing to tell it. A
+// measurement that failed and is owed to BSEC still is not kept: a sleep outlasts
+// the time BSEC would take it in.
+static hal_status_t src_suspend(sensor_source_t *self, void *state, size_t *size)
 {
-    bme68x_bsec_source_t *s = self_of(self);
+    const bme68x_bsec_source_t *s = self_of(self);
     if (!s->initialized) {
+        *size = 0u;
         return HAL_OK;
     }
-    if (s->measuring && now_ms(s) < s->ready_at_ms) {
-        return HAL_ERR_BUSY;  // a measurement is running; ready_in_ms() says how long
+    if (s->measuring) {
+        return HAL_ERR_BUSY;  // ready_in_ms() says how long until read()
     }
-    // Between forced measurements the sensor sleeps by itself; a reading not
-    // collected is dropped, and BSEC sees a gap.
-    s->measuring = false;
-    s->running = false;
+    return sensor_state_write(state, size, &s->kept, sizeof s->kept);
+}
+
+static hal_status_t src_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    bme68x_bsec_source_t *s = self_of(self);
+    const hal_status_t status = sensor_state_read(state, size, &s->kept, sizeof s->kept);
+    if (status != HAL_OK) {
+        return status;
+    }
+    bme68x_take_up(&s->dev, &s->hal, &s->kept.identity);
+    s->bsec_started = true;
+    s->initialized = true;
     return HAL_OK;
 }
 
@@ -950,7 +971,7 @@ static void src_deinit(sensor_source_t *self)
 {
     bme68x_bsec_source_t *s = self_of(self);
     s->initialized = false;
-    s->running = false;
+    s->kept.running = false;
     s->measuring = false;
 }
 
@@ -962,6 +983,7 @@ hal_status_t bme68x_bsec_source_setup(bme68x_bsec_source_t *s,
     }
     memset(s, 0, sizeof *s);
     s->cfg = *cfg;
+    s->hal = (bme68x_hal_t){.bus = cfg->bus, .clock = cfg->clock, .address = cfg->address};
     bme68x_format_id(0u, s->chip_id_text);
     bme68x_format_id(0u, s->variant_id_text);
 
@@ -974,6 +996,7 @@ hal_status_t bme68x_bsec_source_setup(bme68x_bsec_source_t *s,
     s->port.ready_in_ms = src_ready_in_ms;
     s->port.read = src_read;
     s->port.suspend = src_suspend;
+    s->port.resume = src_resume;
     s->port.deinit = src_deinit;
     s->port.impl = s;
     return HAL_OK;

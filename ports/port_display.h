@@ -83,6 +83,12 @@ struct port_display_s {
     // than returning instantly, so a chatty refresh strategy is felt on a PC.
     hal_status_t (*flush)(port_display_t *self, const rect_t *area, refresh_mode_t mode);
 
+    // The glass holds what the framebuffer does. Said after a deep sleep, which the
+    // picture outlives and the adapter's idea of it does not, before the first
+    // REFRESH_PARTIAL: such a refresh drives only what differs from that idea, and
+    // over a wrong one leaves the old picture's ink. Needless before a REFRESH_FULL.
+    void (*assume_shown)(port_display_t *self);
+
     void *impl;
 };
 

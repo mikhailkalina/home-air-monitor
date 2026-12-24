@@ -101,21 +101,25 @@ typedef struct {
 // "0x" and twelve hex digits: the 48-bit serial number, for the log.
 #define SCD4X_SERIAL_TEXT_LEN 15u
 
+// What a deep sleep leaves of a source in single-shot mode (suspend(), resume()).
+typedef struct {
+    bool started;  // since init(); the warm-ups count from first_start_ms
+    uint64_t first_start_ms;
+    bool failing;     // the last read failed; logged once per streak
+    uint64_t serial;  // 48 bits, read by init()
+    scd4x_variant_t variant;
+} scd4x_kept_t;
+
 typedef struct {
     sensor_source_t port;
     scd4x_source_config_t cfg;
+    scd4x_kept_t kept;
 
     bool initialized;
-    bool measuring;  // periodic: running; single shot: a shot not yet collected
-    bool started;    // since init(); the warm-ups count from first_start_ms
-    uint64_t first_start_ms;
+    bool measuring;          // periodic: running; single shot: a shot not yet collected
     uint64_t next_read_ms;   // what ready_in_ms() counts down to
     uint64_t busy_until_ms;  // single shot: not to be addressed before this
-    bool failing;            // the last read failed; logged once per streak
-
-    uint64_t serial;  // 48 bits, read by init()
-    scd4x_variant_t variant;
-    bool found_measuring;  // init() found it measuring: a reset kept its supply
+    bool found_measuring;    // init() found it measuring: a reset kept its supply
     char serial_text[SCD4X_SERIAL_TEXT_LEN];
 } scd4x_source_t;
 

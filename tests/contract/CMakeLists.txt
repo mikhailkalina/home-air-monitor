@@ -5,7 +5,8 @@
 #
 # The contract bodies themselves (port_clock_contract.c, port_log_contract.c,
 # port_i2c_contract.c, port_sensor_contract.c, port_files_contract.c,
-# port_input_contract.c, port_net_contract.c, port_telemetry_contract.c) are NOT
+# port_input_contract.c, port_net_contract.c, port_telemetry_contract.c,
+# port_power_contract.c, port_storage_contract.c) are NOT
 # compiled directly by this file. They come from
 # cmake/sources_contract.cmake, the same list
 # apps/firmware_esp32/components/hac_contract/CMakeLists.txt includes, so the
@@ -94,6 +95,19 @@ target_link_libraries(test_port_power_contract PRIVATE
     hac_contract_bodies hac_platform_host hac_test_support)
 hac_apply_warnings(test_port_power_contract)
 add_test(NAME test_port_power_contract COMMAND test_port_power_contract)
+
+# port_storage (docs/adr/0051-what-survives-a-deep-sleep.md): the shared body
+# against the host's storage, in memory and over a file that a power cut makes it
+# read again, plus broken wrappers that prove the body catches what it claims to.
+# The same body runs on the board against NVS and RTC memory in the test app.
+add_executable(test_port_storage_contract test_port_storage_contract.c)
+target_link_libraries(test_port_storage_contract PRIVATE
+    hac_contract_bodies hac_platform_host hac_test_support)
+target_compile_definitions(test_port_storage_contract PRIVATE
+    HAC_TEST_TMP_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+)
+hac_apply_warnings(test_port_storage_contract)
+add_test(NAME test_port_storage_contract COMMAND test_port_storage_contract)
 
 # port_net and port_telemetry (docs/adr/0030-telemetry-ports-and-the-reporter.md):
 # the shared bodies against the simulator's network and the loopback client

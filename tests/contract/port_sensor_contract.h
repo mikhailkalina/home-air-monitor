@@ -32,8 +32,15 @@ extern "C" {
 typedef struct {
     // Moves the source's clock forward by `ms`.
     void (*advance)(void *ctx, uint64_t ms);
+    // The source as a deep sleep leaves it: set up afresh, with nothing in memory,
+    // over the same sensor, which has kept its supply.
+    sensor_source_t *(*set_up_again)(void *ctx);
     void *ctx;
 } port_sensor_contract_env_t;
+
+// The room the suite gives suspend(): the board's for all its sources
+// (core/sensing/sensor_manager.h).
+#define PORT_SENSOR_CONTRACT_STATE_BYTES 2048u
 
 // How many times the suite waits ready_in_ms() and calls read() before it
 // gives up on a source ever producing a reading -- generous, in case a source
@@ -41,10 +48,12 @@ typedef struct {
 #define PORT_SENSOR_CONTRACT_READ_ATTEMPTS 8u
 
 // Exercises `src` from init() to deinit() -- a first measurement,
-// set_ambient() where the source has it, init() again without deinit() and a
-// second measurement -- and reports each check through `report`. Returns the
-// number of checks that failed (0 means the source satisfies the contract).
-// The source is deinitialised when it returns.
+// set_ambient() where the source has it, init() again without deinit(), suspend()
+// without a sleep and a second measurement, then suspend(), a source set up again,
+// resume() where there is something to go on with, and a third -- and
+// reports each check through `report`. Returns the number of checks that failed
+// (0 means the source satisfies the contract). The source is deinitialised when it
+// returns.
 unsigned port_sensor_contract_run(sensor_source_t *src, const port_sensor_contract_env_t *env,
                                   contract_report_fn report, void *report_ctx);
 

@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "epd_emulation.h"
+#include "epd_glass.h"
 #include "epd_model.h"
 #include "frame/framebuffer.h"
 
@@ -40,21 +41,13 @@ struct adp_display_sdl_s {
     float zoom;
     double time_scale;
 
-    // What the glass is currently showing, one GRAY4 level per pixel. It is
-    // NOT the framebuffer: the core may have drawn a new frame that no flush
-    // has pushed out yet, and the window must keep showing the old one.
-    uint8_t *glass;
+    // What the window shows. It is NOT the framebuffer: the core may have drawn
+    // a new frame that no flush has pushed out yet.
+    epd_glass_t glass;
 
     // epd_level_display_grey() for every level, worked out once: the window
     // is repainted every frame.
     uint8_t level_grey[16];
-
-    // Per pixel, the partial refreshes since it was last driven (counting only
-    // those whose rectangle covered it), saturating. A dark pixel left
-    // undriven long enough shows lighter than freshly driven ones -- the
-    // outline ghosting phase 2c observed; see epd_emulation.h. Never touches
-    // the framebuffer.
-    uint8_t *undriven;
 
     uint32_t *argb;  // scratch for the texture upload
 };
@@ -78,10 +71,10 @@ static bool rect_contains(const rect_t *r, uint16_t x, uint16_t y)
 // refreshes have left undriven for long enough.
 static int32_t displayed_level(const adp_display_sdl_t *d, size_t i)
 {
-    const uint8_t gray4 = d->glass[i];
+    const uint8_t gray4 = d->glass.shown[i];
 
     int32_t level = (int32_t)d->level_grey[gray4 & 0x0Fu];
-    if (gray4 < EPD_SIM_GHOST_DARK_BELOW && d->undriven[i] >= EPD_SIM_GHOST_VISIBLE_AFTER) {
+    if (gray4 < EPD_SIM_GHOST_DARK_BELOW && d->glass.undriven[i] >= EPD_SIM_GHOST_VISIBLE_AFTER) {
         level += (int32_t)EPD_SIM_GHOST_LIGHTEN;
     }
     return (level > 255) ? 255 : level;
@@ -173,34 +166,10 @@ static framebuffer_t *sdl_get_framebuffer(port_display_t *port)
     return &self_of(port)->fb;
 }
 
-// Moves the flushed region onto the glass, the way the panel does it:
-//
-//   REFRESH_FULL  -- every pixel redriven to the framebuffer's value;
-//   REFRESH_CLEAR -- every pixel driven to white, the framebuffer ignored
-//                    (platform/esp32_t5s3/adp_display.c leaves it alone);
-//   partial       -- only pixels whose value changed are driven; the rest
-//                    age by one, which is what the outline ghosting grows from.
-static void transfer(adp_display_sdl_t *d, const rect_t *area, refresh_mode_t performed)
+static void sdl_assume_shown(port_display_t *port)
 {
-    for (uint16_t y = area->y; (uint32_t)y < (uint32_t)area->y + area->h; ++y) {
-        for (uint16_t x = area->x; (uint32_t)x < (uint32_t)area->x + area->w; ++x) {
-            const size_t i = (size_t)y * (size_t)d->width + (size_t)x;
-
-            if (performed == REFRESH_CLEAR) {
-                d->glass[i] = EPD_MODEL_GRAY4_WHITE;
-                d->undriven[i] = 0u;
-                continue;
-            }
-
-            const uint8_t next = framebuffer_get_pixel(&d->fb, (int32_t)x, (int32_t)y);
-            if (performed == REFRESH_FULL || next != d->glass[i]) {
-                d->glass[i] = next;
-                d->undriven[i] = 0u;
-            } else if (d->undriven[i] < UINT8_MAX) {
-                d->undriven[i]++;
-            }
-        }
-    }
+    adp_display_sdl_t *d = self_of(port);
+    epd_glass_assume_shown(&d->glass, &d->fb);
 }
 
 static hal_status_t sdl_flush(port_display_t *port, const rect_t *area, refresh_mode_t mode)
@@ -208,7 +177,7 @@ static hal_status_t sdl_flush(port_display_t *port, const rect_t *area, refresh_
     adp_display_sdl_t *d = self_of(port);
 
     epd_flush_t f;
-    epd_model_flush(&d->model, area, mode, &d->fb, d->glass, &f);
+    epd_model_flush(&d->model, area, mode, &d->fb, d->glass.believed, &f);
     epd_model_log(&d->model, &f);
 
     if (f.area.w == 0u || f.area.h == 0u) {
@@ -231,13 +200,14 @@ static hal_status_t sdl_flush(port_display_t *port, const rect_t *area, refresh_
         // works out the difference, then the picture darkening in
         // (epd_emulation.h, EPD_SIM_FULL_DRAW_*).
         for (uint32_t y = f.area.y; y < (uint32_t)f.area.y + f.area.h; ++y) {
-            memset(d->glass + (size_t)y * d->width + f.area.x, EPD_MODEL_GRAY4_WHITE, f.area.w);
+            memset(d->glass.shown + (size_t)y * d->width + f.area.x, EPD_MODEL_GRAY4_WHITE,
+                   f.area.w);
         }
         render(d, NULL, 0u, &f.area);
         wait_panel(d, phases.diff_ms);
     }
 
-    transfer(d, &f.area, f.performed);
+    epd_glass_transfer(&d->glass, &d->fb, &f);
 
     uint32_t highlight_ms = remaining_ms;
     if (highlight_ms < EPD_SIM_HIGHLIGHT_MIN_MS) {
@@ -277,16 +247,11 @@ adp_display_sdl_t *adp_display_sdl_create(uint16_t width, uint16_t height, float
     const size_t fb_size = framebuffer_required_size(width, height, PIXFMT_GRAY4);
 
     d->pixels = calloc(1u, fb_size);
-    d->glass = calloc(1u, px_count);
-    d->undriven = calloc(1u, px_count);
     d->argb = calloc(px_count, sizeof(uint32_t));
-    if (d->pixels == NULL || d->glass == NULL || d->undriven == NULL || d->argb == NULL) {
+    if (d->pixels == NULL || d->argb == NULL || !epd_glass_init(&d->glass, width, height)) {
         adp_display_sdl_destroy(d);
         return NULL;
     }
-
-    // A panel that has never been refreshed is white, like paper.
-    memset(d->glass, EPD_MODEL_GRAY4_WHITE, px_count);
 
     for (uint8_t level = 0u; level < 16u; ++level) {
         d->level_grey[level] = epd_level_display_grey(level);
@@ -339,6 +304,7 @@ adp_display_sdl_t *adp_display_sdl_create(uint16_t width, uint16_t height, float
     d->port.max_partial_refreshes_before_full = EPD_SIM_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
     d->port.get_framebuffer = sdl_get_framebuffer;
     d->port.flush = sdl_flush;
+    d->port.assume_shown = sdl_assume_shown;
     d->port.impl = d;
 
     render(d, NULL, 0u, NULL);
@@ -364,8 +330,7 @@ void adp_display_sdl_destroy(adp_display_sdl_t *d)
     }
 
     free(d->pixels);
-    free(d->glass);
-    free(d->undriven);
+    epd_glass_deinit(&d->glass);
     free(d->argb);
     free(d);
 }
@@ -373,6 +338,13 @@ void adp_display_sdl_destroy(adp_display_sdl_t *d)
 port_display_t *adp_display_sdl_port(adp_display_sdl_t *d)
 {
     return &d->port;
+}
+
+void adp_display_sdl_restart(adp_display_sdl_t *d)
+{
+    memset(d->pixels, 0, d->fb.pixels_size);
+    framebuffer_reset_dirty(&d->fb);
+    epd_glass_driver_restarts(&d->glass);
 }
 
 const epd_model_t *adp_display_sdl_model(const adp_display_sdl_t *d)

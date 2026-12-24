@@ -7,8 +7,11 @@
 //
 // Most of it is about how a redraw ends (docs/adr/0044-how-a-redraw-ends.md):
 // on the glass, as the picture that was there already, or failed -- and what
-// each means for the next redraw and for the composition. What a FreeRTOS task
-// adds around it is unit/test_event_loop.c's.
+// each means for the next redraw and for the composition. The rest is about a deep
+// sleep: when it may come, and going on after the cold boot that ends it
+// (docs/adr/0051-what-survives-a-deep-sleep.md); whole days of it are
+// scenario/test_deep_sleep.c's. What a FreeRTOS task adds around the loop is
+// unit/test_event_loop.c's.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -17,10 +20,12 @@
 
 #include "adp_net_sim.h"
 #include "adp_power_sim.h"
+#include "adp_storage_host.h"
 #include "adp_telemetry_loopback.h"
 #include "app/app_core.h"
 #include "app/battery_gauge.h"
 #include "app/link_hold.h"
+#include "app/persisted_state.h"
 #include "app/power_status.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
@@ -49,6 +54,12 @@ static app_core_t g_core;
 static uint8_t g_glass_pixels[FAKE_PANEL_BYTES];
 static time_zone_t g_zone;
 static uint32_t g_steps;
+
+// Only a device that sleeps has these.
+static adp_power_sim_t g_power_port;
+static power_status_t g_power;
+static adp_storage_host_t g_storage;
+static persisted_state_t g_sleep_room;
 
 // --- what the core tells -----------------------------------------------------------
 
@@ -751,6 +762,361 @@ static void init_refuses_what_it_cannot_run_with(void)
     bad = good;
     bad.glass_pixels_size--;
     HAC_CHECK_EQ_INT(app_core_init(&g_core, &bad, &cfg), HAL_ERR_INVALID_ARG);
+
+    // Storage for a deep sleep and room for the state go together.
+    adp_storage_host_t storage;
+    HAC_CHECK_EQ_INT(adp_storage_host_init(&storage, NULL), HAL_OK);
+    bad = good;
+    bad.storage = adp_storage_host_port(&storage);
+    HAC_CHECK_EQ_INT(app_core_init(&g_core, &bad, &cfg), HAL_ERR_INVALID_ARG);
+    bad = good;
+    bad.sleep_room = &g_sleep_room;
+    HAC_CHECK_EQ_INT(app_core_init(&g_core, &bad, &cfg), HAL_ERR_INVALID_ARG);
+}
+
+// --- deep sleep (docs/adr/0051) ----------------------------------------------------
+
+#define SLOW_CYCLE_MS 300000u
+
+static void set_up_power(void)
+{
+    static const battery_curve_point_t k_curve[] = {{3000u, 0u}, {4200u, 100u}};
+    battery_gauge_config_t cfg = battery_gauge_config_default();
+    cfg.curve = k_curve;
+    cfg.curve_points = 2u;
+    cfg.lowest_cell_mv = 2500u;
+    cfg.highest_cell_mv = 4400u;
+    cfg.source_id = 3u;
+    power_status_init(&g_power, adp_power_sim_port(&g_power_port), &cfg);
+}
+
+static app_core_deps_t sleeping_deps(void)
+{
+    app_core_deps_t deps = usual_deps();
+    deps.power = &g_power;
+    deps.storage = adp_storage_host_port(&g_storage);
+    deps.sleep_room = &g_sleep_room;
+    return deps;
+}
+
+static void set_up_sensors(void)
+{
+    const sensor_manager_config_t cfg = sensor_manager_config_default();
+    sensor_manager_init(&g_sensors, fake_clock_port(&g_clock), NULL, &cfg);
+    HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_room.port, SLOW_CYCLE_MS), HAL_OK);
+}
+
+// On a battery, the sensor measured every five minutes.
+static void start_on_battery(void)
+{
+    make_device();
+    set_up_sensors();
+    adp_power_sim_init(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
+    set_up_power();
+    HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
+    const app_core_deps_t deps = sleeping_deps();
+    init_core(&deps);
+}
+
+// The chip has slept until `wake_ms` and boots: nothing its RAM held is there.
+static void boot_at(uint64_t wake_ms)
+{
+    const float co2_ppm = g_room.co2_ppm;
+    fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
+    memset(&g_core, 0xA5, sizeof(g_core));
+    memset(&g_sensors, 0xA5, sizeof(g_sensors));
+    memset(&g_power, 0xA5, sizeof(g_power));
+    memset(&g_sleep_room, 0xA5, sizeof(g_sleep_room));
+    memset(g_glass_pixels, 0xA5, sizeof(g_glass_pixels));
+    fake_panel_restart(&g_panel);
+    fake_room_init(&g_room, &g_clock);
+    g_room.co2_ppm = co2_ppm;
+    set_up_sensors();
+    set_up_power();
+    const app_core_deps_t deps = sleeping_deps();
+    init_core(&deps);
+}
+
+static app_sleep_t step_and_ask(uint64_t *wake_ms)
+{
+    (void)app_core_step(&g_core);
+    return app_core_prepare_sleep(&g_core, wake_ms);
+}
+
+static void on_a_battery_it_sleeps_until_its_next_step(void)
+{
+    start_on_battery();
+    const uint64_t due = app_core_step(&g_core);
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_U64(wake_ms, due);
+    HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS);
+    HAC_CHECK_EQ_INT(g_core.sleeps, 0);  // the one to come is not behind it
+}
+
+static void after_a_deep_sleep_it_goes_on_where_it_was(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    for (uint32_t sleeps = 1u; sleeps <= 5u; ++sleeps) {
+        g_room.co2_ppm += 100.0f;
+        boot_at(wake_ms);
+        HAC_CHECK_EQ_INT(g_core.sleeps, sleeps);
+        HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+        HAC_CHECK_EQ_INT(g_room.inits, 0);
+        HAC_CHECK_EQ_INT(g_room.reads, sleeps + 1u);
+        // One partial refresh each, of what changed, over the picture of the boot
+        // before: no trace of it is left, and nothing flashes.
+        HAC_CHECK_EQ_INT(g_panel.fulls, 1);
+        HAC_CHECK_EQ_INT(g_panel.partials, sleeps);
+        HAC_CHECK_EQ_INT(g_panel.assumed, sleeps);
+        HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+        HAC_CHECK((uint32_t)g_panel.last_partial.w * g_panel.last_partial.h <
+                  FAKE_PANEL_W * FAKE_PANEL_H / 4u);
+        HAC_CHECK_EQ_INT(g_told.last.partials, sleeps);
+    }
+    // Once a power-on, not once a boot.
+    HAC_CHECK_EQ_INT(g_told.shown.calls, 1);
+    HAC_CHECK_EQ_INT(g_told.over.calls, 1);
+}
+
+// Every sample to the recorder once, and none again after the boot.
+static void the_recorders_watch_goes_on_too(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_told.events, 1);
+    boot_at(wake_ms - SECOND_MS);
+    HAC_CHECK(app_core_step(&g_core) == wake_ms);
+    HAC_CHECK_EQ_INT(g_told.events, 1);
+    boot_at(wake_ms);
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_told.events, 2);
+}
+
+static void a_picture_that_need_not_change_is_left_alone(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    boot_at(wake_ms);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 1);
+    HAC_CHECK_EQ_INT(g_panel.frames, 1);  // not even drawn
+    HAC_CHECK_EQ_INT(g_panel.assumed, 0);
+}
+
+// A redraw that drew what was there already leaves the glass as it is and the policy
+// with a newer reading: it is that one the picture is of from then on.
+static void after_a_redraw_that_changed_nothing_too(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    for (unsigned i = 0u; i < 10u && g_told.ended[APP_REDRAW_ALREADY_SHOWN] == 0u; ++i) {
+        boot_at(wake_ms);
+        g_room.humidity_rh = 46.3f;  // half its delta off, for long; still "46 %"
+        HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    }
+    HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_ALREADY_SHOWN], 1);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 1);
+    HAC_CHECK_EQ_U64(g_core.rendered_ms, g_core.policy.kept.last_rendered.air.co2_ppm.ts_ms);
+
+    g_room.co2_ppm += 100.0f;
+    boot_at(wake_ms);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+// What stops a sleep, one at a time from a device that would go to sleep; each
+// leaves `wake_ms` alone and the loop going on.
+static void why_it_does_not_sleep(void)
+{
+    const uint64_t untouched = 12345u;
+    uint64_t wake_ms = untouched;
+
+    start_on_battery();
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 4200u);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_ON_USB);
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_UNKNOWN, 0u);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_ON_USB);
+
+    start_on_battery();
+    (void)app_core_step(&g_core);
+    fake_finger_tap(&g_finger, g_clock.now_ms);
+    HAC_CHECK(app_core_take_input(&g_core));  // asked for and not drawn yet
+    HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_SCREEN);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
+    fake_finger_tap(&g_finger, g_clock.now_ms);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    wake_ms = untouched;
+
+    start_on_battery();
+    (void)app_core_step(&g_core);
+    fake_clock_advance(&g_clock,
+                       SLOW_CYCLE_MS - g_clock.now_ms - APP_CORE_DEFAULT_SHORTEST_SLEEP_MS + 1u);
+    HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_TOO_SOON);
+    g_clock.now_ms -= 1u;
+    HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_READY);
+    wake_ms = untouched;
+
+    start_on_battery();
+    g_room.ready_in_ms = 30u * SECOND_MS;  // longer than the shortest sleep
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_MEASURING);
+    fake_clock_advance(&g_clock, 30u * SECOND_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_room.reads, 1);
+    wake_ms = untouched;
+
+    start();  // a composition with nowhere to keep anything
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NO_ROOM);
+    HAC_CHECK_EQ_U64(wake_ms, untouched);
+}
+
+static hal_status_t broken_retained_set(port_storage_t *self, const void *data, size_t size)
+{
+    (void)self;
+    (void)data;
+    (void)size;
+    return HAL_ERR_IO;
+}
+
+static void a_state_that_was_not_stored_is_a_night_awake(void)
+{
+    start_on_battery();
+    g_storage.port.retained_set = broken_retained_set;
+    g_room.periodic = true;
+    g_room.ready_in_ms = 30u * SECOND_MS;
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NOT_STORED);
+    HAC_CHECK_EQ_U64(wake_ms, 0u);
+    // The measurement that suspend() ended is asked for again when it was due.
+    run_until(MINUTE_MS + 2u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_room.reads, 1);
+    run_until(3u * SLOW_CYCLE_MS + MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_room.reads, 4);
+    HAC_CHECK_EQ_INT(g_room.inits, 1);
+    HAC_CHECK_EQ_INT(g_told.failed_events, 0);
+}
+
+// Its session would be cut, and its will published, at every sleep.
+static void a_reporter_keeps_it_awake(void)
+{
+    start_on_battery();
+    adp_net_sim_t net;
+    loopback_broker_t broker;
+    adp_telemetry_loopback_t client;
+    mqtt_topics_t topics;
+    reporter_t reporter;
+    adp_net_sim_init(&net, fake_clock_port(&g_clock));
+    loopback_broker_init(&broker, fake_clock_port(&g_clock));
+    HAC_CHECK_EQ_INT(adp_telemetry_loopback_init(&client, &broker), HAL_OK);
+    HAC_CHECK_EQ_INT(mqtt_topics_init(&topics, "homeair", "t", MQTT_DISCOVERY_PREFIX_DEFAULT),
+                     HAL_OK);
+    reporter_deps_t rdeps = {.telemetry = adp_telemetry_loopback_port(&client),
+                             .net = adp_net_sim_port(&net),
+                             .topics = &topics};
+    rdeps.discovery.device.name = "T";
+    rdeps.discovery.caps = SENS_CAP_CO2;
+    const reporter_config_t rcfg = reporter_config_default();
+    HAC_CHECK_EQ_INT(reporter_init(&reporter, &rdeps, &rcfg), HAL_OK);
+    app_core_deps_t deps = sleeping_deps();
+    deps.reporter = &reporter;
+    init_core(&deps);
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NETWORK);
+}
+
+// A redraw that failed before the sleep is tried again after it, full, at the time
+// the backoff gave it and not at a wake before; and the backoff goes on doubling.
+static void a_failed_redraw_is_tried_again_after_the_sleep(void)
+{
+    start_on_battery();
+    (void)app_core_step(&g_core);
+    g_room.co2_ppm += 100.0f;
+    fake_clock_advance(&g_clock, SLOW_CYCLE_MS - g_clock.now_ms);
+    g_panel.failures_left = 7u;  // the sixth is followed by a wait of 32 s
+    uint64_t wake_ms = 0u;
+    app_sleep_t sleep = APP_SLEEP_TOO_SOON;
+    for (unsigned i = 0u; i < 6u; ++i) {
+        const uint64_t due = app_core_step(&g_core);
+        sleep = app_core_prepare_sleep(&g_core, &wake_ms);
+        if (sleep == APP_SLEEP_TOO_SOON) {
+            fake_clock_advance(&g_clock, due - g_clock.now_ms);
+        }
+    }
+    HAC_CHECK_EQ_INT(sleep, APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_told.last.failures, 6);
+    HAC_CHECK_EQ_U64(wake_ms, g_clock.now_ms + 32u * SECOND_MS);
+
+    const uint32_t flushes = g_panel.flushes;
+    boot_at(wake_ms - SECOND_MS);
+    HAC_CHECK_EQ_U64(app_core_step(&g_core), wake_ms);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
+
+    fake_clock_advance(&g_clock, SECOND_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_told.last.failures, 7);
+    HAC_CHECK_EQ_U64(wake_ms, g_clock.now_ms + MINUTE_MS);
+
+    boot_at(wake_ms);
+    const uint32_t fulls = g_panel.fulls;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.fulls, fulls + 1u);
+    HAC_CHECK_EQ_INT(g_told.last.result, APP_REDRAW_SHOWN);
+    HAC_CHECK_EQ_INT(g_told.last.failures, 0);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+static void check_it_started_from_nothing(void)
+{
+    HAC_CHECK_EQ_INT(g_core.sleeps, 0);
+    const uint32_t fulls = g_panel.fulls;
+    memset(&g_told, 0, sizeof(g_told));
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.fulls, fulls + 1u);
+    HAC_CHECK_EQ_INT(g_room.inits, 1);
+    HAC_CHECK_EQ_INT(g_told.shown.calls, 1);
+    HAC_CHECK_EQ_INT(g_told.over.calls, 1);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+// Whatever the retained memory holds, the device comes up, and as from a power-on.
+static void without_a_block_to_believe_it_starts_from_nothing(void)
+{
+    uint64_t wake_ms = 0u;
+    start_on_battery();
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    adp_storage_host_lose_retained(&g_storage);  // a reset that is no wake
+    boot_at(wake_ms);
+    check_it_started_from_nothing();
+
+    start_on_battery();
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    g_storage.retained[sizeof(persisted_state_t) / 2u] ^= 1u;
+    boot_at(wake_ms);
+    check_it_started_from_nothing();
+
+    start_on_battery();
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    g_clock.now_ms = 0u;  // the clock did not live through it
+    boot_at(SECOND_MS);
+    check_it_started_from_nothing();
+}
+
+static void every_reason_has_a_name(void)
+{
+    for (int i = (int)APP_SLEEP_READY; i <= (int)APP_SLEEP_NOT_STORED; ++i) {
+        const char *name = app_sleep_name((app_sleep_t)i);
+        HAC_CHECK(name != NULL && name[0] != '?');
+        for (int j = 0; j < i; ++j) {
+            HAC_CHECK(strcmp(name, app_sleep_name((app_sleep_t)j)) != 0);
+        }
+    }
+    HAC_CHECK(app_sleep_name((app_sleep_t)99)[0] == '?');
 }
 
 int main(void)
@@ -777,5 +1143,17 @@ int main(void)
     HAC_RUN(without_a_reporter_there_is_no_link_to_show);
     HAC_RUN(it_runs_with_nothing_but_what_it_requires);
     HAC_RUN(init_refuses_what_it_cannot_run_with);
+
+    HAC_RUN(on_a_battery_it_sleeps_until_its_next_step);
+    HAC_RUN(after_a_deep_sleep_it_goes_on_where_it_was);
+    HAC_RUN(the_recorders_watch_goes_on_too);
+    HAC_RUN(a_picture_that_need_not_change_is_left_alone);
+    HAC_RUN(after_a_redraw_that_changed_nothing_too);
+    HAC_RUN(why_it_does_not_sleep);
+    HAC_RUN(a_state_that_was_not_stored_is_a_night_awake);
+    HAC_RUN(a_reporter_keeps_it_awake);
+    HAC_RUN(a_failed_redraw_is_tried_again_after_the_sleep);
+    HAC_RUN(without_a_block_to_believe_it_starts_from_nothing);
+    HAC_RUN(every_reason_has_a_name);
     return hac_test_summary();
 }

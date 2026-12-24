@@ -131,7 +131,7 @@ static measurement_f32_t judge(const scd4x_source_t *s, float value, bool in_ran
     if (!in_range) {
         return measurement_status(VAL_ERROR, now, s->cfg.id);
     }
-    if (now < s->first_start_ms + warmup_ms) {
+    if (now < s->kept.first_start_ms + warmup_ms) {
         return measurement_status(VAL_WARMUP, now, s->cfg.id);
     }
     return measurement_ok(value, now, s->cfg.id);
@@ -164,9 +164,9 @@ static hal_status_t fail(scd4x_source_t *s, sensor_sample_t *out, hal_status_t s
     if (s->cfg.mode == SCD4X_MODE_SINGLE_SHOT) {
         s->measuring = false;  // the shot is lost; the next start() takes another
     }
-    if (!s->failing) {
+    if (!s->kept.failing) {
         log_failure(s, "read failed", "read", status);  // once, not every interval
-        s->failing = true;
+        s->kept.failing = true;
     }
     return status;
 }
@@ -203,16 +203,12 @@ static bool means_not_yet(const scd4x_source_t *s, int16_t error)
 static hal_status_t src_init(sensor_source_t *self)
 {
     scd4x_source_t *s = self_of(self);
+    memset(&s->kept, 0, sizeof s->kept);
     s->initialized = false;
     s->measuring = false;
-    s->started = false;
-    s->first_start_ms = 0u;
     s->next_read_ms = 0u;
     s->busy_until_ms = 0u;
-    s->failing = false;
     s->found_measuring = false;
-    s->serial = 0u;
-    s->variant = SCD4X_VARIANT_UNKNOWN;
     format_serial(0u, s->serial_text);
 
     hal_status_t status = scd4x_hal_claim(s, s->cfg.bus, s->cfg.clock);
@@ -256,9 +252,9 @@ static hal_status_t src_init(sensor_source_t *self)
     // wire, most significant first, whatever this CPU's byte order.
     const uint8_t *bytes = (const uint8_t *)words;
     for (unsigned i = 0; i < SERIAL_BYTES; i++) {
-        s->serial = (s->serial << 8) | bytes[i];
+        s->kept.serial = (s->kept.serial << 8) | bytes[i];
     }
-    format_serial(s->serial, s->serial_text);
+    format_serial(s->kept.serial, s->serial_text);
 
     // get_sensor_variant arrived in datasheet version 1.6; firmware older
     // than that may refuse it, which leaves the variant unknown rather than
@@ -266,13 +262,13 @@ static hal_status_t src_init(sensor_source_t *self)
     scd4x_sensor_variant variant = SCD4X_SENSOR_VARIANT_MASK;
     status = vendor_status(scd4x_get_sensor_variant(&variant));
     if (status == HAL_OK) {
-        s->variant = variant_of(variant);
+        s->kept.variant = variant_of(variant);
     } else if (status != HAL_ERR_IO) {
         log_failure(s, "sensor not usable", "get_sensor_variant", status);
         return status;
     }
 
-    if (s->cfg.mode == SCD4X_MODE_SINGLE_SHOT && s->variant == SCD4X_VARIANT_SCD40) {
+    if (s->cfg.mode == SCD4X_MODE_SINGLE_SHOT && s->kept.variant == SCD4X_VARIANT_SCD40) {
         log_failure(s, "single shot needs an SCD41 or SCD43", "mode", HAL_ERR_UNSUPPORTED);
         return HAL_ERR_UNSUPPORTED;
     }
@@ -280,7 +276,7 @@ static hal_status_t src_init(sensor_source_t *self)
     const log_field_t fields[] = {
         log_u64("address", s->cfg.address),
         log_str("serial", s->serial_text),
-        log_str("variant", scd4x_variant_name(s->variant)),
+        log_str("variant", scd4x_variant_name(s->kept.variant)),
         log_str("mode", mode_name(s->cfg.mode)),
         log_bool("found_measuring", s->found_measuring),
     };
@@ -321,9 +317,9 @@ static hal_status_t src_start(sensor_source_t *self)
         s->next_read_ms = s->busy_until_ms;
     }
 
-    if (!s->started) {
-        s->started = true;
-        s->first_start_ms = now;
+    if (!s->kept.started) {
+        s->kept.started = true;
+        s->kept.first_start_ms = now;
     }
     return HAL_OK;
 }
@@ -377,8 +373,8 @@ static hal_status_t src_read(sensor_source_t *self, sensor_sample_t *out)
 
     const uint64_t now = now_ms(s);
     fill_sample(s, out, co2, t, rh, now);
-    if (s->failing) {
-        s->failing = false;
+    if (s->kept.failing) {
+        s->kept.failing = false;
         port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "reading again", NULL, 0u);
     }
     if (single_shot) {
@@ -389,26 +385,53 @@ static hal_status_t src_read(sensor_source_t *self, sensor_sample_t *out)
     return HAL_OK;
 }
 
-static hal_status_t src_suspend(sensor_source_t *self)
+// A stopped periodic measurement has nothing to go on with: its readings start
+// anew, with init().
+static hal_status_t suspend_periodic(scd4x_source_t *s, size_t *size)
+{
+    if (s->measuring) {
+        const hal_status_t status = vendor_status(scd4x_stop_periodic_measurement());
+        if (status != HAL_OK) {
+            return status;
+        }
+        s->measuring = false;
+    }
+    *size = 0u;
+    return HAL_OK;
+}
+
+static hal_status_t src_suspend(sensor_source_t *self, void *state, size_t *size)
 {
     scd4x_source_t *s = self_of(self);
     if (!s->initialized) {
+        *size = 0u;
         return HAL_OK;
     }
     if (s->cfg.mode == SCD4X_MODE_PERIODIC) {
-        if (s->measuring) {
-            const hal_status_t status = vendor_status(scd4x_stop_periodic_measurement());
-            if (status != HAL_OK) {
-                return status;
-            }
-            s->measuring = false;
-        }
-        return HAL_OK;
+        return suspend_periodic(s, size);
     }
-    if (now_ms(s) < s->busy_until_ms) {
-        return HAL_ERR_BUSY;  // a shot is being measured; ready_in_ms() says how long
+    if (s->measuring) {
+        return HAL_ERR_BUSY;  // ready_in_ms() says how long until read()
     }
-    s->measuring = false;
+    return sensor_state_write(state, size, &s->kept, sizeof s->kept);
+}
+
+static hal_status_t src_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    scd4x_source_t *s = self_of(self);
+    if (s->cfg.mode != SCD4X_MODE_SINGLE_SHOT) {
+        return HAL_ERR_INVALID_ARG;
+    }
+    hal_status_t status = sensor_state_read(state, size, &s->kept, sizeof s->kept);
+    if (status == HAL_OK) {
+        status = scd4x_hal_claim(s, s->cfg.bus, s->cfg.clock);
+    }
+    if (status != HAL_OK) {
+        return status;
+    }
+    scd4x_init(s->cfg.address);
+    format_serial(s->kept.serial, s->serial_text);
+    s->initialized = true;
     return HAL_OK;
 }
 
@@ -453,6 +476,7 @@ hal_status_t scd4x_source_setup(scd4x_source_t *s, const scd4x_source_config_t *
     s->port.ready_in_ms = src_ready_in_ms;
     s->port.read = src_read;
     s->port.suspend = src_suspend;
+    s->port.resume = src_resume;
     s->port.deinit = src_deinit;
     s->port.set_ambient = src_set_ambient;
     s->port.impl = s;

@@ -182,6 +182,11 @@ screen_id_t screen_controller_screen(const screen_controller_t *sc)
     return sc->screen;
 }
 
+bool screen_controller_at_rest(const screen_controller_t *sc)
+{
+    return sc->screen == SCREEN_HOME && !sc->change_pending;
+}
+
 const char *screen_controller_screen_name(screen_id_t screen)
 {
     switch (screen) {

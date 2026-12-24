@@ -70,6 +70,10 @@ void sim_usage(const char *argv0)
         "  --power <supply>       usb, or battery:<mv> -- a cell at <mv> millivolts: the bar\n"
         "                         says USB, or the cell's percentage (default: no power\n"
         "                         port, the bar's \"Battery n/a\")\n"
+        "  --deep-sleep           with --power battery: the sensors every five minutes, and\n"
+        "                         between them the simulated chip off, its memory lost, but\n"
+        "                         for what the board would keep; each wake is a cold boot.\n"
+        "                         With --telemetry it stays awake for the session\n"
         "  --help\n"
         "\n"
         "Panel: %ux%u, 16 grey levels. E-paper timings and ghosting are measured on the\n"
@@ -159,6 +163,13 @@ static bool take_headless(sim_args_t *a, const char *text)
     return true;
 }
 
+static bool take_deep_sleep(sim_args_t *a, const char *text)
+{
+    (void)text;
+    a->deep_sleep = true;
+    return true;
+}
+
 static bool take_recording(sim_args_t *a, const char *text)
 {
     if (a->recording_count >= SIM_MAX_RECORDINGS) {
@@ -212,6 +223,7 @@ static const option_t k_options[] = {
     {"--telemetry", true, take_telemetry, 0u},
     {"--no-wall-time", false, take_no_wall_time, 0u},
     {"--headless", false, take_headless, 0u},
+    {"--deep-sleep", false, take_deep_sleep, 0u},
 };
 
 static const option_t *find_option(const char *arg)
@@ -310,6 +322,11 @@ static bool check(sim_args_t *out)
         return false;
     }
     if (!check_telemetry(out)) {
+        return false;
+    }
+    if (out->deep_sleep && out->power == NULL) {
+        fprintf(stderr, "--deep-sleep needs --power battery:<mv>: on any other supply the "
+                        "device stays awake\n");
         return false;
     }
     if (out->recording_count > 0u && out->sensors == SIM_SENSORS_FAKE_I2C) {

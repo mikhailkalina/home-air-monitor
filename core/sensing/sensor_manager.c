@@ -518,6 +518,107 @@ uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged)
     return next;
 }
 
+// --- deep sleep --------------------------------------------------------------
+
+// The first `count` sources were suspended and are to go on: with the next start(),
+// at the time their next call was due anyway.
+static void go_on(sensor_manager_t *m, size_t count)
+{
+    for (size_t i = 0u; i < count; ++i) {
+        if (m->slots[i].state == SENSOR_SLOT_MEASURING) {
+            m->slots[i].state = SENSOR_SLOT_IDLE;
+        }
+    }
+}
+
+void sensor_manager_stay_awake(sensor_manager_t *m)
+{
+    go_on(m, m->count);
+}
+
+static bool initialised(const sensor_manager_slot_t *slot)
+{
+    return slot->state == SENSOR_SLOT_IDLE || slot->state == SENSOR_SLOT_MEASURING;
+}
+
+// Its source's state into `state`: `*size` bytes of it, 0 when it is to start over.
+// HAL_ERR_BUSY, or HAL_OK.
+static hal_status_t suspend_slot(const sensor_manager_t *m, const sensor_manager_slot_t *slot,
+                                 void *state, size_t *size)
+{
+    if (!initialised(slot)) {
+        *size = 0u;  // init() comes first anyway, when it is due
+        return HAL_OK;
+    }
+    const hal_status_t status = slot->source->suspend(slot->source, state, size);
+    if (status == HAL_OK || status == HAL_ERR_BUSY) {
+        return status;
+    }
+    const log_field_t extra[] = {log_str("status", hal_status_name(status))};
+    log_slot(m, LOG_LEVEL_WARN, "source not suspended, starts over", slot, extra, 1u);
+    *size = 0u;
+    return HAL_OK;
+}
+
+hal_status_t sensor_manager_suspend(sensor_manager_t *m, sensor_manager_kept_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    size_t used = 0u;
+    for (size_t i = 0u; i < m->count; ++i) {
+        const sensor_manager_slot_t *slot = &m->slots[i];
+        size_t size = sizeof(out->states) - used;
+        if (suspend_slot(m, slot, &out->states[used], &size) == HAL_ERR_BUSY) {
+            go_on(m, i);
+            return HAL_ERR_BUSY;
+        }
+        out->slots[i].id = slot->source->id;
+        out->slots[i].state_bytes = (uint16_t)size;
+        out->slots[i].slot = *slot;
+        out->slots[i].slot.source = NULL;
+        used += size;
+    }
+    out->count = m->count;
+    return HAL_OK;
+}
+
+// `slot` as it was before the sleep, and its source with it if it can be.
+static void resume_slot(sensor_manager_t *m, sensor_manager_slot_t *slot,
+                        const sensor_manager_slot_t *was, const void *state, size_t size)
+{
+    sensor_source_t *src = slot->source;
+    const uint32_t interval_ms = slot->interval_ms;
+    *slot = *was;
+    slot->source = src;
+    slot->interval_ms = interval_ms;
+    if (!initialised(slot)) {
+        return;
+    }
+    const hal_status_t status = (size > 0u) ? src->resume(src, state, size) : HAL_ERR_NOT_FOUND;
+    if (status == HAL_OK) {
+        return;
+    }
+    slot->state = SENSOR_SLOT_UNINIT;
+    slot->in_cycle = false;
+    if (size > 0u) {
+        const log_field_t extra[] = {log_str("status", hal_status_name(status))};
+        log_slot(m, LOG_LEVEL_WARN, "source not resumed, starts over", slot, extra, 1u);
+    }
+}
+
+void sensor_manager_resume(sensor_manager_t *m, const sensor_manager_kept_t *kept)
+{
+    size_t at = 0u;
+    for (size_t k = 0u; k < kept->count; ++k) {
+        for (size_t i = 0u; i < m->count; ++i) {
+            if (m->slots[i].source->id == kept->slots[k].id) {
+                resume_slot(m, &m->slots[i], &kept->slots[k].slot, &kept->states[at],
+                            kept->slots[k].state_bytes);
+            }
+        }
+        at += kept->slots[k].state_bytes;
+    }
+}
+
 const sensor_manager_slot_t *sensor_manager_slot(const sensor_manager_t *m, size_t index)
 {
     return (index < m->count) ? &m->slots[index] : NULL;

@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 static void check(contract_report_fn report, void *ctx, unsigned *failures, const char *name,
                   bool ok)
@@ -75,6 +76,48 @@ static void check_set_ambient(sensor_source_t *src, contract_report_fn report, v
           src->set_ambient(src, &ambient) == HAL_OK);
 }
 
+// suspend()'s bytes, and more than any source has to write.
+static uint8_t s_state[PORT_SENSOR_CONTRACT_STATE_BYTES];
+
+// suspend(), the sleep, and the source going on after it: with resume() if it left
+// something to go on with, with init() if it did not. Returns the source that
+// went on.
+static sensor_source_t *check_deep_sleep(sensor_source_t *src,
+                                         const port_sensor_contract_env_t *env,
+                                         contract_report_fn report, void *ctx, unsigned *failures)
+{
+    size_t size = 0u;
+    const hal_status_t no_room = src->suspend(src, s_state, &size);
+    check(report, ctx, failures, "sensor.suspend_writes_no_more_than_the_room",
+          size == 0u && (no_room == HAL_ERR_NO_MEM || no_room == HAL_OK));
+
+    size = sizeof s_state;
+    const hal_status_t suspended = src->suspend(src, s_state, &size);
+    check(report, ctx, failures, "sensor.suspend_ok",
+          suspended == HAL_OK && size <= sizeof s_state);
+    if (suspended != HAL_OK || size > sizeof s_state) {
+        size = 0u;
+    }
+
+    src = env->set_up_again(env->ctx);
+    if (size > 0u) {
+        check(report, ctx, failures, "sensor.resume_refuses_part_of_the_state",
+              src->resume(src, s_state, size - 1u) == HAL_ERR_INVALID_ARG);
+        check(report, ctx, failures, "sensor.resume_ok", src->resume(src, s_state, size) == HAL_OK);
+    } else {
+        check(report, ctx, failures, "sensor.init_after_a_sleep_ok", src->init(src) == HAL_OK);
+    }
+
+    sensor_sample_t sample;
+    check(report, ctx, failures, "sensor.read_after_a_sleep_not_ready",
+          src->read(src, &sample) == HAL_ERR_NOT_READY);
+    check(report, ctx, failures, "sensor.start_after_a_sleep_ok", src->start(src) == HAL_OK);
+    const hal_status_t status = read_when_ready(src, env, &sample);
+    check(report, ctx, failures, "sensor.read_after_a_sleep_ok",
+          status == HAL_OK && reported_fields_carry_the_source_id(&sample, src->id));
+    return src;
+}
+
 unsigned port_sensor_contract_run(sensor_source_t *src, const port_sensor_contract_env_t *env,
                                   contract_report_fn report, void *report_ctx)
 {
@@ -107,12 +150,14 @@ unsigned port_sensor_contract_run(sensor_source_t *src, const port_sensor_contra
     check(report, report_ctx, &failures, "sensor.init_again_ok", src->init(src) == HAL_OK);
     check(report, report_ctx, &failures, "sensor.init_again_forgets_the_measurement",
           src->read(src, &sample) == HAL_ERR_NOT_READY);
-    check(report, report_ctx, &failures, "sensor.start_after_init_again_ok",
-          src->start(src) == HAL_OK);
+    // And suspended for a sleep that does not come after all, it goes on.
+    size_t size = sizeof s_state;
+    check(report, report_ctx, &failures, "sensor.start_after_suspend_ok",
+          src->suspend(src, s_state, &size) == HAL_OK && src->start(src) == HAL_OK);
     status = read_when_ready(src, env, &sample);
     check(report, report_ctx, &failures, "sensor.read_after_init_again_ok", status == HAL_OK);
 
-    check(report, report_ctx, &failures, "sensor.suspend_ok", src->suspend(src) == HAL_OK);
+    src = check_deep_sleep(src, env, report, report_ctx, &failures);
     src->deinit(src);  // must not crash; the source is unusable after this
     return failures;
 }

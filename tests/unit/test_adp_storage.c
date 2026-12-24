@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// platform/esp32_t5s3/board_nvs.c over a fake of ESP-IDF's NVS that holds one
+// platform/esp32_t5s3/adp_storage.c over a fake of ESP-IDF's NVS that holds one
 // blob: what each of NVS's answers becomes, and that no handle is left open. What
-// NVS itself does is tested on the board (tests/contract/esp32/test_board_nvs.c).
+// NVS and the RTC memory themselves do is tested on the board, by the port's
+// contract (tests/contract/esp32/test_port_storage_contract.c).
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
-#include "board_nvs.h"
+#include "adp_storage.h"
 #include "hac_test.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -93,29 +94,40 @@ esp_err_t nvs_commit(nvs_handle_t handle)
 
 // --- the tests -------------------------------------------------------------------
 
-static board_nvs_blob_t s_blob = {.key = "test"};
-static board_nvs_blob_t s_other = {.key = "other"};
+static adp_storage_t s_storage;
 static const uint8_t DATA[8] = {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u};
+
+static hal_status_t get(const char *key, void *data, size_t size)
+{
+    port_storage_t *s = adp_storage_port(&s_storage);
+    return s->kv_get(s, key, data, size);
+}
+
+static hal_status_t set(const char *key, const void *data, size_t size)
+{
+    port_storage_t *s = adp_storage_port(&s_storage);
+    return s->kv_set(s, key, data, size);
+}
 
 static void what_is_saved_is_loaded(void)
 {
     memset(&s_nvs, 0, sizeof s_nvs);
     uint8_t out[sizeof DATA] = {0u};
-    HAC_CHECK_EQ_INT(board_nvs_load(&s_blob, out, sizeof out), HAL_ERR_NOT_FOUND);  // no namespace
-    HAC_CHECK_EQ_INT(board_nvs_save(&s_blob, DATA, sizeof DATA), HAL_OK);
-    HAC_CHECK_EQ_INT(board_nvs_load(&s_blob, out, sizeof out), HAL_OK);
+    HAC_CHECK_EQ_INT(get("test", out, sizeof out), HAL_ERR_NOT_FOUND);  // no namespace
+    HAC_CHECK_EQ_INT(set("test", DATA, sizeof DATA), HAL_OK);
+    HAC_CHECK_EQ_INT(get("test", out, sizeof out), HAL_OK);
     HAC_CHECK(memcmp(out, DATA, sizeof DATA) == 0);
-    HAC_CHECK_EQ_INT(board_nvs_load(&s_other, out, sizeof out), HAL_ERR_NOT_FOUND);  // no such key
+    HAC_CHECK_EQ_INT(get("other", out, sizeof out), HAL_ERR_NOT_FOUND);  // no such key
     HAC_CHECK_EQ_INT(s_nvs.open_handles, 0);
 }
 
 static void a_blob_of_another_size_is_none(void)
 {
     memset(&s_nvs, 0, sizeof s_nvs);
-    HAC_CHECK_EQ_INT(board_nvs_save(&s_blob, DATA, sizeof DATA), HAL_OK);
+    HAC_CHECK_EQ_INT(set("test", DATA, sizeof DATA), HAL_OK);
     uint8_t out[sizeof DATA + 1u];
-    HAC_CHECK_EQ_INT(board_nvs_load(&s_blob, out, sizeof DATA + 1u), HAL_ERR_NOT_FOUND);
-    HAC_CHECK_EQ_INT(board_nvs_load(&s_blob, out, sizeof DATA - 1u), HAL_ERR_NOT_FOUND);
+    HAC_CHECK_EQ_INT(get("test", out, sizeof DATA + 1u), HAL_ERR_NOT_FOUND);
+    HAC_CHECK_EQ_INT(get("test", out, sizeof DATA - 1u), HAL_ERR_NOT_FOUND);
     HAC_CHECK_EQ_INT(s_nvs.open_handles, 0);
 }
 
@@ -124,24 +136,37 @@ static void nvs_s_failures_are_told_apart(void)
     uint8_t out[sizeof DATA];
     memset(&s_nvs, 0, sizeof s_nvs);
     s_nvs.init_result = ESP_FAIL;
-    HAC_CHECK_EQ_INT(board_nvs_load(&s_blob, out, sizeof out), HAL_ERR_IO);
-    HAC_CHECK_EQ_INT(board_nvs_save(&s_blob, DATA, sizeof DATA), HAL_ERR_IO);
+    HAC_CHECK_EQ_INT(get("test", out, sizeof out), HAL_ERR_IO);
+    HAC_CHECK_EQ_INT(set("test", DATA, sizeof DATA), HAL_ERR_IO);
 
     memset(&s_nvs, 0, sizeof s_nvs);
     s_nvs.set_result = ESP_ERR_NVS_NOT_ENOUGH_SPACE;
-    HAC_CHECK_EQ_INT(board_nvs_save(&s_blob, DATA, sizeof DATA), HAL_ERR_NO_MEM);
+    HAC_CHECK_EQ_INT(set("test", DATA, sizeof DATA), HAL_ERR_NO_MEM);
     s_nvs.set_result = ESP_OK;
     s_nvs.commit_result = ESP_FAIL;
-    HAC_CHECK_EQ_INT(board_nvs_save(&s_blob, DATA, sizeof DATA), HAL_ERR_IO);
+    HAC_CHECK_EQ_INT(set("test", DATA, sizeof DATA), HAL_ERR_IO);
     s_nvs.get_result = ESP_FAIL;
-    HAC_CHECK_EQ_INT(board_nvs_load(&s_blob, out, sizeof out), HAL_ERR_IO);
+    HAC_CHECK_EQ_INT(get("test", out, sizeof out), HAL_ERR_IO);
     HAC_CHECK_EQ_INT(s_nvs.open_handles, 0);
+}
+
+// Nothing the port refuses gets as far as NVS, which has limits of its own.
+static void what_cannot_be_is_refused_before_nvs(void)
+{
+    memset(&s_nvs, 0, sizeof s_nvs);
+    s_nvs.init_result = ESP_FAIL;  // would be HAL_ERR_IO
+    uint8_t out[sizeof DATA];
+    HAC_CHECK_EQ_INT(get("sixteen_letters_", out, sizeof out), HAL_ERR_INVALID_ARG);
+    HAC_CHECK_EQ_INT(set("Capital", DATA, sizeof DATA), HAL_ERR_INVALID_ARG);
+    HAC_CHECK_EQ_INT(set("test", DATA, 0u), HAL_ERR_INVALID_ARG);
 }
 
 int main(void)
 {
+    adp_storage_init(&s_storage);
     HAC_RUN(what_is_saved_is_loaded);
     HAC_RUN(a_blob_of_another_size_is_none);
     HAC_RUN(nvs_s_failures_are_told_apart);
+    HAC_RUN(what_cannot_be_is_refused_before_nvs);
     return hac_test_summary();
 }

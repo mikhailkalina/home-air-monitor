@@ -182,8 +182,8 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| `ports/port_storage.h` with its adapters and contract; the state that survives a sleep (4.2); `core/config/`, the settings | 5 |
-| `port_power`'s sleeps; `core/app/power_policy.c`, the battery's duty cycle | 5 |
+| `core/config/`, the settings; `core/app/power_policy.c`, the battery's duty cycle | 5d |
+| The board's deep sleep, and its clock across it | 5e |
 | A screen with graphs; a touch menu | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
@@ -276,24 +276,24 @@ What this buys directly against the requirements:
 
 ### 4.2 State that survives deep sleep
 
-To come with the battery cycle, phase 5d (`docs/phase-5-plan.md`). What BSEC has learnt survives every restart already, by its driver's own record in NVS (ADR 0050).
-
 ```c
-/* core/domain/device_state.h — lives in RTC slow memory on the ESP32 */
+/* core/app/persisted_state.h — in RTC slow memory on the ESP32 */
 typedef struct {
     uint32_t magic;
-    uint16_t version;
-    uint32_t boot_count;
-    uint64_t last_display_update_ms;
-    uint64_t last_publish_ms;
-    air_sample_t last_published;      /* for the "changed by N" thresholds */
-    uint8_t  bsec[BSEC_RETAINED_MAX];  /* its whole instance, 1,296 bytes: from its state alone
-                                          it would start anew at every wake (ADR 0049) */
+    uint32_t version;
+    uint64_t saved_ms;
+    uint32_t sleeps;                  /* since the last cold start */
+    sensor_manager_kept_t sensors;    /* the schedule, the last readings, and each source's own
+                                         state: BSEC's whole instance among them */
+    update_policy_kept_t policy;      /* the reading on the glass, the partial budget */
+    uint64_t rendered_ms;             /* ... and when it was drawn */
+    /* the redraws' backoff, what the recorder has seen */
+    power_status_kept_t power;        /* the battery gauge */
     uint32_t crc32;
 } persisted_state_t;
 ```
 
-The core receives this block at start-up and hands it back before sleeping, through `port_storage`. Where it physically lives — RTC memory, NVS or a file — is the adapter's decision.
+Each module keeps its changing fields in a `<module>_kept_t` of its own, apart from what a boot sets up again, and goes on by copying it back (ADR 0051). `app_core_prepare_sleep()` puts the block together and stores it through `port_storage`; `app_core_init()` finds it there after the sleep. A block that is damaged, another version's or from the clock's future is no block: the device starts as from a power-on. What BSEC has learnt survives a loss of power too, by its driver's own record in flash (ADR 0050).
 
 ---
 
@@ -332,6 +332,8 @@ struct port_clock_s {
     void *impl;
 };
 ```
+
+`now_ms()` goes on through a deep sleep, by its length: what is kept through one is full of times (ADR 0051). The board's does not yet, and the board does not sleep yet; both come with phase 5e.
 
 The core **never** calls `esp_timer_get_time()`, `xTaskGetTickCount()` or `time()`. Consequences:
 
@@ -372,7 +374,10 @@ struct sensor_source_s {
     hal_status_t (*start)(sensor_source_t *self);              /* begin a measurement */
     uint32_t     (*ready_in_ms)(const sensor_source_t *self);  /* when to read        */
     hal_status_t (*read)(sensor_source_t *self, sensor_sample_t *out);
-    hal_status_t (*suspend)(sensor_source_t *self);            /* before deep sleep   */
+    hal_status_t (*suspend)(sensor_source_t *self, void *state, size_t *size);  /* before a deep
+                                                                  sleep: what it goes on with */
+    hal_status_t (*resume)(sensor_source_t *self, const void *state, size_t size);  /* after it,
+                                                                  instead of init() */
     void         (*deinit)(sensor_source_t *self);
     hal_status_t (*set_ambient)(sensor_source_t *self,         /* optional: NULL      */
                                 const sensor_ambient_t *ambient);
@@ -437,6 +442,8 @@ struct port_display_s {
 
     framebuffer_t *(*get_framebuffer)(port_display_t*);
     hal_status_t (*flush)(port_display_t*, const rect_t *area, refresh_mode_t mode);
+    void (*assume_shown)(port_display_t*);   /* after a deep sleep: the glass holds what the
+                                                framebuffer does (ADR 0051) */
     void *impl;
 };
 ```
@@ -485,33 +492,26 @@ struct port_telemetry_s {
     void *impl;
 };
 
-/* ports/port_storage.h -- to come with phase 5d */
+/* ports/port_storage.h -- values that outlive the RAM (ADR 0051) */
 typedef struct port_storage_s port_storage_t;
 struct port_storage_s {
-    hal_status_t (*kv_get)(port_storage_t*, const char *k, void *buf, size_t *len);
-    hal_status_t (*kv_set)(port_storage_t*, const char *k, const void *buf, size_t len);
-    hal_status_t (*kv_erase)(port_storage_t*, const char *k);
-    hal_status_t (*retained_get)(port_storage_t*, void *buf, size_t *len);  /* RTC memory */
-    hal_status_t (*retained_set)(port_storage_t*, const void *buf, size_t len);
-    hal_status_t (*log_append)(port_storage_t*, const void *rec, size_t len);
+    hal_status_t (*kv_get)(port_storage_t*, const char *key, void *data, size_t size);  /* flash */
+    hal_status_t (*kv_set)(port_storage_t*, const char *key, const void *data, size_t size);
+    hal_status_t (*retained_get)(port_storage_t*, void *data, size_t size);        /* RTC memory */
+    hal_status_t (*retained_set)(port_storage_t*, const void *data, size_t size);
     void *impl;
 };
 
 /* ports/port_power.h */
-typedef enum { POWER_USB, POWER_BATTERY, POWER_CHARGING } power_source_t;
 typedef struct port_power_s port_power_t;
 struct port_power_s {
     power_source_t (*source)(const port_power_t*);
-    hal_status_t   (*battery)(const port_power_t*, uint16_t *mv, uint8_t *percent);
-    void           (*deep_sleep_ms)(port_power_t*, uint32_t ms);  /* DOES NOT RETURN */
-    hal_status_t   (*light_sleep_ms)(port_power_t*, uint32_t ms);
+    hal_status_t   (*battery_mv)(port_power_t*, uint16_t *mv);
     void *impl;
 };
 ```
 
-**Phase 5a has two of these calls** (ADR 0043): `source()` -- USB, the battery, or unknown on a board without a sense line -- and `battery_mv()`, the battery's node in millivolts, which the core turns into a percentage itself (`core/app/power_status.h`, ADR 0040's gauge); `power_source_t` lives in `core/domain/measurement.h`, beside the reading that carries it. The sleeps come with the battery mode (`docs/phase-5-plan.md`, 5e).
-
-`deep_sleep_ms` is marked as non-returning, which forces the logic to be written correctly: anything that must be preserved is saved before the call. The simulator behaves identically — it destroys the core object and recreates it from the retained block.
+**The power port** (ADR 0043) has `source()` -- USB, the battery, or unknown on a board without a sense line -- and `battery_mv()`, the battery's node in millivolts, which the core turns into a percentage itself (`core/app/power_status.h`, ADR 0040's gauge); `power_source_t` lives in `core/domain/measurement.h`, beside the reading that carries it. The sleep is not a call of it: the core only says whether the device may sleep, and the composition does it, by the platform's own means (6.1, 7.3).
 
 **Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- `online`, `no broker` or `no Wi-Fi` once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end.
 
@@ -519,7 +519,7 @@ struct port_power_s {
 
 **The board's MQTT client is esp-mqtt behind a task of its own** (phase 4g, ADR 0033): `platform/esp32_t5s3/adp_mqtt.c`. esp-mqtt's task holds its client's lock while it waits for the network, and every call into the client takes that lock, `esp_mqtt_client_enqueue()` included; so the event loop calls none of it. `publish()` and `subscribe()` copy into a ring in PSRAM, `connect()` and `disconnect()` record what is asked, and the adapter's task alone hands esp-mqtt the messages -- `enqueue()`, never `publish()` -- and makes, starts, stops and destroys a client per session, its reconnection off and its outbox bounded. Plain MQTT on the LAN, no TLS. The broker, its user, password and the topics' prefix come from the same overlay as the network's; the device id from the station's MAC.
 
-**Files on a removable medium are a port of their own** (phase 3f, ADR 0024), not `port_storage`'s `log_append`: the sensor recordings and the debug log are streams of rows on a microSD card that may be absent, pulled out or full, where `port_storage` holds small values written whole into NVS and RTC memory.
+**Files on a removable medium are a port of their own** (phase 3f, ADR 0024), not `port_storage`'s: the sensor recordings and the debug log are streams of rows on a microSD card that may be absent, pulled out or full, where `port_storage` holds small values written whole into NVS and RTC memory.
 
 ```c
 /* ports/port_files.h -- the full promises are in the header */
@@ -564,7 +564,8 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
 uint64_t     app_core_step(app_core_t *c);           /* what is due; when to step again */
 bool         app_core_take_input(app_core_t *c);     /* touch alone, for a loop that looks more often */
 void         app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *p);
-void         app_core_prepare_sleep(app_core_t *c);  /* serialize state: phase 5d */
+app_sleep_t  app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms);  /* its state stored, and
+                                                        until when -- or why not */
 ```
 
 The core spawns no threads, never blocks and never sleeps. One step does everything that is due -- touch, the sensors, the reporter, the link the screen shows, a redraw -- and says when it wants to be called again (ADR 0047). An event that comes sooner, a touch or news from the network, is a reason to step now and carries nothing: what happened waits in its port, and a step too early changes nothing. The first sketch of this section had a typed event for each; neither loop ever needed to look at one.
@@ -574,7 +575,8 @@ Implementing the wait is the platform's job:
 | Platform | Loop implementation |
 |---|---|
 | ESP32, USB power | a FreeRTOS task, `apps/firmware_esp32/main/event_loop.c`: a queue read with the time left to the deadline, 10 s at most (ADR 0045) |
-| ESP32, battery (phase 5e) | `app_core_prepare_sleep()` → `esp_deep_sleep(next_deadline - now)` |
+| ESP32, battery (phase 5e) | `app_core_prepare_sleep()` → deep sleep until the time it gives, and a boot |
+| Simulator, `--deep-sleep` | the same, the chip's memory wiped and set up again on the virtual clock (7.3) |
 | Simulator | headless, the virtual clock jumps to the deadline; in the window or with a real broker it follows real time through `--time-scale` |
 | Tests | `while (t < end) { t = app_core_step(&core); }` — a full day in a second (`tests/scenario/`) |
 
@@ -594,6 +596,8 @@ typedef struct {
     reporter_t         *reporter;    /* set up over port_net and port_telemetry, or NULL */
     uint8_t            *glass_pixels;    /* a second frame, in whichever memory has the room */
     size_t              glass_pixels_size;
+    port_storage_t     *storage;     /* where its state goes through a deep sleep, and room to put */
+    persisted_state_t  *sleep_room;  /*   it together in; both NULL: never put to sleep */
     app_observer_t      observer;    /* told what happened: the log's words are the composition's */
     app_hooks_t         hooks;       /* what the composition does within a step */
 } app_core_deps_t;
@@ -713,14 +717,13 @@ Touch: a mouse click becomes `INPUT_TOUCH_DOWN`/`UP` in panel coordinates, one f
 
 ### 7.3 Emulating deep sleep
 
-To come with the battery cycle (phase 5d, `docs/phase-5-plan.md`). Whenever the core calls `deep_sleep_ms()`, the simulator:
+With `--power battery:<mv> --deep-sleep`, whenever `app_core_prepare_sleep()` allows it, the simulator (ADR 0051):
 
-1. captures the retained block,
-2. destroys the core object,
-3. advances the virtual clock by the sleep duration,
-4. recreates the core and hands back the retained block.
+1. fills with rubbish whatever the chip has in its RAM: the core, the sensor manager, the drivers, the framebuffers and the display driver's idea of the glass;
+2. advances the virtual clock to the wake;
+3. sets everything up again, as a boot does; the core finds the retained block.
 
-This catches, on a PC, the most expensive class of battery-mode bugs: garbage on the screen after sleep, a `boot_count` that never increments, BSEC state lost so IAQ restarts from zero, thresholds compared against an empty `last_published`.
+What goes on without the chip stays: the clock, the device models or the scenario files, the picture on the glass, the storage. This catches, on a PC, the most expensive class of battery-mode bugs: the old picture's ink on the screen after a sleep, a sensor's warm-up starting over at every wake, thresholds compared against nothing. `tests/scenario/test_deep_sleep.c` holds a day of it, over the real drivers, to the same day without a sleep, bit for bit.
 
 ### 7.4 Headless mode for CI
 
@@ -830,26 +833,21 @@ Firmware: `cd apps/firmware_esp32 && idf.py build`, then flashed as `CLAUDE.md` 
 One test suite, parameterized by the implementation under test:
 
 ```c
-/* tests/contract/test_storage_contract.c */
-void run_storage_contract(port_storage_t *s) {
-    uint8_t buf[64]; size_t len = sizeof buf;
-    TEST_ASSERT_EQUAL(HAL_ERR_NOT_FOUND, s->kv_get(s, "absent", buf, &len));
-    TEST_ASSERT_EQUAL(HAL_OK, s->kv_set(s, "k", "v", 2));
-    len = sizeof buf;
-    TEST_ASSERT_EQUAL(HAL_OK, s->kv_get(s, "k", buf, &len));
-    TEST_ASSERT_EQUAL(2, len);
-    /* a key longer than the NVS limit (15 chars) must behave the same everywhere */
-    TEST_ASSERT_EQUAL(HAL_ERR_INVALID_ARG, s->kv_set(s, LONG_KEY_16, "v", 2));
-}
+/* tests/contract/port_storage_contract.c, in outline */
+check(r, "kv_get() of a key never set is HAL_ERR_NOT_FOUND", ...);
+check(r, "kv_get() gives what kv_set() last set", ...);
+check(r, "a value of another size is none: HAL_ERR_NOT_FOUND", ...);
+/* NVS takes no longer a key, so nothing else may either */
+check(r, "a key too long, empty or of other characters is HAL_ERR_INVALID_ARG", ...);
 ```
 
 The same file runs:
-- on a PC against `adp_storage_fs`, as an ordinary CTest;
-- on the device against `adp_storage_nvs`, in the on-target test app (`apps/firmware_esp32/test_app/`, built with `idf.py -T hac_platform build` — ADR 0009).
+- on a PC against `adp_storage_host.c`, as an ordinary CTest;
+- on the device against `adp_storage.c`, over NVS and RTC memory, in the on-target test app (`apps/firmware_esp32/test_app/`, built with `idf.py -T hac_platform build` — ADR 0009).
 
 This is what makes "it works in the simulator" mean "it will work on hardware". Without contract tests, abstractions inevitably diverge at the edges — NVS key length limits, behaviour on a full partition, I²C error codes.
 
-The suites that exist run that way: `port_clock` and `port_log` at every boot, `port_i2c` and `port_sensor` in the test app, `port_files` against a directory on the host and against the board's microSD card in the test app (ADR 0024), and `port_input` against the GT911 driver over its model, the simulator's scripted taps and its window's mouse on the host and against the real controller in the test app (ADR 0025), and `port_net` and `port_telemetry` against the simulated network and the loopback client of the broker model on the host, and `port_telemetry` against libmosquitto and a private mosquitto broker on the host and in CI (ADR 0030 and its amendment), and `port_net` against the board's Wi-Fi station in the test app when the image has a network to join (ADR 0032), and `port_telemetry` against esp-mqtt and the owner's broker in the test app when the image has one, its network taken away and given back by the station (ADR 0033), and `port_power` against the simulator's supply on the host and the board's in the test app (ADR 0043). Where a runner cannot provoke a condition -- filling a real card takes hours -- the suite says the check was not exercised rather than passing it.
+The suites that exist run that way: `port_clock` and `port_log` at every boot, `port_i2c` and `port_sensor` in the test app, `port_files` against a directory on the host and against the board's microSD card in the test app (ADR 0024), and `port_input` against the GT911 driver over its model, the simulator's scripted taps and its window's mouse on the host and against the real controller in the test app (ADR 0025), and `port_net` and `port_telemetry` against the simulated network and the loopback client of the broker model on the host, and `port_telemetry` against libmosquitto and a private mosquitto broker on the host and in CI (ADR 0030 and its amendment), and `port_net` against the board's Wi-Fi station in the test app when the image has a network to join (ADR 0032), and `port_telemetry` against esp-mqtt and the owner's broker in the test app when the image has one, its network taken away and given back by the station (ADR 0033), and `port_power` against the simulator's supply on the host and the board's in the test app (ADR 0043), and `port_storage` against a file on the host and against NVS and RTC memory in the test app (ADR 0051). Where a runner cannot provoke a condition -- filling a real card takes hours -- the suite says the check was not exercised rather than passing it.
 
 ### 9.3 Scenario tests
 
@@ -869,7 +867,7 @@ TEST(scenario, battery_mode_wifi_budget) {
 }
 ```
 
-A test like this verifies in one second what would otherwise take a day of observation on the device. The sketch is the battery's, phase 5d's. `tests/scenario/test_day.c` has the days on USB: a quiet one, an afternoon of meetings, a sensor that keeps failing, a night without Wi-Fi -- each held to bounds, not to exact counts, which the simulator's CLI tests hold.
+A test like this verifies in one second what would otherwise take a day of observation on the device. The sketch is the battery's, phase 5d's. `tests/scenario/test_day.c` has the days on USB: a quiet one, an afternoon of meetings, a sensor that keeps failing, a night without Wi-Fi -- each held to bounds, not to exact counts, which the simulator's CLI tests hold. `test_deep_sleep.c` has a day of deep sleeps, held to the same day awake (7.3).
 
 ### 9.4 CI
 

@@ -516,8 +516,17 @@ typedef struct {
     hal_status_t read_result;
     uint32_t takes_ms;  // from a start() to its reading
     uint64_t started_ms;
+    bool measuring;
     uint32_t reads;
     uint32_t inits;
+
+    // Deep sleep: what it keeps, `state_bytes` of `token`'s byte, and its answers.
+    uint8_t token;
+    size_t state_bytes;
+    hal_status_t suspend_result;
+    hal_status_t resume_result;
+    uint32_t suspends;
+    uint32_t resumes;
 } told_source_t;
 
 static told_source_t *told(sensor_source_t *self)
@@ -535,6 +544,7 @@ static hal_status_t told_start(sensor_source_t *self)
 {
     told_source_t *s = told(self);
     s->started_ms = s->clock->now_ms(s->clock);
+    s->measuring = true;
     return HAL_OK;
 }
 
@@ -549,6 +559,10 @@ static uint32_t told_ready_in_ms(const sensor_source_t *self)
 static hal_status_t told_read(sensor_source_t *self, sensor_sample_t *out)
 {
     told_source_t *s = told(self);
+    if (!s->measuring) {
+        return HAL_ERR_NOT_READY;
+    }
+    s->measuring = false;
     s->reads++;
     if (s->read_result != HAL_OK) {
         return s->read_result;
@@ -559,6 +573,31 @@ static hal_status_t told_read(sensor_source_t *self, sensor_sample_t *out)
         out->by_quantity[q].source_id = self->id;
     }
     return HAL_OK;
+}
+
+static hal_status_t told_suspend(sensor_source_t *self, void *state, size_t *size)
+{
+    told_source_t *s = told(self);
+    s->suspends++;
+    if (s->suspend_result != HAL_OK) {
+        return s->suspend_result;
+    }
+    s->measuring = false;  // as a periodic sensor's measuring ends with suspend()
+    if (*size < s->state_bytes) {
+        return HAL_ERR_NO_MEM;
+    }
+    memset(state, s->token, s->state_bytes);
+    *size = s->state_bytes;
+    return HAL_OK;
+}
+
+static hal_status_t told_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    told_source_t *s = told(self);
+    s->resumes++;
+    HAC_CHECK_EQ_U64(size, s->state_bytes);
+    s->token = ((const uint8_t *)state)[size - 1u];
+    return s->resume_result;
 }
 
 static void told_make(told_source_t *s, uint8_t id, sensor_caps_t caps, const port_clock_t *clock)
@@ -572,6 +611,9 @@ static void told_make(told_source_t *s, uint8_t id, sensor_caps_t caps, const po
     s->port.start = told_start;
     s->port.ready_in_ms = told_ready_in_ms;
     s->port.read = told_read;
+    s->port.suspend = told_suspend;
+    s->port.resume = told_resume;
+    s->state_bytes = 4u;
     s->port.impl = s;
 }
 
@@ -819,6 +861,210 @@ static void two_sources_at_one_pace_do_not_move_each_other(void)
 
 // --- the merge's order of statuses -------------------------------------------
 
+// --- through a deep sleep (docs/adr/0051) ---------------------------------------
+
+static sensor_manager_kept_t g_kept;
+
+// The chip boots: the manager and the sources are set up afresh, saying what they
+// said, and go on from what was kept, `asleep_ms` later.
+static void pair_boots(pair_t *p, uint32_t asleep_ms)
+{
+    const pair_t was = *p;
+    fake_clock_t clock = p->clock;
+    fake_clock_advance(&clock, asleep_ms);
+    pair_init(p);
+    p->clock.now_ms = clock.now_ms;
+    p->quick.says = was.quick.says;
+    p->slow.says = was.slow.says;
+    p->quick.resume_result = was.quick.resume_result;
+    p->slow.resume_result = was.slow.resume_result;
+    p->quick.state_bytes = was.quick.state_bytes;
+    p->slow.state_bytes = was.slow.state_bytes;
+    sensor_manager_resume(&p->mgr, &g_kept);
+}
+
+static void after_a_sleep_every_source_goes_on_where_it_was(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, SLOW_INTERVAL_MS + 2000u);
+    p.quick.token = 0x51u;
+    p.slow.token = 0x52u;
+    const uint64_t quick_due = p.mgr.slots[0].due_ms;
+    const uint64_t slow_due = p.mgr.slots[1].due_ms;
+    const uint32_t quick_reads = p.mgr.slots[0].reads;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    HAC_CHECK_EQ_INT(p.quick.suspends, 1);
+    HAC_CHECK_EQ_INT(p.slow.suspends, 1);
+
+    pair_boots(&p, 1000u);
+    HAC_CHECK_EQ_INT(p.quick.resumes, 1);
+    HAC_CHECK_EQ_INT(p.slow.resumes, 1);
+    HAC_CHECK_EQ_INT(p.quick.token, 0x51);  // each its own state, not the other's
+    HAC_CHECK_EQ_INT(p.slow.token, 0x52);
+    HAC_CHECK_EQ_U64(p.mgr.slots[0].due_ms, quick_due);
+    HAC_CHECK_EQ_U64(p.mgr.slots[1].due_ms, slow_due);
+    HAC_CHECK(p.mgr.slots[0].source == &p.quick.port);
+    HAC_CHECK(p.mgr.slots[1].source == &p.slow.port);
+
+    // What was read before is there at once, and nothing is asked of a sensor.
+    HAC_CHECK_EQ_U64(sensor_manager_poll(&p.mgr, &p.air), quick_due);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    HAC_CHECK_EQ_INT(p.quick.reads + p.slow.reads, 0);
+
+    // The slow one's value still moves with the quicker one, from its reading before
+    // the sleep.
+    told_says(&p.quick, 22.4f, 40.0f);
+    pair_run_until(&p, quick_due);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.9f, VALUE_EPS);
+    HAC_CHECK_EQ_INT(p.quick.inits + p.slow.inits, 0);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].reads, quick_reads + 1u);
+}
+
+static void a_measuring_source_keeps_the_device_awake(void)
+{
+    pair_t p;
+    pair_init(&p);
+    p.quick.takes_ms = 2000u;
+    p.slow.takes_ms = 3000u;
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_MEASURING);
+    p.slow.suspend_result = HAL_ERR_BUSY;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_ERR_BUSY);
+
+    // And nothing is lost: the quick source, suspended first, is started again.
+    pair_run_until(&p, 3u * INTERVAL_MS);
+    HAC_CHECK_EQ_INT(p.quick.inits, 1);
+    HAC_CHECK_EQ_INT(p.quick.reads, 3);  // the first 2 s late, then on time
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].failures, 0);
+    HAC_CHECK_EQ_INT(p.slow.reads, 1);
+}
+
+// A periodic SCD41 is one: its measuring stops with suspend(), and there is nothing
+// to go on with.
+static void a_source_with_nothing_to_go_on_with_starts_over_when_it_is_due(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, INTERVAL_MS + 1000u);
+    p.quick.state_bytes = 0u;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    pair_boots(&p, 1000u);
+    HAC_CHECK_EQ_INT(p.quick.resumes, 0);
+    HAC_CHECK_EQ_INT(p.slow.resumes, 1);
+    HAC_CHECK_EQ_U64(sensor_manager_poll(&p.mgr, &p.air), 2u * INTERVAL_MS);
+    HAC_CHECK_EQ_INT(p.quick.inits, 0);  // its last reading is good until then
+    pair_run_until(&p, 2u * INTERVAL_MS);
+    HAC_CHECK_EQ_INT(p.quick.inits, 1);
+    HAC_CHECK_EQ_INT(p.quick.reads, 1);
+}
+
+static void a_source_that_refuses_its_state_starts_over(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, INTERVAL_MS + 1000u);
+    p.slow.resume_result = HAL_ERR_INVALID_ARG;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    pair_boots(&p, 1000u);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_IDLE);
+    HAC_CHECK_EQ_INT(p.mgr.slots[1].state, SENSOR_SLOT_UNINIT);
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_INT(p.slow.inits, 1);
+    HAC_CHECK_EQ_INT(p.slow.reads, 1);
+}
+
+// Neither a sensor that fails nor a state too large is a reason to stay awake: a
+// broken sensor would run the cell down (requirement 15.1).
+static void what_cannot_be_kept_does_not_prevent_the_sleep(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, INTERVAL_MS);
+    p.quick.suspend_result = HAL_ERR_IO;
+    p.slow.state_bytes = SENSOR_MANAGER_STATES_BYTES + 1u;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    HAC_CHECK_EQ_INT(g_kept.slots[0].state_bytes, 0);
+    HAC_CHECK_EQ_INT(g_kept.slots[1].state_bytes, 0);
+    pair_boots(&p, 1000u);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_UNINIT);
+    HAC_CHECK_EQ_INT(p.mgr.slots[1].state, SENSOR_SLOT_UNINIT);
+
+    // To the last byte there is room.
+    pair_init(&p);
+    pair_run_until(&p, INTERVAL_MS);
+    p.slow.state_bytes = SENSOR_MANAGER_STATES_BYTES - p.quick.state_bytes;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    pair_boots(&p, 1000u);
+    HAC_CHECK_EQ_INT(p.slow.resumes, 1);
+}
+
+static void a_failing_source_keeps_its_backoff_through_a_sleep(void)
+{
+    pair_t p;
+    pair_init(&p);
+    p.quick.read_result = HAL_ERR_IO;
+    for (uint64_t t = 1000u; t < 60000u && p.mgr.slots[0].state != SENSOR_SLOT_BACKOFF;
+         t += 1000u) {
+        pair_run_until(&p, t);
+    }
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_BACKOFF);
+    const uint64_t due = p.mgr.slots[0].due_ms;
+    const uint32_t attempts = p.mgr.slots[0].reinit_attempts;
+    p.quick.suspends = 0u;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    HAC_CHECK_EQ_INT(p.quick.suspends, 0);  // there is nothing to suspend
+    pair_boots(&p, 1000u);
+    HAC_CHECK_EQ_INT(p.quick.resumes, 0);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_BACKOFF);
+    HAC_CHECK_EQ_U64(p.mgr.slots[0].due_ms, due);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].reinit_attempts, attempts);
+}
+
+// The block names sources by id: a firmware with others, or in another order, gives
+// each its own state and starts the rest.
+static void states_find_their_sources_by_id(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, INTERVAL_MS + 1000u);
+    p.quick.token = 0x51u;
+    p.slow.token = 0x52u;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+
+    told_source_t other;
+    told_make(&other, OTHER_ID, SENS_CAP_CO2, fake_clock_port(&p.clock));
+    told_make(&p.slow, ENV_ID, SENS_CAP_TEMPERATURE, fake_clock_port(&p.clock));
+    const sensor_manager_config_t cfg = sensor_manager_config_default();
+    sensor_manager_init(&p.mgr, fake_clock_port(&p.clock), NULL, &cfg);
+    HAC_CHECK_EQ_INT(sensor_manager_add(&p.mgr, &other.port, INTERVAL_MS), HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_add(&p.mgr, &p.slow.port, 2u * INTERVAL_MS), HAL_OK);
+    sensor_manager_resume(&p.mgr, &g_kept);
+    HAC_CHECK_EQ_INT(p.slow.token, 0x52);
+    HAC_CHECK_EQ_INT(p.mgr.slots[1].interval_ms, 2u * INTERVAL_MS);  // the new setup's
+    HAC_CHECK_EQ_INT(other.resumes, 0);
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_INT(other.inits, 1);
+    HAC_CHECK_EQ_INT(p.slow.inits, 0);
+}
+
+static void a_sleep_that_did_not_come_changes_nothing(void)
+{
+    pair_t p;
+    pair_init(&p);
+    p.quick.takes_ms = 2000u;
+    pair_run_until(&p, INTERVAL_MS + 1000u);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_MEASURING);
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    sensor_manager_stay_awake(&p.mgr);
+    pair_run_until(&p, 2u * INTERVAL_MS + 2000u);
+    HAC_CHECK_EQ_INT(p.quick.inits, 1);
+    HAC_CHECK_EQ_INT(p.quick.reads, 3);  // the one stopped was asked for again
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].failures, 0);
+}
+
 static void a_warming_primary_loses_to_a_working_fallback(void)
 {
     fixture_t f;
@@ -900,9 +1146,14 @@ static hal_status_t slow_read(sensor_source_t *self, sensor_sample_t *out)
     return s->inner->read(s->inner, out);
 }
 
-static hal_status_t slow_suspend(sensor_source_t *self)
+static hal_status_t slow_suspend(sensor_source_t *self, void *state, size_t *size)
 {
-    return slow_inner(self)->suspend(slow_inner(self));
+    return slow_inner(self)->suspend(slow_inner(self), state, size);
+}
+
+static hal_status_t slow_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    return slow_inner(self)->resume(slow_inner(self), state, size);
 }
 
 static void slow_deinit(sensor_source_t *self)
@@ -929,6 +1180,7 @@ static void a_value_read_during_a_slow_poll_is_fresh_not_of_unknown_age(void)
     slow.port.ready_in_ms = slow_ready_in_ms;
     slow.port.read = slow_read;
     slow.port.suspend = slow_suspend;
+    slow.port.resume = slow_resume;
     slow.port.deinit = slow_deinit;
     slow.port.impl = &slow;
     f.mgr.slots[1].source = &slow.port;
@@ -981,9 +1233,14 @@ static hal_status_t rec_read(sensor_source_t *self, sensor_sample_t *out)
     return inner_of(self)->read(inner_of(self), out);
 }
 
-static hal_status_t rec_suspend(sensor_source_t *self)
+static hal_status_t rec_suspend(sensor_source_t *self, void *state, size_t *size)
 {
-    return inner_of(self)->suspend(inner_of(self));
+    return inner_of(self)->suspend(inner_of(self), state, size);
+}
+
+static hal_status_t rec_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    return inner_of(self)->resume(inner_of(self), state, size);
 }
 
 static void rec_deinit(sensor_source_t *self)
@@ -1043,6 +1300,7 @@ static void ambient_fixture_init(ambient_fixture_t *a, bool climbing)
     a->rec.port.ready_in_ms = rec_ready_in_ms;
     a->rec.port.read = rec_read;
     a->rec.port.suspend = rec_suspend;
+    a->rec.port.resume = rec_resume;
     a->rec.port.deinit = rec_deinit;
     a->rec.port.set_ambient = rec_set_ambient;
     a->rec.port.impl = &a->rec;
@@ -1158,6 +1416,15 @@ int main(void)
     HAC_RUN(the_time_of_a_value_never_goes_back);
     HAC_RUN(a_value_moves_with_one_quicker_source_not_from_one_to_another);
     HAC_RUN(two_sources_at_one_pace_do_not_move_each_other);
+
+    HAC_RUN(after_a_sleep_every_source_goes_on_where_it_was);
+    HAC_RUN(a_measuring_source_keeps_the_device_awake);
+    HAC_RUN(a_source_with_nothing_to_go_on_with_starts_over_when_it_is_due);
+    HAC_RUN(a_source_that_refuses_its_state_starts_over);
+    HAC_RUN(what_cannot_be_kept_does_not_prevent_the_sleep);
+    HAC_RUN(a_failing_source_keeps_its_backoff_through_a_sleep);
+    HAC_RUN(states_find_their_sources_by_id);
+    HAC_RUN(a_sleep_that_did_not_come_changes_nothing);
 
     HAC_RUN(a_warming_primary_loses_to_a_working_fallback);
     HAC_RUN(a_warming_primary_beats_a_failed_fallback);

@@ -10,9 +10,9 @@
 // the voltage into a percentage itself (core/app/battery_gauge.h,
 // core/app/power_status.h): the table is the cell's, not the port's.
 //
-// Phase 5a's two calls. The sleeps of architecture 5.6 come with the battery
-// mode (docs/phase-5-plan.md, 5e), each into this same port and its contract
-// (tests/contract/port_power_contract.h).
+// Putting the device to sleep is not here: the core only says whether it may
+// (core/app/app_core.h, app_core_prepare_sleep()), and the platform does it
+// (docs/adr/0051-what-survives-a-deep-sleep.md).
 
 #ifndef HAC_PORTS_PORT_POWER_H
 #define HAC_PORTS_PORT_POWER_H

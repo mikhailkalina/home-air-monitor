@@ -14,11 +14,14 @@
 // drivers then wait their own power-up times.
 //
 // Time is real here: the suite's advance() waits on adp_clock, so a case
-// takes as long as its sensor measures -- about 12 s for the SCD4x in either
-// mode, well under a second for the BME68x, about 5 s for the BME68x under
-// BSEC, whose first measurement heats for a second and whose second waits
-// for BSEC's next call. That case is built only with CONFIG_HAC_BSEC
-// (test_app/CMakeLists.txt, -D HAC_BSEC=ON; docs/adr/0020-bsec-iaq.md).
+// takes as long as its sensor measures -- about 20 s for the SCD4x in either
+// mode, a second for the BME68x, over five minutes for the BME68x under BSEC,
+// whose reading after the sleep waits for the call BSEC had named. That case is
+// built only with CONFIG_HAC_BSEC (test_app/CMakeLists.txt, -D HAC_BSEC=ON;
+// docs/adr/0020-bsec-iaq.md).
+//
+// The suite's sleep is not one here: the source is set up again over the same
+// sensor, as after a deep sleep, without the chip having been in it.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -48,60 +51,92 @@ static void report(void *ctx, const char *check, bool ok)
     contract_print_check((const contract_print_ctx_t *)ctx, check, ok);
 }
 
-static void advance(void *ctx, uint64_t ms)
-{
-    const port_clock_t *clock = (const port_clock_t *)ctx;
-    clock->delay_ms(clock, (ms < UINT32_MAX) ? (uint32_t)ms : UINT32_MAX);
-}
-
 typedef struct {
     adp_log_t log;
     adp_clock_t clock;
     adp_i2c_t bus;
+    sensor_source_t *(*set_up)(void);  // the case's source, as from its setup
 } rig_t;
 
+static rig_t s_rig;
+
+static void advance(void *ctx, uint64_t ms)
+{
+    (void)ctx;
+    const port_clock_t *clock = adp_clock_port(&s_rig.clock);
+    clock->delay_ms(clock, (ms < UINT32_MAX) ? (uint32_t)ms : UINT32_MAX);
+}
+
+static sensor_source_t *set_up_again(void *ctx)
+{
+    (void)ctx;
+    return s_rig.set_up();
+}
+
 // The rail, the wait the firmware makes after it, the bus.
-static void rig_up(rig_t *r)
+static void rig_up(void)
 {
-    adp_log_init(&r->log);
-    adp_clock_init(&r->clock, adp_log_port(&r->log));
-    board_power_switched_3v3_on(adp_log_port(&r->log));
-    const port_clock_t *clock = adp_clock_port(&r->clock);
+    adp_log_init(&s_rig.log);
+    adp_clock_init(&s_rig.clock, adp_log_port(&s_rig.log));
+    board_power_switched_3v3_on(adp_log_port(&s_rig.log));
+    const port_clock_t *clock = adp_clock_port(&s_rig.clock);
     clock->delay_ms(clock, BOARD_SWITCHED_3V3_SETTLE_MS);
-    TEST_ASSERT_EQUAL(HAL_OK, adp_i2c_init(&r->bus, adp_log_port(&r->log)));
+    TEST_ASSERT_EQUAL(HAL_OK, adp_i2c_init(&s_rig.bus, adp_log_port(&s_rig.log)));
 }
 
-static unsigned run(sensor_source_t *src, rig_t *r, const char *implementation)
+static void run(sensor_source_t *(*set_up)(void), const char *implementation)
 {
-    const port_clock_t *clock = adp_clock_port(&r->clock);
-    const port_sensor_contract_env_t env = {.advance = advance, .ctx = (void *)clock};
+    s_rig.set_up = set_up;
+    rig_up();
+    const port_sensor_contract_env_t env = {.advance = advance, .set_up_again = set_up_again};
     contract_print_ctx_t ctx = {.port = "port_sensor", .implementation = implementation};
-    return port_sensor_contract_run(src, &env, report, &ctx);
+    const unsigned failures = port_sensor_contract_run(set_up(), &env, report, &ctx);
+    adp_i2c_deinit(&s_rig.bus);
+    TEST_ASSERT_EQUAL_UINT(0u, failures);
 }
 
-static void run_scd4x(scd4x_mode_t mode, const char *implementation)
+static sensor_source_t *scd4x_in(scd4x_mode_t mode)
 {
-    static rig_t rig;
-    static scd4x_source_t source;
-    rig_up(&rig);
-
+    static scd4x_source_t s_source;
     const scd4x_source_config_t cfg = {
-        .bus = adp_i2c_port(&rig.bus),
-        .clock = adp_clock_port(&rig.clock),
-        .log = adp_log_port(&rig.log),
+        .bus = adp_i2c_port(&s_rig.bus),
+        .clock = adp_clock_port(&s_rig.clock),
+        .log = adp_log_port(&s_rig.log),
         .address = BOARD_SCD4X_I2C_ADDRESS,
         .id = SCD4X_SOURCE_ID,
         .mode = mode,
     };
-    TEST_ASSERT_EQUAL(HAL_OK, scd4x_source_setup(&source, &cfg));
-    const unsigned failures = run(&source.port, &rig, implementation);
-    adp_i2c_deinit(&rig.bus);
-    TEST_ASSERT_EQUAL_UINT(0u, failures);
+    TEST_ASSERT_EQUAL(HAL_OK, scd4x_source_setup(&s_source, &cfg));
+    return &s_source.port;
+}
+
+static sensor_source_t *scd4x_periodic(void)
+{
+    return scd4x_in(SCD4X_MODE_PERIODIC);
+}
+
+static sensor_source_t *scd4x_single_shot(void)
+{
+    return scd4x_in(SCD4X_MODE_SINGLE_SHOT);
+}
+
+static sensor_source_t *bme68x(void)
+{
+    static bme68x_source_t s_source;
+    const bme68x_source_config_t cfg = {
+        .bus = adp_i2c_port(&s_rig.bus),
+        .clock = adp_clock_port(&s_rig.clock),
+        .log = adp_log_port(&s_rig.log),
+        .address = BOARD_BME68X_I2C_ADDRESS,
+        .id = BME68X_SOURCE_ID,
+    };
+    TEST_ASSERT_EQUAL(HAL_OK, bme68x_source_setup(&s_source, &cfg));
+    return &s_source.port;
 }
 
 TEST_CASE("scd4x_source satisfies the port_sensor contract, periodic", "[contract][port_sensor]")
 {
-    run_scd4x(SCD4X_MODE_PERIODIC, "scd4x_source(periodic)+SCD4x");
+    run(scd4x_periodic, "scd4x_source(periodic)+SCD4x");
 }
 
 // Single shot needs an SCD41 or SCD43: on an SCD40 init() refuses it, logs
@@ -109,45 +144,31 @@ TEST_CASE("scd4x_source satisfies the port_sensor contract, periodic", "[contrac
 // sensor.init_ok -- which is then the variant's answer, not a defect.
 TEST_CASE("scd4x_source satisfies the port_sensor contract, single shot", "[contract][port_sensor]")
 {
-    run_scd4x(SCD4X_MODE_SINGLE_SHOT, "scd4x_source(single_shot)+SCD4x");
+    run(scd4x_single_shot, "scd4x_source(single_shot)+SCD4x");
 }
 
 TEST_CASE("bme68x_source satisfies the port_sensor contract", "[contract][port_sensor]")
 {
-    static rig_t rig;
-    static bme68x_source_t source;
-    rig_up(&rig);
-
-    const bme68x_source_config_t cfg = {
-        .bus = adp_i2c_port(&rig.bus),
-        .clock = adp_clock_port(&rig.clock),
-        .log = adp_log_port(&rig.log),
-        .address = BOARD_BME68X_I2C_ADDRESS,
-        .id = BME68X_SOURCE_ID,
-    };
-    TEST_ASSERT_EQUAL(HAL_OK, bme68x_source_setup(&source, &cfg));
-    const unsigned failures = run(&source.port, &rig, "bme68x_source+BME68x");
-    adp_i2c_deinit(&rig.bus);
-    TEST_ASSERT_EQUAL_UINT(0u, failures);
+    run(bme68x, "bme68x_source+BME68x");
 }
 
 #if CONFIG_HAC_BSEC
-TEST_CASE("bme68x_bsec_source satisfies the port_sensor contract", "[contract][port_sensor]")
+static sensor_source_t *bme68x_bsec(void)
 {
-    static rig_t rig;
-    static bme68x_bsec_source_t source;
-    rig_up(&rig);
-
+    static bme68x_bsec_source_t s_source;
     const bme68x_bsec_source_config_t cfg = {
-        .bus = adp_i2c_port(&rig.bus),
-        .clock = adp_clock_port(&rig.clock),
-        .log = adp_log_port(&rig.log),
+        .bus = adp_i2c_port(&s_rig.bus),
+        .clock = adp_clock_port(&s_rig.clock),
+        .log = adp_log_port(&s_rig.log),
         .address = BOARD_BME68X_I2C_ADDRESS,
         .id = BME68X_SOURCE_ID,
     };
-    TEST_ASSERT_EQUAL(HAL_OK, bme68x_bsec_source_setup(&source, &cfg));
-    const unsigned failures = run(&source.port, &rig, "bme68x_bsec_source+BME68x");
-    adp_i2c_deinit(&rig.bus);
-    TEST_ASSERT_EQUAL_UINT(0u, failures);
+    TEST_ASSERT_EQUAL(HAL_OK, bme68x_bsec_source_setup(&s_source, &cfg));
+    return &s_source.port;
+}
+
+TEST_CASE("bme68x_bsec_source satisfies the port_sensor contract", "[contract][port_sensor]")
+{
+    run(bme68x_bsec, "bme68x_bsec_source+BME68x");
 }
 #endif

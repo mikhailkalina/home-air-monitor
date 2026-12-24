@@ -51,6 +51,12 @@ static hal_status_t null_flush(port_display_t *port, const rect_t *area, refresh
     return HAL_OK;
 }
 
+// There is no idea of a glass to correct.
+static void null_assume_shown(port_display_t *port)
+{
+    (void)port;
+}
+
 hal_status_t adp_display_null_init(adp_display_null_t *d, uint16_t width, uint16_t height,
                                    const port_log_t *log)
 {
@@ -78,6 +84,7 @@ hal_status_t adp_display_null_init(adp_display_null_t *d, uint16_t width, uint16
     d->port.max_partial_refreshes_before_full = BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
     d->port.get_framebuffer = null_get_framebuffer;
     d->port.flush = null_flush;
+    d->port.assume_shown = null_assume_shown;
     d->port.impl = d;
 
     return HAL_OK;

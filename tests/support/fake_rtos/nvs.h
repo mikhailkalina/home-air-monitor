@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// See fake_rtos.h. The part of ESP-IDF 5.5's nvs.h that board_nvs.c uses, its
-// errors with ESP-IDF's numbers; test_board_nvs.c has the functions.
+// See fake_rtos.h. The part of ESP-IDF 5.5's nvs.h that adp_storage.c uses, its
+// errors with ESP-IDF's numbers; test_adp_storage.c has the functions.
 
 #ifndef HAC_TESTS_SUPPORT_FAKE_RTOS_NVS_H
 #define HAC_TESTS_SUPPORT_FAKE_RTOS_NVS_H

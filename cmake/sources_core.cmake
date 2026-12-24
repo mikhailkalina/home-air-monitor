@@ -20,6 +20,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/app/app_core.c
     ${HAC_ROOT}/core/app/battery_gauge.c
     ${HAC_ROOT}/core/app/diagnostics_facts.c
+    ${HAC_ROOT}/core/app/persisted_state.c
     ${HAC_ROOT}/core/app/power_status.c
     ${HAC_ROOT}/core/app/link_hold.c
     ${HAC_ROOT}/core/app/screen_controller.c

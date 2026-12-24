@@ -215,11 +215,9 @@ typedef struct {
     uint64_t next_deadline_ms;
 } update_decision_t;
 
+// What a policy goes on with after a deep sleep: the frame on the glass, and what
+// has led up to the next one.
 typedef struct {
-    const port_clock_t *clock;
-    update_policy_config_t cfg;
-    update_policy_limits_t limits;
-
     air_reading_t last_rendered;
     bool have_last_rendered;
 
@@ -234,6 +232,13 @@ typedef struct {
     // delta from the frame on the glass, without a break.
     bool offset_held[UPDATE_POLICY_DELTA_FIELDS];
     uint64_t offset_since_ms[UPDATE_POLICY_DELTA_FIELDS];
+} update_policy_kept_t;
+
+typedef struct {
+    const port_clock_t *clock;
+    update_policy_config_t cfg;
+    update_policy_limits_t limits;
+    update_policy_kept_t kept;
 } update_policy_t;
 
 // The thresholds of docs/requirements.md 9.1, IAQ's, pressure's and the

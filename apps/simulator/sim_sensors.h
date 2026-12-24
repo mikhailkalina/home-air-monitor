@@ -64,9 +64,15 @@ typedef struct {
 bool sim_sensors_build(sim_sensors_rig_t *r, const sim_args_t *args, adp_clock_virtual_t *vclock,
                        const port_log_t *log);
 
-// The sensor manager over them, set up with the priorities.
-void sim_sensors_compose(sensor_manager_t *m, const sim_sensors_rig_t *r, const port_clock_t *clock,
-                         const port_log_t *log);
+// The chip has just booted, from a deep sleep: the drivers are set up again and know
+// nothing; the sensors, or the files that stand in for them, are as they were.
+void sim_sensors_reboot(sim_sensors_rig_t *r, const sim_args_t *args, const port_clock_t *clock,
+                        const port_log_t *log);
+
+// The sensor manager over them, set up with the priorities, each read as often as the
+// board reads it, or as it will on a battery with --deep-sleep.
+void sim_sensors_compose(sensor_manager_t *m, const sim_sensors_rig_t *r, const sim_args_t *args,
+                         const port_clock_t *clock, const port_log_t *log);
 
 // Each source under the tag the board records it by.
 void sim_sensors_record(recorder_t *rec, const sim_sensors_rig_t *r);

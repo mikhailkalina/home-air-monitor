@@ -47,14 +47,33 @@ hal_status_t bme68x_vendor_status(const struct bme68x_dev *dev, int8_t rslt)
     }
 }
 
+static void bind_afresh(struct bme68x_dev *dev, bme68x_hal_t *hal)
+{
+    memset(dev, 0, sizeof *dev);
+    bme68x_hal_bind(dev, hal);
+    dev->amb_temp = HAC_BME68X_HEATER_AMBIENT_C;
+}
+
+void bme68x_identity_of(const struct bme68x_dev *dev, bme68x_identity_t *out)
+{
+    out->calib = dev->calib;
+    out->chip_id = dev->chip_id;
+    out->variant_id = (uint8_t)dev->variant_id;
+}
+
+void bme68x_take_up(struct bme68x_dev *dev, bme68x_hal_t *hal, const bme68x_identity_t *identity)
+{
+    bind_afresh(dev, hal);
+    dev->calib = identity->calib;
+    dev->chip_id = identity->chip_id;
+    dev->variant_id = identity->variant_id;
+}
+
 hal_status_t bme68x_bring_up(struct bme68x_dev *dev, bme68x_hal_t *hal, const char **failed_step)
 {
     // The supply may have risen only just now (bme68x_limits.h).
     hal->clock->delay_ms(hal->clock, HAC_BME68X_POWER_UP_MS);
-
-    memset(dev, 0, sizeof *dev);
-    bme68x_hal_bind(dev, hal);
-    dev->amb_temp = HAC_BME68X_HEATER_AMBIENT_C;
+    bind_afresh(dev, hal);
 
     // Soft reset, chip id, variant id, calibration. The reset puts a sensor
     // a software reset left configured, or measuring, back to its power-on

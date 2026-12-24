@@ -29,6 +29,7 @@
 #include <stdint.h>
 
 #include "app/link_hold.h"
+#include "app/persisted_state.h"
 #include "app/power_status.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
@@ -39,6 +40,7 @@
 #include "port_clock.h"
 #include "port_display.h"
 #include "port_input.h"
+#include "port_storage.h"
 #include "recording/recorder.h"
 #include "reporting/reporter.h"
 #include "sensing/sensor_manager.h"
@@ -122,6 +124,18 @@ typedef struct {
     void (*first_redraw_over)(void *ctx, bool shown);
 } app_hooks_t;
 
+// Why the core may not be put to sleep now, or that it may.
+typedef enum {
+    APP_SLEEP_READY = 0,   // its state is stored: cut the power, wake it at the time given
+    APP_SLEEP_NO_ROOM,     // the composition gave it nowhere to keep its state
+    APP_SLEEP_ON_USB,      // or on a supply that is not known
+    APP_SLEEP_NETWORK,     // the reporter's session would be cut
+    APP_SLEEP_SCREEN,      // somebody is looking: another screen than home is up, or asked for
+    APP_SLEEP_TOO_SOON,    // the next step is due before a sleep pays (shortest_sleep_ms)
+    APP_SLEEP_MEASURING,   // a sensor is; the next step collects it
+    APP_SLEEP_NOT_STORED,  // the storage failed
+} app_sleep_t;
+
 typedef struct {
     const port_clock_t *clock;
     port_display_t *display;
@@ -138,14 +152,25 @@ typedef struct {
     uint8_t *glass_pixels;
     size_t glass_pixels_size;
 
+    // Where its state is kept through a deep sleep, and room to put it together in,
+    // of the composition's for the same reason. Both NULL: never put to sleep.
+    port_storage_t *storage;
+    persisted_state_t *sleep_room;
+
     app_observer_t observer;
     app_hooks_t hooks;
 } app_core_deps_t;
+
+// ESTIMATE: a deep sleep shorter than this costs more than it saves: a wake is 44 mC
+// (docs/phase-5-plan.md) over the light sleep it is chosen before, which draws some
+// 2.2 mA more. To replace: the lean wake's own figure, phase 5e.
+#define APP_CORE_DEFAULT_SHORTEST_SLEEP_MS 20000u
 
 typedef struct {
     update_policy_config_t policy;
     screen_controller_config_t screens;
     link_hold_config_t link;
+    uint32_t shortest_sleep_ms;
 } app_core_config_t;
 
 // Read by a composition for its log or its summary; written here alone.
@@ -159,11 +184,16 @@ typedef struct {
     reporter_status_t network;  // what the reporter and its network said last
     recorder_watch_t watch;
     recorder_event_t events[RECORDER_MAX_SOURCES];
-    framebuffer_t glass;  // what the last flush that succeeded put there
+    framebuffer_t glass;    // what the last flush that succeeded put there
+    bool glass_known;       // `glass` holds it: not yet after a deep sleep
+    uint64_t rendered_ms;   // when what is there was drawn
+    uint64_t next_step_ms;  // what the last step returned
+    uint32_t sleeps;        // deep sleeps since the last cold start
 
     uint32_t failures;              // redraws failed in a row
     uint64_t redraw_not_before_ms;  // after one: none is tried sooner
     bool deferral_told;
+    uint32_t shortest_sleep_ms;
 
     bool update_pending;  // a firmware update's milestone waits for its redraw
     bool frame_shown;     // the first of the two hooks has run
@@ -175,6 +205,12 @@ app_core_config_t app_core_config_default(void);
 
 // `deps` is copied; what it points at must outlive the core. HAL_ERR_INVALID_ARG
 // when something required is missing or glass_pixels is too small.
+//
+// After a deep sleep that app_core_prepare_sleep() allowed, the core goes on from
+// where it was, with the sensor manager and the power status it is given, which have
+// just been set up: `sleeps` is not 0. After anything else -- no block stored, a
+// damaged one, a clock that has started again from 0 -- it starts from nothing. The
+// once-only hooks are not run again after a sleep.
 hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps,
                            const app_core_config_t *cfg);
 
@@ -192,6 +228,17 @@ void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *p
 // possibly a moment already past, or APP_CORE_NO_DEADLINE when only an event
 // can change anything. Stepping sooner does no harm.
 uint64_t app_core_step(app_core_t *c);
+
+// Between two steps: may the device be put into a deep sleep now, everything it is
+// made of but the clock, the sensors, the glass and `storage` without power?
+// APP_SLEEP_READY: yes, until `*wake_ms`; the core is not to be stepped again but by
+// the boot that follows. Anything else: no, step it when it said, and `*wake_ms` is
+// left alone. Whoever calls it does the sleeping: it is one platform's, and does not
+// return (docs/adr/0051-what-survives-a-deep-sleep.md).
+app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms);
+
+// "ready", "no_room", "on_usb"..., for logs; never NULL.
+const char *app_sleep_name(app_sleep_t sleep);
 
 #ifdef __cplusplus
 }

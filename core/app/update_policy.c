@@ -126,8 +126,8 @@ static void delta_fields(const update_policy_t *p, const air_reading_t *r,
                          delta_field_t out[UPDATE_POLICY_DELTA_FIELDS])
 {
     const air_sample_t *now = &r->air;
-    const air_sample_t *drawn = &p->last_rendered.air;
-    const measurement_f32_t *battery_drawn = &p->last_rendered.battery_percent;
+    const air_sample_t *drawn = &p->kept.last_rendered.air;
+    const measurement_f32_t *battery_drawn = &p->kept.last_rendered.battery_percent;
     const delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS] = {
         {UPDATE_REASON_CO2, &now->co2_ppm, &drawn->co2_ppm, p->cfg.co2_delta_ppm},
         {UPDATE_REASON_TEMPERATURE, &now->temperature_c, &drawn->temperature_c,
@@ -138,7 +138,7 @@ static void delta_fields(const update_policy_t *p, const air_reading_t *r,
         {UPDATE_REASON_IAQ, &now->iaq, &drawn->iaq, p->cfg.iaq_delta},
         // The frame's against itself where it is not drawn: never off.
         {UPDATE_REASON_BATTERY,
-         batteries_compare(r, &p->last_rendered) ? &r->battery_percent : battery_drawn,
+         batteries_compare(r, &p->kept.last_rendered) ? &r->battery_percent : battery_drawn,
          battery_drawn, p->cfg.battery_delta_percent},
     };
     memcpy(out, fields, sizeof(fields));
@@ -152,16 +152,16 @@ static void observe_offsets(update_policy_t *p, const air_reading_t *reading, ui
     delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS];
     delta_fields(p, reading, fields);
     for (size_t i = 0u; i < UPDATE_POLICY_DELTA_FIELDS; ++i) {
-        const bool off = p->have_last_rendered &&
+        const bool off = p->kept.have_last_rendered &&
                          measurement_moved(fields[i].now, fields[i].drawn,
                                            fields[i].delta * UPDATE_POLICY_SETTLE_DELTA_FRACTION);
         if (!off) {
-            p->offset_held[i] = false;
-        } else if (!p->offset_held[i] || now_ms < p->offset_since_ms[i]) {
+            p->kept.offset_held[i] = false;
+        } else if (!p->kept.offset_held[i] || now_ms < p->kept.offset_since_ms[i]) {
             // A new offset -- or the monotonic clock restarted, and the old
             // stamp means nothing.
-            p->offset_held[i] = true;
-            p->offset_since_ms[i] = now_ms;
+            p->kept.offset_held[i] = true;
+            p->kept.offset_since_ms[i] = now_ms;
         }
     }
 }
@@ -175,8 +175,8 @@ static uint64_t settle_at(const update_policy_t *p)
         return at;
     }
     for (size_t i = 0u; i < UPDATE_POLICY_DELTA_FIELDS; ++i) {
-        if (p->offset_held[i]) {
-            const uint64_t due = p->offset_since_ms[i] + (uint64_t)p->cfg.settle_after_ms;
+        if (p->kept.offset_held[i]) {
+            const uint64_t due = p->kept.offset_since_ms[i] + (uint64_t)p->cfg.settle_after_ms;
             if (due < at) {
                 at = due;
             }
@@ -188,10 +188,10 @@ static uint64_t settle_at(const update_policy_t *p)
 static update_reason_t due_reason(const update_policy_t *p, const air_reading_t *reading,
                                   uint64_t now_ms)
 {
-    if (!p->have_last_rendered) {
+    if (!p->kept.have_last_rendered) {
         return UPDATE_REASON_FIRST_FRAME;
     }
-    if (p->requested) {
+    if (p->kept.requested) {
         return UPDATE_REASON_REQUEST;
     }
     delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS];
@@ -201,7 +201,7 @@ static update_reason_t due_reason(const update_policy_t *p, const air_reading_t 
             return fields[i].reason;
         }
     }
-    if (statuses_differ(reading, &p->last_rendered)) {
+    if (statuses_differ(reading, &p->kept.last_rendered)) {
         return UPDATE_REASON_STATUS;
     }
     if (settle_at(p) <= now_ms) {
@@ -217,19 +217,19 @@ static bool partial_allowed(const update_policy_t *p)
     if (p->limits.max_partial_refreshes_before_full == 0u) {
         return false;  // the panel offers no usable partial mode
     }
-    return p->partials_since_full < p->limits.max_partial_refreshes_before_full;
+    return p->kept.partials_since_full < p->limits.max_partial_refreshes_before_full;
 }
 
 // The earliest time at which a full refresh may be issued.
 static uint64_t full_allowed_at(const update_policy_t *p, uint64_t now_ms)
 {
-    if (!p->have_full_refresh) {
+    if (!p->kept.have_full_refresh) {
         return now_ms;  // never refreshed fully: nothing to wait for
     }
-    if (now_ms < p->last_full_refresh_ms) {
+    if (now_ms < p->kept.last_full_refresh_ms) {
         return now_ms;  // the monotonic clock restarted; the old stamp is meaningless
     }
-    return p->last_full_refresh_ms + (uint64_t)p->limits.min_full_refresh_interval_ms;
+    return p->kept.last_full_refresh_ms + (uint64_t)p->limits.min_full_refresh_interval_ms;
 }
 
 // --- evaluation ------------------------------------------------------------
@@ -246,8 +246,8 @@ typedef enum {
 // restart, where the old stamp means nothing.
 static bool held_for_the_cycle(const update_policy_t *p, uint64_t now_ms, update_decision_t *out)
 {
-    const uint64_t redraw_at = p->last_refresh_ms + (uint64_t)p->cfg.min_redraw_interval_ms;
-    if (now_ms < p->last_refresh_ms || now_ms >= redraw_at) {
+    const uint64_t redraw_at = p->kept.last_refresh_ms + (uint64_t)p->cfg.min_redraw_interval_ms;
+    if (now_ms < p->kept.last_refresh_ms || now_ms >= redraw_at) {
         return false;
     }
     out->held_for_redraw_interval = true;
@@ -267,7 +267,7 @@ static void decide_full(const update_policy_t *p, redraw_kind_t kind, uint64_t n
     }
     const uint64_t most_partials = (uint64_t)p->limits.max_partial_refreshes_before_full *
                                    UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET;
-    if (p->partials_since_full < most_partials) {
+    if (p->kept.partials_since_full < most_partials) {
         // Past the budget, before a full refresh is allowed: keep the screen
         // current with a partial one. The first redraw that is due once the
         // interval has elapsed is full, since partial_allowed() stays false
@@ -352,10 +352,10 @@ void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
 
 static update_reason_t content_reason(const update_policy_t *p, bool changed)
 {
-    if (!p->have_last_rendered) {
+    if (!p->kept.have_last_rendered) {
         return UPDATE_REASON_FIRST_FRAME;
     }
-    if (p->requested) {
+    if (p->kept.requested) {
         return UPDATE_REASON_REQUEST;
     }
     return changed ? UPDATE_REASON_STATUS : UPDATE_REASON_NONE;
@@ -376,16 +376,16 @@ void update_policy_evaluate_progress(const update_policy_t *p, bool changed, upd
 
 void update_policy_request(update_policy_t *p)
 {
-    p->requested = true;
+    p->kept.requested = true;
 }
 
 // `rendered` is what the glass shows: deltas, statuses and offsets are
 // measured from it now.
 static void set_baseline(update_policy_t *p, const air_reading_t *rendered)
 {
-    p->last_rendered = *rendered;
-    p->have_last_rendered = true;
-    memset(p->offset_held, 0, sizeof(p->offset_held));
+    p->kept.last_rendered = *rendered;
+    p->kept.have_last_rendered = true;
+    memset(p->kept.offset_held, 0, sizeof(p->kept.offset_held));
 }
 
 void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
@@ -398,15 +398,15 @@ void update_policy_commit(update_policy_t *p, const air_reading_t *rendered,
     const uint64_t now_ms = p->clock->now_ms(p->clock);
 
     set_baseline(p, rendered);
-    p->last_refresh_ms = now_ms;
-    p->requested = false;  // whatever was asked for is what this redraw drew
+    p->kept.last_refresh_ms = now_ms;
+    p->kept.requested = false;  // whatever was asked for is what this redraw drew
 
     if (decision->action == UPDATE_FULL) {
-        p->last_full_refresh_ms = now_ms;
-        p->have_full_refresh = true;
-        p->partials_since_full = 0u;
+        p->kept.last_full_refresh_ms = now_ms;
+        p->kept.have_full_refresh = true;
+        p->kept.partials_since_full = 0u;
     } else {
-        p->partials_since_full++;
+        p->kept.partials_since_full++;
     }
 }
 
@@ -417,7 +417,7 @@ void update_policy_already_shown(update_policy_t *p, const air_reading_t *render
 
 uint32_t update_policy_partials_since_full(const update_policy_t *p)
 {
-    return p->partials_since_full;
+    return p->kept.partials_since_full;
 }
 
 const char *update_policy_action_name(update_action_t action)

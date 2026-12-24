@@ -52,6 +52,14 @@ int sim_panel_start(sim_panel_t *p, const sim_args_t *args, const port_clock_t *
 // When the script's next touch falls due; ADP_INPUT_SCRIPT_NO_EVENT for never.
 uint64_t sim_panel_next_touch_ms(const sim_panel_t *p);
 
+// The chip has just booted, from a deep sleep: the panel's driver starts again, the
+// picture on the glass is as it was.
+void sim_panel_restart(sim_panel_t *p);
+
+// The touches made until now go nowhere: the device is asleep, its touch controller
+// too (docs/phase-5-plan.md).
+void sim_panel_drop_touches(sim_panel_t *p);
+
 // Keeps the window up to date; false once it has been closed. Headless: true.
 bool sim_panel_present(sim_panel_t *p);
 

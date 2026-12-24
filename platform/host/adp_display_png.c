@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "epd_emulation.h"
+#include "epd_glass.h"
 #include "epd_model.h"
 #include "png_write.h"
 
@@ -42,18 +43,27 @@ static framebuffer_t *png_get_framebuffer(port_display_t *port)
     return &self_of(port)->fb;
 }
 
-// Moves the flushed region onto the glass the way the panel does: a full
-// refresh redraws everything, a clear leaves white, a partial copies the area.
-static void transfer(adp_display_png_t *d, const epd_flush_t *f)
+static void png_assume_shown(port_display_t *port)
 {
-    for (uint32_t y = f->area.y; y < (uint32_t)f->area.y + f->area.h; ++y) {
-        for (uint32_t x = f->area.x; x < (uint32_t)f->area.x + f->area.w; ++x) {
-            const size_t i = (size_t)y * d->fb.width + x;
-            d->glass[i] = (f->performed == REFRESH_CLEAR)
-                              ? (uint8_t)EPD_MODEL_GRAY4_WHITE
-                              : framebuffer_get_pixel(&d->fb, (int32_t)x, (int32_t)y);
-        }
+    adp_display_png_t *d = self_of(port);
+    epd_glass_assume_shown(&d->glass, &d->fb);
+}
+
+// The whole panel every time, not just the flushed rectangle, and from the glass, not
+// from the framebuffer: a frame is the picture a person would be looking at.
+static bool write_frame(const adp_display_png_t *d, const char *path)
+{
+    const size_t count = (size_t)d->glass.width * (size_t)d->glass.height;
+    uint8_t *grey = malloc(count);
+    if (grey == NULL) {
+        return false;
     }
+    for (size_t i = 0u; i < count; ++i) {
+        grey[i] = d->level_grey[d->glass.shown[i] & 0x0Fu];
+    }
+    const bool ok = png_write_gray8(path, grey, d->glass.width, d->glass.height);
+    free(grey);
+    return ok;
 }
 
 static hal_status_t png_flush(port_display_t *port, const rect_t *area, refresh_mode_t mode)
@@ -61,9 +71,9 @@ static hal_status_t png_flush(port_display_t *port, const rect_t *area, refresh_
     adp_display_png_t *d = self_of(port);
 
     epd_flush_t flush;
-    epd_model_flush(&d->model, area, mode, &d->fb, d->glass, &flush);
+    epd_model_flush(&d->model, area, mode, &d->fb, d->glass.believed, &flush);
     epd_model_log(&d->model, &flush);
-    transfer(d, &flush);
+    epd_glass_transfer(&d->glass, &d->fb, &flush);
 
     framebuffer_reset_dirty(&d->fb);
 
@@ -71,12 +81,10 @@ static hal_status_t png_flush(port_display_t *port, const rect_t *area, refresh_
         return HAL_OK;
     }
 
-    // The whole panel is written every time, not just the flushed rectangle:
-    // a frame dump is meant to be the picture a person would be looking at.
     char path[600];
     snprintf(path, sizeof(path), "%s/frame_%04u.png", d->out_dir, d->frame_index);
 
-    if (!png_write_framebuffer_gray8(&d->fb, path, d->level_grey)) {
+    if (!write_frame(d, path)) {
         fprintf(stderr, "[epd] failed to write %s\n", path);
         return HAL_ERR_IO;
     }
@@ -93,12 +101,10 @@ hal_status_t adp_display_png_init(adp_display_png_t *d, uint16_t width, uint16_t
     const size_t fb_size = framebuffer_required_size(width, height, PIXFMT_GRAY4);
 
     d->pixels = calloc(1u, fb_size);
-    d->glass = malloc((size_t)width * (size_t)height);
-    if (d->pixels == NULL || d->glass == NULL) {
+    if (d->pixels == NULL || !epd_glass_init(&d->glass, width, height)) {
         adp_display_png_deinit(d);
         return HAL_ERR_NO_MEM;
     }
-    memset(d->glass, EPD_MODEL_GRAY4_WHITE, (size_t)width * (size_t)height);
     for (uint8_t level = 0u; level < 16u; ++level) {
         d->level_grey[level] = epd_level_display_grey(level);
     }
@@ -138,6 +144,7 @@ hal_status_t adp_display_png_init(adp_display_png_t *d, uint16_t width, uint16_t
     d->port.max_partial_refreshes_before_full = EPD_SIM_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
     d->port.get_framebuffer = png_get_framebuffer;
     d->port.flush = png_flush;
+    d->port.assume_shown = png_assume_shown;
     d->port.impl = d;
 
     return HAL_OK;
@@ -148,10 +155,16 @@ port_display_t *adp_display_png_port(adp_display_png_t *d)
     return &d->port;
 }
 
+void adp_display_png_restart(adp_display_png_t *d)
+{
+    memset(d->pixels, 0, d->fb.pixels_size);
+    framebuffer_reset_dirty(&d->fb);
+    epd_glass_driver_restarts(&d->glass);
+}
+
 void adp_display_png_deinit(adp_display_png_t *d)
 {
     free(d->pixels);
     d->pixels = NULL;
-    free(d->glass);
-    d->glass = NULL;
+    epd_glass_deinit(&d->glass);
 }

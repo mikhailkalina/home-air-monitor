@@ -24,6 +24,7 @@ set(HAC_UNIT_TESTS
     test_link_hold
     test_battery_gauge
     test_power_status
+    test_persisted_state
     test_tap
     test_screen_controller
     test_firmware_update_progress
@@ -37,6 +38,7 @@ set(HAC_UNIT_TESTS
     test_replay_source
     test_fault_inject
     test_epd_model
+    test_epd_glass
     test_text_append
     test_json_writer
     test_mqtt_topics
@@ -60,6 +62,7 @@ target_link_libraries(test_power_status PRIVATE hac_platform_host)
 target_link_libraries(test_replay_source PRIVATE hac_platform_host)
 target_link_libraries(test_fault_inject PRIVATE hac_platform_host)
 target_link_libraries(test_epd_model PRIVATE hac_platform_host)
+target_link_libraries(test_epd_glass PRIVATE hac_platform_host)
 
 # The reporter (docs/adr/0030-telemetry-ports-and-the-reporter.md) on a fake
 # clock against the broker model and the simulated network, the broker model's
@@ -79,6 +82,15 @@ target_link_libraries(test_day PRIVATE hac_platform_host hac_test_support)
 target_compile_definitions(test_day PRIVATE HAC_SCENARIOS_DIR="${HAC_ROOT}/scenarios")
 hac_apply_warnings(test_day)
 add_test(NAME test_day COMMAND test_day)
+
+# The same loop put into a deep sleep wherever it may be, over the board's own
+# sensor drivers: held to the day of a device that never sleeps
+# (docs/adr/0051-what-survives-a-deep-sleep.md).
+add_executable(test_deep_sleep scenario/test_deep_sleep.c)
+target_link_libraries(test_deep_sleep PRIVATE hac_drivers hac_platform_host hac_test_support)
+target_compile_definitions(test_deep_sleep PRIVATE HAC_SCENARIOS_DIR="${HAC_ROOT}/scenarios")
+hac_apply_warnings(test_deep_sleep)
+add_test(NAME test_deep_sleep COMMAND test_deep_sleep)
 
 # The numbers on the simulator's and the slideshow's command lines, and both
 # refusing one they cannot read (tests/cli/bad_numbers.cmake).
@@ -265,19 +277,20 @@ target_compile_definitions(test_net_time PRIVATE _DEFAULT_SOURCE)  # settimeofda
 target_link_libraries(test_net_time PRIVATE hac_drivers hac_platform_host)
 target_link_options(test_net_time PRIVATE -Wl,--wrap=gettimeofday -Wl,--wrap=settimeofday)
 
-# Blobs in the board's NVS, which the test plays.
-add_executable(test_board_nvs
-    unit/test_board_nvs.c
-    ${HAC_ROOT}/platform/esp32_t5s3/board_nvs.c
+# port_storage over the board's NVS, which the test plays.
+add_executable(test_adp_storage
+    unit/test_adp_storage.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_storage.c
 )
-target_include_directories(test_board_nvs PRIVATE
+target_include_directories(test_adp_storage PRIVATE
+    ${HAC_ROOT}/ports
     ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
     ${HAC_ROOT}/platform/esp32_t5s3
 )
 
 foreach(test IN ITEMS
         test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update
-        test_net_time test_board_nvs)
+        test_net_time test_adp_storage)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})
@@ -447,6 +460,13 @@ add_test(NAME simulator_taps
     COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
             -DSCENARIOS=${HAC_ROOT}/scenarios
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_taps.cmake)
+
+# The simulated board put to sleep between its readings
+# (tests/cli/simulator_deep_sleep.cmake, docs/adr/0051-what-survives-a-deep-sleep.md).
+add_test(NAME simulator_deep_sleep
+    COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
+            -DSCENARIOS=${HAC_ROOT}/scenarios
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_deep_sleep.cmake)
 
 # IAQ trembling on a band's boundary does not redraw, a real change does
 # (tests/cli/simulator_iaq_flapping.cmake, docs/adr/0026-iaq-redraw-delta.md).

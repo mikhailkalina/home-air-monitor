@@ -34,6 +34,12 @@ typedef struct {
     power_source_t source;     // the last step's, to see the supply change
 } power_status_t;
 
+// What it goes on with after a deep sleep.
+typedef struct {
+    battery_gauge_kept_t gauge;
+    power_source_t source;
+} power_status_kept_t;
+
 // `power` must not be NULL: a composition without a power port calls none of
 // this, and its reading keeps POWER_SOURCE_UNKNOWN and the battery unavailable.
 void power_status_init(power_status_t *ps, port_power_t *power, const battery_gauge_config_t *cfg);
@@ -48,6 +54,12 @@ void power_status_init(power_status_t *ps, port_power_t *power, const battery_ga
 // and its median would have shown it for most of a minute (seen on the board,
 // 2026-12-22: "Battery 100 %" after an unplug, then a step down).
 void power_status_step(power_status_t *ps, uint64_t now_ms, air_reading_t *reading);
+
+// The two halves of a deep sleep: what to keep, and a status just set up going on
+// with it. A supply that changed during the sleep starts the gauge over at the next
+// step, as above.
+void power_status_keep(const power_status_t *ps, power_status_kept_t *out);
+void power_status_resume(power_status_t *ps, const power_status_kept_t *kept);
 
 #ifdef __cplusplus
 }

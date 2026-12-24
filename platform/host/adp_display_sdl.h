@@ -45,6 +45,10 @@ void adp_display_sdl_destroy(adp_display_sdl_t *d);
 
 port_display_t *adp_display_sdl_port(adp_display_sdl_t *d);
 
+// The chip has just booted, from a deep sleep: the framebuffer and the driver's idea
+// of the glass are gone, the glass and the window are as they were.
+void adp_display_sdl_restart(adp_display_sdl_t *d);
+
 // The panel model behind this adapter, for end-of-run accounting.
 const epd_model_t *adp_display_sdl_model(const adp_display_sdl_t *d);
 
