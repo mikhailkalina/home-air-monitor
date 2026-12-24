@@ -4274,9 +4274,24 @@ boot to 21 minutes): from the fifth minute as designed, and wrong before it.
   sensor got its power, hours before, and took the reading for good. The log begins after the boot's
   lines, so when that start was is not seen; the card's log of the evening has it.
 - *The change*: the warm-up counts from the start of the measurement, which the firmware notes across its
-  resets (ADR 0015, amended 2026-12-25). Not run on the board yet.
+  resets (ADR 0015, amended 2026-12-25). Its run is below.
 - *From the fifth minute on* the number and the BME680's next reading were within 0.05 C twice and 0.22 C
   apart once, at the twentieth minute, over five in which humidity fell by 1.4 %.
+
+**The second run, 2026-12-25** (the terminal's log of 00:46-01:01 local, on USB, two boots):
+
+- *The same firmware again*, after a USB host's reset, its SCD41 measuring for longer than its warm-up:
+  `goes_on=true`, all three numbers in the first sample, and at six seconds `t_follow=moved` with 23.66 C,
+  0.1 C from the BME680's next reading. So going on works, and what was wrong was the reckoning.
+- *The next one*, with the warm-up from the measurement's start (ELF `95ebfb8fa...`), installed from the
+  card, confirmed at its first frame. No earlier firmware had noted a start, so it waited: the BME680's
+  23.78 C stood until its second reading at 5 min 6 s, `measured`, and `moved` a second later.
+- *A window opened* at some eleven and a half minutes: 23.65, 23.38, 22.83 and 22.44 C on the screen a minute
+  apart, CO2 from 795 to 534 ppm, redraws for humidity, CO2 and temperature, all before the BME680's next
+  reading.
+- *One fault left, found by reading*: a boot that goes on with a sensor and knows nothing of its start did
+  not note itself, so each reset after it would have waited five minutes again. It does since, with a test.
+  That, and everything on a battery, has not run on the board yet.
 
 ## The SCD41's single shots (phase 5e, ADR 0049, amended)
 

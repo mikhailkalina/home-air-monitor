@@ -48,7 +48,7 @@ to USB, by a recovery after failures. So the driver says when it starts the peri
 (`periodic_begins`), the board's composition notes the moment in RTC memory
 (`apps/firmware_esp32/main/measuring_since.c`), and hands back after a reset how long ago that was
 (`measured_for_ms`). With nothing noted, as after the update from an earlier firmware, the sensor
-goes on all the same and its warm-up counts from the boot.
+goes on all the same, and its warm-up counts from that boot, for the resets after it too.
 
 ## Context
 

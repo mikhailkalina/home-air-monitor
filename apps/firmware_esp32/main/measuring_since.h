@@ -18,7 +18,9 @@ extern "C" {
 // The measurement begins, `powered_ms` after the chip had its supply (adp_clock_powered_ms()).
 void measuring_since_note(uint64_t powered_ms);
 
-// How long ago that was at `powered_ms`; 0 when no firmware noted it since the power came.
+// How long ago that was at `powered_ms`, a boot's now. When no firmware noted it since the
+// power came: 0, and it counts from this moment on. A measurement that this boot finds going on
+// began no later, and one that is yet to begin is noted then.
 uint64_t measuring_since_ms(uint64_t powered_ms);
 
 #ifdef __cplusplus

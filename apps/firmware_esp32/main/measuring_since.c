@@ -24,5 +24,8 @@ uint64_t measuring_since_ms(uint64_t powered_ms)
     // From a later moment than now: the power went, the timer began again, and the memory
     // outlived a short cut.
     const bool known = s_magic == RECORD_MAGIC && s_began_ms <= powered_ms;
-    return known ? powered_ms - s_began_ms : 0u;
+    if (!known) {
+        measuring_since_note(powered_ms);
+    }
+    return powered_ms - s_began_ms;
 }
