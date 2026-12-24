@@ -70,6 +70,9 @@ typedef struct {
 // sleep: its intervals are the composition's now.
 void duty_cycle_init(duty_cycle_t *d, sensor_manager_t *sensors, const settings_t *settings);
 
+// Other settings, in force from the next duty_cycle_supply().
+void duty_cycle_change_settings(duty_cycle_t *d, const settings_t *settings);
+
 // Before the poll: the supply as it is now, and each source's interval by the mode that
 // follows, which it returns.
 power_mode_t duty_cycle_supply(duty_cycle_t *d, power_source_t source,

@@ -381,11 +381,12 @@ can; nothing of it has run on the board:
 - **The fast join**: the last access point's channel and BSSID from RTC memory, and a scan if that
   fails. Attempts are bounded by the reporter's session (30 s, ADR 0052).
 - **The network left to the reporter** on a battery.
+- **The settings from the console**, which says what an interval under 5 minutes costs the SCD41.
 - **The button's interactive minute;** USB plugged in returns to the continuous mode.
 
 **Still to build**, after the first run on the board:
 
-- **The settings**, from the console and from Home Assistant: two retained commands the reporter reads at each session.
+- **The settings from Home Assistant**: two retained commands the reporter reads at each session.
 - **The marker lines** of the power probe in a debug build of the battery firmware, for the recording
   below.
 - **The CPU's sleep while a report is under way**: awake for its 7 s now. The recording says whether

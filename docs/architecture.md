@@ -186,7 +186,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| The battery's settings, at the console and from Home Assistant | 5e, its rest |
+| The battery's settings from Home Assistant | 5e, its rest |
 | A screen with graphs; a touch menu | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |

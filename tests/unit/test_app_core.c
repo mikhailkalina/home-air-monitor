@@ -1316,6 +1316,32 @@ static void it_measures_by_the_settings_it_finds(void)
     HAC_CHECK_EQ_U64(wake_ms, 600u * SECOND_MS);
 }
 
+static void changed_settings_are_stored_and_in_force_at_once(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS);
+
+    boot_at(wake_ms);
+    settings_t settings = {.interval_s = 600u, .dynamic = false};
+    HAC_CHECK_EQ_INT(app_core_change_settings(&g_core, &settings), HAL_OK);
+    HAC_CHECK_EQ_INT(settings_load(adp_storage_host_port(&g_storage)).interval_s, 600);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_U64(wake_ms, 600u * SECOND_MS);  // from the measurement at 0
+
+    settings.interval_s = 5u;
+    HAC_CHECK_EQ_INT(app_core_change_settings(&g_core, &settings), HAL_ERR_INVALID_ARG);
+    HAC_CHECK_EQ_INT(g_core.duty.settings.interval_s, 600);
+    HAC_CHECK_EQ_INT(settings_load(adp_storage_host_port(&g_storage)).interval_s, 600);
+
+    make_device();
+    const app_core_deps_t deps = usual_deps();
+    init_core(&deps);
+    settings.interval_s = 60u;
+    HAC_CHECK_EQ_INT(app_core_change_settings(&g_core, &settings), HAL_ERR_UNSUPPORTED);
+}
+
 static void co2_on_the_move_is_measured_again_and_told(void)
 {
     start_on_battery();
@@ -1459,6 +1485,7 @@ int main(void)
     HAC_RUN(a_report_under_way_goes_on_through_a_measurement);
     HAC_RUN(nobody_need_be_told);
     HAC_RUN(it_measures_by_the_settings_it_finds);
+    HAC_RUN(changed_settings_are_stored_and_in_force_at_once);
     HAC_RUN(co2_on_the_move_is_measured_again_and_told);
     HAC_RUN(an_empty_cell_is_left_alone);
     HAC_RUN(without_a_sensor_it_still_wakes_to_report);

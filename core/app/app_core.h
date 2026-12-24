@@ -238,6 +238,11 @@ bool app_core_take_input(app_core_t *c);
 // (docs/adr/0039-firmware-update-progress-and-touch-lock.md).
 void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *progress);
 
+// The owner's settings changed: stored, and in force from the next step. The storage's
+// answer, the old ones staying in force if it is not HAL_OK; HAL_ERR_UNSUPPORTED without a
+// storage, HAL_ERR_INVALID_ARG for settings that are not valid.
+hal_status_t app_core_change_settings(app_core_t *c, const settings_t *settings);
+
 // Does what is due, and returns when to step again on the clock's now_ms():
 // possibly a moment already past, or APP_CORE_NO_DEADLINE when only an event
 // can change anything. Stepping sooner does no harm.

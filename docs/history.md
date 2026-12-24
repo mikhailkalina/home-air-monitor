@@ -1069,8 +1069,8 @@ the telemetry have new cases for the board.
 On branch `phase-5e-battery-on-the-board` (ADR 0053). What 5d has in the simulator, for the board: a
 deep sleep with its pads held and three things that end it, a clock that goes on through it, a boot
 that knows whether it is a wake and sets up only what that wake needs, light sleep while the SCD41
-measures, the card written once before each sleep in the file of the wake before and a join straight to
-the last access point. Two of ESP-IDF's checks no longer
+measures, the card written once before each sleep in the file of the wake before, a join straight to
+the last access point, and the owner's two settings at the console. Two of ESP-IDF's checks no longer
 run at a wake, and the power probe has a fourth program to say what is left.
 
 Three things were found while it was written. The SCD41 counts single shots for its self-calibration's
@@ -1082,4 +1082,4 @@ Verified on the host: on USB the simulator gives the same bytes as before the br
 put into the new code on purpose were noticed, or got a test. The firmware builds in all its variants.
 **Nothing has run on the board**, and little of what is new can be seen anywhere else: the pads, the
 wake sources, light sleep, the late start of EPDiy and the times are all its to show. The settings
-are still to come.
+from Home Assistant are left for after that.

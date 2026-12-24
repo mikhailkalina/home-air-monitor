@@ -14,7 +14,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "adp_storage_host.h"
 #include "app/app_core.h"
+#include "app/persisted_state.h"
+#include "config/settings.h"
 #include "domain/civil_time.h"
 #include "event_loop.h"
 #include "fake_clock.h"
@@ -40,6 +43,8 @@ static sensor_manager_t g_sensors;
 static app_core_t g_core;
 static uint8_t g_glass_pixels[FAKE_PANEL_BYTES];
 static time_zone_t g_zone;
+static adp_storage_host_t g_storage;
+static persisted_state_t g_sleep_room;
 
 // Lifted now; the loop is woken as the touch task wakes it.
 static void tap(void)
@@ -112,6 +117,7 @@ static void start_with(bool a_sensor)
     if (a_sensor) {
         HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_room.port, CYCLE_MS), HAL_OK);
     }
+    HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
     const app_core_deps_t core = {
         .clock = clock,
         .display = &g_panel.port,
@@ -120,6 +126,8 @@ static void start_with(bool a_sensor)
         .sensors = &g_sensors,
         .glass_pixels = g_glass_pixels,
         .glass_pixels_size = sizeof(g_glass_pixels),
+        .storage = adp_storage_host_port(&g_storage),
+        .sleep_room = &g_sleep_room,
         .hooks = {.ctx = &g_panel, .around_redraw = fake_panel_supply},
     };
     app_core_config_t cfg = app_core_config_default();
@@ -318,6 +326,24 @@ static void a_wait_slept_through_is_not_waited_again(void)
     stop();
 }
 
+// The console's task only leaves them: the flash is the loop's to write.
+static void settings_are_stored_by_the_loop(void)
+{
+    start();
+    fake_rtos_run_until(MINUTE_MS);
+    const settings_t first = {.interval_s = 60u, .dynamic = false};
+    const settings_t later = {.interval_s = 120u, .dynamic = true};
+    event_loop_change_settings(&first);
+    event_loop_change_settings(&later);
+    port_storage_t *storage = adp_storage_host_port(&g_storage);
+    HAC_CHECK_EQ_INT(settings_load(storage).interval_s, SETTINGS_INTERVAL_DEFAULT_S);
+    fake_rtos_run_until(g_clock.now_ms + TICK_MS);
+    HAC_CHECK_EQ_INT(settings_load(storage).interval_s, 120);
+    HAC_CHECK(settings_load(storage).dynamic);
+    HAC_CHECK(g_core.duty.settings.dynamic);
+    stop();
+}
+
 // What was posted during a step is looked at before anything sleeps.
 static void nothing_sleeps_while_something_is_posted(void)
 {
@@ -346,6 +372,7 @@ int main(void)
     HAC_RUN(with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone);
     HAC_RUN(a_failing_panel_does_not_keep_the_loop_awake);
     HAC_RUN(a_wait_slept_through_is_not_waited_again);
+    HAC_RUN(settings_are_stored_by_the_loop);
     HAC_RUN(nothing_sleeps_while_something_is_posted);
     return hac_test_summary();
 }

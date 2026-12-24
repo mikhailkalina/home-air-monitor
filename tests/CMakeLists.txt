@@ -183,7 +183,7 @@ target_include_directories(test_event_loop PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
     ${HAC_ROOT}/apps/firmware_esp32/main
 )
-target_link_libraries(test_event_loop PRIVATE hac_test_support Threads::Threads)
+target_link_libraries(test_event_loop PRIVATE hac_test_support hac_platform_host Threads::Threads)
 hac_apply_warnings(test_event_loop)
 add_test(NAME test_event_loop COMMAND test_event_loop)
 # A loop that wakes at every tick instead of sleeping has hours of them to get
@@ -200,6 +200,16 @@ target_include_directories(test_battery_rest PRIVATE ${HAC_ROOT}/apps/firmware_e
 target_link_libraries(test_battery_rest PRIVATE hac_test_support)
 hac_apply_warnings(test_battery_rest)
 add_test(NAME test_battery_rest COMMAND test_battery_rest)
+
+# The console's `settings` command, read.
+add_executable(test_settings_command
+    unit/test_settings_command.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/settings_command.c
+)
+target_include_directories(test_settings_command PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_link_libraries(test_settings_command PRIVATE hac_test_support)
+hac_apply_warnings(test_settings_command)
+add_test(NAME test_settings_command COMMAND test_settings_command)
 
 # What that loop says in the log, through the board's port_log: the lines as the
 # card holds them (docs/adr/0047-app-core.md).

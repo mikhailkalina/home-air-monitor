@@ -147,7 +147,7 @@ leaves IAQ no more often far off. It is one line in `reporter_config_default()`.
   nothing else would wake it.
 - **An interval under five minutes wears the SCD41's self-calibration**, whose memory is made
   for a shot every five minutes: at one a minute it lasts a fifth of the sensor's life. The
-  simulator says so when it starts; the console is to say it too (5e).
+  simulator says so when it starts, and the board's console at `settings`.
 - **What the model leaves out**: EPDiy's start at a redraw's wake, the cell's voltage, its
   resistance and its age. 5e's recording and 5g's discharge are what it is held to then.
 - **The board's composition leaves the network to the reporter on a battery** (ADR 0053); on USB

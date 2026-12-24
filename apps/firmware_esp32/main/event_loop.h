@@ -72,6 +72,11 @@ bool event_loop_start(const event_loop_deps_t *deps, uint32_t stack_bytes, int p
 // Never from the pump itself; the card is started after event_loop_start().
 void event_loop_firmware_update(const firmware_update_progress_t *progress);
 
+// From the console's task: the owner's settings changed. The pump, which alone may write
+// the flash (ports/port_storage.h), hands them to the core and logs what came of it: a
+// "settings" line. Never waits; of two that come before the pump looks, the later one counts.
+void event_loop_change_settings(const settings_t *settings);
+
 // From another task: input is waiting -- the pump looks now rather than at
 // its next deadline. Never waits; a wake that does not fit the queue is
 // dropped, since one already queued does the same. Safe before the pump

@@ -1209,6 +1209,7 @@ static void start_console(board_t *b)
         .touch = &b->touch,
         .net = (b->net != NULL) ? &b->net_adapter : NULL,
         .mqtt = b->mqtt,
+        .settings = b->core.duty.settings,
         .device_id = b->device_id,
         .log = b->log,
     };

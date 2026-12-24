@@ -126,6 +126,12 @@ seconds of a lean wake it restarts the board, since that boot has no console, no
 become a USB device's; the SCD41's warm-up and the day's history of the policy start over. By the
 time awake that is one plug in some forty.
 
+**The settings are changed at the console and stored by the event loop.** `settings interval <60..600>`
+and `settings dynamic on|off` go through `app_core_change_settings()`: stored in flash and in force
+from the next step. The console's task does not store them itself, because a flash write by a task
+beside a panel being driven spoils the drive (`ports/port_storage.h`). At an interval under five
+minutes the console says what that costs the SCD41 (ADR 0052).
+
 **A board that cannot do this does not.** `SLEEPS_ON_A_BATTERY` in `main.c` is false on a board whose
 sensors hang on the switched rail, in a bench image and with the null display. The core is then given
 no storage, and a battery is used as USB is.
@@ -140,6 +146,9 @@ no storage, and a battery is used as USB is.
   reset still checks it.
 - **On a battery the RTC chip keeps the time alone**: 1.8 s lost a day (`board_notes.md`, "The RTC"),
   until USB, the button or a power-on brings SNTP back.
+- Not built: the settings from Home Assistant, two retained commands the reporter would read at each
+  session. `app_core_change_settings()` is what they would call. They need the board's sessions seen
+  working first (`docs/phase-5-plan.md`, 5e).
 - RTC slow memory holds 6,444 of its 8,192 bytes, the core's block the most of them. The linker
   refuses more than there is.
 - A crash during a wake is an ordinary reset: the block is gone with the RTC memory, and the device

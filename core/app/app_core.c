@@ -120,6 +120,20 @@ void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *p
     c->update_pending = true;
 }
 
+// --- the settings --------------------------------------------------------------
+
+hal_status_t app_core_change_settings(app_core_t *c, const settings_t *settings)
+{
+    if (c->deps.storage == NULL) {
+        return HAL_ERR_UNSUPPORTED;
+    }
+    const hal_status_t status = settings_save(c->deps.storage, settings);
+    if (status == HAL_OK) {
+        duty_cycle_change_settings(&c->duty, settings);
+    }
+    return status;
+}
+
 // --- the redraw ----------------------------------------------------------------
 
 // What the screens draw from, at `now_ms`, the time the reading's wall time was

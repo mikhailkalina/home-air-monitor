@@ -91,6 +91,15 @@
 //                failures since boot; the event loop's longest call into the
 //                port, and the two tasks' stacks
 //
+// The owner's settings for a battery (core/config/settings.h, docs/adr/0052), every line
+// starting "SETTINGS":
+//
+//   settings [interval <seconds> | dynamic on|off]
+//                what they are, or one of them changed: from one full
+//                measurement to the next, 60 to 600 s, and the quick looks
+//                between two of them. The event loop stores them and logs
+//                its "settings" line; on USB neither applies.
+//
 // The firmware itself:
 //
 //   restart      a software reset, the card's files closed first
@@ -107,6 +116,7 @@
 #include "adp_input.h"
 #include "adp_mqtt.h"
 #include "adp_net.h"
+#include "config/settings.h"
 #include "domain/civil_time.h"
 #include "hal_status.h"
 #include "port_log.h"
@@ -135,6 +145,7 @@ typedef struct {
     adp_input_t *touch;     // the console's touch, touch_sleep and touch_wake
     adp_net_t *net;         // the console's wifi; NULL without a network in this image
     adp_mqtt_t *mqtt;       // the console's mqtt; NULL without a broker in this image
+    settings_t settings;    // in force at this boot; `settings` changes them
     const char *device_id;  // "hac-..." from the station's MAC; "" when unread
     const port_log_t *log;
 } console_deps_t;
