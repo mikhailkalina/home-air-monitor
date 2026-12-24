@@ -3,6 +3,7 @@
 #include "board_button.h"
 
 #include "driver/gpio.h"
+#include "driver/rtc_io.h"
 
 #include "board_config.h"
 
@@ -21,4 +22,11 @@ esp_err_t board_button_init(void)
 bool board_button_pressed(void)
 {
     return gpio_get_level((gpio_num_t)BOARD_BUTTON_GPIO) == 0;
+}
+
+esp_err_t board_button_pull_up_asleep(void)
+{
+    const esp_err_t down = rtc_gpio_pulldown_dis((gpio_num_t)BOARD_BUTTON_GPIO);
+    const esp_err_t up = rtc_gpio_pullup_en((gpio_num_t)BOARD_BUTTON_GPIO);
+    return (down == ESP_OK) ? up : down;
 }

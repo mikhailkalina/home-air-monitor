@@ -26,6 +26,12 @@ esp_err_t board_button_init(void);
 // The level now: true while pressed.
 bool board_button_pressed(void);
 
+// The pad's pulls for a deep sleep that the button is to end. ESP-IDF hands the pad to
+// the RTC for it, which has pulls of its own: board_button_init()'s do not count there,
+// and this pad's pull-down is on by default (rtc_io_reg.h, RTC_IO_PAD21_RDE), which
+// against R8 reads as pressed. Before every such sleep.
+esp_err_t board_button_pull_up_asleep(void);
+
 #ifdef __cplusplus
 }
 #endif

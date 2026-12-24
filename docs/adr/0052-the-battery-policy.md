@@ -7,7 +7,8 @@ Date: 2026-12-24
 Accepted, phase 5d, second half (`docs/phase-5-plan.md`, whose decisions P1, P2, P6 and P7
 it carries out). Verified on the host, in the simulator and on the owner's recordings. No
 board has run by it: `apps/firmware_esp32` gives the core no storage yet, so there a battery
-is used as USB is, awake, until phase 5e (**since**: ADR 0053, not yet run on a board).
+is used as USB is, awake, until phase 5e (**since**: ADR 0053, whose first run on the board got no
+further than its first sleeps).
 
 ## Context
 

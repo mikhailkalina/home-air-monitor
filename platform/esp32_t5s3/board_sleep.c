@@ -94,8 +94,9 @@ static esp_err_t wake_by(uint64_t ms, bool button)
         err = esp_sleep_enable_timer_wakeup(ms * US_PER_MS);
     }
     if (button) {
-        // Pulled up by R8 to the always-on rail: low while pressed.
-        const esp_err_t e = esp_sleep_enable_ext0_wakeup((gpio_num_t)BOARD_BUTTON_GPIO, 0);
+        esp_err_t e = board_button_pull_up_asleep();
+        err = (err == ESP_OK) ? e : err;
+        e = esp_sleep_enable_ext0_wakeup((gpio_num_t)BOARD_BUTTON_GPIO, 0);  // low: pressed
         err = (err == ESP_OK) ? e : err;
     }
     if (BOARD_USB_SENSE_FITTED) {

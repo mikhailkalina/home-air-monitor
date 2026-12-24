@@ -75,7 +75,11 @@ tested on the host.
 is done before each sleep (`board_sleep.c`): the shift register's clock, data and strobe held, so
 that `PWR_EN` stays low; the panel's data and clock lines low; the touch controller's INT low. The
 wake sources are the timer, the button (`ext0`) and USB (`ext1` on IO10); a button held down as the
-sleep begins is left out, or it would end it at once. The pads stay held through the boot, so a wake
+sleep begins is left out, or it would end it at once. **The button's pad needs its pulls set for the
+sleep**: `ext0` hands it to the RTC, whose pulls are apart from those `gpio_config()` sets, and IO21's
+pull-down is on there by default. Against the board's 100 kOhm it reads as pressed: in the first run
+every sleep ended at once, `by=button`. `board_button_pull_up_asleep()` sets them, as ESP-IDF's guide
+leaves to the application. The pads stay held through the boot, so a wake
 that draws nothing never touches the panel. They stay so through a crash as well, whose boot is no
 wake: whether to give them back is read from the chip's hold register, not from the reason of the
 boot.

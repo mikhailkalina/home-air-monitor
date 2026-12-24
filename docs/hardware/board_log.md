@@ -4065,3 +4065,33 @@ by its correction for humidity, as it reads. One reading, the first after it.
 
 **Still to see**: when IAQ is back on its scale, over days without a restart; what it says a while
 after an airing; and a start after a power cut.
+
+## The battery mode on the board (phase 5e, ADR 0053)
+
+**First run, 2026-12-24, 12:50-12:58 UTC** (commit `d2930af`, ELF `894cd5fbf...`, flashed over USB with
+its bootloader; two minutes on USB, then five on a cell at 4.17 V; the card's log): **it did not stay
+asleep.** Four deep sleeps, each over 157 ms after it began, boot included, and each boot said
+`woken from deep sleep by=button`. So the board was awake for the button's minute, slept for an instant
+and was awake again; no wake by the timer, no lean one, came.
+
+- *Nobody pressed it.* `ext0` hands the pad to the RTC, whose pulls are its own: `gpio_config()` on an
+  S3 sets the digital ones alone (`SOC_GPIO_SUPPORT_RTC_INDEPENDENT`), and IO21's RTC pull-down is on by
+  default (`rtc_io_reg.h`, `RTC_IO_PAD21_RDE`, default 1). Its 45 kOhm (typical) against `R8`'s 100
+  leave some 1 V, which reads as pressed. ESP-IDF's guide leaves these pulls to the application, and its
+  example sets them. Of IO10, USB's, both are off by default.
+- *What fits*: a boot is 110 ms of the 157, the same each time, so the pad took some 40 to fall. *What
+  does not quite*: with `C13`'s 4.7 uF, as printed, it should take a few times that.
+- *Fixed* by `board_button_pull_up_asleep()`, before each such sleep. The test app has the pad in the
+  RTC's hands both ways, `test_board_button.c`, and prints how long it stays high. Not run yet.
+
+**What worked**, seen in the same log:
+- *The state through a deep sleep*: `now_ms()` went on; the gauge, the readings and BSEC's instance were
+  kept, and IAQ came at its second reading, on time, after three sleeps; the reporter's second session
+  sent no discovery (`discovery=0`); the partial refresh at 12:58:19 was the third of its budget.
+- *The panel after its pads were held*, with everything set up: a partial refresh, `epd_draw_error=0`.
+- *A session per report*: 8.5 and 8.2 s from the radio's start to its stop, 2.4 of it the scan and 3.2
+  the lease; the straight join is a lean wake's, and none came.
+- *The card*: mounted again at each boot, its log going on in the same file.
+- *The RTC's sync kept the board awake*, as meant: 108 s from the power-on to the first sleep.
+
+**Still to see**: everything a lean wake does, and the list in `board_notes.md`, "Power".

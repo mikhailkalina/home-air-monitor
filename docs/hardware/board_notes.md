@@ -273,8 +273,10 @@ so:
   `VDD3V3` is up whenever there is power, and nothing switches it.
 - **The user button `S4`** is IO21 (net `SENSOP_VN`), pulled up by `R8` (100
   kOhm) to `VDD3V3`, `C13` (4.7 uF) to ground, low while pressed: an RTC GPIO
-  pulled up on the always-on rail, so a deep-sleep wake source with no RTC
-  pull-up to configure. The 0.47 s time constant makes its release slow.
+  pulled up on the always-on rail, so a deep-sleep wake source. **But the pad's
+  RTC side has a pull-down that is on by default** and reads as pressed against
+  `R8`: `board_button_pull_up_asleep()` before a sleep, or it ends at once
+  (seen 2026-12-24). The 0.47 s time constant makes its release slow.
 
 ### The 74HCT4094 (`U3`)
 
@@ -742,6 +744,9 @@ its entry.
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
+- **The button's pad through a deep sleep**: the first run's sleeps were each ended at once by a pull-down
+  of the chip's own. Fixed and not run: `test_board_button.c` in the test app, then sleeps that last,
+  `by=timer`, and a press that ends one. ("The battery mode on the board")
 - **What a wake from deep sleep costs** with the lean boot (ADR 0053): the power probe's fourth
   program, built and not run. The dynamic mode's default waits for it.
   (`phase-5-bench-plan.md`, "The fourth recording")
@@ -749,7 +754,7 @@ its entry.
   over NVS and RTC memory and `port_sensor`'s with a source taken up again, both in the test app;
   BSEC's record found after the update to this firmware, now read by `adp_storage.c` under the same
   name; `assume_shown()` on the glass, a partial refresh over a frame drawn again.
-- **The battery mode's own parts, none of them run on the board** (ADR 0053):
+- **The battery mode's own parts** (ADR 0053), of which only whole boots have run, not one lean wake:
   - the pads held through the sleep and the boot after it: the blue LED dark through a day of wakes,
     0.81 mA between them, and the panel driven as before once they are given back, after a crash in a
     wake too;
