@@ -794,9 +794,9 @@ its entry.
   ("Wi-Fi on the board", "MQTT on the board")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
-- **A message that comes twice**: esp-mqtt sends it again after a second without its acknowledgement, as it
-  reads, and the telemetry's contract then fails its "once", in one run of two on 2026-12-24. Either the
-  check allows what QoS 1 does, or the adapter waits longer. ("The battery mode on the board")
+- **A message that came twice**, in one run of the test app of two: esp-mqtt's resending, off since
+  (`ADP_MQTT_RETRANSMIT_TIMEOUT_MS`). To see: the telemetry's contract in the test app, with its new
+  `messages sent one at a time come once each`. ("The battery mode on the board")
 - **The broker's ACL**, whose `pattern` lines bind every user and not the
   board's alone: whether the file on the Pi has been corrected is not recorded.
   ("MQTT on the board")

@@ -122,8 +122,8 @@ struct port_telemetry_s {
 
     // Accepts one message for the broker: never waits, and copies the topic
     // and the payload before it returns. Accepted messages are delivered in
-    // the order accepted while the session lasts; one still waiting when it
-    // drops may be lost. An empty payload is a message -- retained, it
+    // the order accepted while the session lasts, each once; one still waiting
+    // when it drops may be lost. An empty payload is a message -- retained, it
     // clears what the broker keeps for the topic.
     hal_status_t (*publish)(port_telemetry_t *self, const char *topic, const uint8_t *payload,
                             size_t len, uint8_t qos, bool retain);

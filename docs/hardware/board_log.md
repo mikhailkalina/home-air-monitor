@@ -4135,10 +4135,14 @@ the telemetry's; 19 minutes each, 15 of them BSEC's three waits of 300 s.
 - *esp-mqtt's stack*: 3,512 bytes free at least of 6,144, when the network went from under its session.
 - *The failure*, in the second run alone: `a message published reaches a subscription, once`. It came more
   than once: 29 messages received where the first run had 27, with 30 published and 30 acknowledged in
-  both. What fits, not proven: esp-mqtt sends a QoS 1 message again when a second has passed without its
-  acknowledgement (`MQTT_DEFAULT_RETRANSMIT_TIMEOUT_MS`), the broker passes on both, and by the log's
-  times this one was about a second on its way, where the first run's took some 0.7 s. QoS 1 promises
-  "at least once", so the check asks for more than the protocol gives on a slow link. The firmware loses
-  nothing by it: every message it sends may come twice (`core/reporting/topics.h`).
+  both. By the log's times this one was about a second on its way, where the first run's took some 0.7 s.
+- *Why*, found on a PC with the board's adapter over esp-mqtt itself: esp-mqtt sends a QoS 1 message again
+  a second after it was *queued*, and may keep it for nearly that second before it sends it at all. The
+  message's copy then came back before its acknowledgement, and esp-mqtt sent it again; the broker passes
+  on both. Not a slow link, and nothing lost: every message the firmware sends may come twice
+  (`core/reporting/topics.h`). *Fixed* by `ADP_MQTT_RETRANSMIT_TIMEOUT_MS` (ADR 0033, amended), and the
+  contract now sends messages at the pace that brings it about: on the PC a message came twice in eight
+  runs of eight without the fix, and in none of 32 with it. One of the 32 failed another check, that
+  `connect()` returns within 10 ms, with sixteen runs sharing the PC. Not run on the board yet.
 
 **Still to see**: everything a lean wake does, and the list in `board_notes.md`, "Power".

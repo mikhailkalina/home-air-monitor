@@ -58,6 +58,14 @@
 // loop, is what waits.
 #define ADP_MQTT_NETWORK_TIMEOUT_MS 5000u
 
+// CHOICE: when esp-mqtt sends a QoS 1 message again for want of its PUBACK:
+// never, being longer than it keeps a message at all, 30 s (its
+// OUTBOX_EXPIRED_TIMEOUT_MS). Within a session TCP delivers each one, and a drop
+// ends the session with all it had. esp-mqtt's default is a second counted from
+// when the message was queued, and it may take most of that to send it at all: a
+// second copy then goes out before the first one's PUBACK can come (ADR 0033).
+#define ADP_MQTT_RETRANSMIT_TIMEOUT_MS 60000u
+
 // CHOICE: esp-mqtt's reconnection is off (the port never reconnects), and a
 // client whose session dropped waits for a reconnection request in steps of
 // half this. Stopping it waits for the step to end: a second bounds that to

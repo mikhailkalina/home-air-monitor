@@ -22,7 +22,8 @@
 //     network makes esp-mqtt wait, this task waits, and the event loop does
 //     not;
 //   * one esp-mqtt client per session, as the simulator's libmosquitto
-//     adapter has: its reconnection off, its outbox bounded
+//     adapter has: its reconnection off, its resending within a session too
+//     (ADP_MQTT_RETRANSMIT_TIMEOUT_MS), its outbox bounded
 //     (ADP_MQTT_OUTBOX_LIMIT_BYTES), destroyed when the session ends -- so
 //     nothing of one session is resent in the next (ports/port_telemetry.h);
 //   * esp-mqtt's events, on esp-mqtt's task: the broker's answer and the

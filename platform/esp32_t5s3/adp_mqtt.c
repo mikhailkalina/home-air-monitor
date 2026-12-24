@@ -584,6 +584,7 @@ static void start_client(adp_mqtt_t *m, uint32_t gen)
     c.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
     c.session.keepalive = (int)p->keepalive_s;
     c.session.disable_keepalive = p->keepalive_s == 0u;
+    c.session.message_retransmit_timeout = (int)ADP_MQTT_RETRANSMIT_TIMEOUT_MS;
     if (p->has_will) {
         c.session.last_will.topic = p->will_topic;
         // Of a length, not a string: an empty will is "", which esp-mqtt

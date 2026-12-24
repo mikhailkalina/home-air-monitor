@@ -28,6 +28,9 @@ Home Assistant on that broker, its restart, Wi-Fi gone for an hour, the day
 unattended, the test app (`docs/hardware/board_notes.md`, open item "MQTT on
 the board (phase 4g)").
 
+Amended 2026-12-24: esp-mqtt sends nothing again within a session ("One client per
+session"). Verified on a PC, the adapter over esp-mqtt itself; not on the board yet.
+
 Implements ADR 0030's "What the board's adapters inherit" for MQTT, the
 board's half of what ADR 0030's amendment gave the simulator. With it the
 board composes the reporter, and ADR 0031's status bar and diagnostics
@@ -125,6 +128,8 @@ session ends, as the simulator's libmosquitto adapter makes one per session:
 - **nothing of one session in the next**: the outbox dies with its client,
   so nothing is resent into a later session, which starts with "online", the
   discovery configs and the newest state anyway;
+- **nothing sent again within a session** (`session.message_retransmit_timeout`,
+  `ADP_MQTT_RETRANSMIT_TIMEOUT_MS`, since 2026-12-24; below);
 - **a client ID, a keepalive and a will per session**, from `connect()`'s
   arguments, set in a fresh configuration rather than changed in place.
 
@@ -135,6 +140,25 @@ that `disconnect()` ended says goodbye before the next says hello.
 
 The cost is a task created and freed per session -- esp-mqtt's 6 KB stack and
 its buffers, internal -- a handful of times a day.
+
+**Why nothing is sent again.** By default esp-mqtt sends a QoS 1 message once more
+when its PUBACK is a second late, and every second after that. The second counts
+from when the message was queued, and a message queued while esp-mqtt waits for
+something to arrive may be kept there for all of it ("A task of its own"). What
+arrives next then has it sent again, though it went out a moment ago and its PUBACK
+is on the way: the board's contract, which subscribes to its own topics, got its copy
+before the PUBACK and failed on a message that came twice, in one run of two
+(`board_log.md`, "The battery mode on the board"). The broker passes on both.
+
+MQTT 3.1.1 asks for a message to be sent again only when a session goes on after a
+drop (4.4), and none does here: TCP delivers what a session has sent, and a drop ends
+the session. So the timeout is 60 s, past the 30 s after which esp-mqtt forgets a
+message. What it costs: nothing found. A duplicate never harmed what the reporter
+sends (ADR 0029); on a battery it kept the radio on for it.
+
+Seen on a PC, 2026-12-24: this adapter over ESP-IDF 5.5's esp-mqtt, built for its Linux
+target, against mosquitto with 20-60 ms added each way. A message came twice in eight runs of
+the contract of eight before, and in none of 32 after.
 
 ### Bounds
 
