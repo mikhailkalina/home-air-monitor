@@ -39,6 +39,13 @@
 // power, 4.2.2 and 4.2.4).
 #define SCD4X_CALIBRATION_INTERVAL_MS 300000u
 
+// DATASHEET, 3.11: the self-calibration takes the lowest CO2 of a period for fresh air's,
+// its first period and those after it by the factory's setting; whole multiples of 4 h, 0
+// being a correction at once.
+#define SCD4X_CALIBRATION_INITIAL_H 44u
+#define SCD4X_CALIBRATION_STANDARD_H 156u
+#define SCD4X_CALIBRATION_STEP_H 4u
+
 // DATASHEET, Table 1: the CO2 output range is 0 - 40,000 ppm.
 #define SCD4X_CO2_MAX_PPM 40000u
 

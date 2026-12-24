@@ -246,6 +246,8 @@ static hal_status_t src_init(sensor_source_t *self)
         return status;
     }
 
+    s->kept.calibrated_for_ms = SCD4X_CALIBRATION_INTERVAL_MS;  // the EEPROM's: the factory's
+
     // Refused before the stop, answering after it: it was measuring. Refused
     // before and the stop failed too: it is not there, reported above.
     s->found_measuring = refused_before_stop;
@@ -293,6 +295,47 @@ static hal_status_t src_init(sensor_source_t *self)
     return HAL_OK;
 }
 
+// The interval the self-calibration has to be set for now. Periodic measurement keeps
+// the time itself, as the factory's periods have it.
+static uint32_t calibration_interval(const scd4x_source_t *s)
+{
+    return (s->mode == SCD4X_MODE_SINGLE_SHOT && s->interval_ms > 0u)
+               ? s->interval_ms
+               : SCD4X_CALIBRATION_INTERVAL_MS;
+}
+
+// Before a measurement, while the sensor is idle. A failure is the start's: the next one
+// tries again.
+static hal_status_t set_calibration(scd4x_source_t *s)
+{
+    const uint32_t interval_ms = calibration_interval(s);
+    if (interval_ms == s->kept.calibrated_for_ms || s->kept.variant != SCD4X_VARIANT_SCD41) {
+        return HAL_OK;
+    }
+    const uint16_t initial_h =
+        scd4x_self_calibration_period_h(SCD4X_CALIBRATION_INITIAL_H, interval_ms);
+    const uint16_t standard_h =
+        scd4x_self_calibration_period_h(SCD4X_CALIBRATION_STANDARD_H, interval_ms);
+    hal_status_t status =
+        vendor_status(scd4x_set_automatic_self_calibration_initial_period(initial_h));
+    if (status == HAL_OK) {
+        status = vendor_status(scd4x_set_automatic_self_calibration_standard_period(standard_h));
+    }
+    if (status != HAL_OK) {
+        log_failure(s, "self-calibration not set", "set_periods", status);
+        return status;
+    }
+    s->kept.calibrated_for_ms = interval_ms;
+    const log_field_t fields[] = {
+        log_u64("interval_ms", interval_ms),
+        log_u64("initial_h", initial_h),
+        log_u64("standard_h", standard_h),
+    };
+    port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "self-calibration set", fields,
+                   sizeof fields / sizeof fields[0]);
+    return HAL_OK;
+}
+
 static hal_status_t src_start(sensor_source_t *self)
 {
     scd4x_source_t *s = self_of(self);
@@ -303,7 +346,10 @@ static hal_status_t src_start(sensor_source_t *self)
 
     if (s->mode == SCD4X_MODE_PERIODIC) {
         if (!s->measuring) {
-            const hal_status_t status = vendor_status(scd4x_start_periodic_measurement());
+            hal_status_t status = set_calibration(s);
+            if (status == HAL_OK) {
+                status = vendor_status(scd4x_start_periodic_measurement());
+            }
             if (status != HAL_OK) {
                 return status;
             }
@@ -314,8 +360,10 @@ static hal_status_t src_start(sensor_source_t *self)
         if (now < s->busy_until_ms) {
             return HAL_ERR_BUSY;  // the previous shot is still being measured
         }
-        const hal_status_t status =
-            send_without_wait(s, (uint16_t)SCD4X_MEASURE_SINGLE_SHOT_CMD_ID);
+        hal_status_t status = set_calibration(s);
+        if (status == HAL_OK) {
+            status = send_without_wait(s, (uint16_t)SCD4X_MEASURE_SINGLE_SHOT_CMD_ID);
+        }
         if (status != HAL_OK) {
             return status;
         }
@@ -438,6 +486,7 @@ static hal_status_t src_resume(sensor_source_t *self, const void *state, size_t 
     scd4x_init(s->cfg.address);
     format_serial(s->kept.serial, s->serial_text);
     s->mode = SCD4X_MODE_SINGLE_SHOT;
+    s->interval_ms = s->kept.calibrated_for_ms;
     s->initialized = true;
     return HAL_OK;
 }
@@ -454,11 +503,9 @@ static hal_status_t src_set_interval(sensor_source_t *self, uint32_t interval_ms
 {
     scd4x_source_t *s = self_of(self);
     const scd4x_mode_t mode = mode_for(interval_ms);
-    if (mode == s->mode) {
-        return HAL_OK;
-    }
-    if (!s->initialized) {
+    if (mode == s->mode || !s->initialized) {
         s->mode = mode;
+        s->interval_ms = interval_ms;
         return HAL_OK;
     }
     if (mode == SCD4X_MODE_SINGLE_SHOT && s->kept.variant == SCD4X_VARIANT_SCD40) {
@@ -469,6 +516,7 @@ static hal_status_t src_set_interval(sensor_source_t *self, uint32_t interval_ms
         return HAL_ERR_BUSY;
     }
     s->mode = mode;
+    s->interval_ms = interval_ms;
     s->measuring = false;
     s->kept.rht_from_ms = now_ms(s);
     // Nothing to say to a sensor that is idle: the next start() is the new mode's.
@@ -564,6 +612,14 @@ uint32_t scd4x_self_calibration_life_percent(uint32_t interval_ms)
     return (interval_ms >= SCD4X_CALIBRATION_INTERVAL_MS)
                ? 100u
                : interval_ms * 100u / SCD4X_CALIBRATION_INTERVAL_MS;
+}
+
+uint16_t scd4x_self_calibration_period_h(uint16_t hours, uint32_t interval_ms)
+{
+    const float steps = (float)hours * (float)SCD4X_CALIBRATION_INTERVAL_MS /
+                        ((float)interval_ms * (float)SCD4X_CALIBRATION_STEP_H);
+    const uint16_t whole = (uint16_t)(steps + 0.5f);
+    return (uint16_t)(((whole > 0u) ? whole : 1u) * SCD4X_CALIBRATION_STEP_H);
 }
 
 hal_status_t scd4x_source_set_ambient_pressure(scd4x_source_t *s, float pressure_hpa)

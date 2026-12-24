@@ -37,6 +37,20 @@ ROM, the bootloader and ESP-IDF's start-up, which no timer of the firmware's own
 is the Power Profiler's to say. The dynamic mode is on by default only if a look comes to about
 8 mC (`docs/hardware/phase-5-bench-plan.md`, "The fourth recording").
 
+**The SCD41's self-calibration is told how often it measures.** It takes the lowest CO2 of a
+period, 44 hours at first and 156 after, for fresh air's, and in single shots tells the time by
+counting them, five minutes each (Sensirion's operation guide for low power, 4.2.2). At one every
+ten minutes its week would be two. So `drivers/scd4x/scd4x_source.c` writes both periods for the
+interval, in multiples of 4 hours, before the first shot at it, and puts the factory's back before
+the periodic measurement of a USB supply. They go into the sensor's RAM, which keeps them for as long
+as it has its supply, through the board's deep sleeps; its EEPROM takes some 2,000 writes and gets
+none. After `init()`, which has the sensor load its EEPROM's, they are written again.
+
+The interval counted is the setting's. The shots beside it, for CO2 on the move (ADR 0052), make some
+341 a day of 288 and the 156 hours some 132: left so, since the count is known only afterwards. The
+looks are taken not to count, as they measure no CO2; neither document says so, and if they did, a
+week would pass in under three days of the dynamic mode. That is Sensirion's to answer.
+
 ## Consequences
 
 - **The bootloader has to be flashed over USB once.** An update from the card (ADR 0037) replaces

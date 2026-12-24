@@ -749,6 +749,9 @@ its entry.
   - `port_sensor`'s `set_interval()` and `look()` against both real sensors, in the test app;
   - whether a look reads the temperature and humidity that a full single shot does a moment
     later, which its thresholds of 0.1 C and 0.5 % take for granted;
+  - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
+    line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's
+    (ADR 0053). Whether its looks count as shots is Sensirion's to say;
   - how far the SCD41's temperature shifts at a change between its two modes, and whether 8
     minutes are enough (`SCD4X_RHT_WARMUP_MS`);
   - `port_telemetry`'s `settled()` over esp-mqtt, in the test app and against the broker: every

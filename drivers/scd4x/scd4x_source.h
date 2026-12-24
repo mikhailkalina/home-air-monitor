@@ -66,6 +66,15 @@
 // init(). Which case it was is logged (found_measuring): before the stop,
 // init() asks for the serial number once, which a measuring sensor refuses.
 //
+// The self-calibration (SCD41 only). The sensor takes the lowest CO2 of a period for
+// that of fresh air, and in single shots tells the time by counting them, five minutes
+// each. So the periods are written for the interval set_interval() named, before the
+// first shot at it, and put back before the periodic measurement -- into the sensor's
+// RAM, never its EEPROM, whose writes are few. It keeps them while it has its supply;
+// init() has it load the factory's again. What it does not count: the shots beside the
+// interval's, a tenth more on a lively day (docs/adr/0052), and the looks, which measure
+// no CO2 -- an ASSUMPTION, as neither the datasheet nor the guide says.
+//
 // One SCD4x per image: see scd4x_hal.h.
 
 #ifndef HAC_DRIVERS_SCD4X_SCD4X_SOURCE_H
@@ -116,13 +125,15 @@ typedef struct {
     bool failing;          // the last read failed; logged once per streak
     uint64_t serial;       // 48 bits, read by init()
     scd4x_variant_t variant;
+    uint32_t calibrated_for_ms;  // the interval the sensor's self-calibration is set for
 } scd4x_kept_t;
 
 typedef struct {
     sensor_source_t port;
     scd4x_source_config_t cfg;
     scd4x_kept_t kept;
-    scd4x_mode_t mode;  // the configuration's, until set_interval()
+    scd4x_mode_t mode;     // the configuration's, until set_interval()
+    uint32_t interval_ms;  // what set_interval() said last; 0 before
 
     bool initialized;
     bool measuring;          // periodic: running; single shot: a shot not yet collected
@@ -156,6 +167,11 @@ const char *scd4x_variant_name(scd4x_variant_t variant);
 // measures every `interval_ms`, in percent, 100 at most: it is made for a shot every
 // five minutes, and lasts proportionally less at more (scd4x_limits.h).
 uint32_t scd4x_self_calibration_life_percent(uint32_t interval_ms);
+
+// `hours` as the sensor must be told them to be so long when it measures every
+// `interval_ms`: it counts each single shot as five minutes (Sensirion's operation guide
+// for low power, 4.2.2). To the nearest step the sensor takes, and never 0.
+uint16_t scd4x_self_calibration_period_h(uint16_t hours, uint32_t interval_ms);
 
 #ifdef __cplusplus
 }
