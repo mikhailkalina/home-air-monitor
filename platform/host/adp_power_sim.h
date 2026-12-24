@@ -8,9 +8,10 @@
 //   --power usb            USB, the node at the charger's float (4,220 mV)
 //   --power battery:<mv>   no USB, a cell at <mv> millivolts
 //
-// Without --power the simulator composes no power port, and its bar keeps the
-// "Battery n/a" it always had. A reading can also be refused, as the board's
-// ADC2 is while Wi-Fi holds it (adp_power_sim_refuse()).
+// and profile:<file>, power_profile.h's, which moves them in time by
+// adp_power_sim_set(). Without --power the simulator composes no power port,
+// and its bar keeps the "Battery n/a" it always had. A reading can also be
+// refused, as the board's ADC2 is while Wi-Fi holds it (adp_power_sim_refuse()).
 
 #ifndef HAC_PLATFORM_HOST_ADP_POWER_SIM_H
 #define HAC_PLATFORM_HOST_ADP_POWER_SIM_H

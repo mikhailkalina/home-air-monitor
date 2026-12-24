@@ -163,6 +163,17 @@ static bool wait_connected(port_telemetry_t *t, const port_telemetry_contract_en
     }
 }
 
+static bool wait_settled(port_telemetry_t *t, const port_telemetry_contract_env_t *env)
+{
+    for (uint64_t waited = 0u; waited < PORT_TELEMETRY_CONTRACT_DELIVERY_MS; waited += STEP_MS) {
+        if (t->settled(t)) {
+            return true;
+        }
+        env->advance(env->ctx, STEP_MS);
+    }
+    return t->settled(t);
+}
+
 static telemetry_session_t session_of(const port_telemetry_contract_env_t *env)
 {
     static const uint8_t gone[] = "gone";
@@ -204,11 +215,13 @@ static void without_a_session(port_telemetry_t *t, const port_telemetry_contract
     check(report, ctx, failures, "before connect: subscribe() is HAL_ERR_NOT_READY",
           t->subscribe(t, s_topics.live_filter, 1u) == HAL_ERR_NOT_READY);
     check(report, ctx, failures, "before connect: nothing to poll", drain(t) == 0u);
+    check(report, ctx, failures, "before connect: settled()", t->settled(t));
 
     const uint64_t before = now(env);
     for (unsigned i = 0u; i < TIMED_CALLS; ++i) {
         (void)pub(t, s_topics.live, "x", false);
         (void)t->is_connected(t);
+        (void)t->settled(t);
         telemetry_message_t m;
         (void)t->poll(t, &m);
     }
@@ -268,6 +281,9 @@ static void delivery(port_telemetry_t *t, const port_telemetry_contract_env_t *e
           n == 3u && is(&s_rx[0], s_topics.live, "1") && is(&s_rx[1], s_topics.live, "2") &&
               is(&s_rx[2], s_topics.live, "3"));
 
+    check(report, ctx, failures, "settled() once the broker has taken every message",
+          wait_settled(t, env));
+
     const hal_status_t empty = t->publish(t, s_topics.live, NULL, 0u, 1u, false);
     n = collect(t, env, 1u);
     check(report, ctx, failures, "an empty payload is a message",
@@ -276,10 +292,11 @@ static void delivery(port_telemetry_t *t, const port_telemetry_contract_env_t *e
     const uint64_t before = now(env);
     for (unsigned i = 0u; i < TIMED_CALLS; ++i) {
         (void)pub(t, s_topics.live, "t", false);
+        (void)t->settled(t);
         telemetry_message_t m;
         (void)t->poll(t, &m);
     }
-    check(report, ctx, failures, "publish() and poll() never wait",
+    check(report, ctx, failures, "publish(), settled() and poll() never wait",
           now(env) - before <= (uint64_t)PORT_TELEMETRY_CONTRACT_MAX_CALL_MS);
     (void)collect(t, env, 0u);
 
@@ -331,6 +348,13 @@ static void disconnecting(port_telemetry_t *t, const port_telemetry_contract_env
     check(report, ctx, failures, "after disconnect(): publish() is HAL_ERR_NOT_READY",
           pub(t, s_topics.live, "x", false) == HAL_ERR_NOT_READY);
     check(report, ctx, failures, "disconnect() again: HAL_OK", t->disconnect(t) == HAL_OK);
+    check(report, ctx, failures, "disconnect(): settled() once the broker has been told",
+          wait_settled(t, env));
+    if (env->cut != NULL && env->restore != NULL) {
+        env->cut(env->ctx);  // ... and then the network may go: no will, below
+        env->advance(env->ctx, STEP_MS);
+        env->restore(env->ctx);
+    }
 
     const bool again = connect_and_wait(t, env);
     check(report, ctx, failures, "a new session after disconnect()", again);
@@ -375,6 +399,7 @@ static void full_queue(port_telemetry_t *t, const port_telemetry_contract_env_t 
 {
     static const char *const checks[] = {
         "a full queue: publish() is HAL_ERR_NO_MEM: not exercised by this runner",
+        "a full queue: what waits is not settled: not exercised by this runner",
         "a full queue: what it took is delivered, in order: not exercised by this runner",
     };
     if (env->stall == NULL) {
@@ -400,6 +425,8 @@ static void full_queue(port_telemetry_t *t, const port_telemetry_contract_env_t 
     }
     check(report, ctx, failures, "a full queue: publish() is HAL_ERR_NO_MEM",
           st == HAL_ERR_NO_MEM && accepted > 0u);
+    env->advance(env->ctx, STEP_MS);
+    check(report, ctx, failures, "a full queue: what waits is not settled", !t->settled(t));
     env->stall(env->ctx, false);
     env->advance(env->ctx, PORT_TELEMETRY_CONTRACT_DELIVERY_MS);
     // Counted, and checked in order, without keeping them.

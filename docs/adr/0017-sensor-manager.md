@@ -18,6 +18,10 @@ item 6).
 intervals, is tried again 5 s after a failure, and moves with a quicker one between
 two readings.
 
+**Amended 2026-12-24** by ADR 0052: a source's interval may change while it runs; a
+measurement may be asked for besides the regular ones; and a stall is twice as long as the
+source itself said its measurement would take, if that is more than 30 s.
+
 ## Context
 
 Phase 3c puts the two sensor drivers of phases 3a and 3b on the board and

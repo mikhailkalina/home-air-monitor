@@ -70,14 +70,19 @@ void sensor_manager_init(sensor_manager_t *m, const port_clock_t *clock, const p
     }
 }
 
+// The index of `id`'s slot, or `count` for none.
+static size_t index_of(const sensor_manager_t *m, uint8_t id)
+{
+    size_t i = 0u;
+    while (i < m->count && m->slots[i].source->id != id) {
+        ++i;
+    }
+    return i;
+}
+
 static const sensor_manager_slot_t *slot_by_id(const sensor_manager_t *m, uint8_t id)
 {
-    for (size_t i = 0u; i < m->count; ++i) {
-        if (m->slots[i].source->id == id) {
-            return &m->slots[i];
-        }
-    }
-    return NULL;
+    return sensor_manager_slot(m, index_of(m, id));
 }
 
 hal_status_t sensor_manager_add(sensor_manager_t *m, sensor_source_t *source, uint32_t interval_ms)
@@ -212,16 +217,20 @@ static uint64_t backoff_ms(const sensor_manager_t *m, uint32_t attempts)
     return (ms < m->cfg.backoff_max_ms) ? ms : m->cfg.backoff_max_ms;
 }
 
+// Longer than any source takes over a measurement, by what it said of it itself.
 static bool stalled(const sensor_manager_t *m, const sensor_manager_slot_t *slot, uint64_t now)
 {
-    return slot->in_cycle && now >= slot->cycle_started_ms &&
-           now - slot->cycle_started_ms >= patience_ms(slot, m->cfg.stall_timeout_ms);
+    const uint64_t twice_said = 2u * (uint64_t)slot->said_ms;
+    const uint64_t limit =
+        (twice_said > m->cfg.stall_timeout_ms) ? twice_said : m->cfg.stall_timeout_ms;
+    return slot->in_cycle && now >= slot->cycle_started_ms && now - slot->cycle_started_ms >= limit;
 }
 
 static void note_failure(sensor_manager_t *m, sensor_manager_slot_t *slot, const char *step,
                          hal_status_t status, uint64_t now)
 {
     slot->failures++;
+    slot->failed_ms = now;
     slot->in_cycle = false;
     // Whatever read() left in its output, which a failing source need not have
     // filled in.
@@ -308,7 +317,10 @@ static void do_start(sensor_manager_t *m, sensor_manager_slot_t *slot)
         const uint64_t begin = now_of(m);
         slot->in_cycle = true;
         slot->cycle_started_ms = begin;
-        slot->next_start_ms = begin + slot->interval_ms;
+        slot->said_ms = 0u;
+        if (begin >= slot->next_start_ms) {  // a regular one, not one besides
+            slot->next_start_ms = begin + slot->interval_ms;
+        }
     }
 
     const hal_status_t status = src->start(src);
@@ -316,7 +328,8 @@ static void do_start(sensor_manager_t *m, sensor_manager_slot_t *slot)
 
     if (status == HAL_OK) {
         slot->state = SENSOR_SLOT_MEASURING;
-        slot->due_ms = now + src->ready_in_ms(src);
+        slot->said_ms = src->ready_in_ms(src);
+        slot->due_ms = now + slot->said_ms;
     } else if (status == HAL_ERR_BUSY || status == HAL_ERR_NOT_READY) {
         if (stalled(m, slot, now)) {
             fail(m, slot, "start_stalled", HAL_ERR_TIMEOUT, now);
@@ -374,6 +387,23 @@ static void do_read(sensor_manager_t *m, sensor_manager_slot_t *slot)
         return;
     }
     fail(m, slot, "read", status, now);
+}
+
+// The interval to a source that has not heard of it, as soon as it can listen.
+static void tell_interval(sensor_manager_t *m, sensor_manager_slot_t *slot)
+{
+    sensor_source_t *src = slot->source;
+    if (slot->interval_told || src->set_interval == NULL || slot->state == SENSOR_SLOT_MEASURING) {
+        return;
+    }
+    const hal_status_t status = src->set_interval(src, slot->interval_ms);
+    if (status == HAL_ERR_BUSY) {
+        return;  // at the next poll
+    }
+    slot->interval_told = true;
+    if (status != HAL_OK && status != HAL_ERR_UNSUPPORTED && slot->state == SENSOR_SLOT_IDLE) {
+        fail(m, slot, "set_interval", status, now_of(m));
+    }
 }
 
 static void run_slot(sensor_manager_t *m, sensor_manager_slot_t *slot)
@@ -497,7 +527,9 @@ static void hand_ambient(sensor_manager_t *m, const air_sample_t *merged)
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged)
 {
     for (size_t i = 0u; i < m->count; ++i) {
+        tell_interval(m, &m->slots[i]);
         run_slot(m, &m->slots[i]);
+        tell_interval(m, &m->slots[i]);  // one that has just been read listens now
     }
 
     const uint64_t now = now_of(m);
@@ -516,6 +548,102 @@ uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged)
         next = now;  // something is still due: a slot used up its steps for this poll
     }
     return next;
+}
+
+// --- the pace ------------------------------------------------------------------
+
+// `id`'s slot if its source is idle, or NULL.
+static sensor_manager_slot_t *idle_slot(sensor_manager_t *m, uint8_t id)
+{
+    const size_t i = index_of(m, id);
+    return (i < m->count && m->slots[i].state == SENSOR_SLOT_IDLE) ? &m->slots[i] : NULL;
+}
+
+bool sensor_manager_set_interval(sensor_manager_t *m, uint8_t id, uint32_t interval_ms)
+{
+    const size_t i = index_of(m, id);
+    if (i == m->count || interval_ms == 0u) {
+        return false;
+    }
+    sensor_manager_slot_t *slot = &m->slots[i];
+    if (slot->interval_ms == interval_ms) {
+        return true;
+    }
+    // A failing source's next start is a retry's, not its interval's.
+    if (slot->consecutive_failures == 0u && slot->next_start_ms >= slot->interval_ms) {
+        slot->next_start_ms = slot->next_start_ms - slot->interval_ms + interval_ms;
+        if (slot->state == SENSOR_SLOT_IDLE) {
+            slot->due_ms = slot->next_start_ms;
+        }
+    }
+    slot->interval_ms = interval_ms;
+    slot->interval_told = false;
+    return true;
+}
+
+void sensor_manager_measure_now(sensor_manager_t *m, uint8_t id)
+{
+    sensor_manager_slot_t *slot = idle_slot(m, id);
+    if (slot != NULL) {
+        slot->due_ms = now_of(m);
+    }
+}
+
+void sensor_manager_move_next(sensor_manager_t *m, uint8_t id, uint64_t at_ms)
+{
+    sensor_manager_slot_t *slot = idle_slot(m, id);
+    if (slot != NULL) {
+        slot->next_start_ms = at_ms;
+        slot->due_ms = at_ms;
+    }
+}
+
+hal_status_t sensor_manager_look(sensor_manager_t *m, uint8_t id, sensor_sample_t *out)
+{
+    const sensor_manager_slot_t *slot = idle_slot(m, id);
+    if (slot == NULL || slot->failing) {
+        return HAL_ERR_NOT_READY;
+    }
+    sensor_source_t *src = slot->source;
+    return (src->look != NULL) ? src->look(src, out) : HAL_ERR_UNSUPPORTED;
+}
+
+bool sensor_manager_measuring(const sensor_manager_t *m, uint64_t now_ms, uint32_t within_ms)
+{
+    for (size_t i = 0u; i < m->count; ++i) {
+        if (m->slots[i].state == SENSOR_SLOT_MEASURING &&
+            m->slots[i].due_ms <= now_ms + within_ms) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint64_t sensor_manager_wake_ms(const sensor_manager_t *m, size_t index, uint64_t now_ms)
+{
+    const sensor_manager_slot_t *slot = sensor_manager_slot(m, index);
+    if (slot == NULL) {
+        return SENSOR_MANAGER_NO_DEADLINE;
+    }
+    uint64_t sensible_ms = 0u;
+    if (slot->state == SENSOR_SLOT_BACKOFF) {
+        sensible_ms = slot->failed_ms + slot->interval_ms;
+    } else if (slot->state == SENSOR_SLOT_IDLE) {
+        sensible_ms = now_ms + slot->source->ready_in_ms(slot->source);
+    }
+    return (sensible_ms > slot->due_ms) ? sensible_ms : slot->due_ms;
+}
+
+const sensor_manager_slot_t *sensor_manager_preferred(const sensor_manager_t *m,
+                                                      quantity_t quantity)
+{
+    for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
+        const sensor_manager_slot_t *slot = nth_preferred(m, quantity, i);
+        if (slot != NULL && sensor_caps_have(slot->source->caps, quantity)) {
+            return slot;
+        }
+    }
+    return NULL;
 }
 
 // --- deep sleep --------------------------------------------------------------
@@ -586,10 +714,9 @@ static void resume_slot(sensor_manager_t *m, sensor_manager_slot_t *slot,
                         const sensor_manager_slot_t *was, const void *state, size_t size)
 {
     sensor_source_t *src = slot->source;
-    const uint32_t interval_ms = slot->interval_ms;
     *slot = *was;
     slot->source = src;
-    slot->interval_ms = interval_ms;
+    slot->interval_told = false;  // set up afresh, it knows of none
     if (!initialised(slot)) {
         return;
     }

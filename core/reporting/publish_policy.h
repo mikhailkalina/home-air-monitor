@@ -71,11 +71,16 @@ typedef struct {
     uint64_t next_deadline_ms;
 } publish_decision_t;
 
+// What it goes on with after a deep sleep.
 typedef struct {
-    publish_policy_config_t cfg;
     air_sample_t last;  // what the last message carried
     bool have_last;     // false until the first message of a session
     uint64_t last_ms;
+} publish_policy_kept_t;
+
+typedef struct {
+    publish_policy_config_t cfg;
+    publish_policy_kept_t kept;
 } publish_policy_t;
 
 // REPORT_* of report_limits.h.
@@ -83,6 +88,9 @@ publish_policy_config_t publish_policy_config_default(void);
 
 // Nothing published yet: the first evaluate() is due, PUBLISH_REASON_SESSION.
 void publish_policy_init(publish_policy_t *p, const publish_policy_config_t *cfg);
+
+// Other numbers from here on, against the same last message.
+void publish_policy_configure(publish_policy_t *p, const publish_policy_config_t *cfg);
 
 // A new session: the next message is due at once, whatever the last one was.
 void publish_policy_reset(publish_policy_t *p);

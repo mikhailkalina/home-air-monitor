@@ -153,6 +153,8 @@ typedef struct {
     adp_mqtt_ring_t in_ring;
     uint32_t queued_bytes;
     uint32_t outbox_bytes;
+    uint32_t unacknowledged;  // QoS 1 and 2 messages of the session held
+    bool client_exists;       // from before esp-mqtt's is made until it is gone
     int last_connack;
     int last_errno;
     int last_esp_err;

@@ -97,6 +97,21 @@ typedef struct sensor_source_s sensor_source_t;
 //                  accepts, HAL_ERR_BUSY when it cannot take one now,
 //                  HAL_ERR_NOT_READY before init(). Lost by init(), which
 //                  restores the sensor's own defaults.
+//   set_interval() optional (NULL when the source measures the same way at any
+//                  pace): how far apart the start()s will be from now on, for a
+//                  sensor that has a mode for each (the SCD4x's periodic one and
+//                  its single shots). Also before init(), and init() keeps it.
+//                  HAL_ERR_BUSY while a measurement is to be collected first, and
+//                  nothing has changed; HAL_ERR_UNSUPPORTED when this sensor cannot
+//                  do otherwise than it does. After a failure of the sensor's the
+//                  source has it all the same, and init() brings the sensor to it.
+//   look()         optional (NULL when the sensor has nothing quicker than a
+//                  measurement): some of what it measures, at once and for little
+//                  energy, the rest of the sample VAL_UNAVAILABLE. Waits for the
+//                  sensor, some tens of milliseconds. HAL_ERR_BUSY while a
+//                  measurement start() began is under way, HAL_ERR_NOT_READY before
+//                  init(), HAL_ERR_UNSUPPORTED while the sensor measures by itself.
+//                  No measurement: start() and read() go on as if it had not been.
 //
 // Through a deep sleep the sensor keeps its supply and goes on, while the source
 // comes back as from its setup, with nothing in memory
@@ -128,6 +143,8 @@ struct sensor_source_s {
     hal_status_t (*resume)(sensor_source_t *self, const void *state, size_t size);
     void (*deinit)(sensor_source_t *self);
     hal_status_t (*set_ambient)(sensor_source_t *self, const sensor_ambient_t *ambient);
+    hal_status_t (*set_interval)(sensor_source_t *self, uint32_t interval_ms);
+    hal_status_t (*look)(sensor_source_t *self, sensor_sample_t *out);
 
     void *impl;
 };

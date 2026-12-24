@@ -18,8 +18,15 @@ static void tapped(void *ctx, const input_event_t *up, screen_id_t next)
 static void reported(void *ctx, const reporter_t *reporter, const reporter_note_t *note,
                      uint64_t now_ms)
 {
-    (void)ctx;
+    const sim_log_t *l = ctx;
     (void)reporter;
+    if (l->meter != NULL) {
+        energy_meter_reported(l->meter, note, now_ms);
+    }
+    if (note->report_ended && note->outcome != LINK_ONLINE) {
+        printf("[publish] a report failed: %s now_ms=%llu\n", link_status_name(note->outcome),
+               (unsigned long long)now_ms);
+    }
     if (note->online_published || note->discovery_published > 0u) {
         printf("[publish] %s%u discovery configs session=%u now_ms=%llu\n",
                note->online_published ? "online, " : "", note->discovery_published, note->session,
@@ -32,6 +39,23 @@ static void reported(void *ctx, const reporter_t *reporter, const reporter_note_
     if (note->refused != HAL_OK) {
         printf("[publish] refused status=%d now_ms=%llu\n", (int)note->refused,
                (unsigned long long)now_ms);
+    }
+}
+
+static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
+{
+    const sim_log_t *l = ctx;
+    if (l->meter != NULL) {
+        energy_meter_paced(l->meter, note);
+    }
+    if (note->extra == POWER_EXTRA_LOOK) {
+        printf("[pace] a look: %s now_ms=%llu\n",
+               (note->status != HAL_OK) ? hal_status_name(note->status)
+               : note->moved            ? "the room has changed, measuring"
+                                        : "still",
+               (unsigned long long)now_ms);
+    } else {
+        printf("[pace] CO2 on the move: measuring again now_ms=%llu\n", (unsigned long long)now_ms);
     }
 }
 
@@ -80,6 +104,9 @@ static void print_screen(const screen_redraw_note_t *n, uint64_t flush_ms)
 static void redraw_ended(void *ctx, const app_redraw_t *r)
 {
     const sim_log_t *l = ctx;
+    if (l->meter != NULL) {
+        energy_meter_redrawn(l->meter, r);
+    }
     switch (r->result) {
         case APP_REDRAW_FAILED:
             printf("[policy] flush failed: the next refresh is full\n");
@@ -109,6 +136,7 @@ app_observer_t sim_log_observer(sim_log_t *l)
         .ctx = l,
         .tapped = tapped,
         .reported = reported,
+        .paced = paced,
         .link_changed = link_changed,
         .redraw_begins = redraw_begins,
         .redraw_ended = redraw_ended,

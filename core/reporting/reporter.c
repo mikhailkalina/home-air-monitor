@@ -2,6 +2,7 @@
 
 #include "reporting/reporter.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "reporting/report_limits.h"
@@ -30,15 +31,61 @@ reporter_config_t reporter_config_default(void)
     cfg.session_worked_ms = REPORT_SESSION_WORKED_MS;
     cfg.retry_ms = REPORT_RETRY_MS;
     cfg.policy = publish_policy_config_default();
+    cfg.reports.policy = publish_policy_config_default();
+    cfg.reports.policy.heartbeat_ms = REPORT_BATTERY_HEARTBEAT_MS;
+    cfg.reports.policy.min_interval_ms = REPORT_BATTERY_MIN_INTERVAL_MS;
+    cfg.reports.early_ms = REPORT_BATTERY_EARLY_MS;
+    cfg.reports.timeout_ms = REPORT_BATTERY_TIMEOUT_MS;
+    cfg.reports.retry_first_ms = REPORT_BATTERY_RETRY_FIRST_MS;
+    cfg.reports.retry_max_ms = REPORT_BATTERY_RETRY_MAX_MS;
+    cfg.reports.discovery_ms = REPORT_BATTERY_DISCOVERY_MS;
     return cfg;
+}
+
+static bool heartbeat_ok(const publish_policy_config_t *p)
+{
+    return p->heartbeat_ms >= MS_PER_S && p->heartbeat_ms % MS_PER_S == 0u &&
+           p->heartbeat_ms / MS_PER_S <= HA_DISCOVERY_HEARTBEAT_MAX_S;
+}
+
+// Every config, once: one that cannot be built would otherwise be found in the middle
+// of a session, and could never be sent.
+static bool every_config_builds(reporter_t *r)
+{
+    for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
+        size_t len = 0u;
+        if (ha_discovery_topic(r->topic, sizeof(r->topic), &r->discovery, (ha_entity_t)e) == 0u ||
+            !ha_discovery_config(r->buf, sizeof(r->buf), &r->discovery, (ha_entity_t)e, &len)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The pace's numbers, for what is published and for what discovery says of it.
+static void take_pace_numbers(reporter_t *r)
+{
+    publish_policy_config_t p =
+        (r->pace == REPORTER_CONTINUOUS) ? r->cfg.policy : r->cfg.reports.policy;
+    r->discovery.heartbeat_s = p.heartbeat_ms / MS_PER_S;
+    if (r->pace != REPORTER_CONTINUOUS && p.heartbeat_ms > r->cfg.reports.early_ms) {
+        p.heartbeat_ms -= r->cfg.reports.early_ms;
+    }
+    if (r->pace == REPORTER_SELDOM) {
+        p.co2_delta_ppm = INFINITY;
+        p.temperature_delta_c = INFINITY;
+        p.humidity_delta_rh = INFINITY;
+        p.pressure_delta_hpa = INFINITY;
+        p.iaq_delta = INFINITY;
+    }
+    publish_policy_configure(&r->policy, &p);
 }
 
 hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps, const reporter_config_t *cfg)
 {
     memset(r, 0, sizeof(*r));
     if (deps == NULL || cfg == NULL || deps->telemetry == NULL || deps->topics == NULL ||
-        cfg->policy.heartbeat_ms < MS_PER_S || cfg->policy.heartbeat_ms % MS_PER_S != 0u ||
-        cfg->policy.heartbeat_ms / MS_PER_S > HA_DISCOVERY_HEARTBEAT_MAX_S) {
+        !heartbeat_ok(&cfg->policy) || !heartbeat_ok(&cfg->reports.policy)) {
         return HAL_ERR_INVALID_ARG;
     }
     r->telemetry = deps->telemetry;
@@ -48,21 +95,19 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps, const rep
     r->cfg = *cfg;
     r->discovery = deps->discovery;
     r->discovery.topics = deps->topics;
-    r->discovery.heartbeat_s = cfg->policy.heartbeat_ms / MS_PER_S;
-
-    // Every config, once: one that cannot be built would otherwise be found
-    // in the middle of a session, and could never be sent.
-    for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
-        size_t len = 0u;
-        if (ha_discovery_topic(r->topic, sizeof(r->topic), &r->discovery, (ha_entity_t)e) == 0u ||
-            !ha_discovery_config(r->buf, sizeof(r->buf), &r->discovery, (ha_entity_t)e, &len)) {
-            memset(r, 0, sizeof(*r));
-            return HAL_ERR_INVALID_ARG;
-        }
-    }
-
     publish_policy_init(&r->policy, &cfg->policy);
     r->state = REPORTER_OFFLINE;
+    r->outcome = LINK_UNKNOWN;
+    r->owed_discovery = ALL_DISCOVERY;
+    r->pace = REPORTER_ON_CHANGE;
+    take_pace_numbers(r);
+    const bool per_report = every_config_builds(r);
+    r->pace = REPORTER_CONTINUOUS;
+    take_pace_numbers(r);
+    if (!per_report || !every_config_builds(r)) {
+        memset(r, 0, sizeof(*r));
+        return HAL_ERR_INVALID_ARG;
+    }
     return HAL_OK;
 }
 
@@ -115,17 +160,26 @@ static void drain(reporter_t *r, reporter_note_t *note)
 
 // --- the session -----------------------------------------------------------------
 
+// What a session starts with: all there is to say, or what a report still owes.
+static void owe_the_start(reporter_t *r)
+{
+    const bool kept = r->pace == REPORTER_CONTINUOUS;
+    r->need_subscribe = kept;
+    r->need_online = true;
+    r->need_discovery = kept ? ALL_DISCOVERY : r->owed_discovery;
+    r->retry_publish_at_ms = 0u;
+    r->refusal_logged = false;
+    if (kept) {
+        publish_policy_reset(&r->policy);
+    }
+}
+
 static void begin_session(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
 {
     r->state = REPORTER_ONLINE;
     r->session_since_ms = now_ms;
     r->sessions++;
-    r->need_subscribe = true;
-    r->need_online = true;
-    r->need_discovery = ALL_DISCOVERY;
-    r->retry_publish_at_ms = 0u;
-    r->refusal_logged = false;
-    publish_policy_reset(&r->policy);
+    owe_the_start(r);
     note->session_started = true;
     note->session = r->sessions;
     const log_field_t fields[] = {
@@ -193,7 +247,8 @@ static void attempt_failed(reporter_t *r, hal_status_t st, uint64_t now_ms)
     }
 }
 
-static void attempt(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+// Asks the adapter for a session; what it answered.
+static hal_status_t ask_for_a_session(reporter_t *r, reporter_note_t *note)
 {
     const uint8_t offline[] = MQTT_STATUS_OFFLINE;
     const telemetry_session_t session = {
@@ -209,6 +264,12 @@ static void attempt(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
     const hal_status_t st = r->telemetry->connect(r->telemetry, &session);
     note->attempted = true;
     note->attempt_status = st;
+    return st;
+}
+
+static void attempt(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    const hal_status_t st = ask_for_a_session(r, note);
     if (st != HAL_OK) {
         attempt_failed(r, st, now_ms);
         return;
@@ -251,6 +312,84 @@ static void advance_session(reporter_t *r, uint64_t now_ms, reporter_note_t *not
     }
 }
 
+// --- a report --------------------------------------------------------------------
+
+static void begin_report(reporter_t *r, publish_reason_t why, uint64_t now_ms,
+                         reporter_note_t *note)
+{
+    r->reporting = true;
+    r->why = why;
+    r->report_until_ms = now_ms + r->cfg.reports.timeout_ms;
+    r->state_sent = false;
+    r->saying_goodbye = false;
+    if (now_ms - r->discovery_at_ms >= r->cfg.reports.discovery_ms) {
+        r->owed_discovery = ALL_DISCOVERY;
+    }
+    if (r->state == REPORTER_ONLINE) {  // the session that was kept until now
+        r->need_discovery = r->owed_discovery;
+    }
+    note->report_began = true;
+    if (r->net != NULL) {
+        (void)r->net->up(r->net);  // whether it can come up, its state tells
+    }
+}
+
+static uint32_t doubled(uint32_t wait_ms, uint32_t first_ms, uint32_t max_ms)
+{
+    if (wait_ms == 0u) {
+        return first_ms;
+    }
+    return (wait_ms > max_ms / 2u) ? max_ms : wait_ms * 2u;
+}
+
+static void log_failed_report(const reporter_t *r)
+{
+    const log_field_t fields[] = {
+        log_str("got_to", link_status_name(r->outcome)),
+        log_u64("next_in_ms", r->report_retry_ms),
+    };
+    port_log_write(r->log, LOG_LEVEL_WARN, REPORTER_TAG, "a report failed", fields,
+                   sizeof(fields) / sizeof(fields[0]));
+}
+
+// The report is over, and the network with it: everything reached the broker, or it got
+// only as far as `outcome` and is owed whole.
+static void end_report(reporter_t *r, link_status_t outcome, uint64_t now_ms, reporter_note_t *note)
+{
+    (void)r->telemetry->disconnect(r->telemetry);
+    if (r->net != NULL) {
+        (void)r->net->down(r->net);
+    }
+    r->state = REPORTER_OFFLINE;
+    r->reporting = false;
+    r->outcome = outcome;
+    if (outcome == LINK_ONLINE) {
+        r->report_retry_ms = 0u;
+        r->not_before_ms = 0u;
+    } else {
+        publish_policy_reset(&r->policy);
+        r->report_retry_ms =
+            doubled(r->report_retry_ms, r->cfg.reports.retry_first_ms, r->cfg.reports.retry_max_ms);
+        r->not_before_ms = now_ms + r->report_retry_ms;
+        log_failed_report(r);
+    }
+    note->report_ended = true;
+    note->outcome = outcome;
+}
+
+// All of it has reached the broker: only the goodbye is left.
+static void say_goodbye(reporter_t *r, uint64_t now_ms)
+{
+    if (r->owed_discovery != 0u) {
+        r->owed_discovery = 0u;
+        r->discovery_at_ms = now_ms;
+    }
+    (void)r->telemetry->disconnect(r->telemetry);
+    r->state = REPORTER_OFFLINE;
+    r->saying_goodbye = true;
+    r->report_until_ms = now_ms + REPORT_GOODBYE_MS;
+}
+
 // --- what is owed -------------------------------------------------------------------
 
 // A refused call: the session gone (the adapter noticed before is_connected()
@@ -259,7 +398,11 @@ static void refused(reporter_t *r, hal_status_t st, uint64_t now_ms, reporter_no
 {
     note->refused = st;
     if (st == HAL_ERR_NOT_READY) {
-        end_session(r, !network_up(r), now_ms, note);
+        if (r->reporting) {
+            end_report(r, network_up(r) ? LINK_NO_BROKER : LINK_NO_WIFI, now_ms, note);
+        } else {
+            end_session(r, !network_up(r), now_ms, note);
+        }
         return;
     }
     r->refusals++;
@@ -317,11 +460,22 @@ static bool send_discovery(reporter_t *r, uint64_t now_ms, reporter_note_t *note
     return true;
 }
 
-static void send_state(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+// Why the state is to go out now: in a report, once, for what the report began for,
+// whether or not the air has moved back since.
+static publish_reason_t state_due(const reporter_t *r, uint64_t now_ms)
 {
+    if (r->reporting) {
+        return r->state_sent ? PUBLISH_REASON_NONE : r->why;
+    }
     publish_decision_t d;
     publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
-    if (!d.due) {
+    return d.due ? d.reason : PUBLISH_REASON_NONE;
+}
+
+static void send_state(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    const publish_reason_t reason = state_due(r, now_ms);
+    if (reason == PUBLISH_REASON_NONE) {
         return;
     }
     const size_t len = mqtt_payload_state(r->buf, sizeof(r->buf), &r->latest);
@@ -338,11 +492,12 @@ static void send_state(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
     }
     publish_policy_commit(&r->policy, &r->latest.air, now_ms);
     r->state_messages++;
+    r->state_sent = true;
     r->published = true;
     r->last_published_ms = now_ms;
-    r->state_by_reason[d.reason]++;
+    r->state_by_reason[reason]++;
     note->state_published = true;
-    note->reason = d.reason;
+    note->reason = reason;
 }
 
 // In order, stopping at the first refusal: what follows waits for it.
@@ -399,6 +554,131 @@ static uint64_t next_deadline(const reporter_t *r, uint64_t now_ms)
     return d.next_deadline_ms;
 }
 
+// The session of the report under way, as far as it gets in this step.
+static void advance_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    const bool late = now_ms >= r->report_until_ms;
+    if (r->saying_goodbye) {
+        if (late || r->telemetry->settled(r->telemetry)) {
+            end_report(r, LINK_ONLINE, now_ms, note);
+        }
+        return;
+    }
+    const bool link = network_up(r);
+    const link_status_t so_far = link ? LINK_NO_BROKER : LINK_NO_WIFI;
+    const bool lost = r->state != REPORTER_OFFLINE && !link;
+    const bool dropped = r->state == REPORTER_ONLINE && !r->telemetry->is_connected(r->telemetry);
+    if (late || lost || dropped || (r->net != NULL && r->net->state(r->net) == NET_FAILED)) {
+        end_report(r, so_far, now_ms, note);
+        return;
+    }
+    if (r->state == REPORTER_OFFLINE && link) {
+        if (ask_for_a_session(r, note) != HAL_OK) {
+            end_report(r, so_far, now_ms, note);
+            return;
+        }
+        r->state = REPORTER_CONNECTING;
+        r->attempt_deadline_ms = r->report_until_ms;
+    }
+    if (r->state == REPORTER_CONNECTING && r->telemetry->is_connected(r->telemetry)) {
+        begin_session(r, now_ms, note);
+    }
+    if (r->state != REPORTER_ONLINE) {
+        return;
+    }
+    work(r, now_ms, note);
+    if (r->reporting && r->state_sent && r->telemetry->settled(r->telemetry)) {
+        say_goodbye(r, now_ms);
+    }
+}
+
+// Begins a report when one is due and takes the one under way further. Returns when to
+// go on, or when the next is due.
+static uint64_t step_reports(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    publish_decision_t d;
+    publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
+    if (!r->reporting && d.due && now_ms >= r->not_before_ms) {
+        begin_report(r, d.reason, now_ms, note);
+    }
+    if (r->reporting) {
+        advance_report(r, now_ms, note);
+    }
+    if (r->reporting) {
+        const bool soon = r->state == REPORTER_ONLINE || r->saying_goodbye;
+        return soon ? now_ms + REPORT_SETTLE_POLL_MS : r->report_until_ms;
+    }
+    publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
+    return (d.next_deadline_ms > r->not_before_ms) ? d.next_deadline_ms : r->not_before_ms;
+}
+
+void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms)
+{
+    if (r->telemetry == NULL || pace == r->pace) {
+        return;
+    }
+    const bool from_kept = r->pace == REPORTER_CONTINUOUS;
+    r->pace = pace;
+    take_pace_numbers(r);
+    if (!from_kept && pace != REPORTER_CONTINUOUS) {
+        return;
+    }
+    r->owed_discovery = ALL_DISCOVERY;
+    r->reporting = false;
+    r->saying_goodbye = false;
+    r->outcome = LINK_UNKNOWN;
+    r->not_before_ms = 0u;
+    r->report_retry_ms = 0u;
+    r->retry_at_ms = now_ms;
+    r->backoff_ms = 0u;
+    publish_policy_reset(&r->policy);
+    if (pace == REPORTER_CONTINUOUS) {
+        owe_the_start(r);  // in the session of a report under way, if there is one
+        if (r->net != NULL) {
+            (void)r->net->up(r->net);
+        }
+    }
+}
+
+bool reporter_busy(const reporter_t *r)
+{
+    return r != NULL && r->reporting;
+}
+
+void reporter_keep(const reporter_t *r, reporter_kept_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->pace = r->pace;
+    out->policy = r->policy.kept;
+    out->owed_discovery = r->owed_discovery;
+    out->discovery_at_ms = r->discovery_at_ms;
+    out->outcome = r->outcome;
+    out->not_before_ms = r->not_before_ms;
+    out->report_retry_ms = r->report_retry_ms;
+    out->sessions = r->sessions;
+    out->state_messages = r->state_messages;
+    out->refusals = r->refusals;
+    out->published = r->published;
+    out->last_published_ms = r->last_published_ms;
+}
+
+void reporter_resume(reporter_t *r, const reporter_kept_t *kept)
+{
+    r->pace = kept->pace;
+    take_pace_numbers(r);
+    r->policy.kept = kept->policy;
+    r->owed_discovery = kept->owed_discovery;
+    r->discovery_at_ms = kept->discovery_at_ms;
+    r->outcome = kept->outcome;
+    r->not_before_ms = kept->not_before_ms;
+    r->report_retry_ms = kept->report_retry_ms;
+    r->sessions = kept->sessions;
+    r->state_messages = kept->state_messages;
+    r->refusals = kept->refusals;
+    r->published = kept->published;
+    r->last_published_ms = kept->last_published_ms;
+}
+
 uint64_t reporter_step(reporter_t *r, const air_sample_t *air, uint64_t now_ms,
                        reporter_note_t *note)
 {
@@ -419,18 +699,27 @@ uint64_t reporter_step(reporter_t *r, const air_sample_t *air, uint64_t now_ms,
     r->latest.uptime_s = (uint32_t)(now_ms / MS_PER_S);
 
     drain(r, note);
-    advance_session(r, now_ms, note);
-    if (r->state == REPORTER_ONLINE) {
-        work(r, now_ms, note);
+    uint64_t due = 0u;
+    if (r->pace == REPORTER_CONTINUOUS) {
+        advance_session(r, now_ms, note);
+        if (r->state == REPORTER_ONLINE) {
+            work(r, now_ms, note);
+        }
+        due = next_deadline(r, now_ms);
+    } else {
+        due = step_reports(r, now_ms, note);
     }
     note->session = r->sessions;
-    return next_deadline(r, now_ms);
+    return due;
 }
 
 link_status_t reporter_link(const reporter_t *r)
 {
     if (r == NULL || r->telemetry == NULL) {
         return LINK_OFF;
+    }
+    if (r->pace != REPORTER_CONTINUOUS) {
+        return r->outcome;
     }
     if (!network_up(r)) {
         return LINK_NO_WIFI;

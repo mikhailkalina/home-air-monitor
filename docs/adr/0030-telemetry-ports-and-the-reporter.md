@@ -32,6 +32,10 @@ sub-phase after it.
 session that drops young", at the end): a session has worked once it has held a
 minute, not once "online" went out, and the network's return ends the backoff.
 
+**Amended 2026-12-24 by ADR 0052**: on a battery there is a session per report, the
+reporter itself brings the network up and takes it down, and `port_telemetry` says with
+`settled()` when nothing is on its way any more.
+
 ## Context
 
 ADR 0029 settled what goes over the wire, as pure functions. Phase 4b is who

@@ -392,6 +392,13 @@ static bool lb_is_connected(const port_telemetry_t *port)
     return c->connected;
 }
 
+static bool lb_settled(const port_telemetry_t *port)
+{
+    const adp_telemetry_loopback_t *c = impl_of(port);
+    loopback_broker_service(c->broker);
+    return c->out_count == 0u;
+}
+
 static bool lb_poll(port_telemetry_t *port, telemetry_message_t *out)
 {
     adp_telemetry_loopback_t *c = impl_of(port);
@@ -459,6 +466,7 @@ hal_status_t adp_telemetry_loopback_init(adp_telemetry_loopback_t *c, loopback_b
     c->port.publish = lb_publish;
     c->port.subscribe = lb_subscribe;
     c->port.is_connected = lb_is_connected;
+    c->port.settled = lb_settled;
     c->port.poll = lb_poll;
     c->port.impl = c;
     return HAL_OK;

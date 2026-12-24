@@ -24,6 +24,12 @@ set(HAC_UNIT_TESTS
     test_link_hold
     test_battery_gauge
     test_power_status
+    test_power_policy
+    test_duty_cycle
+    test_settings
+    test_energy_model
+    test_energy_meter
+    test_power_profile
     test_persisted_state
     test_tap
     test_screen_controller
@@ -59,6 +65,13 @@ endforeach()
 # under its own binary directory for the duration of one check.
 target_link_libraries(test_adp_clock_virtual PRIVATE hac_platform_host)
 target_link_libraries(test_power_status PRIVATE hac_platform_host)
+target_link_libraries(test_settings PRIVATE hac_platform_host)
+target_link_libraries(test_energy_model PRIVATE hac_platform_host)
+target_link_libraries(test_energy_meter PRIVATE hac_platform_host)
+target_link_libraries(test_power_profile PRIVATE hac_platform_host)
+target_compile_definitions(test_power_profile PRIVATE
+    HAC_TEST_TMP_DIR="${CMAKE_CURRENT_BINARY_DIR}"
+    HAC_SCENARIOS_DIR="${HAC_ROOT}/scenarios")
 target_link_libraries(test_replay_source PRIVATE hac_platform_host)
 target_link_libraries(test_fault_inject PRIVATE hac_platform_host)
 target_link_libraries(test_epd_model PRIVATE hac_platform_host)
@@ -83,14 +96,17 @@ target_compile_definitions(test_day PRIVATE HAC_SCENARIOS_DIR="${HAC_ROOT}/scena
 hac_apply_warnings(test_day)
 add_test(NAME test_day COMMAND test_day)
 
-# The same loop put into a deep sleep wherever it may be, over the board's own
-# sensor drivers: held to the day of a device that never sleeps
-# (docs/adr/0051-what-survives-a-deep-sleep.md).
-add_executable(test_deep_sleep scenario/test_deep_sleep.c)
-target_link_libraries(test_deep_sleep PRIVATE hac_drivers hac_platform_host hac_test_support)
-target_compile_definitions(test_deep_sleep PRIVATE HAC_SCENARIOS_DIR="${HAC_ROOT}/scenarios")
-hac_apply_warnings(test_deep_sleep)
-add_test(NAME test_deep_sleep COMMAND test_deep_sleep)
+# The same loop on a battery, over the board's own sensor drivers and put into a deep
+# sleep wherever it may be: test_deep_sleep holds it to the day of a device that keeps
+# its RAM (docs/adr/0051-what-survives-a-deep-sleep.md), test_battery_day to what a day
+# may cost and has to notice (docs/adr/0052-the-battery-policy.md).
+foreach(test IN ITEMS test_deep_sleep test_battery_day)
+    add_executable(${test} scenario/${test}.c support/battery_rig.c)
+    target_link_libraries(${test} PRIVATE hac_drivers hac_platform_host hac_test_support)
+    target_compile_definitions(${test} PRIVATE HAC_SCENARIOS_DIR="${HAC_ROOT}/scenarios")
+    hac_apply_warnings(${test})
+    add_test(NAME ${test} COMMAND ${test})
+endforeach()
 
 # The numbers on the simulator's and the slideshow's command lines, and both
 # refusing one they cannot read (tests/cli/bad_numbers.cmake).
@@ -461,12 +477,13 @@ add_test(NAME simulator_taps
             -DSCENARIOS=${HAC_ROOT}/scenarios
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_taps.cmake)
 
-# The simulated board put to sleep between its readings
-# (tests/cli/simulator_deep_sleep.cmake, docs/adr/0051-what-survives-a-deep-sleep.md).
-add_test(NAME simulator_deep_sleep
+# The simulated board on a battery: its sleeps, settings, reports and its cell's end
+# (tests/cli/simulator_battery.cmake, docs/adr/0052-the-battery-policy.md).
+add_test(NAME simulator_battery
     COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
             -DSCENARIOS=${HAC_ROOT}/scenarios
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_deep_sleep.cmake)
+            -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/simulator_battery
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_battery.cmake)
 
 # IAQ trembling on a band's boundary does not redraw, a real change does
 # (tests/cli/simulator_iaq_flapping.cmake, docs/adr/0026-iaq-redraw-delta.md).

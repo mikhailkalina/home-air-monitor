@@ -332,15 +332,21 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
   the SCD41's warm-up among what they keep; and **the frame on the glass drawn again** before a
   partial refresh. Both were 5e's here; the simulator needed them first.
 
-**The second half:**
+**The second half**, built 2026-12-24 (ADR 0052), verified on the host and on the owner's
+recordings:
 
-- **The two settings** and their defaults in `core/config/`, stored with `kv_*`, shown and
-  changed from the console, which says what an interval under 5 minutes costs the SCD41.
-- **`core/app/power_policy.c`.** The modes are USB, battery, low and critical; the wake
-  plan, the earliest of what is due; `allow_sleep`; the CO2 pace; and the dynamic mode's
-  looks and thresholds.
-- **The SCD41's looks**: an optional call in `port_sensor` or a mode of `scd4x_source`,
-  decided here, with `measure_single_shot_rht_only` in the host's SCD41 model.
+- **The two settings** and their defaults in `core/config/`, stored with `kv_*`, set in the simulator
+  by `--interval` and `--dynamic`. The console's commands went to 5e: before the board has a battery
+  mode they would change nothing.
+- **`core/app/power_policy.c`.** The modes are USB, battery, low and critical; the CO2 pace; and
+  the dynamic mode's looks and thresholds. `core/app/duty_cycle.c` carries it out: the wake plan,
+  the earliest of what is due.
+- **The reporter's battery session**, from 5e: discovery when needed, a clean disconnect,
+  `expire_after` from the mode, 30 s at most and growing waits after a failure. Without it there is
+  no battery's day to count. `port_telemetry` says when nothing is on its way (`settled()`).
+- **The SCD41's looks**: an optional call of `port_sensor`, `look()`, over
+  `measure_single_shot_rht_only`, which the host's SCD41 model has too; and `set_interval()`, from
+  which its driver chooses the periodic measurement or single shots.
 - **`--power battery` and a battery profile** (`scenarios/battery_drain.csv`).
 - **The energy model's figures** in one table of ESTIMATES, each naming its recording.
   The simulator prints the charge spent and the autonomy predicted.
@@ -351,7 +357,10 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
   - the predicted mAh a day;
   - nothing lost across the sleeps: the reporter's discovery now too.
 - **The owner's recordings replayed** through the policy, locally: the table above from the
-  code that will run, not from a script beside it.
+  code that will run, not from a script beside it. It holds for the measurements. **The reports were
+  underestimated**: 107 a day by USB's deltas, half of them IAQ's, 0.4 mA where the model above has
+  0.12-0.17, and so 49 days with a lean wake and 46 with the looks. ADR 0052 has what wider deltas
+  would give; P2 is the owner's to look at again.
 - **On the board:** nothing yet; this is the model the board is then held to.
 
 ### 5e: the battery mode on the board
@@ -379,8 +388,10 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
   - the lease's time measured;
   - attempts bounded per wake, so a missing access point costs one bounded try and the
     next report waits.
-- **The reporter's battery session:** discovery when needed, a clean disconnect,
-  `expire_after` from the mode.
+- **The reporter's battery session** (built in 5d) over the board's own adapters: whether
+  `settled()` holds over esp-mqtt, and the goodbye before the radio goes off; the network left to
+  the reporter, which `main.c` brings up itself today.
+- **The settings from the console**, which says what an interval under 5 minutes costs the SCD41.
 - **The settings from Home Assistant**: two retained commands the reporter reads at each
   session.
 - **The button's interactive minute;** USB plugged in returns to the continuous mode.

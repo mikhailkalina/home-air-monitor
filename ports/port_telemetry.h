@@ -116,8 +116,8 @@ struct port_telemetry_s {
 
     // Ends the session, or gives up an attempt: never waits; is_connected()
     // is false once it returns. A session ended this way has no last will
-    // published. What was accepted and not yet delivered may be lost. HAL_OK
-    // also when there is nothing to end.
+    // published, as long as the network stays until settled(). What was accepted
+    // and not yet delivered may be lost. HAL_OK also when there is nothing to end.
     hal_status_t (*disconnect)(port_telemetry_t *self);
 
     // Accepts one message for the broker: never waits, and copies the topic
@@ -139,6 +139,13 @@ struct port_telemetry_s {
     // True from the broker accepting the session until disconnect(), or a
     // drop the adapter has noticed.
     bool (*is_connected)(const port_telemetry_t *self);
+
+    // True when nothing is on its way, so that what comes next loses nothing. In a
+    // session: the broker has acknowledged every message with a QoS above 0, and
+    // disconnect() may follow; a message of QoS 0 is never acknowledged, and this says
+    // nothing of one. After disconnect(): the broker has been told, and the network may
+    // go without its publishing the will. A dropped session leaves nothing on its way.
+    bool (*settled)(const port_telemetry_t *self);
 
     // Non-blocking: fills *out with the oldest message received and not yet
     // polled and returns true, or returns false when there is none. Messages

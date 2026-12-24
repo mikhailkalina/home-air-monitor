@@ -527,6 +527,12 @@ typedef struct {
     hal_status_t resume_result;
     uint32_t suspends;
     uint32_t resumes;
+
+    // The pace: what it was last told, how often, and what it answers; and the looks.
+    uint32_t told_ms;
+    uint32_t tellings;
+    hal_status_t interval_result;
+    uint32_t looks;
 } told_source_t;
 
 static told_source_t *told(sensor_source_t *self)
@@ -600,6 +606,24 @@ static hal_status_t told_resume(sensor_source_t *self, const void *state, size_t
     return s->resume_result;
 }
 
+static hal_status_t told_set_interval(sensor_source_t *self, uint32_t interval_ms)
+{
+    told_source_t *s = told(self);
+    s->tellings++;
+    if (s->measuring) {
+        return HAL_ERR_BUSY;
+    }
+    s->told_ms = interval_ms;
+    return s->interval_result;
+}
+
+static hal_status_t told_look(sensor_source_t *self, sensor_sample_t *out)
+{
+    told(self)->looks++;
+    *out = told(self)->says;
+    return HAL_OK;
+}
+
 static void told_make(told_source_t *s, uint8_t id, sensor_caps_t caps, const port_clock_t *clock)
 {
     memset(s, 0, sizeof(*s));
@@ -613,6 +637,8 @@ static void told_make(told_source_t *s, uint8_t id, sensor_caps_t caps, const po
     s->port.read = told_read;
     s->port.suspend = told_suspend;
     s->port.resume = told_resume;
+    s->port.set_interval = told_set_interval;
+    s->port.look = told_look;
     s->state_bytes = 4u;
     s->port.impl = s;
 }
@@ -804,12 +830,24 @@ static void a_slow_source_may_take_long_over_a_measurement(void)
     pair_run_until(&p, 200000u);
     HAC_CHECK_EQ_INT((int)p.slow.reads, 1);
 
-    // Patience has an end: two of its intervals.
-    p.slow.takes_ms = 0u;
+    // Patience has an end: twice what it said.
     p.slow.read_result = HAL_ERR_NOT_READY;
-    pair_run_until(&p, 3u * SLOW_INTERVAL_MS - 1u);
+    pair_run_until(&p, SLOW_INTERVAL_MS + 399999u);
     HAC_CHECK_EQ_INT((int)p.mgr.slots[1].failures, 0);
-    pair_run_until(&p, 3u * SLOW_INTERVAL_MS);
+    pair_run_until(&p, SLOW_INTERVAL_MS + 400000u);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[1].failures, 1);
+}
+
+static void a_source_measured_seldom_stalls_as_soon_as_any(void)
+{
+    // An SCD41's single shot, which said that it would be a moment: a device on a
+    // battery is awake for as long as it waits.
+    pair_t p;
+    pair_init(&p);
+    p.slow.read_result = HAL_ERR_NOT_READY;
+    pair_run_until(&p, SENSOR_MANAGER_DEFAULT_STALL_TIMEOUT_MS - 1u);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[1].failures, 0);
+    pair_run_until(&p, SENSOR_MANAGER_DEFAULT_STALL_TIMEOUT_MS);
     HAC_CHECK_EQ_INT((int)p.mgr.slots[1].failures, 1);
 }
 
@@ -859,7 +897,201 @@ static void two_sources_at_one_pace_do_not_move_each_other(void)
     HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, INTERVAL_MS);
 }
 
-// --- the merge's order of statuses -------------------------------------------
+// --- another pace (docs/adr/0052) ------------------------------------------------
+
+static void another_interval_counts_from_the_last_measurement(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 60000u);
+    HAC_CHECK_EQ_INT(p.quick.told_ms, INTERVAL_MS);  // told of the first one too
+    HAC_CHECK_EQ_INT((int)p.quick.tellings, 1);
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, SLOW_INTERVAL_MS));
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, SLOW_INTERVAL_MS));
+    const uint32_t reads = p.quick.reads;
+    pair_run_until(&p, 60000u + SLOW_INTERVAL_MS - 1u);
+    HAC_CHECK_EQ_INT((int)(p.quick.reads - reads), 0);
+    HAC_CHECK_EQ_INT(p.quick.told_ms, SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_INT((int)p.quick.tellings, 2);
+    pair_run_until(&p, 60000u + SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_INT((int)(p.quick.reads - reads), 1);
+
+    // And back, long after its last one: at once.
+    pair_run_until(&p, 60000u + SLOW_INTERVAL_MS + 100000u);
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, INTERVAL_MS));
+    pair_run_until(&p, p.clock.now_ms);
+    HAC_CHECK_EQ_INT((int)(p.quick.reads - reads), 2);
+
+    HAC_CHECK(!sensor_manager_set_interval(&p.mgr, 99u, INTERVAL_MS));
+    HAC_CHECK(!sensor_manager_set_interval(&p.mgr, CO2_ID, 0u));
+}
+
+static void a_measuring_source_hears_of_the_interval_afterwards(void)
+{
+    pair_t p;
+    pair_init(&p);
+    p.quick.takes_ms = 2000u;
+    pair_run_until(&p, 1000u);
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, SLOW_INTERVAL_MS));
+    pair_run_until(&p, 1999u);
+    HAC_CHECK_EQ_INT(p.quick.told_ms, INTERVAL_MS);
+    pair_run_until(&p, 2000u);
+    HAC_CHECK_EQ_INT((int)p.quick.reads, 1);
+    HAC_CHECK_EQ_INT(p.quick.told_ms, SLOW_INTERVAL_MS);  // in the step that read it
+}
+
+static void a_source_that_fails_at_the_change_has_failed(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 0u);
+    p.quick.interval_result = HAL_ERR_UNSUPPORTED;  // it goes on as it did: no failure
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, 2u * INTERVAL_MS));
+    pair_run_until(&p, 1000u);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[0].failures, 0);
+    p.quick.interval_result = HAL_ERR_IO;
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, 3u * INTERVAL_MS));
+    pair_run_until(&p, 2000u);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[0].failures, 1);
+    HAC_CHECK_EQ_INT((int)p.quick.tellings, 3);  // not asked again and again
+}
+
+// Busy with something of its own: told at the next poll, and no failure.
+static void a_source_too_busy_to_listen_is_told_again(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 0u);
+    p.quick.interval_result = HAL_ERR_BUSY;
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, 2u * INTERVAL_MS));
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_INT((int)p.mgr.slots[0].failures, 0);
+    p.quick.interval_result = HAL_OK;
+    p.quick.told_ms = 0u;
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_INT(p.quick.told_ms, 2u * INTERVAL_MS);
+}
+
+// ... and what a failed one is tried again at is its backoff, not its interval.
+static void a_new_interval_does_not_put_off_a_retry(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 1000u);
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, INTERVAL_MS);
+    const uint64_t due_ms = p.mgr.slots[0].due_ms;
+    HAC_CHECK(p.mgr.slots[0].consecutive_failures > 0u);
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, SLOW_INTERVAL_MS));
+    HAC_CHECK_EQ_U64(p.mgr.slots[0].due_ms, due_ms);
+}
+
+static void a_measurement_besides_moves_no_other(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 100000u);
+    const uint32_t reads = p.slow.reads;
+    sensor_manager_measure_now(&p.mgr, ENV_ID);
+    pair_run_until(&p, 100000u);
+    HAC_CHECK_EQ_INT((int)(p.slow.reads - reads), 1);
+    pair_run_until(&p, SLOW_INTERVAL_MS - 1u);
+    HAC_CHECK_EQ_INT((int)(p.slow.reads - reads), 1);
+    pair_run_until(&p, SLOW_INTERVAL_MS);  // when it was due
+    HAC_CHECK_EQ_INT((int)(p.slow.reads - reads), 2);
+
+    // Not of one that is measuring.
+    p.slow.takes_ms = 5000u;
+    pair_run_until(&p, 2u * SLOW_INTERVAL_MS + 1000u);
+    HAC_CHECK_EQ_INT(p.mgr.slots[1].state, SENSOR_SLOT_MEASURING);
+    const uint64_t due_ms = p.mgr.slots[1].due_ms;
+    sensor_manager_measure_now(&p.mgr, ENV_ID);
+    sensor_manager_move_next(&p.mgr, ENV_ID, 0u);
+    HAC_CHECK_EQ_U64(p.mgr.slots[1].due_ms, due_ms);
+}
+
+static void the_next_measurement_moves_and_those_after_it(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 1000u);
+    sensor_manager_move_next(&p.mgr, ENV_ID, 280000u);
+    pair_run_until(&p, 279999u);
+    HAC_CHECK_EQ_INT((int)p.slow.reads, 1);
+    pair_run_until(&p, 280000u);
+    HAC_CHECK_EQ_INT((int)p.slow.reads, 2);
+    pair_run_until(&p, 280000u + SLOW_INTERVAL_MS - 1u);
+    HAC_CHECK_EQ_INT((int)p.slow.reads, 2);
+    pair_run_until(&p, 280000u + SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_INT((int)p.slow.reads, 3);
+}
+
+static void a_look_is_no_reading(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 1000u);
+    const uint32_t reads = p.mgr.slots[0].reads;
+    told_says(&p.quick, 30.0f, 20.0f);
+    sensor_sample_t seen;
+    HAC_CHECK_EQ_INT(sensor_manager_look(&p.mgr, CO2_ID, &seen), HAL_OK);
+    HAC_CHECK_EQ_F32(seen.temperature_c.value, 30.0f, VALUE_EPS);
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].reads, reads);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+
+    HAC_CHECK_EQ_INT(sensor_manager_look(&p.mgr, 99u, &seen), HAL_ERR_NOT_READY);
+    p.slow.port.look = NULL;
+    HAC_CHECK_EQ_INT(sensor_manager_look(&p.mgr, ENV_ID, &seen), HAL_ERR_UNSUPPORTED);
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, INTERVAL_MS);
+    HAC_CHECK_EQ_INT(sensor_manager_look(&p.mgr, CO2_ID, &seen), HAL_ERR_NOT_READY);
+    HAC_CHECK_EQ_INT((int)p.quick.looks, 1);
+}
+
+static void measuring_is_what_is_read_soon(void)
+{
+    pair_t p;
+    pair_init(&p);
+    p.slow.takes_ms = 8000u;
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK(sensor_manager_measuring(&p.mgr, 0u, 8000u));
+    HAC_CHECK(!sensor_manager_measuring(&p.mgr, 0u, 7999u));
+    pair_run_until(&p, 8000u);
+    HAC_CHECK(!sensor_manager_measuring(&p.mgr, 8000u, 8000u));
+}
+
+// One that fails is not worth a wake each time it is tried: only its interval is.
+static void a_failing_source_wakes_nobody_sooner_than_its_interval(void)
+{
+    pair_t p;
+    pair_init(&p);
+    (void)sensor_manager_set_interval(&p.mgr, CO2_ID, SLOW_INTERVAL_MS);
+    pair_run_until(&p, 1000u);
+    HAC_CHECK_EQ_U64(sensor_manager_wake_ms(&p.mgr, 0u, 1000u), SLOW_INTERVAL_MS);
+    p.slow.started_ms = 0u;
+    p.slow.takes_ms = 310000u;  // as BSEC says when its next call is
+    HAC_CHECK_EQ_U64(sensor_manager_wake_ms(&p.mgr, 1u, 1000u), 310000u);
+    p.slow.takes_ms = 0u;
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, SLOW_INTERVAL_MS + 60000u);
+    HAC_CHECK(p.mgr.slots[0].reinit_attempts > 0u);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_BACKOFF);
+    HAC_CHECK_EQ_U64(sensor_manager_wake_ms(&p.mgr, 0u, p.clock.now_ms),
+                     p.mgr.slots[0].failed_ms + SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_U64(sensor_manager_wake_ms(&p.mgr, 2u, 0u), SENSOR_MANAGER_NO_DEADLINE);
+}
+
+static void the_preferred_source_is_the_first_named_that_measures_it(void)
+{
+    pair_t p;
+    pair_init(&p);
+    HAC_CHECK(sensor_manager_preferred(&p.mgr, QUANTITY_TEMPERATURE) == &p.mgr.slots[1]);
+    HAC_CHECK(sensor_manager_preferred(&p.mgr, QUANTITY_PRESSURE) == &p.mgr.slots[1]);
+    HAC_CHECK(sensor_manager_preferred(&p.mgr, QUANTITY_CO2) == NULL);  // neither measures it
+    p.quick.port.caps = SENS_CAP_CO2;
+    HAC_CHECK(sensor_manager_preferred(&p.mgr, QUANTITY_CO2) == &p.mgr.slots[0]);
+}
 
 // --- through a deep sleep (docs/adr/0051) ---------------------------------------
 
@@ -902,6 +1134,9 @@ static void after_a_sleep_every_source_goes_on_where_it_was(void)
     HAC_CHECK_EQ_INT(p.slow.resumes, 1);
     HAC_CHECK_EQ_INT(p.quick.token, 0x51);  // each its own state, not the other's
     HAC_CHECK_EQ_INT(p.slow.token, 0x52);
+    HAC_CHECK_EQ_INT(p.quick.told_ms, 0);  // set up afresh, it has yet to hear of its interval
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_INT(p.quick.told_ms, INTERVAL_MS);
     HAC_CHECK_EQ_U64(p.mgr.slots[0].due_ms, quick_due);
     HAC_CHECK_EQ_U64(p.mgr.slots[1].due_ms, slow_due);
     HAC_CHECK(p.mgr.slots[0].source == &p.quick.port);
@@ -1043,7 +1278,7 @@ static void states_find_their_sources_by_id(void)
     HAC_CHECK_EQ_INT(sensor_manager_add(&p.mgr, &p.slow.port, 2u * INTERVAL_MS), HAL_OK);
     sensor_manager_resume(&p.mgr, &g_kept);
     HAC_CHECK_EQ_INT(p.slow.token, 0x52);
-    HAC_CHECK_EQ_INT(p.mgr.slots[1].interval_ms, 2u * INTERVAL_MS);  // the new setup's
+    HAC_CHECK_EQ_INT(p.mgr.slots[1].interval_ms, SLOW_INTERVAL_MS);  // the one it slept at
     HAC_CHECK_EQ_INT(other.resumes, 0);
     (void)sensor_manager_poll(&p.mgr, &p.air);
     HAC_CHECK_EQ_INT(other.inits, 1);
@@ -1064,6 +1299,8 @@ static void a_sleep_that_did_not_come_changes_nothing(void)
     HAC_CHECK_EQ_INT(p.quick.reads, 3);  // the one stopped was asked for again
     HAC_CHECK_EQ_INT(p.mgr.slots[0].failures, 0);
 }
+
+// --- the merge's order of statuses -------------------------------------------
 
 static void a_warming_primary_loses_to_a_working_fallback(void)
 {
@@ -1413,9 +1650,22 @@ int main(void)
     HAC_RUN(a_quicker_source_moves_nothing_while_it_warms_up);
     HAC_RUN(a_slow_source_that_fails_is_asked_again_within_seconds);
     HAC_RUN(a_slow_source_may_take_long_over_a_measurement);
+    HAC_RUN(a_source_measured_seldom_stalls_as_soon_as_any);
     HAC_RUN(the_time_of_a_value_never_goes_back);
     HAC_RUN(a_value_moves_with_one_quicker_source_not_from_one_to_another);
     HAC_RUN(two_sources_at_one_pace_do_not_move_each_other);
+
+    HAC_RUN(another_interval_counts_from_the_last_measurement);
+    HAC_RUN(a_measuring_source_hears_of_the_interval_afterwards);
+    HAC_RUN(a_source_that_fails_at_the_change_has_failed);
+    HAC_RUN(a_source_too_busy_to_listen_is_told_again);
+    HAC_RUN(a_new_interval_does_not_put_off_a_retry);
+    HAC_RUN(a_measurement_besides_moves_no_other);
+    HAC_RUN(the_next_measurement_moves_and_those_after_it);
+    HAC_RUN(a_look_is_no_reading);
+    HAC_RUN(measuring_is_what_is_read_soon);
+    HAC_RUN(a_failing_source_wakes_nobody_sooner_than_its_interval);
+    HAC_RUN(the_preferred_source_is_the_first_named_that_measures_it);
 
     HAC_RUN(after_a_sleep_every_source_goes_on_where_it_was);
     HAC_RUN(a_measuring_source_keeps_the_device_awake);

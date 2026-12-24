@@ -8,7 +8,7 @@
 //
 // It wraps `inner` and forwards every call unmodified except read(), whose
 // behaviour depends on the currently selected fault_kind_t -- and, for
-// FAULT_ABSENT, init() and start() too.
+// FAULT_ABSENT, init(), start() and look() too.
 
 #ifndef HAC_PLATFORM_HOST_REPLAY_FAULT_INJECT_H
 #define HAC_PLATFORM_HOST_REPLAY_FAULT_INJECT_H
@@ -29,8 +29,8 @@ typedef enum {
     FAULT_BUS_TIMEOUT,   // read() fails as if the bus stopped answering: HAL_ERR_TIMEOUT
     FAULT_STUCK,         // read() succeeds but always returns the last good sample
     FAULT_FORCE_STATUS,  // read() succeeds but every capable field is forced to one status
-    FAULT_ABSENT,        // unplugged: init(), start() and read() fail with HAL_ERR_NOT_FOUND
-    FAULT_SILENT,        // read() always says HAL_ERR_NOT_READY: a sensor that stopped measuring
+    FAULT_ABSENT,  // unplugged: init(), start(), read() and look() fail with HAL_ERR_NOT_FOUND
+    FAULT_SILENT,  // read() always says HAL_ERR_NOT_READY: a sensor that stopped measuring
 } fault_kind_t;
 
 // How often each call reached the wrapper, faulted or not.
@@ -39,6 +39,7 @@ typedef struct {
     uint32_t starts;
     uint32_t reads;
     uint32_t set_ambients;
+    uint32_t looks;
 } fault_inject_calls_t;
 
 typedef struct {

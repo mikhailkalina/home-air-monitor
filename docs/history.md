@@ -1039,3 +1039,27 @@ frames and MQTT messages too. Faults put in on purpose, each kept part forgotten
 were noticed, but for two fields of BSEC's source: a count for its log, and a value that no sleep
 can come in the middle of. The firmware builds in all
 its variants; no run on the board, whose contract suites for storage and sensors have new cases.
+
+## Phase 5d, second half: the battery's policy, in the simulator
+
+On branch `phase-5d-battery-policy` (ADR 0052). What the device does with the few seconds it is awake:
+the owner's two settings, the interval and the dynamic mode; the modes of the supply, down to a cell
+that is left alone; a measurement a minute while CO2 is on the move; the SCD41's quick looks at
+temperature and humidity; a session per report, with the network up for it alone; and one wake for
+whatever is due together. The simulator is that device with `--power battery` or `--power profile`,
+and prints what a day costs by the energy model, a table of ESTIMATES from the power probe's
+recordings.
+
+On the owner's 32 whole recorded days the measurements and what they miss are the plan's. The reports
+are not: 107 a day where it had reckoned with some 30, which takes six days off the cell's eight weeks. The
+deltas stay as decided, USB's; the ADR has what wider ones would give.
+
+The recordings also found a mistake of the simulator's own: a recording replayed as an SCD41 had no
+looks, since its capabilities were set after its calls were.
+
+Verified on the host: on USB the simulator gives the same bytes as before the branch, frames and MQTT
+messages too, and the day awake and asleep is still the same to the bit, now with reports in it. Some
+140 faults were put into the new code on purpose, and those that nothing noticed at first got a test
+or lost the line. The firmware builds in all its variants and does nothing new: it gives the core no
+storage, so a battery there is used as USB is until phase 5e. The contract suites for the sensors and
+the telemetry have new cases for the board.

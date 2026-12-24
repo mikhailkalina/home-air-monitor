@@ -14,9 +14,9 @@
 // drivers then wait their own power-up times.
 //
 // Time is real here: the suite's advance() waits on adp_clock, so a case
-// takes as long as its sensor measures -- about 20 s for the SCD4x in either
-// mode, a second for the BME68x, over five minutes for the BME68x under BSEC,
-// whose reading after the sleep waits for the call BSEC had named. That case is
+// takes as long as its sensor measures -- about 40 s for the SCD4x in either
+// mode, two seconds for the BME68x, some twenty minutes for the BME68x under BSEC,
+// each of whose readings but the first waits for the call BSEC had named. That case is
 // built only with CONFIG_HAC_BSEC (test_app/CMakeLists.txt, -D HAC_BSEC=ON;
 // docs/adr/0020-bsec-iaq.md).
 //

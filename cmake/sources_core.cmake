@@ -20,12 +20,15 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/app/app_core.c
     ${HAC_ROOT}/core/app/battery_gauge.c
     ${HAC_ROOT}/core/app/diagnostics_facts.c
+    ${HAC_ROOT}/core/app/duty_cycle.c
     ${HAC_ROOT}/core/app/persisted_state.c
+    ${HAC_ROOT}/core/app/power_policy.c
     ${HAC_ROOT}/core/app/power_status.c
     ${HAC_ROOT}/core/app/link_hold.c
     ${HAC_ROOT}/core/app/screen_controller.c
     ${HAC_ROOT}/core/app/tap.c
     ${HAC_ROOT}/core/app/update_policy.c
+    ${HAC_ROOT}/core/config/settings.c
     ${HAC_ROOT}/core/frame/framebuffer.c
     ${HAC_ROOT}/core/recording/log_file.c
     ${HAC_ROOT}/core/recording/record_files.c

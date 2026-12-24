@@ -10,6 +10,7 @@
 #include "reporting/ha_discovery.h"
 #include "reporting/mqtt_payload.h"
 #include "reporting/publish_policy.h"
+#include "sim_power.h"
 
 // The MQTT topics' prefix: requirements 10.1's example.
 #define SIM_MQTT_PREFIX "homeair"
@@ -156,12 +157,57 @@ static void print_start(const sim_telemetry_t *t, const sim_args_t *args)
     }
 }
 
+static port_telemetry_t *client_port(sim_telemetry_t *t)
+{
+#ifdef HAC_SIM_MQTT
+    if (t->mode == SIM_TELEMETRY_BROKER) {
+        return adp_telemetry_mqtt_port(t->mqtt);
+    }
+#endif
+    return adp_telemetry_loopback_port(&t->client);
+}
+
+static bool set_up_reporter(sim_telemetry_t *t, const port_log_t *log)
+{
+    const reporter_deps_t deps = {
+        .telemetry = client_port(t),
+        .net = adp_net_sim_port(&t->net),
+        .log = log,
+        .topics = &t->topics,
+        .discovery = sim_discovery(t->caps),
+    };
+    const reporter_config_t cfg = reporter_config_default();
+    return reporter_init(&t->reporter, &deps, &cfg) == HAL_OK;
+}
+
+static void show_network(sim_telemetry_t *t, uint64_t now_ms)
+{
+    const port_net_t *net = &t->net.port;
+    const net_state_t s = net->state(net);
+    if (s != t->net_shown) {
+        printf("[net] %s now_ms=%llu\n", port_net_state_name(s), (unsigned long long)now_ms);
+        t->net_shown = s;
+    }
+}
+
+void sim_telemetry_switch_off(sim_telemetry_t *t, uint64_t now_ms)
+{
+    show_network(t, now_ms);
+    memset(&t->reporter, SIM_LOST_MEMORY, sizeof(t->reporter));
+}
+
+void sim_telemetry_reboot(sim_telemetry_t *t, const port_log_t *log)
+{
+    (void)set_up_reporter(t, log);  // it was set up once with the same
+}
+
 bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps_t caps,
                          const port_clock_t *clock, const port_log_t *log)
 {
     memset(t, 0, sizeof(*t));
     atomic_init(&t->woken, false);
     t->mode = args->telemetry;
+    t->caps = caps;
     if (mqtt_topics_init(&t->topics, SIM_MQTT_PREFIX, args->device_id,
                          MQTT_DISCOVERY_PREFIX_DEFAULT) != HAL_OK) {
         fprintf(stderr, "--device-id: \"%s\" is not 1 to %u characters of [A-Za-z0-9_-]\n",
@@ -169,13 +215,11 @@ bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps
         return false;
     }
     adp_net_sim_init(&t->net, clock);
-    port_telemetry_t *telemetry = NULL;
     if (t->mode == SIM_TELEMETRY_BROKER) {
 #ifdef HAC_SIM_MQTT
         if (!start_mqtt(t, args, log)) {
             return false;
         }
-        telemetry = adp_telemetry_mqtt_port(t->mqtt);
 #else
         return false;  // sim_args_parse() refused --broker already
 #endif
@@ -185,7 +229,6 @@ bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps
         (void)adp_telemetry_loopback_init(&t->client, &t->broker);
         adp_telemetry_loopback_set_waker(&t->client, telemetry_woken, t);
         adp_net_sim_set_listener(&t->net, adp_telemetry_loopback_net_listener, &t->client);
-        telemetry = adp_telemetry_loopback_port(&t->client);
     }
     if (args->net_script != NULL) {
         char err[SIM_NET_SCRIPT_ERROR_MAX];
@@ -194,19 +237,12 @@ bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps
             return false;
         }
     }
-    const reporter_deps_t deps = {
-        .telemetry = telemetry,
-        .net = adp_net_sim_port(&t->net),
-        .log = log,
-        .topics = &t->topics,
-        .discovery = sim_discovery(caps),
-    };
-    const reporter_config_t cfg = reporter_config_default();
-    if (reporter_init(&t->reporter, &deps, &cfg) != HAL_OK) {
+    if (!set_up_reporter(t, log)) {
         fprintf(stderr, "cannot start the reporter\n");
         return false;
     }
-    // The composition brings the network up, once; the core reads it.
+    // The composition brings the network up, once; on a battery the reporter does, for
+    // each report, from the first on.
     port_net_t *net = adp_net_sim_port(&t->net);
     (void)net->up(net);
     t->net_shown = NET_DOWN;
@@ -232,23 +268,21 @@ bool sim_telemetry_wakes(sim_telemetry_t *t, uint64_t now_ms)
     if (has_loopback(t) && now_ms >= t->broker_at) {
         loopback_broker_service(&t->broker);
     }
-    return now_ms >= t->net_at || atomic_load(&t->woken);
+    if (now_ms < t->net_at) {
+        return atomic_load(&t->woken);
+    }
+    (void)t->net.port.state(&t->net.port);  // it moves on when it is asked
+    return true;
 }
 
 void sim_telemetry_before_step(sim_telemetry_t *t, uint64_t now_ms)
 {
-    const port_net_t *net = &t->net.port;
-    const net_state_t s = net->state(net);
-    if (s != t->net_shown) {
-        printf("[net] %s now_ms=%llu\n", port_net_state_name(s), (unsigned long long)now_ms);
-        t->net_shown = s;
-    }
+    show_network(t, now_ms);
     atomic_store(&t->woken, false);
 }
 
-void sim_telemetry_summary(const sim_telemetry_t *t)
+static void print_reporter(const reporter_t *r)
 {
-    const reporter_t *r = &t->reporter;
     printf("[sim] telemetry: %u sessions, %u lost, %u attempts (%u failed); %u state messages "
            "(",
            r->sessions, r->sessions_lost, r->attempts, r->attempts_failed, r->state_messages);
@@ -258,6 +292,13 @@ void sim_telemetry_summary(const sim_telemetry_t *t)
     }
     printf("), %u discovery configs, %u births, %u refused\n", r->discovery_messages, r->births,
            r->refusals);
+}
+
+void sim_telemetry_summary(const sim_telemetry_t *t, bool slept)
+{
+    if (!slept) {
+        print_reporter(&t->reporter);
+    }
 #ifdef HAC_SIM_MQTT
     if (t->mqtt != NULL) {
         const adp_telemetry_mqtt_stats_t m = adp_telemetry_mqtt_stats(t->mqtt);

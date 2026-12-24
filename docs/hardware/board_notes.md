@@ -742,6 +742,15 @@ its entry.
   over NVS and RTC memory and `port_sensor`'s with a source taken up again, both in the test app;
   BSEC's record found after the update to this firmware, now read by `adp_storage.c` under the same
   name; `assume_shown()` on the glass, a partial refresh over a frame drawn again.
+- **The battery's policy, none of it run on the board** (ADR 0052), which 5e brings there:
+  - `port_sensor`'s `set_interval()` and `look()` against both real sensors, in the test app;
+  - whether a look reads the temperature and humidity that a full single shot does a moment
+    later, which its thresholds of 0.1 C and 0.5 % take for granted;
+  - how far the SCD41's temperature shifts at a change between its two modes, and whether 8
+    minutes are enough (`SCD4X_RHT_WARMUP_MS`);
+  - `port_telemetry`'s `settled()` over esp-mqtt, in the test app and against the broker: every
+    message there before the goodbye, and no will published after the radio is off;
+  - the energy model's charges, each an ESTIMATE until a recording of the battery firmware.
 
 **The network**
 

@@ -14,6 +14,12 @@
 // watch, the reading itself -- lives here. This struct is not for a small
 // stack.
 //
+// On a battery (docs/adr/0052-the-battery-policy.md) it paces the sensors by the
+// owner's settings, reports once in a while, and lets the composition put the device to
+// sleep in between: app_core_prepare_sleep(). It does so only where the composition gave
+// it somewhere to keep its state, `storage` and `sleep_room`; without them a battery is
+// run down as USB is used, awake.
+//
 // It logs nothing. The board writes log lines for a card and the simulator
 // prints its own, so each is told what happened (app_observer_t) and says it
 // in its words. What a composition has to do for a step, or in it, are the
@@ -28,6 +34,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app/duty_cycle.h"
 #include "app/link_hold.h"
 #include "app/persisted_state.h"
 #include "app/power_status.h"
@@ -77,6 +84,9 @@ typedef struct {
     // The reporter's step, every one: `note` says what it published, if anything.
     void (*reported)(void *ctx, const reporter_t *reporter, const reporter_note_t *note,
                      uint64_t now_ms);
+    // On a battery, between two regular measurements: an extra one asked for, or a look
+    // taken.
+    void (*paced)(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms);
     // The link the screen shows is another one, for the `changes`-th time.
     void (*link_changed)(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms);
     // A redraw begins; `partials` as in app_redraw_t, before it.
@@ -129,9 +139,9 @@ typedef enum {
     APP_SLEEP_READY = 0,   // its state is stored: cut the power, wake it at the time given
     APP_SLEEP_NO_ROOM,     // the composition gave it nowhere to keep its state
     APP_SLEEP_ON_USB,      // or on a supply that is not known
-    APP_SLEEP_NETWORK,     // the reporter's session would be cut
+    APP_SLEEP_NETWORK,     // a report is under way
     APP_SLEEP_SCREEN,      // somebody is looking: another screen than home is up, or asked for
-    APP_SLEEP_TOO_SOON,    // the next step is due before a sleep pays (shortest_sleep_ms)
+    APP_SLEEP_TOO_SOON,    // something is due before a sleep pays (shortest_sleep_ms)
     APP_SLEEP_MEASURING,   // a sensor is; the next step collects it
     APP_SLEEP_NOT_STORED,  // the storage failed
 } app_sleep_t;
@@ -153,7 +163,9 @@ typedef struct {
     size_t glass_pixels_size;
 
     // Where its state is kept through a deep sleep, and room to put it together in,
-    // of the composition's for the same reason. Both NULL: never put to sleep.
+    // of the composition's for the same reason; and the owner's settings
+    // (core/config/settings.h), read once, as the core is set up. Both NULL: never put to
+    // sleep, and no settings.
     port_storage_t *storage;
     persisted_state_t *sleep_room;
 
@@ -181,14 +193,16 @@ typedef struct {
     update_policy_t policy;
     screen_controller_t screens;
     link_hold_t link;
+    duty_cycle_t duty;
     reporter_status_t network;  // what the reporter and its network said last
     recorder_watch_t watch;
     recorder_event_t events[RECORDER_MAX_SOURCES];
-    framebuffer_t glass;    // what the last flush that succeeded put there
-    bool glass_known;       // `glass` holds it: not yet after a deep sleep
-    uint64_t rendered_ms;   // when what is there was drawn
-    uint64_t next_step_ms;  // what the last step returned
-    uint32_t sleeps;        // deep sleeps since the last cold start
+    framebuffer_t glass;     // what the last flush that succeeded put there
+    bool glass_known;        // `glass` holds it: not yet after a deep sleep
+    uint64_t rendered_ms;    // when what is there was drawn
+    uint64_t others_due_ms;  // what the last step returned but for the sensors' and ...
+    uint64_t report_due_ms;  // ... the reporter's
+    uint32_t sleeps;         // deep sleeps since the last cold start
 
     uint32_t failures;              // redraws failed in a row
     uint64_t redraw_not_before_ms;  // after one: none is tried sooner
@@ -231,10 +245,12 @@ uint64_t app_core_step(app_core_t *c);
 
 // Between two steps: may the device be put into a deep sleep now, everything it is
 // made of but the clock, the sensors, the glass and `storage` without power?
-// APP_SLEEP_READY: yes, until `*wake_ms`; the core is not to be stepped again but by
-// the boot that follows. Anything else: no, step it when it said, and `*wake_ms` is
-// left alone. Whoever calls it does the sleeping: it is one platform's, and does not
-// return (docs/adr/0051-what-survives-a-deep-sleep.md).
+// APP_SLEEP_READY: yes, until `*wake_ms`, which is when its sensors are worth waking for
+// -- a report that falls due meanwhile rides along -- or APP_CORE_NO_DEADLINE with a
+// cell that is not to be drained any further: then only USB wakes it. The core is not to
+// be stepped again but by the boot that follows. Anything else: no, step it when it
+// said, and `*wake_ms` is left alone. Whoever calls it does the sleeping: it is one
+// platform's, and does not return (docs/adr/0051-what-survives-a-deep-sleep.md).
 app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms);
 
 // "ready", "no_room", "on_usb"..., for logs; never NULL.

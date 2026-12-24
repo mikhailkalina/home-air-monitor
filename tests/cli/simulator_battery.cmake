@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# The simulated device on a battery, from the command line (--power battery,
+# docs/adr/0051-what-survives-a-deep-sleep.md, 0052-the-battery-policy.md): most of an
+# hour of still air is twelve deep sleeps and one first frame, in both sensor modes, and a
+# touch in between goes nowhere; the settings; a report for each session; the cell that
+# runs down by a profile, and USB that wakes the device; and what is refused.
+
+file(WRITE ${WORK_DIR}/still_air.csv
+     "t_offset_s,temperature_c,humidity_rh,pressure_hpa,co2_ppm,gas_res_ohm,status\n"
+     "0,22,45,1013,600,180000,ok\n")
+
+function(simulate out)
+    execute_process(
+        COMMAND ${SIMULATOR} --headless --wall-time 2026-12-23T10:00:00Z
+                --scenario-co2 ${WORK_DIR}/still_air.csv
+                --scenario-env ${WORK_DIR}/still_air.csv ${ARGN}
+        OUTPUT_VARIABLE text ERROR_VARIABLE err RESULT_VARIABLE status)
+    if(NOT status EQUAL 0)
+        message(FATAL_ERROR "the simulator ended with ${status}: ${err}")
+    endif()
+    set(${out} "${text}" PARENT_SCOPE)
+endfunction()
+
+function(expect_count text pattern count what)
+    string(REGEX MATCHALL "${pattern}" found "${text}")
+    list(LENGTH found n)
+    if(NOT n EQUAL count)
+        message(FATAL_ERROR "${what}: ${n} times, not ${count}\n${text}")
+    endif()
+endfunction()
+
+function(expect text pattern what)
+    if(NOT text MATCHES "${pattern}")
+        message(FATAL_ERROR "${what}: no \"${pattern}\"\n${text}")
+    endif()
+endfunction()
+
+function(refuse pattern)
+    execute_process(
+        COMMAND ${SIMULATOR} --headless --scenario-env ${SCENARIOS}/normal_day.csv ${ARGN}
+        OUTPUT_QUIET ERROR_VARIABLE err RESULT_VARIABLE status)
+    if(NOT status EQUAL 2 OR NOT err MATCHES "${pattern}")
+        message(FATAL_ERROR "${ARGN}: status ${status}, not refused with \"${pattern}\": ${err}")
+    endif()
+endfunction()
+
+foreach(sensors IN ITEMS replay fake-i2c)
+    simulate(text --duration 3500 --sensors ${sensors} --power battery:3900
+             --taps "100:480,270")
+    expect_count("${text}" "reason=first-frame" 1 "${sensors}: first frames")
+    expect_count("${text}" "\\[sleep\\] stays awake" 0 "${sensors}: reasons to stay awake")
+    expect_count("${text}" "the device is asleep" 1 "${sensors}: touches lost")
+    expect_count("${text}" "\\[screen\\]" 0 "${sensors}: changes of screen")
+    expect_count("${text}" "\\[pace\\]" 0 "${sensors}: extra measurements")
+    expect("${text}" "\\[sleep\\] summary: 1[23] deep sleeps, 3[45][0-9][0-9] of 3500 s asleep"
+           "${sensors}: asleep for most of the hour")
+    expect("${text}" "summary: 3500 s, 1[12] wakes, 1[23] CO2 and 12 air measurements, 0 looks"
+           "${sensors}: what the battery was spent on")
+endforeach()
+
+# Every ten minutes, and the looks in between.
+simulate(text --duration 3500 --power battery:3900 --interval 600 --dynamic)
+expect("${text}" "CO2 every 600 s, looks on" "the settings")
+expect("${text}" " 6 CO2 and 12 air measurements, 30 looks" "the settings' day")
+
+# A session for each report, the first with the discovery, and no will.
+simulate(text --duration 7000 --power battery:3900 --telemetry loopback)
+expect_count("${text}" "online, [1-9][0-9]* discovery configs" 1 "sessions with the discovery")
+expect("${text}" "homeair/simulator/state: 2 messages" "the first report and the hour's")
+expect("${text}" "\\[broker\\] 0 wills published, 2 sessions" "sessions")
+
+# An empty cell: the last sleep has no end but USB, which wakes the device at once.
+file(WRITE ${WORK_DIR}/empty_cell.csv
+     "t_offset_s,battery_percent,battery_mv,charging,status\n"
+     "0,5,3400,0,ok\n600,0,3200,0,ok\n9000,0,3200,0,ok\n9001,5,3900,1,ok\n")
+simulate(text --duration 9100 --power profile:${WORK_DIR}/empty_cell.csv)
+expect("${text}" "\\[power\\] low, .*\\[power\\] critical, .* until USB comes" "the cell's modes")
+expect("${text}" "until USB comes.*\\[power\\] usb, 3900 mV now_ms=900[01]000" "USB's wake")
+
+# On USB nothing sleeps and nothing is counted.
+simulate(text --duration 1200 --power usb)
+expect_count("${text}" "\\[sleep\\]|\\[battery\\]|\\[power\\]" 0 "a battery's lines on USB")
+
+refuse("--interval must be 60 to 600 whole seconds" --power battery:3900 --interval 59)
+refuse("--interval must be 60 to 600 whole seconds" --power battery:3900 --interval 5m)
+refuse("they need --power" --dynamic)
+refuse("--power must be usb" --power battery:full)
+refuse("the header is not" --power profile:${SCENARIOS}/normal_day.csv)

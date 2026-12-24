@@ -1,0 +1,154 @@
+# 52. The battery's policy
+
+Date: 2026-12-24
+
+## Status
+
+Accepted, phase 5d, second half (`docs/phase-5-plan.md`, whose decisions P1, P2, P6 and P7
+it carries out). Verified on the host, in the simulator and on the owner's recordings. No
+board has run by it: `apps/firmware_esp32` gives the core no storage yet, so there a battery
+is used as USB is, awake, until phase 5e.
+
+## Context
+
+A battery's day is a few seconds awake every five minutes. What the device does in them --
+which sensor it asks, whether it draws, whether it joins the network -- decides whether a
+cell lasts six weeks or six days. ADR 0051 made the sleep possible; this decides what the
+device wakes for, what it does then, and how that is known to be affordable before a board
+has tried it.
+
+## Decision
+
+**Two modules, one that decides and one that does.** `core/app/power_policy.c` is pure: from
+the supply it makes a mode, and from the last readings what is wanted between two regular
+measurements. `core/app/duty_cycle.c` carries that out on the sensor manager and says when to
+wake.
+
+| Mode | When | Sensors | Reports |
+|---|---|---|---|
+| USB | USB is sensed, or the supply is unknown | the composition's intervals | one session, kept |
+| battery | no USB | CO2 at the setting's interval, the BME680 every 300 s, the extras below | one session each: for a change, or the hour |
+| low | 3.5 V or less, until 0.1 V more | the same without looks | for a status, or the hour |
+| critical | 3.3 V or less for ten minutes | none | none: it sleeps until USB comes |
+
+3.3 V is P7's. 3.5 V is an ESTIMATE until a cell has been run down (5g). The ten minutes keep
+a report's current, which sags a cell for seconds, from ending its life early; the gauge's
+median of five comes before them, so at a wake in five minutes an empty cell is left alone
+some 25 minutes after, about 1 mAh later.
+
+**Two settings of the owner's**, in `core/config/settings.h`, kept by `port_storage`: the
+interval between full measurements, 1 to 10 minutes, 5 by default, and the dynamic mode, off
+by default until 5e has measured what a wake costs. The simulator sets them with `--interval`
+and `--dynamic`. The console's commands come with the board's battery mode: there they would
+change nothing yet.
+
+**The extras.** After CO2 has moved by more than 50 ppm from one measurement to the next, the
+SCD41 alone is measured every minute until two readings in a row hold still. In the dynamic
+mode the SCD41 takes a look at temperature and humidity 100 s and 200 s after a measurement
+(`measure_single_shot_rht_only`, 50 ms), and if either has moved by 0.1 C or 0.5 % since the
+last full one, a measurement follows at once. An extra closer than half its own wait to the
+next regular measurement is left out.
+
+**A look is an optional call of `port_sensor`**, `look()`, not a mode of the driver: it comes
+between two measurements, starts nothing and ends nothing. `set_interval()`, optional too,
+tells a source how often it will be asked. From it the SCD41's driver chooses between its
+periodic mode and single shots, which is the sensor's own business and no composition's.
+
+**One wake for all that is due within ten seconds.** A wake costs as much as a measurement. The
+BSEC source has its own times, which may not be moved; so the CO2 source's are moved towards
+them, by a tenth of its interval at most each time, until one wake serves both.
+
+**A wake shows and sends what it measured.** While a reading is seconds away, neither a redraw
+nor a report begins: it would carry the reading the device went to sleep with, and be followed
+by another. Then the redraw comes first and the report after it, since the panel and the radio
+each draw the most the cell gives. A tap or an update from the card waits for nothing.
+
+**A session per report.** The reporter brings the network up itself, connects, says `online`,
+whatever discovery is owed and the state, once; waits until the broker has all of it; says
+goodbye, so that the will is not published; and takes the network down.
+
+- **`port_telemetry` gained `settled()`**: nothing accepted is still on its way. `publish()`
+  returning `HAL_OK` says only that the adapter's queue took it, and the radio must not go off
+  over a queue.
+- **30 s at most**, 7 of which the board needs. What fails is owed whole, and tried again
+  after 5 minutes, 10, 20, 40, then every hour: a night without Wi-Fi costs some twelve
+  attempts.
+- **Discovery** goes out in the first report, when the supply changes -- `expire_after` is
+  three heartbeats, and the heartbeat is another -- and once a day. Home Assistant's birth is
+  not listened for: nobody is there to hear it.
+- **The heartbeat goes out up to 150 s early**, so that the wake nearest to the hour takes it.
+- **The screen shows how the last report went**, at once: there is no minute to hold it for
+  (ADR 0031), and no state between two reports.
+
+**The deltas are USB's**, for the redraws (P6) and for the reports. For the reports that is a
+choice with a price, below.
+
+**`--power battery` in the simulator now sleeps** whenever it may, as the board will;
+`--deep-sleep` is gone, since a battery that stays awake is nobody's device.
+`--power profile:<file>` plays a supply that changes (`scenarios/battery_drain.csv`).
+
+## What it costs
+
+`platform/host/energy_model.h` has the charge of each thing a battery's device does, one table
+of ESTIMATES, each naming the recording of the power probe it comes from. The simulator and
+the scenario tests count what happened and print the mAh by term and the days a cell would
+last. The model of the plan and this code agree term by term (`test_energy_model.c`).
+
+**The owner's recordings**, 32 whole days from 2026-11-01 to 12-18, played through the
+simulator: the code that will run, not a script beside it. They are private and were analysed
+on the owner's machine alone. Averages of a day; the days a cell lasts are ESTIMATES, on 2,060
+usable mAh, with a lean wake (8 mC) and with today's boot (45 mC):
+
+| Settings | Wakes | CO2 measured | CO2 off by over 100 ppm | Redraws, full among them | Reports | Days: lean / today's |
+|---|---|---|---|---|---|---|
+| every 5 minutes | 317 | 318 | 0.41 % of the time | 110, 11 | 107 | 49 / 46 |
+| ... and the looks | 878 | 344 | 0.16 % | 114, 11 | 108 | 46 / 39 |
+| every 10 minutes | 329 | 186 | 1.35 % | 108, 10 | 108 | 53 / 49 |
+
+The measurements and what they miss are the plan's, whose own simulation had 0.41-0.45 %, 341
+shots and 0.20 %. The days are some six fewer, and the reports are why: the plan reckoned with
+the hour's 24 and a few events, 0.03-0.08 mA, and the recordings have 107, 0.4 mA in all. Half
+of them are for IAQ, a quarter for CO2.
+
+**Wider deltas for the reports were tried on the same days**, with the looks on. What Home
+Assistant shows, against the air:
+
+| Deltas: CO2, temperature, humidity, IAQ | Reports | Days: lean / today's | CO2 off by > 100 ppm | IAQ off by > 10, > 20 |
+|---|---|---|---|---|
+| **50 ppm, 0.2 C, 1 %, 5: USB's, chosen** | 108 | 46 / 39 | 0.70 % | 4.3 %, 1.5 % |
+| 50, 0.2, 1, 10 | 84 | 49 / 40 | 0.73 % | 7.5 %, 1.5 % |
+| 50, 0.2, 2, 10 | 79 | 49 / 40 | 0.75 % | 7.9 %, 1.6 % |
+| 100, 0.5, 2, 10 | 65 | 51 / 42 | 1.7 % | 8.8 %, 1.6 % |
+| 100, 0.5, 2, 20 | 51 | 52 / 42 | 2.2 % | 22 %, 3.3 % |
+
+P2 is the owner's: at once for a change past the deltas. It was decided on an estimate that has
+turned out four times too low, so it is the owner's to look at again; until then it stands as
+decided. **Doubling IAQ's delta alone gives most of what there is**, two and a half days, and
+leaves IAQ no more often far off. It is one line in `reporter_config_default()`.
+
+## How it is known
+
+- **`tests/scenario/test_battery_day.c`**: days on a battery over the board's own sensor
+  drivers, every sleep a deep one. Still air: 288 wakes, one report an hour, no redraw but
+  the first few. A person comes in: seen within three minutes with looks and at the next
+  measurement without. CO2 that rises alone, which no look can see. A night without Wi-Fi,
+  USB in and out, a cell run empty. The charge is held to bounds, six weeks (P8) among them.
+- **The day of ADR 0051**, awake and asleep to the same bit, now has the reporter in it.
+- **The contracts** of `port_sensor` and `port_telemetry` have the new calls, on the host and
+  on the board.
+
+## Consequences
+
+- **The dynamic mode costs three days with a lean wake and seven without**: 5e measures the
+  wake first, and the default follows.
+- **With the deltas as they are, a lively room is at six weeks and little more** (P8 asks for
+  six or more), and with today's boot and the looks on it is under them.
+- **A device whose sensors have all failed still reports**, an interval after a report is due:
+  nothing else would wake it.
+- **An interval under five minutes wears the SCD41's self-calibration**, whose memory is made
+  for a shot every five minutes: at one a minute it lasts a fifth of the sensor's life. The
+  simulator says so when it starts; the console is to say it too (5e).
+- **What the model leaves out**: EPDiy's start at a redraw's wake, the cell's voltage, its
+  resistance and its age. 5e's recording and 5g's discharge are what it is held to then.
+- **For 5e**: the board's compositions, which now call `net->up()` at start, must leave the
+  network to the reporter on a battery.

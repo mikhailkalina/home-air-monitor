@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// What a day on a battery does and costs (docs/adr/0052-the-battery-policy.md), over the
+// board's own sensor drivers and with every sleep a deep one (tests/support/battery_rig.h):
+// how often the device wakes, measures and reports in still air, which changes of a room
+// it notices and how soon, and what it does when the supply, the network or the cell goes.
+//
+// The charge is the energy model's (platform/host/energy_model.h), an ESTIMATE: held to
+// bounds, so that a change of the policy that costs days shows.
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "battery_rig.h"
+#include "domain/measurement.h"
+#include "energy_model.h"
+#include "hac_test.h"
+
+#define SECOND_MS 1000u
+#define MINUTE_MS 60000u
+#define HOUR_MS 3600000u
+#define DAY_MS 86400000u
+#define INTERVAL_MS 300000u
+#define WAKES_A_DAY (DAY_MS / INTERVAL_MS)
+
+// Requirement P8 of docs/phase-5-plan.md: six weeks.
+#define DAYS_ASKED_FOR 42.0
+
+static const settings_t REGULAR = {.interval_s = 300u, .dynamic = false};
+static const settings_t WITH_LOOKS = {.interval_s = 300u, .dynamic = true};
+
+static battery_rig_day_t g_day;
+
+static void begin(battery_rig_room_fn room, settings_t settings)
+{
+    const battery_rig_config_t cfg = {.settings = settings, .room = room, .reports = true};
+    battery_rig_begin(&cfg, &g_day);
+}
+
+static double report(const char *what)
+{
+    const energy_use_t *u = &g_day.meter.use;
+    const double ma = energy_model_average_ma(u, ENERGY_WAKE_LEAN_MC);
+    printf("  %s: %u wakes, %u + %u measurements, %u looks, %u reports (%u failed), %zu "
+           "redraws; %.2f mA: %.0f days, %.0f with today's boot\n",
+           what, u->wakes, u->co2_measurements, u->air_measurements, u->looks, u->reports,
+           g_day.failed_reports, g_day.redraw_count, ma, energy_model_days(ma),
+           energy_model_days(energy_model_average_ma(u, ENERGY_WAKE_TODAY_MC)));
+    return energy_model_days(ma);
+}
+
+// When CO2 was first shown within `ppm` of `value`, from `from_ms` on.
+static uint64_t first_near(float value, float ppm, uint64_t from_ms)
+{
+    for (size_t i = 0u; i < g_day.reading_count; ++i) {
+        const measurement_f32_t *co2 = &g_day.readings[i].reading.air.co2_ppm;
+        const float off = co2->value - value;
+        if (g_day.readings[i].at_ms >= from_ms && co2->status == VAL_OK && off <= ppm &&
+            off >= -ppm) {
+            return g_day.readings[i].at_ms;
+        }
+    }
+    return UINT64_MAX;
+}
+
+static uint32_t full_redraws(void)
+{
+    uint32_t n = 0u;
+    for (size_t i = 0u; i < g_day.redraw_count; ++i) {
+        n += (g_day.redraws[i].action == UPDATE_FULL) ? 1u : 0u;
+    }
+    return n;
+}
+
+// --- still air ------------------------------------------------------------------------
+
+static battery_rig_air_t still_air(uint64_t at_ms)
+{
+    (void)at_ms;
+    return (battery_rig_air_t){.co2_ppm = 620.0f, .temperature_c = 21.5f, .humidity_rh = 45.0f};
+}
+
+static void still_air_is_a_wake_in_five_minutes_and_a_report_an_hour(void)
+{
+    begin(still_air, REGULAR);
+    battery_rig_run_until(DAY_MS);
+    const double days = report("a day of still air");
+    HAC_CHECK(g_day.meter.use.wakes >= WAKES_A_DAY - 1u);
+    HAC_CHECK(g_day.meter.use.wakes <= WAKES_A_DAY + 2u);  // and the warm-up's end
+    HAC_CHECK(g_day.meter.use.co2_measurements <= WAKES_A_DAY + 2u);
+    HAC_CHECK_EQ_INT(g_day.meter.use.air_measurements, WAKES_A_DAY);
+    HAC_CHECK_EQ_INT(g_day.meter.use.looks, 0);
+    // The first, one when the SCD41 is warm, one an hour.
+    HAC_CHECK(g_day.meter.use.reports >= 23u);
+    HAC_CHECK(g_day.meter.use.reports <= 26u);
+    HAC_CHECK_EQ_INT(g_day.failed_reports, 0);
+    HAC_CHECK_EQ_INT(g_day.wills, 0);
+    HAC_CHECK_EQ_INT(strcmp(battery_rig_kept_status(), "online"), 0);
+    // The first frame full, and not one after it.
+    HAC_CHECK_EQ_INT(full_redraws(), 1);
+    HAC_CHECK(g_day.redraw_count <= 4u);
+    HAC_CHECK(days > DAYS_ASKED_FOR);
+    battery_rig_end();
+}
+
+static void the_discovery_goes_out_once_a_day(void)
+{
+    begin(still_air, REGULAR);
+    battery_rig_run_until(DAY_MS - HOUR_MS);
+    const uint32_t first = g_day.discovery;
+    HAC_CHECK(first > 0u);
+    battery_rig_run_until(2u * DAY_MS - 2u * HOUR_MS);
+    HAC_CHECK_EQ_INT(g_day.discovery, 2u * first);
+    battery_rig_end();
+}
+
+static void looks_are_two_wakes_more_an_interval(void)
+{
+    begin(still_air, WITH_LOOKS);
+    battery_rig_run_until(DAY_MS);
+    const double days = report("... with looks");
+    HAC_CHECK(g_day.meter.use.looks >= 2u * WAKES_A_DAY - 6u);
+    HAC_CHECK(g_day.meter.use.looks <= 2u * WAKES_A_DAY);
+    HAC_CHECK(g_day.meter.use.wakes >= 3u * WAKES_A_DAY - 6u);
+    HAC_CHECK(g_day.meter.use.wakes <= 3u * WAKES_A_DAY + 2u);
+    HAC_CHECK(g_day.meter.use.co2_measurements <= WAKES_A_DAY + 2u);
+    HAC_CHECK_EQ_INT(g_day.looks_that_found, 0);
+    HAC_CHECK(days > DAYS_ASKED_FOR);
+    battery_rig_end();
+}
+
+// Every ten minutes the board still wakes for the BME680 every five.
+static void a_longer_interval_is_the_scd41s_alone(void)
+{
+    begin(still_air, (settings_t){.interval_s = 600u, .dynamic = false});
+    battery_rig_run_until(DAY_MS);
+    (void)report("... every ten minutes");
+    HAC_CHECK(g_day.meter.use.co2_measurements <= WAKES_A_DAY / 2u + 3u);
+    HAC_CHECK_EQ_INT(g_day.meter.use.air_measurements, WAKES_A_DAY);
+    HAC_CHECK(g_day.meter.use.wakes <= WAKES_A_DAY + 6u);
+    battery_rig_end();
+}
+
+// --- a room that changes ----------------------------------------------------------------
+
+#define ENTERED_MS (6u * HOUR_MS + 20u * SECOND_MS)
+#define LEFT_MS (ENTERED_MS + 30u * MINUTE_MS)
+#define BREATH_PPM 400.0f
+
+// Somebody comes in for half an hour: CO2 up by 400 ppm within two minutes, and with it
+// warmth and moisture.
+static battery_rig_air_t somebody_comes_in(uint64_t at_ms)
+{
+    battery_rig_air_t air = still_air(at_ms);
+    if (at_ms < ENTERED_MS || at_ms >= LEFT_MS) {
+        return air;
+    }
+    const uint64_t since_ms = at_ms - ENTERED_MS;
+    const float share =
+        (since_ms < 2u * MINUTE_MS) ? (float)since_ms / (float)(2u * MINUTE_MS) : 1.0f;
+    air.co2_ppm += share * BREATH_PPM;
+    air.temperature_c += share * 0.4f;
+    air.humidity_rh += share * 2.0f;
+    return air;
+}
+
+// The same without the warmth: nothing that a look could see.
+static battery_rig_air_t co2_alone_rises(uint64_t at_ms)
+{
+    battery_rig_air_t air = still_air(at_ms);
+    air.co2_ppm = somebody_comes_in(at_ms).co2_ppm;
+    return air;
+}
+
+static uint64_t seen_after(battery_rig_room_fn room, settings_t settings, const char *what)
+{
+    begin(room, settings);
+    battery_rig_run_until(LEFT_MS + HOUR_MS);
+    const uint64_t seen_ms =
+        first_near(still_air(0u).co2_ppm + BREATH_PPM, 100.0f, ENTERED_MS) - ENTERED_MS;
+    printf("  %s: seen %llu s after, %u extra measurements\n", what,
+           (unsigned long long)(seen_ms / SECOND_MS), g_day.extra_measurements);
+    battery_rig_end();
+    return seen_ms;
+}
+
+static void a_look_finds_who_comes_in(void)
+{
+    const uint64_t without = seen_after(somebody_comes_in, REGULAR, "without looks");
+    HAC_CHECK(without > 3u * MINUTE_MS);
+    HAC_CHECK(without <= INTERVAL_MS + 10u * SECOND_MS);
+    const uint64_t with = seen_after(somebody_comes_in, WITH_LOOKS, "with looks");
+    HAC_CHECK(with <= 3u * MINUTE_MS);
+    HAC_CHECK(g_day.looks_that_found >= 1u);
+}
+
+static void co2_that_rises_alone_waits_for_the_next_measurement(void)
+{
+    const uint64_t with = seen_after(co2_alone_rises, WITH_LOOKS, "CO2 alone");
+    HAC_CHECK(with > 3u * MINUTE_MS);
+    HAC_CHECK(with <= INTERVAL_MS + 10u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_day.looks_that_found, 0);
+    // Seen, it is followed: a minute later, and again, until two hold still.
+    HAC_CHECK(g_day.extra_measurements >= 4u);
+    HAC_CHECK(g_day.extra_measurements <= 8u);
+}
+
+// The scenario files' day: the quiet one, with CO2 that goes up and down every eight
+// minutes. What moves costs, and is bounded.
+static void a_day_of_meetings_is_bounded(void)
+{
+    begin(NULL, WITH_LOOKS);
+    battery_rig_run_until(DAY_MS);
+    (void)report("a day of meetings");
+    HAC_CHECK(g_day.meter.use.co2_measurements <= DAY_MS / MINUTE_MS + 2u);
+    HAC_CHECK(g_day.meter.use.reports <= DAY_MS / (4u * MINUTE_MS) + 1u);
+    HAC_CHECK(full_redraws() <= g_day.redraw_count / 10u + 1u);
+    battery_rig_end();
+}
+
+// --- the supply ---------------------------------------------------------------------------
+
+static void usb_wakes_it_and_a_battery_puts_it_back(void)
+{
+    begin(still_air, REGULAR);
+    const uint64_t plugged_ms = 2u * HOUR_MS + 2u * MINUTE_MS;
+    battery_rig_run_until(plugged_ms);
+    HAC_CHECK(battery_rig_asleep());
+    HAC_CHECK(strstr(battery_rig_kept_state(), "\"co2\":620") != NULL);
+    const uint32_t wakes = g_day.meter.use.wakes;
+    const uint32_t states = g_day.states;
+    const uint32_t discovery = g_day.discovery;
+
+    battery_rig_set_supply(POWER_SOURCE_USB, 4220u);
+    battery_rig_run_until(plugged_ms + HOUR_MS);
+    HAC_CHECK(!battery_rig_asleep());
+    HAC_CHECK_EQ_INT(battery_rig_mode(), POWER_MODE_USB);
+    HAC_CHECK_EQ_INT(g_day.meter.use.wakes, wakes);  // this one is not the cell's to pay
+    // A session kept, its heartbeat a minute, and Home Assistant told of it.
+    HAC_CHECK(g_day.states - states >= 58u);
+    HAC_CHECK_EQ_INT(g_day.discovery, 2u * discovery);
+
+    battery_rig_set_supply(POWER_SOURCE_BATTERY, BATTERY_RIG_CELL_MV);
+    const uint32_t reports = g_day.meter.use.reports;
+    battery_rig_run_until(plugged_ms + 2u * HOUR_MS + 8u * MINUTE_MS);
+    HAC_CHECK(battery_rig_asleep());
+    HAC_CHECK_EQ_INT(g_day.discovery, 3u * discovery);
+    HAC_CHECK(g_day.meter.use.reports > reports);
+    HAC_CHECK_EQ_INT(g_day.wills, 0);
+    HAC_CHECK_EQ_INT(g_day.failures, 0);
+    battery_rig_end();
+}
+
+static void a_low_cell_reports_an_hour_and_looks_no_more(void)
+{
+    begin(somebody_comes_in, WITH_LOOKS);
+    battery_rig_set_supply(POWER_SOURCE_BATTERY, POWER_POLICY_LOW_MV);
+    battery_rig_run_until(LEFT_MS + HOUR_MS);
+    HAC_CHECK_EQ_INT(battery_rig_mode(), POWER_MODE_LOW);
+    HAC_CHECK_EQ_INT(g_day.meter.use.looks, 0);
+    HAC_CHECK(g_day.extra_measurements > 0u);
+    // One an hour, the first and what its warm-up's end brings; none for who came in.
+    HAC_CHECK(g_day.meter.use.reports <= 10u);
+    battery_rig_end();
+}
+
+static void an_empty_cell_is_left_alone_until_usb_comes(void)
+{
+    begin(still_air, REGULAR);
+    battery_rig_run_until(HOUR_MS);
+    battery_rig_set_supply(POWER_SOURCE_BATTERY, POWER_POLICY_CRITICAL_MV);
+    // Not at once: a report sags a cell. By the gauge's median, and for ten minutes.
+    battery_rig_run_until(HOUR_MS + 12u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(battery_rig_mode(), POWER_MODE_LOW);
+    battery_rig_run_until(HOUR_MS + 32u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(battery_rig_mode(), POWER_MODE_CRITICAL);
+    HAC_CHECK(battery_rig_asleep());
+    const uint32_t wakes = g_day.meter.use.wakes;
+    // It recovers at rest, as a cell does, and that ends nothing.
+    battery_rig_set_supply(POWER_SOURCE_BATTERY, BATTERY_RIG_CELL_MV);
+    battery_rig_run_until(DAY_MS);
+    HAC_CHECK_EQ_INT(g_day.meter.use.wakes, wakes);
+
+    battery_rig_set_supply(POWER_SOURCE_USB, 4220u);
+    battery_rig_run_until(DAY_MS + HOUR_MS);
+    HAC_CHECK_EQ_INT(battery_rig_mode(), POWER_MODE_USB);
+    const air_reading_t *last = &g_day.readings[g_day.reading_count - 1u].reading;
+    HAC_CHECK_EQ_INT(last->air.co2_ppm.status, VAL_OK);
+    battery_rig_end();
+}
+
+// --- the network --------------------------------------------------------------------------
+
+static link_status_t shown_link(void)
+{
+    return g_day.readings[g_day.reading_count - 1u].reading.link;
+}
+
+static void a_night_without_wifi_costs_a_few_attempts(void)
+{
+    begin(still_air, REGULAR);
+    battery_rig_run_until(2u * HOUR_MS);
+    HAC_CHECK_EQ_INT(shown_link(), LINK_ONLINE);
+    const uint32_t reports = g_day.meter.use.reports;
+    const uint32_t measured = g_day.meter.use.co2_measurements;
+
+    battery_rig_set_network(false);
+    battery_rig_run_until(12u * HOUR_MS);
+    HAC_CHECK_EQ_INT(g_day.meter.use.reports, reports);
+    HAC_CHECK(g_day.failed_reports >= 10u);
+    HAC_CHECK(g_day.failed_reports <= 14u);
+    HAC_CHECK(g_day.meter.use.failed_radio_ms <= 14u * 31u * SECOND_MS);
+    HAC_CHECK_EQ_INT(shown_link(), LINK_NO_WIFI);
+    HAC_CHECK_EQ_INT(g_day.meter.use.co2_measurements, measured + 10u * HOUR_MS / INTERVAL_MS);
+
+    battery_rig_set_network(true);
+    battery_rig_run_until(14u * HOUR_MS);
+    HAC_CHECK(g_day.meter.use.reports > reports);
+    HAC_CHECK_EQ_INT(shown_link(), LINK_ONLINE);
+    HAC_CHECK_EQ_INT(g_day.wills, 0);
+    (void)report("a day with a night without Wi-Fi");
+    battery_rig_end();
+}
+
+int main(void)
+{
+    HAC_RUN(still_air_is_a_wake_in_five_minutes_and_a_report_an_hour);
+    HAC_RUN(the_discovery_goes_out_once_a_day);
+    HAC_RUN(looks_are_two_wakes_more_an_interval);
+    HAC_RUN(a_longer_interval_is_the_scd41s_alone);
+    HAC_RUN(a_look_finds_who_comes_in);
+    HAC_RUN(co2_that_rises_alone_waits_for_the_next_measurement);
+    HAC_RUN(a_day_of_meetings_is_bounded);
+    HAC_RUN(usb_wakes_it_and_a_battery_puts_it_back);
+    HAC_RUN(a_low_cell_reports_an_hour_and_looks_no_more);
+    HAC_RUN(an_empty_cell_is_left_alone_until_usb_comes);
+    HAC_RUN(a_night_without_wifi_costs_a_few_attempts);
+    return hac_test_summary();
+}

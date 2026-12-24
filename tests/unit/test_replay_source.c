@@ -640,6 +640,37 @@ static void read_before_start_is_not_ready(void)
     rs.port.deinit(&rs.port);
 }
 
+// A recording plays whatever it has, and what it has decides whether there is a look().
+static void a_file_played_as_it_is_looks_only_at_what_it_has(void)
+{
+    adp_clock_virtual_t vc;
+    adp_clock_virtual_init(&vc, 1.0);
+    const port_clock_t *clk = adp_clock_virtual_port(&vc);
+
+    replay_source_t rs;
+    const char *path =
+        write_temp_csv("as_it_is.csv", "t_offset_s,co2_ppm,temperature_c\n0,600,20\n10,700,22\n");
+    HAC_CHECK_EQ_INT(replay_source_init(&rs, path, (sensor_caps_t)0, 1u, clk, true), HAL_OK);
+    HAC_CHECK_EQ_INT(rs.port.caps, (int)((unsigned)SENS_CAP_CO2 | (unsigned)SENS_CAP_TEMPERATURE));
+    HAC_CHECK(rs.port.look != NULL);
+
+    sensor_sample_t sample;
+    HAC_CHECK_EQ_INT(rs.port.look(&rs.port, &sample), HAL_ERR_NOT_READY);
+    HAC_CHECK_EQ_INT(rs.port.start(&rs.port), HAL_OK);
+    HAC_CHECK_EQ_INT(rs.port.look(&rs.port, &sample), HAL_ERR_BUSY);
+    HAC_CHECK_EQ_INT(rs.port.read(&rs.port, &sample), HAL_OK);
+    adp_clock_virtual_advance(&vc, 5000u);
+    HAC_CHECK_EQ_INT(rs.port.look(&rs.port, &sample), HAL_OK);
+    HAC_CHECK_EQ_F32(sample.temperature_c.value, 21.0f, 0.01f);
+    HAC_CHECK_EQ_INT(sample.co2_ppm.status, VAL_UNAVAILABLE);  // a look is not a measurement
+    rs.port.deinit(&rs.port);
+
+    path = write_temp_csv("co2_alone.csv", "t_offset_s,co2_ppm\n0,600\n");
+    HAC_CHECK_EQ_INT(replay_source_init(&rs, path, (sensor_caps_t)0, 1u, clk, true), HAL_OK);
+    HAC_CHECK(rs.port.look == NULL);
+    rs.port.deinit(&rs.port);
+}
+
 static void two_sources_keep_independent_timelines_and_loop_points(void)
 {
     char *co2_path =
@@ -781,6 +812,7 @@ int main(void)
     HAC_RUN(a_nan_row_is_reported_as_an_error_via_measurement_ok);
     HAC_RUN(an_absent_column_reads_back_unavailable);
     HAC_RUN(read_before_start_is_not_ready);
+    HAC_RUN(a_file_played_as_it_is_looks_only_at_what_it_has);
     HAC_RUN(two_sources_keep_independent_timelines_and_loop_points);
 
     HAC_RUN(the_co2_spike_meeting_scenario_parses);

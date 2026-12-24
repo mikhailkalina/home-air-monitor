@@ -154,14 +154,15 @@ typedef struct {
     const port_clock_t *clock;
     replay_kept_t kept;  // through a deep sleep: the scenario goes on
     bool measuring;      // start() since the last init(): read() returns data
+    bool collected;      // ... and it has, since the last start()
     bool interpolate;
     char name[64];
 } replay_source_t;
 
 // Loads `path` and wires up `out->port` as a sensor_source_t: `caps` becomes
-// out->port.caps (normally the OR of the SENS_CAP_* bits matching the
-// columns actually present, but the caller may narrow or widen it), `id`
-// becomes source_id on every measurement this source produces. Interpolation
+// out->port.caps, 0 standing for the columns the file has, `id` becomes
+// source_id on every measurement this source produces. A source of temperature
+// or humidity has a look(), as the SCD41 does. Interpolation
 // is linear between consecutive "ok" rows unless `interpolate` is false, in
 // which case each row's value holds (a step function) until the next row --
 // closer to how an abruptly faulting sensor behaves.

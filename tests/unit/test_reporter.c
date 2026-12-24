@@ -4,7 +4,8 @@
 // model and the simulated network: the first connection, a network outage and
 // the reconnection, a session dropped with the network up, soon and late, two
 // clients with one id, Home Assistant restarting, a refused publish, refused
-// and unanswered attempts, the heartbeat, and a day's count of state messages.
+// and unanswered attempts, the heartbeat, a day's count of state messages, and a
+// session per report on a battery (docs/adr/0052-the-battery-policy.md).
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -57,6 +58,7 @@ static struct {
     unsigned statuses;
     char last_state[MQTT_PAYLOAD_STATE_MAX];
     bool woken;
+    unsigned subscriptions;  // counted_subscribe()'s
 } g;
 
 static bool ends_with(const char *s, const char *tail)
@@ -831,6 +833,451 @@ static void the_link_and_the_status_follow_the_network_and_the_session(void)
     HAC_CHECK(!st.has_net);
 }
 
+// --- a session per report, on a battery (ADR 0052) ----------------------------------------
+
+#define HOUR_MS 3600000u
+
+static bool network_wanted(void)
+{
+    return g.net.wanted;
+}
+
+// Drives until the report under way is over, and returns how long it took.
+static uint64_t finish_the_report(const air_sample_t *r)
+{
+    const uint64_t began_ms = now();
+    HAC_CHECK(reporter_busy(&g.rep));
+    while (reporter_busy(&g.rep) && now() < began_ms + 60000u) {
+        drive(now() + 50u, NULL, r);
+        (void)step(r, NULL);
+    }
+    HAC_CHECK(!reporter_busy(&g.rep));
+    return now() - began_ms;
+}
+
+static void on_battery(bool with_net, reporter_pace_t pace)
+{
+    rig_up(with_net);
+    reporter_set_pace(&g.rep, pace, now());
+}
+
+static hal_status_t counted_subscribe(port_telemetry_t *self, const char *filter, uint8_t qos)
+{
+    (void)self;
+    (void)filter;
+    (void)qos;
+    g.subscriptions++;
+    return HAL_OK;
+}
+
+static void a_report_has_a_session_and_a_network_of_its_own(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    HAC_CHECK(!reporter_busy(&g.rep));
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_UNKNOWN);
+    g.device.port.subscribe = counted_subscribe;
+    const air_sample_t r = reading(800.0f);
+    reporter_note_t note;
+    HAC_CHECK_EQ_U64(step(&r, &note), REPORT_BATTERY_TIMEOUT_MS);
+    HAC_CHECK(note.report_began && !note.report_ended);
+    HAC_CHECK(network_wanted());
+
+    HAC_CHECK(finish_the_report(&r) < ADP_NET_SIM_CONNECT_MS + 500u);
+    HAC_CHECK(!network_wanted());
+    HAC_CHECK_EQ_INT((int)g.subscriptions, 0);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+
+    // On the wire: connected, online, the configs, the state, and a goodbye that keeps
+    // the will unpublished. Nobody is there to hear Home Assistant's birth.
+    HAC_CHECK_EQ_INT((int)g.n_seen, 2 + HA_ENTITY_COUNT + 2);
+    HAC_CHECK_EQ_INT(g.seen[0].event, LOOPBACK_EVENT_CONNECTED);
+    HAC_CHECK(ends_with(g.seen[1].topic, "/status") && strcmp(g.seen[1].payload, "online") == 0);
+    HAC_CHECK(ends_with(g.seen[g.n_seen - 2u].topic, "/state"));
+    HAC_CHECK_EQ_INT(g.seen[g.n_seen - 1u].event, LOOPBACK_EVENT_DISCONNECTED);
+    drive(now() + 10u * 60000u, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.n_seen, 2 + HA_ENTITY_COUNT + 2);
+}
+
+static void discovery_expects_the_slower_heartbeat(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    const loopback_message_t *co2 =
+        loopback_broker_retained(&g.broker, "homeassistant/sensor/test-device/co2/config");
+    HAC_CHECK(co2 != NULL);
+    char config[HA_DISCOVERY_CONFIG_MAX + 1u];
+    memcpy(config, co2->payload, co2->len);
+    config[co2->len] = '\0';
+    HAC_CHECK(strstr(config, "\"expire_after\":10800") != NULL);
+}
+
+static void the_next_report_is_for_a_change_or_near_the_hour(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t still = reading(800.0f);
+    (void)step(&still, NULL);
+    (void)finish_the_report(&still);
+    const uint64_t sent_ms = g.rep.last_published_ms;
+    reporter_note_t note;
+    HAC_CHECK_EQ_U64(step(&still, &note), sent_ms + HOUR_MS - REPORT_BATTERY_EARLY_MS);
+
+    // A change waits for the least between two reports, and discovery is not said again.
+    const air_sample_t risen = reading(900.0f);
+    HAC_CHECK_EQ_U64(step(&risen, &note), sent_ms + REPORT_BATTERY_MIN_INTERVAL_MS);
+    HAC_CHECK(!note.report_began);
+    const unsigned configs = g.configs;
+    drive(sent_ms + REPORT_BATTERY_MIN_INTERVAL_MS - 1u, NULL, &risen);
+    HAC_CHECK(!reporter_busy(&g.rep));
+    fake_clock_advance(&g.clock, 1u);
+    (void)step(&risen, &note);
+    HAC_CHECK(note.report_began);
+    (void)finish_the_report(&risen);
+    HAC_CHECK_EQ_INT((int)g.states, 2);
+    HAC_CHECK_EQ_INT((int)(g.configs - configs), 0);
+    HAC_CHECK_EQ_INT((int)co2_of(g.last_state), 900);
+    HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_CO2], 1);
+
+    drive(now() + HOUR_MS, NULL, &risen);
+    HAC_CHECK_EQ_INT((int)g.states, 3);
+    HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_HEARTBEAT], 1);
+}
+
+static void what_a_report_began_for_goes_out_though_the_air_moved_back(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t still = reading(800.0f);
+    (void)step(&still, NULL);
+    (void)finish_the_report(&still);
+    drive(now() + REPORT_BATTERY_MIN_INTERVAL_MS, NULL, &still);
+    const air_sample_t risen = reading(900.0f);
+    (void)step(&risen, NULL);
+    (void)finish_the_report(&still);
+    HAC_CHECK_EQ_INT((int)g.states, 2);
+    HAC_CHECK_EQ_INT((int)co2_of(g.last_state), 800);
+}
+
+static void a_low_battery_reports_statuses_and_the_hour_alone(void)
+{
+    on_battery(true, REPORTER_SELDOM);
+    air_sample_t still = reading(800.0f);
+    still.iaq = measurement_ok(60.0f, TS, 2u);
+    (void)step(&still, NULL);
+    (void)finish_the_report(&still);
+    const uint64_t sent_ms = g.rep.last_published_ms;
+    air_sample_t risen = reading(3000.0f);
+    risen.temperature_c.value = 40.0f;
+    risen.humidity_rh.value = 90.0f;
+    risen.pressure_hpa.value = 900.0f;
+    risen.iaq = measurement_ok(400.0f, TS, 2u);
+    drive(sent_ms + HOUR_MS / 2u, NULL, &risen);
+    HAC_CHECK_EQ_INT((int)g.states, 1);
+    risen.co2_ppm = measurement_status(VAL_ERROR, TS, 1u);
+    drive(now() + 60000u, NULL, &risen);
+    HAC_CHECK_EQ_INT((int)g.states, 2);
+    HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_STATUS], 1);
+}
+
+static void without_wifi_a_report_is_given_up_and_the_next_is_later_each_time(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    adp_net_sim_set_link(&g.net, false);
+    const air_sample_t r = reading(800.0f);
+    const uint32_t waits_min[] = {5u, 10u, 20u, 40u, 60u, 60u};
+    for (size_t i = 0u; i < sizeof(waits_min) / sizeof(waits_min[0]); ++i) {
+        reporter_note_t note;
+        (void)step(&r, &note);
+        HAC_CHECK(note.report_began);
+        const uint64_t began_ms = now();
+        fake_clock_advance(&g.clock, REPORT_BATTERY_TIMEOUT_MS - 1u);
+        (void)step(&r, &note);
+        HAC_CHECK(!note.report_ended && network_wanted());
+        fake_clock_advance(&g.clock, 1u);
+        const uint64_t next_ms = step(&r, &note);
+        HAC_CHECK(note.report_ended && !network_wanted());
+        HAC_CHECK_EQ_INT(note.outcome, LINK_NO_WIFI);
+        HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_WIFI);
+        HAC_CHECK_EQ_U64(next_ms,
+                         began_ms + REPORT_BATTERY_TIMEOUT_MS + (uint64_t)waits_min[i] * 60000u);
+        fake_clock_advance(&g.clock, next_ms - now() - 1u);
+        (void)step(&r, &note);
+        HAC_CHECK(!note.report_began);
+        fake_clock_advance(&g.clock, 1u);
+    }
+    // One that gets through starts the waits over, and says all that was owed.
+    adp_net_sim_set_link(&g.net, true);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT((int)g.states, 1);
+    HAC_CHECK_EQ_INT((int)g.configs, HA_ENTITY_COUNT);
+    HAC_CHECK_EQ_INT((int)g.rep.report_retry_ms, 0);
+}
+
+static void a_broker_that_refuses_or_says_nothing_fails_the_report(void)
+{
+    const loopback_refusal_t how[] = {LOOPBACK_REFUSE, LOOPBACK_SILENT};
+    for (size_t i = 0u; i < sizeof(how) / sizeof(how[0]); ++i) {
+        on_battery(true, REPORTER_ON_CHANGE);
+        loopback_broker_refuse(&g.broker, how[i], 1u);
+        const air_sample_t r = reading(800.0f);
+        (void)step(&r, NULL);
+        (void)finish_the_report(&r);
+        HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_BROKER);
+        HAC_CHECK(!network_wanted());
+        HAC_CHECK_EQ_INT((int)g.states, 0);
+    }
+}
+
+// What the adapter took is not what the broker has: the report counts only once the
+// broker has answered for it.
+static void a_report_the_broker_never_took_is_said_again_whole(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    drive(ADP_NET_SIM_CONNECT_MS - 1u, NULL, &r);
+    loopback_broker_stall(&g.broker, true);
+    HAC_CHECK(finish_the_report(&r) >= REPORT_BATTERY_TIMEOUT_MS - ADP_NET_SIM_CONNECT_MS);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_BROKER);
+    HAC_CHECK_EQ_INT((int)g.rep.state_messages, 1);  // once, however long it waits
+    loopback_broker_stall(&g.broker, false);
+    const unsigned configs = g.configs;
+    const unsigned states = g.states;
+    drive(now() + REPORT_BATTERY_RETRY_FIRST_MS + 60000u, NULL, &r);
+    HAC_CHECK_EQ_INT((int)(g.configs - configs), HA_ENTITY_COUNT);
+    HAC_CHECK_EQ_INT((int)(g.states - states), 1);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+}
+
+static void the_network_lost_in_a_report_ends_it(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    drive(ADP_NET_SIM_CONNECT_MS - 1u, NULL, &r);
+    loopback_broker_stall(&g.broker, true);
+    drive(now() + 500u, NULL, &r);
+    HAC_CHECK(reporter_busy(&g.rep));
+    HAC_CHECK_EQ_INT(g.rep.state, REPORTER_ONLINE);
+    adp_net_sim_set_link(&g.net, false);
+    reporter_note_t note;
+    (void)step(&r, &note);
+    HAC_CHECK(note.report_ended);
+    HAC_CHECK_EQ_INT(note.outcome, LINK_NO_WIFI);
+}
+
+static net_state_t failed_state(const port_net_t *self)
+{
+    (void)self;
+    return NET_FAILED;
+}
+
+static hal_status_t session_gone(port_telemetry_t *self, const char *topic, const uint8_t *payload,
+                                 size_t len, uint8_t qos, bool retain)
+{
+    (void)self;
+    (void)topic;
+    (void)payload;
+    (void)len;
+    (void)qos;
+    (void)retain;
+    return HAL_ERR_NOT_READY;
+}
+
+// The network's own word that it cannot come up, and the adapter's that the session is
+// gone, are not waited out: the radio costs all that time.
+static void what_cannot_get_through_ends_at_once(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    g.net.port.state = failed_state;
+    const air_sample_t r = reading(800.0f);
+    reporter_note_t note;
+    (void)step(&r, &note);
+    HAC_CHECK(note.report_began && note.report_ended);
+    HAC_CHECK_EQ_INT(note.outcome, LINK_NO_WIFI);
+
+    on_battery(true, REPORTER_ON_CHANGE);
+    g.device.port.publish = session_gone;
+    (void)step(&r, NULL);
+    HAC_CHECK(finish_the_report(&r) < ADP_NET_SIM_CONNECT_MS + 500u);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_BROKER);
+    HAC_CHECK(!network_wanted());
+}
+
+static bool never_connected(const port_telemetry_t *self)
+{
+    (void)self;
+    return false;
+}
+
+static bool settled_in_a_session_alone(const port_telemetry_t *self)
+{
+    return self->is_connected(self);
+}
+
+// The broker has everything: a goodbye that never gets through is no failure, and is
+// not waited for.
+static void a_goodbye_that_hangs_is_cut_short(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    g.device.port.settled = settled_in_a_session_alone;
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    const uint64_t took_ms = finish_the_report(&r);
+    HAC_CHECK(took_ms >= ADP_NET_SIM_CONNECT_MS + REPORT_GOODBYE_MS);
+    HAC_CHECK(took_ms < ADP_NET_SIM_CONNECT_MS + REPORT_GOODBYE_MS + 500u);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+    HAC_CHECK(!network_wanted());
+}
+
+// The network gone while the broker is still to answer, and a session gone with all of
+// it said: neither is waited for to the end.
+static void what_goes_on_the_way_ends_it_at_once(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    loopback_broker_refuse(&g.broker, LOOPBACK_SILENT, 1u);
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    drive(ADP_NET_SIM_CONNECT_MS + 500u, NULL, &r);
+    HAC_CHECK_EQ_INT(g.rep.state, REPORTER_CONNECTING);
+    adp_net_sim_set_link(&g.net, false);
+    reporter_note_t note;
+    (void)step(&r, &note);
+    HAC_CHECK(note.report_ended);
+    HAC_CHECK_EQ_INT(note.outcome, LINK_NO_WIFI);
+
+    on_battery(true, REPORTER_ON_CHANGE);
+    (void)step(&r, NULL);
+    drive(ADP_NET_SIM_CONNECT_MS - 1u, NULL, &r);
+    loopback_broker_stall(&g.broker, true);
+    drive(now() + 500u, NULL, &r);
+    HAC_CHECK(g.rep.state_sent && reporter_busy(&g.rep));
+    g.device.port.is_connected = never_connected;
+    (void)step(&r, &note);
+    HAC_CHECK(note.report_ended);
+    HAC_CHECK_EQ_INT(note.outcome, LINK_NO_BROKER);
+}
+
+static void discovery_is_said_once_a_day(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t r = reading(800.0f);
+    drive(23u * HOUR_MS, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.configs, HA_ENTITY_COUNT);
+    drive(26u * HOUR_MS, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.configs, 2 * HA_ENTITY_COUNT);
+}
+
+static void unplugged_the_session_goes_on_into_the_first_report(void)
+{
+    rig_up(true);
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    const unsigned configs = g.configs;
+    reporter_set_pace(&g.rep, REPORTER_ON_CHANGE, now());
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, 1);
+    HAC_CHECK_EQ_INT((int)(g.configs - configs), HA_ENTITY_COUNT);  // expire_after is another
+    HAC_CHECK_EQ_INT((int)g.states, 2);
+    HAC_CHECK(!network_wanted());
+}
+
+static void plugged_in_the_session_is_kept_again(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    const unsigned configs = g.configs;
+    reporter_set_pace(&g.rep, REPORTER_CONTINUOUS, now());
+    HAC_CHECK(network_wanted());
+    HAC_CHECK(!reporter_busy(&g.rep));
+    drive(now() + ADP_NET_SIM_CONNECT_MS + 5u * REPORT_HEARTBEAT_MS + 100u, NULL, &r);
+    HAC_CHECK_EQ_INT(g.rep.state, REPORTER_ONLINE);
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, 2);
+    HAC_CHECK_EQ_INT((int)(g.configs - configs), HA_ENTITY_COUNT);
+    HAC_CHECK_EQ_INT((int)g.states, 1 + 1 + 5);
+
+    // Unplugged again, its values keep for longer, and discovery says so.
+    reporter_set_pace(&g.rep, REPORTER_ON_CHANGE, now());
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT((int)(g.configs - configs), 2 * HA_ENTITY_COUNT);
+}
+
+static void plugged_in_during_a_report_its_session_is_the_one_kept(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    drive(ADP_NET_SIM_CONNECT_MS - 1u, NULL, &r);
+    loopback_broker_stall(&g.broker, true);
+    drive(now() + 500u, NULL, &r);
+    HAC_CHECK_EQ_INT(g.rep.state, REPORTER_ONLINE);
+    loopback_broker_stall(&g.broker, false);
+    reporter_set_pace(&g.rep, REPORTER_CONTINUOUS, now());
+    drive(now() + 5000u, NULL, &r);
+    HAC_CHECK_EQ_INT(g.rep.state, REPORTER_ONLINE);
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, 1);
+    HAC_CHECK(g.device.sub_count > 0u);  // Home Assistant's birth is listened for again
+}
+
+// The chip has slept: the reporter is set up again, and goes on with what it kept.
+static void through_a_sleep(void)
+{
+    reporter_kept_t kept;
+    reporter_keep(&g.rep, &kept);
+    memset(&g.rep, 0xA5, sizeof(g.rep));
+    const reporter_deps_t deps = deps_for(true);
+    const reporter_config_t cfg = reporter_config_default();
+    HAC_CHECK_EQ_INT(reporter_init(&g.rep, &deps, &cfg), HAL_OK);
+    reporter_resume(&g.rep, &kept);
+}
+
+static void a_reporter_set_up_again_goes_on_with_what_was_kept(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t r = reading(800.0f);
+    drive(30u * HOUR_MS, NULL, &r);  // past the second day's discovery
+    const uint64_t next_ms = step(&r, NULL);
+    const uint32_t sessions = g.rep.sessions;
+    const uint32_t messages = g.rep.state_messages;
+    through_a_sleep();
+
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+    HAC_CHECK_EQ_U64(step(&r, NULL), next_ms);
+    reporter_status_t st;
+    reporter_status(&g.rep, &st);
+    HAC_CHECK_EQ_INT((int)st.state_messages, (int)messages);
+    HAC_CHECK(st.published);
+    // The next report is the next session, without discovery.
+    const unsigned configs = g.configs;
+    drive(next_ms + 60000u, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, (int)sessions + 1);
+    HAC_CHECK_EQ_INT((int)g.configs, (int)configs);
+}
+
+// A night without Wi-Fi is no longer for the sleeps in it.
+static void its_waits_go_on_growing_through_a_sleep(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    adp_net_sim_set_link(&g.net, false);
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    const uint64_t next_ms = step(&r, NULL);
+    HAC_CHECK(next_ms > now() + REPORT_BATTERY_RETRY_FIRST_MS / 2u);
+    through_a_sleep();
+    HAC_CHECK_EQ_U64(step(&r, NULL), next_ms);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_WIFI);
+    fake_clock_advance(&g.clock, next_ms - now());
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT((int)g.rep.report_retry_ms, 2 * REPORT_BATTERY_RETRY_FIRST_MS);
+}
+
 static void init_refuses_what_could_never_be_published(void)
 {
     rig_up(true);
@@ -885,6 +1332,24 @@ int main(void)
     HAC_RUN(a_days_state_messages_stay_within_bounds);
     HAC_RUN(without_a_network_port_the_link_is_assumed_and_rssi_is_null);
     HAC_RUN(the_link_and_the_status_follow_the_network_and_the_session);
+    HAC_RUN(a_report_has_a_session_and_a_network_of_its_own);
+    HAC_RUN(discovery_expects_the_slower_heartbeat);
+    HAC_RUN(the_next_report_is_for_a_change_or_near_the_hour);
+    HAC_RUN(what_a_report_began_for_goes_out_though_the_air_moved_back);
+    HAC_RUN(a_low_battery_reports_statuses_and_the_hour_alone);
+    HAC_RUN(without_wifi_a_report_is_given_up_and_the_next_is_later_each_time);
+    HAC_RUN(a_broker_that_refuses_or_says_nothing_fails_the_report);
+    HAC_RUN(a_report_the_broker_never_took_is_said_again_whole);
+    HAC_RUN(the_network_lost_in_a_report_ends_it);
+    HAC_RUN(what_cannot_get_through_ends_at_once);
+    HAC_RUN(a_goodbye_that_hangs_is_cut_short);
+    HAC_RUN(what_goes_on_the_way_ends_it_at_once);
+    HAC_RUN(discovery_is_said_once_a_day);
+    HAC_RUN(unplugged_the_session_goes_on_into_the_first_report);
+    HAC_RUN(plugged_in_the_session_is_kept_again);
+    HAC_RUN(plugged_in_during_a_report_its_session_is_the_one_kept);
+    HAC_RUN(a_reporter_set_up_again_goes_on_with_what_was_kept);
+    HAC_RUN(its_waits_go_on_growing_through_a_sleep);
     HAC_RUN(init_refuses_what_could_never_be_published);
     return hac_test_summary();
 }

@@ -44,6 +44,7 @@ typedef struct {
 
 typedef struct {
     sim_telemetry_mode_t mode;
+    sensor_caps_t caps;  // what the sources can measure
     loopback_broker_t broker;
     adp_telemetry_loopback_t client;
 #ifdef HAC_SIM_MQTT
@@ -68,19 +69,26 @@ typedef struct {
 bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps_t caps,
                          const port_clock_t *clock, const port_log_t *log);
 
+// The chip goes off at `now_ms`: what the reporter had in its RAM is lost. The client
+// keeps nothing between two sessions. And it has just booted: the reporter set up again,
+// which the core then takes up from where it was, and nothing asked of the network.
+void sim_telemetry_switch_off(sim_telemetry_t *t, uint64_t now_ms);
+void sim_telemetry_reboot(sim_telemetry_t *t, const port_log_t *log);
+
 // When the network's script or the broker model next does something by itself;
 // UINT64_MAX for never. On the board their adapters wake the loop.
 uint64_t sim_telemetry_next_ms(sim_telemetry_t *t);
 
-// At `now_ms`: lets the broker model do what fell due, and says whether the
-// reporter should step now -- the network changed, or the client has news. A
+// At `now_ms`: lets the network and the broker model do what fell due, and says whether
+// the reporter should step now -- the network changed, or the client has news. A
 // will falling due is the broker's business alone.
 bool sim_telemetry_wakes(sim_telemetry_t *t, uint64_t now_ms);
 
 // Before each step of the reporter: a [net] line if the network changed.
 void sim_telemetry_before_step(sim_telemetry_t *t, uint64_t now_ms);
 
-void sim_telemetry_summary(const sim_telemetry_t *t);
+// `slept`: the reporter's counts are its last boot's, and are left out.
+void sim_telemetry_summary(const sim_telemetry_t *t, bool slept);
 void sim_telemetry_end(sim_telemetry_t *t);
 
 #ifdef __cplusplus

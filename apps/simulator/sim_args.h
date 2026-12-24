@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "config/settings.h"
 #include "sensing/sensor_manager.h"
 
 #ifdef HAC_SIM_MQTT
@@ -69,7 +70,8 @@ typedef struct {
     const char *broker;      // --broker, as given
     const char *mqtt_user;   // --mqtt-user
     const char *power;       // --power, unparsed
-    bool deep_sleep;
+    settings_t settings;     // --interval and --dynamic: the battery's
+    bool settings_given;
 #ifdef HAC_SIM_MQTT
     adp_telemetry_mqtt_url_t broker_url;  // --broker, parsed
 #endif

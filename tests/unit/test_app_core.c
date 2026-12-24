@@ -9,9 +9,10 @@
 // on the glass, as the picture that was there already, or failed -- and what
 // each means for the next redraw and for the composition. The rest is about a deep
 // sleep: when it may come, and going on after the cold boot that ends it
-// (docs/adr/0051-what-survives-a-deep-sleep.md); whole days of it are
-// scenario/test_deep_sleep.c's. What a FreeRTOS task adds around the loop is
-// unit/test_event_loop.c's.
+// (docs/adr/0051-what-survives-a-deep-sleep.md), and about what a battery changes in a
+// step (docs/adr/0052-the-battery-policy.md); whole days of both are
+// scenario/test_deep_sleep.c's and test_battery_day.c's. What a FreeRTOS task adds around the loop
+// is unit/test_event_loop.c's.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -24,16 +25,20 @@
 #include "adp_telemetry_loopback.h"
 #include "app/app_core.h"
 #include "app/battery_gauge.h"
+#include "app/duty_cycle.h"
 #include "app/link_hold.h"
 #include "app/persisted_state.h"
+#include "app/power_policy.h"
 #include "app/power_status.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
+#include "config/settings.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "fake_clock.h"
 #include "fake_device.h"
 #include "hac_test.h"
+#include "port_net.h"
 #include "reporting/report_limits.h"
 #include "reporting/reporter.h"
 #include "reporting/topics.h"
@@ -85,7 +90,10 @@ static struct {
     link_status_t link;
     uint64_t link_at_ms;
     uint32_t states;
+    float state_co2_ppm;  // what the last one carried
     uint64_t online_at_ms;
+    uint32_t paced[POWER_EXTRA_LOOK + 1];
+    uint64_t paced_at_ms;
     uint64_t work_due_ms;
     uint32_t works;
 } g_told;
@@ -110,7 +118,17 @@ static void reported(void *ctx, const reporter_t *r, const reporter_note_t *note
     (void)ctx;
     (void)r;
     g_told.online_at_ms = note->session_started ? now_ms : g_told.online_at_ms;
-    g_told.states += note->state_published ? 1u : 0u;
+    if (note->state_published) {
+        g_told.states++;
+        g_told.state_co2_ppm = g_core.reading.air.co2_ppm.value;
+    }
+}
+
+static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
+{
+    (void)ctx;
+    g_told.paced[note->extra]++;
+    g_told.paced_at_ms = now_ms;
 }
 
 static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms)
@@ -149,6 +167,7 @@ static void redraw_deferred(void *ctx, const update_decision_t *d, uint64_t now_
 static const app_observer_t OBSERVER = {
     .tapped = tapped,
     .reported = reported,
+    .paced = paced,
     .link_changed = link_changed,
     .redraw_begins = redraw_begins,
     .redraw_ended = redraw_ended,
@@ -644,14 +663,26 @@ static void make_reporter(void)
     deps.discovery.has_rssi = true;
     const reporter_config_t cfg = reporter_config_default();
     HAC_CHECK_EQ_INT(reporter_init(&g_reporter, &deps, &cfg), HAL_OK);
+}
+
+// As the composition does on USB, where the reporter only watches the network.
+static void join(void)
+{
     port_net_t *net = adp_net_sim_port(&g_net);
     HAC_CHECK_EQ_INT(net->up(net), HAL_OK);
+}
+
+static net_state_t network(void)
+{
+    const port_net_t *net = adp_net_sim_port(&g_net);
+    return net->state(net);
 }
 
 static void the_link_reaches_the_screen_once_it_has_held(void)
 {
     make_device();
     make_reporter();
+    join();
     app_core_deps_t deps = usual_deps();
     deps.reporter = &g_reporter;
     init_core(&deps);
@@ -684,6 +715,7 @@ static void the_reporter_and_the_link_step_at_their_own_times(void)
 {
     make_device_with(false);
     make_reporter();
+    join();
     app_core_deps_t deps = usual_deps();
     deps.reporter = &g_reporter;
     init_core(&deps);
@@ -819,7 +851,7 @@ static void start_on_battery(void)
 }
 
 // The chip has slept until `wake_ms` and boots: nothing its RAM held is there.
-static void boot_at(uint64_t wake_ms)
+static void boot_with(const app_core_deps_t *deps, uint64_t wake_ms)
 {
     const float co2_ppm = g_room.co2_ppm;
     fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
@@ -833,8 +865,13 @@ static void boot_at(uint64_t wake_ms)
     g_room.co2_ppm = co2_ppm;
     set_up_sensors();
     set_up_power();
+    init_core(deps);
+}
+
+static void boot_at(uint64_t wake_ms)
+{
     const app_core_deps_t deps = sleeping_deps();
-    init_core(&deps);
+    boot_with(&deps, wake_ms);
 }
 
 static app_sleep_t step_and_ask(uint64_t *wake_ms)
@@ -1002,41 +1039,13 @@ static void a_state_that_was_not_stored_is_a_night_awake(void)
     HAC_CHECK_EQ_INT(g_told.failed_events, 0);
 }
 
-// Its session would be cut, and its will published, at every sleep.
-static void a_reporter_keeps_it_awake(void)
-{
-    start_on_battery();
-    adp_net_sim_t net;
-    loopback_broker_t broker;
-    adp_telemetry_loopback_t client;
-    mqtt_topics_t topics;
-    reporter_t reporter;
-    adp_net_sim_init(&net, fake_clock_port(&g_clock));
-    loopback_broker_init(&broker, fake_clock_port(&g_clock));
-    HAC_CHECK_EQ_INT(adp_telemetry_loopback_init(&client, &broker), HAL_OK);
-    HAC_CHECK_EQ_INT(mqtt_topics_init(&topics, "homeair", "t", MQTT_DISCOVERY_PREFIX_DEFAULT),
-                     HAL_OK);
-    reporter_deps_t rdeps = {.telemetry = adp_telemetry_loopback_port(&client),
-                             .net = adp_net_sim_port(&net),
-                             .topics = &topics};
-    rdeps.discovery.device.name = "T";
-    rdeps.discovery.caps = SENS_CAP_CO2;
-    const reporter_config_t rcfg = reporter_config_default();
-    HAC_CHECK_EQ_INT(reporter_init(&reporter, &rdeps, &rcfg), HAL_OK);
-    app_core_deps_t deps = sleeping_deps();
-    deps.reporter = &reporter;
-    init_core(&deps);
-    uint64_t wake_ms = 0u;
-    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NETWORK);
-}
-
 // A redraw that failed before the sleep is tried again after it, full, at the time
 // the backoff gave it and not at a wake before; and the backoff goes on doubling.
 static void a_failed_redraw_is_tried_again_after_the_sleep(void)
 {
     start_on_battery();
     (void)app_core_step(&g_core);
-    g_room.co2_ppm += 100.0f;
+    g_room.temperature_c += 1.0f;  // which asks for no measurement a minute later
     fake_clock_advance(&g_clock, SLOW_CYCLE_MS - g_clock.now_ms);
     g_panel.failures_left = 7u;  // the sixth is followed by a wait of 32 s
     uint64_t wake_ms = 0u;
@@ -1107,6 +1116,294 @@ static void without_a_block_to_believe_it_starts_from_nothing(void)
     check_it_started_from_nothing();
 }
 
+// --- the battery's pace (docs/adr/0052-the-battery-policy.md) -------------------------
+
+// Whole days of it are scenario/test_battery_day.c's; here is what the core's step does.
+static void start_reporting_on_battery(void)
+{
+    start_on_battery();
+    make_reporter();
+    app_core_deps_t deps = sleeping_deps();
+    deps.reporter = &g_reporter;
+    init_core(&deps);
+}
+
+// Steps at each deadline until it may sleep; the time it was awake.
+static uint64_t awake_until_it_may_sleep(uint64_t *wake_ms)
+{
+    const uint64_t from_ms = g_clock.now_ms;
+    for (unsigned i = 0u; i < 1000u; ++i) {
+        const uint64_t due = app_core_step(&g_core);
+        if (app_core_prepare_sleep(&g_core, wake_ms) == APP_SLEEP_READY) {
+            return g_clock.now_ms - from_ms;
+        }
+        if (due > g_clock.now_ms) {
+            // The network's own changes wake the board's loop: here, every 50 ms.
+            const uint64_t wait_ms = due - g_clock.now_ms;
+            fake_clock_advance(&g_clock, (wait_ms < 50u) ? wait_ms : 50u);
+        }
+    }
+    HAC_CHECK(!"it never went to sleep");
+    return UINT64_MAX;
+}
+
+// The panel and the radio each take the most the cell gives: one after the other. And
+// a session is not cut by a sleep, nor its will published.
+static void it_shows_then_reports_then_sleeps(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NETWORK);
+    HAC_CHECK_EQ_INT(g_panel.fulls, 1);
+    HAC_CHECK_EQ_INT(g_told.states, 0);
+    HAC_CHECK_EQ_INT(network(), NET_CONNECTING);
+
+    HAC_CHECK(awake_until_it_may_sleep(&wake_ms) < 30u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+    HAC_CHECK_EQ_INT(g_broker.wills_published, 0);
+    // How the report went is on the glass at once: there is no minute to hold it for.
+    HAC_CHECK_EQ_INT(g_told.link, LINK_ONLINE);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 2);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS);
+}
+
+// The word for the last report's outcome goes with it through a sleep, and so does what
+// that report said: a wake that finds nothing new draws and sends nothing.
+static void a_quiet_wake_draws_and_reports_nothing(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    const uint32_t flushes = g_panel.flushes;
+    memset(&g_reporter, 0xA5, sizeof(g_reporter));
+    fake_clock_t clock = g_clock;
+    make_reporter();
+    g_clock = clock;
+    app_core_deps_t deps = sleeping_deps();
+    deps.reporter = &g_reporter;
+    boot_with(&deps, wake_ms);
+    HAC_CHECK_EQ_INT(g_core.reading.link, LINK_ONLINE);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_core.reading.link, LINK_ONLINE);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    HAC_CHECK_EQ_INT(g_told.links, 2);  // a place for the word, and the word
+}
+
+static void how_a_report_failed_is_on_the_glass_before_the_sleep(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    const uint32_t flushes = g_panel.flushes;
+    adp_net_sim_set_link(&g_net, false);
+    fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
+    g_room.co2_ppm += 200.0f;
+    HAC_CHECK(awake_until_it_may_sleep(&wake_ms) >= REPORT_BATTERY_TIMEOUT_MS);
+    HAC_CHECK_EQ_INT(g_told.link, LINK_NO_WIFI);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 2u);  // the reading, and then the word
+    HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.link, LINK_NO_WIFI);
+}
+
+// The heartbeat is due and what is on the glass has gone stale; but the reading that
+// changes both is five seconds away.
+static void a_wake_shows_and_reports_what_it_measured(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    const uint32_t flushes = g_panel.flushes;
+
+    fake_clock_advance(&g_clock, HOUR_MS);
+    const uint64_t woke_ms = g_clock.now_ms;
+    g_room.co2_ppm += 200.0f;
+    g_room.ready_in_ms = 5u * SECOND_MS;
+    HAC_CHECK_EQ_U64(app_core_step(&g_core), woke_ms + 5u * SECOND_MS);
+    fake_clock_advance(&g_clock, 4u * SECOND_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_TOO_SOON);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+
+    fake_clock_advance(&g_clock, SECOND_MS);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
+    HAC_CHECK_EQ_F32(g_told.state_co2_ppm, 820.0f, 0.01f);
+}
+
+// The other sensor fell due while the first was being read: it is waited for too.
+static void it_waits_for_every_sensor_that_is_due(void)
+{
+    static fake_room_t other;
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    fake_room_init(&other, &g_clock);
+    other.port.id = g_room.port.id + 1u;
+    HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &other.port, SLOW_CYCLE_MS), HAL_OK);
+    (void)sensor_manager_poll(&g_sensors, &g_core.reading.air);
+
+    fake_clock_advance(&g_clock, HOUR_MS);
+    other.read_takes_ms = 200u;
+    sensor_manager_move_next(&g_sensors, other.port.id, g_clock.now_ms);
+    sensor_manager_move_next(&g_sensors, g_room.port.id, g_clock.now_ms + 50u);
+    g_room.co2_ppm += 200.0f;
+    const uint64_t due_ms = app_core_step(&g_core);
+    HAC_CHECK_EQ_U64(due_ms, g_clock.now_ms);  // at once
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
+    HAC_CHECK_EQ_F32(g_told.state_co2_ppm, 820.0f, 0.01f);
+}
+
+// Who taps the screen, and an update from the card, are answered there and then.
+static void somebody_waiting_does_not_wait_for_a_reading(void)
+{
+    start_on_battery();
+    (void)app_core_step(&g_core);
+    fake_clock_advance(&g_clock, SLOW_CYCLE_MS - g_clock.now_ms);
+    g_room.ready_in_ms = 5u * SECOND_MS;
+    (void)app_core_step(&g_core);
+    const uint32_t flushes = g_panel.flushes;
+    fake_finger_tap(&g_finger, g_clock.now_ms);
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_told.tapped_to, SCREEN_DIAGNOSTICS);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+
+    start_on_battery();
+    (void)app_core_step(&g_core);
+    fake_clock_advance(&g_clock, SLOW_CYCLE_MS - g_clock.now_ms);
+    g_room.ready_in_ms = 5u * SECOND_MS;
+    (void)app_core_step(&g_core);
+    const firmware_update_progress_t p = {.stage = FIRMWARE_UPDATE_CHECKING, .total_bytes = 1u};
+    app_core_firmware_update(&g_core, &p);
+    const uint32_t fulls = g_panel.fulls;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.fulls, fulls + 1u);
+}
+
+// A measurement that begins meanwhile holds no report up: the radio is on.
+static void a_report_under_way_goes_on_through_a_measurement(void)
+{
+    start_reporting_on_battery();
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(network(), NET_CONNECTING);
+    g_room.ready_in_ms = 9u * SECOND_MS;
+    sensor_manager_measure_now(&g_sensors, g_room.port.id);
+    const uint64_t began_ms = g_clock.now_ms;
+    while (g_clock.now_ms < began_ms + 8u * SECOND_MS) {
+        (void)app_core_step(&g_core);
+        fake_clock_advance(&g_clock, 50u);
+    }
+    HAC_CHECK_EQ_INT(g_room.reads, 1);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+}
+
+static void it_measures_by_the_settings_it_finds(void)
+{
+    start_on_battery();
+    const settings_t settings = {.interval_s = 600u, .dynamic = false};
+    HAC_CHECK_EQ_INT(settings_save(adp_storage_host_port(&g_storage), &settings), HAL_OK);
+    const app_core_deps_t deps = sleeping_deps();
+    init_core(&deps);
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_U64(wake_ms, 600u * SECOND_MS);
+}
+
+static void co2_on_the_move_is_measured_again_and_told(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    g_room.co2_ppm += 100.0f;
+    boot_at(wake_ms);
+    HAC_CHECK_EQ_U64(app_core_step(&g_core), SLOW_CYCLE_MS + MINUTE_MS);  // awake or not
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS + MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_told.paced[POWER_EXTRA_MEASUREMENT], 0);
+    boot_at(wake_ms);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_told.paced[POWER_EXTRA_MEASUREMENT], 1);
+    HAC_CHECK_EQ_U64(g_told.paced_at_ms, SLOW_CYCLE_MS + MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_room.reads, 3);
+}
+
+// The cell is not to be drained any further: no time to wake at. The gauge's median
+// comes first, and then the ten minutes it must have read so.
+static void an_empty_cell_is_left_alone(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_BATTERY, POWER_POLICY_CRITICAL_MV - 100u);
+    for (unsigned i = 0u; i < 10u && wake_ms != APP_CORE_NO_DEADLINE; ++i) {
+        boot_at(wake_ms);
+        HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    }
+    HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
+    HAC_CHECK(g_clock.now_ms >= POWER_POLICY_CRITICAL_HOLD_MS);
+    HAC_CHECK(g_clock.now_ms <= 30u * MINUTE_MS);
+}
+
+// Nothing else would wake a device whose sensors are all gone.
+static void without_a_sensor_it_still_wakes_to_report(void)
+{
+    make_device_with(false);
+    adp_power_sim_init(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
+    set_up_power();
+    HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
+    make_reporter();
+    app_core_deps_t deps = sleeping_deps();
+    deps.reporter = &g_reporter;
+    init_core(&deps);
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    // An interval later than it is due: with sensors, one of their wakes would have come.
+    HAC_CHECK_EQ_U64(wake_ms, g_reporter.last_published_ms + HOUR_MS - REPORT_BATTERY_EARLY_MS +
+                                  DUTY_CYCLE_OTHERS_MS);
+    fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
+}
+
+static void nobody_need_be_told(void)
+{
+    start_on_battery();
+    app_core_deps_t deps = sleeping_deps();
+    memset(&deps.observer, 0, sizeof(deps.observer));
+    init_core(&deps);
+    (void)app_core_step(&g_core);
+    g_room.co2_ppm += 100.0f;
+    run_until(SLOW_CYCLE_MS + 5u * MINUTE_MS);
+    HAC_CHECK(g_room.reads > 3u);
+}
+
+// A composition that cannot sleep has the battery's readings and USB's pace.
+static void with_nowhere_to_sleep_a_battery_is_used_as_usb_is(void)
+{
+    make_device();
+    adp_power_sim_init(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
+    set_up_power();
+    make_reporter();
+    join();
+    app_core_deps_t deps = usual_deps();
+    deps.power = &g_power;
+    deps.reporter = &g_reporter;
+    init_core(&deps);
+    run_until(10u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_core.reading.power_source, POWER_SOURCE_BATTERY);
+    HAC_CHECK(g_room.reads > 110u);
+    HAC_CHECK(g_told.states >= 9u);
+    HAC_CHECK_EQ_INT(network(), NET_UP);
+}
+
 static void every_reason_has_a_name(void)
 {
     for (int i = (int)APP_SLEEP_READY; i <= (int)APP_SLEEP_NOT_STORED; ++i) {
@@ -1151,9 +1448,21 @@ int main(void)
     HAC_RUN(after_a_redraw_that_changed_nothing_too);
     HAC_RUN(why_it_does_not_sleep);
     HAC_RUN(a_state_that_was_not_stored_is_a_night_awake);
-    HAC_RUN(a_reporter_keeps_it_awake);
     HAC_RUN(a_failed_redraw_is_tried_again_after_the_sleep);
     HAC_RUN(without_a_block_to_believe_it_starts_from_nothing);
+    HAC_RUN(it_shows_then_reports_then_sleeps);
+    HAC_RUN(a_wake_shows_and_reports_what_it_measured);
+    HAC_RUN(a_quiet_wake_draws_and_reports_nothing);
+    HAC_RUN(how_a_report_failed_is_on_the_glass_before_the_sleep);
+    HAC_RUN(it_waits_for_every_sensor_that_is_due);
+    HAC_RUN(somebody_waiting_does_not_wait_for_a_reading);
+    HAC_RUN(a_report_under_way_goes_on_through_a_measurement);
+    HAC_RUN(nobody_need_be_told);
+    HAC_RUN(it_measures_by_the_settings_it_finds);
+    HAC_RUN(co2_on_the_move_is_measured_again_and_told);
+    HAC_RUN(an_empty_cell_is_left_alone);
+    HAC_RUN(without_a_sensor_it_still_wakes_to_report);
+    HAC_RUN(with_nowhere_to_sleep_a_battery_is_used_as_usb_is);
     HAC_RUN(every_reason_has_a_name);
     return hac_test_summary();
 }

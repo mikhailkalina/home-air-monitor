@@ -42,7 +42,7 @@ it does not exit on its own.
   `scripts/check_sources.sh` holds `core/`, `ports/` and `drivers/` to allow-lists of headers
   (`docs/architecture.md` 2.1): what is not listed is refused.
 - The directories of `core/` depend one way, `ports/` among them: `domain`, `text`, `frame`,
-  `ports`, `ui`, `sensing`, `recording`, `reporting`, `app`; each includes only itself and the
+  `ports`, `config`, `ui`, `sensing`, `recording`, `reporting`, `app`; each includes only itself and the
   ones before it (ADR 0046, `HAC_CORE_ORDER` in the same script). A new one gets its place first.
 - `ports/` is headers only — no `.c` files, no dependencies.
 - `platform/<name>/` implements the ports and contains no business logic.
@@ -139,11 +139,13 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-co2 scenarios/co2_spike_meeting.csv \
     --scenario-env scenarios/normal_day.csv --time-scale 60
 
-# A battery's deep sleeps (ADR 0051): between its measurements the chip's memory is wiped and
-# set up again, on the virtual clock; each is a [sleep] line, and a summary at the end
+# On a battery (ADR 0051, 0052): deep sleeps between the measurements, the chip's memory wiped
+# and set up again on the virtual clock; what each day did and costs in the summary. The owner's
+# settings: --interval <s>, 60 to 600, and --dynamic, the SCD41's looks. A supply that changes:
+# --power profile:scenarios/battery_drain.csv. With --telemetry loopback, a session per report
 ./build/host-debug/apps/simulator/simulator --headless --duration 7200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --power battery:3900 --deep-sleep        # with --sensors fake-i2c: the real drivers
+    --power battery:3900 --dynamic           # with --sensors fake-i2c: the real drivers
 
 # Record what the sources report, as the board records to its card (ADR 0024), and replay
 # a recording -- the board's, from its card's data/, or this one -- through the same merge
@@ -361,9 +363,10 @@ silent addition.
 Done: phases 0 to 4 -- the core and the simulator, the board, the sensors with BSEC, the
 clock, the card, touch, MQTT into Home Assistant -- and, of phase 5 (`docs/phase-5-plan.md`),
 5a, USB sensed and the rail down when idle, 5b, the loop in the core, 5c, BSEC every 300 s
-and what it has learnt kept across restarts, and 5d's first half, a deep sleep in the simulator.
+and what it has learnt kept across restarts, and 5d, the battery's cycle in the simulator: the deep
+sleep, the policy, the settings and the energy model.
 
-Next: phase 5d's second half, the battery's policy, settings and energy model. What the board still owes is in the open items of
+Next: phase 5e, the battery mode on the board, its lean wake first. What the board still owes is in the open items of
 `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over unattended
 days, which are the acceptance of requirements 16, "Phase 3", and the sensors' temperature
 against a reference beside the device.

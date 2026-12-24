@@ -1,8 +1,8 @@
 # scenarios/battery_drain.csv
 # A battery-only run: roughly 85 h from full to a recharge back to 100%.
-# Reserved for a future adp_power_sim battery profile (see
-# docs/architecture.md §6.1, phase 4 in §7.1/§10); not consumed by
-# replay_source, whose sensor_sample_t carries no battery fields.
+# The simulator's --power profile:<file> plays it (platform/host/power_profile.h):
+# battery_mv and charging, which is USB. The percentage is the author's own; the
+# device makes its from the millivolts.
 #
 # Schema: t_offset_s,battery_percent,battery_mv,charging,status
 t_offset_s,battery_percent,battery_mv,charging,status
