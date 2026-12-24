@@ -27,9 +27,11 @@ static diag_source_state_t source_state(const sensor_manager_slot_t *slot)
 void diagnostics_facts_sources(diag_facts_t *facts, const sensor_manager_t *m)
 {
     facts->source_count = 0u;
+    memset(facts->follows, 0, sizeof(facts->follows));
     if (m == NULL) {
         return;
     }
+    memcpy(facts->follows, m->follows, sizeof(facts->follows));
     for (size_t i = 0u; i < m->count; ++i) {
         const sensor_manager_slot_t *slot = &m->slots[i];
         diag_source_t *out = &facts->sources[facts->source_count++];

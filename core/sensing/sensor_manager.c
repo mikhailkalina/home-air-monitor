@@ -174,6 +174,18 @@ static measurement_f32_t aged_reading(const sensor_manager_t *m, const sensor_ma
     return reading;
 }
 
+// The source named `index`-th for `quantity`, if it measures it, and more often than `slot`'s
+// does; or NULL.
+static const sensor_manager_slot_t *nth_quicker(const sensor_manager_t *m,
+                                                const sensor_manager_slot_t *slot,
+                                                quantity_t quantity, size_t index)
+{
+    const sensor_manager_slot_t *other = nth_preferred(m, quantity, index);
+    const bool quicker = other != NULL && other->interval_ms < slot->interval_ms &&
+                         sensor_caps_have(other->source->caps, quantity);
+    return quicker ? other : NULL;
+}
+
 // The good reading that `quantity` moves with between two of `slot`'s: that of
 // the first source named that is measured more often. VAL_UNAVAILABLE, which has
 // no source, if there is none.
@@ -182,15 +194,27 @@ static measurement_f32_t quicker_reading(const sensor_manager_t *m,
                                          uint64_t now)
 {
     for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
-        const sensor_manager_slot_t *other = nth_preferred(m, quantity, i);
-        if (other != NULL && other->interval_ms < slot->interval_ms) {
-            const measurement_f32_t reading = aged_reading(m, other, quantity, now);
-            if (reading.status == VAL_OK) {
-                return reading;
-            }
+        const measurement_f32_t reading =
+            aged_reading(m, nth_quicker(m, slot, quantity, i), quantity, now);
+        if (reading.status == VAL_OK) {
+            return reading;
         }
     }
     return measurement_unavailable();
+}
+
+// The source that `quantity` waits for beside `slot`'s number: the first named that is
+// measured more often, 0 if none is.
+static uint8_t quicker_id(const sensor_manager_t *m, const sensor_manager_slot_t *slot,
+                          quantity_t quantity)
+{
+    for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
+        const sensor_manager_slot_t *other = nth_quicker(m, slot, quantity, i);
+        if (other != NULL) {
+            return other->source->id;
+        }
+    }
+    return 0u;
 }
 
 // `slot` has a new sample: what the quicker sources say at this moment.
@@ -448,24 +472,34 @@ static int rank_of(value_status_t status)
 }
 
 // `reading`, `slot`'s good one, moved by what the quicker source's has changed by
-// since (sensor_manager_poll()).
-static void move_with_quicker(const sensor_manager_t *m, const sensor_manager_slot_t *slot,
-                              quantity_t quantity, uint64_t now, measurement_f32_t *reading)
+// since (sensor_manager_poll()). Returns whether it was, or why not.
+static measurement_follow_t move_with_quicker(const sensor_manager_t *m,
+                                              const sensor_manager_slot_t *slot,
+                                              quantity_t quantity, uint64_t now,
+                                              measurement_f32_t *reading)
 {
+    const uint8_t quicker = quicker_id(m, slot, quantity);
+    if (quicker == 0u) {
+        return (measurement_follow_t){.how = FOLLOW_NONE};
+    }
     const measurement_f32_t *then = &slot->beside.by_quantity[quantity];
     const measurement_f32_t since = quicker_reading(m, slot, quantity, now);
-    if (since.status != VAL_OK || since.source_id != then->source_id ||
-        since.ts_ms <= reading->ts_ms) {
-        return;
+    if (since.status != VAL_OK || since.source_id != then->source_id) {
+        return (measurement_follow_t){.how = FOLLOW_WAITS, .source_id = quicker};
+    }
+    if (since.ts_ms <= reading->ts_ms) {
+        return (measurement_follow_t){.how = FOLLOW_MEASURED, .source_id = since.source_id};
     }
     reading->value += since.value - then->value;
     reading->ts_ms = since.ts_ms;
     if (quantity == QUANTITY_HUMIDITY) {
         reading->value = fminf(fmaxf(reading->value, HUMIDITY_MIN_RH), HUMIDITY_MAX_RH);
     }
+    return (measurement_follow_t){.how = FOLLOW_MOVED, .source_id = since.source_id};
 }
 
-static measurement_f32_t merge(const sensor_manager_t *m, quantity_t quantity, uint64_t now)
+static measurement_f32_t merge(const sensor_manager_t *m, quantity_t quantity, uint64_t now,
+                               measurement_follow_t *follow)
 {
     measurement_f32_t best = measurement_unavailable();
     const sensor_manager_slot_t *best_slot = NULL;
@@ -477,9 +511,8 @@ static measurement_f32_t merge(const sensor_manager_t *m, quantity_t quantity, u
             best_slot = slot;
         }
     }
-    if (best.status == VAL_OK) {
-        move_with_quicker(m, best_slot, quantity, now, &best);
-    }
+    *follow = (best.status == VAL_OK) ? move_with_quicker(m, best_slot, quantity, now, &best)
+                                      : (measurement_follow_t){.how = FOLLOW_NONE};
     return best;
 }
 
@@ -534,7 +567,7 @@ uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged)
 
     const uint64_t now = now_of(m);
     for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
-        merged->by_quantity[q] = merge(m, (quantity_t)q, now);
+        merged->by_quantity[q] = merge(m, (quantity_t)q, now, &m->follows[q]);
     }
     hand_ambient(m, merged);
 

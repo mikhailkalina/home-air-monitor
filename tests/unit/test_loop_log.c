@@ -126,7 +126,9 @@ static air_reading_t setup(void)
 #define A_MINUTES_SAMPLES                                                                 \
     "I scd4x: sample state=idle co2_ppm=1293.000 t_c=23.705 rh=52.189\n"                  \
     "I bme68x_bsec: sample state=idle t_c=24.882 rh=48.284 p_hpa=991.912 gas_ohm=warmup " \
-    "iaq=warmup\n"
+    "iaq=warmup\n"                                                                        \
+    "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=waits rh=52.189 rh_from=scd4x " \
+    "rh_follow=waits\n"
 
 static void once_a_minute_the_battery_and_each_source(void)
 {
@@ -142,6 +144,45 @@ static void once_a_minute_the_battery_and_each_source(void)
     fake_esp_log_expect(
         "I battery: sample source=usb state=cell percent=100.000 median_mv=4220.000 "
         "burst_mv=4214 refused=0 took_us=1267\n" A_MINUTES_SAMPLES);
+}
+
+// Temperature and humidity come from two sensors: whose number is shown, and whether it
+// moves with the other's, at once when that changes and not only at the minute.
+static void whose_number_is_shown_is_logged_when_it_changes(void)
+{
+    air_reading_t reading = setup();
+    loop_log_reading(&g_log, &reading, 900u);
+    fake_esp_log_keep();
+
+    g_sensors.follows[QUANTITY_TEMPERATURE].how = FOLLOW_MEASURED;
+    loop_log_reading(&g_log, &reading, 1000u);
+    fake_esp_log_expect(
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=52.189 rh_from=scd4x "
+        "rh_follow=waits\n");
+    loop_log_reading(&g_log, &reading, 2000u);
+    fake_esp_log_expect("");
+
+    // The fallback at work, and nothing to follow it.
+    reading.air.humidity_rh = measurement_ok(48.284f, 3000u, g_bme68x.id);
+    g_sensors.follows[QUANTITY_HUMIDITY] = (measurement_follow_t){.how = FOLLOW_NONE};
+    loop_log_reading(&g_log, &reading, 3000u);
+    fake_esp_log_expect("I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=48.284 "
+                        "rh_from=bme68x_bsec rh_follow=none\n");
+
+    // Another's again, and still nothing to follow it, as on a battery.
+    reading.air.humidity_rh = measurement_ok(52.189f, 3500u, g_scd4x.id);
+    loop_log_reading(&g_log, &reading, 3500u);
+    fake_esp_log_expect(
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=52.189 rh_from=scd4x "
+        "rh_follow=none\n");
+
+    // No number: its status, and nobody's.
+    reading.air.temperature_c = measurement_unavailable();
+    g_sensors.follows[QUANTITY_TEMPERATURE] = (measurement_follow_t){.how = FOLLOW_NONE};
+    loop_log_reading(&g_log, &reading, 4000u);
+    fake_esp_log_expect(
+        "I event_loop: shown t_c=n/a t_from=- t_follow=none rh=52.189 rh_from=scd4x "
+        "rh_follow=none\n");
 }
 
 static void a_change_of_the_supply_is_logged_when_it_comes(void)
@@ -327,6 +368,7 @@ int main(void)
     fake_rtos_start(&g_clock);
     adp_log_init(&g_adp_log);
     HAC_RUN(once_a_minute_the_battery_and_each_source);
+    HAC_RUN(whose_number_is_shown_is_logged_when_it_changes);
     HAC_RUN(a_change_of_the_supply_is_logged_when_it_comes);
     HAC_RUN(a_redraw_and_how_it_ended);
     HAC_RUN(a_change_of_screen_names_who_asked);

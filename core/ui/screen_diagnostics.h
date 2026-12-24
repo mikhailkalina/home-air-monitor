@@ -13,7 +13,7 @@
 //   rtc          running      failures 0          drift -20.8 ppm
 //   ----------------------------------------------------------------------
 //   CO2          ok     -                from scd4x
-//   Temperature  ok     -                from bme68x
+//   Temperature  ok     follows scd4x    from bme68x
 //   ...                                                (six readings)
 //   ----------------------------------------------------------------------
 //   Wi-Fi  up      sim-ap        -61 dBm                   192.0.2.10
@@ -24,13 +24,12 @@
 // each can say -- "restarting", "failures 999+", "unreliable",
 // "Temperature", "joining", "sent 999k+", "refused 999+", "-127 dBm",
 // "255.255.255.255", "last 15.10 23:58", "drift -99.9 ppm" -- measured off
-// the font; a source's name and the network's name are shortened to their
-// columns. tests/unit/test_screen_diagnostics_layout.c holds the worst cases
-// to that by pixels. Trouble -- a failing source, an error, an uncalibrated
-// number, a device missing or an RTC with no time, the link not up, no
-// session, a refusal, a recorder that cannot write, a clock not set, a gauge
-// in error -- is black; what is well is grey, so the eye goes to what is
-// wrong.
+// the font; a source's name, alone or in "waits for ..." and "follows ...",
+// and the network's name are shortened to their columns.
+// tests/unit/test_screen_diagnostics_layout.c holds the worst cases to that by pixels. Trouble -- a
+// failing source, an error, an uncalibrated number, a device missing or an RTC with no time, the
+// link not up, no session, a refusal, a recorder that cannot write, a clock not set, a gauge in
+// error -- is black; what is well is grey, so the eye goes to what is wrong.
 //
 // The sources' section has room for SCREEN_DIAG_SOURCE_LINES lines: the
 // sensor sources first, then the devices beside them -- the touch controller,
@@ -91,7 +90,7 @@ extern "C" {
 
 #define SCREEN_DIAG_FIELD_LABEL_X SCREEN_DIAG_MARGIN
 #define SCREEN_DIAG_FIELD_STATUS_X 250
-#define SCREEN_DIAG_FIELD_ACCURACY_X 360
+#define SCREEN_DIAG_FIELD_NOTE_X 360  // the accuracy, or how it goes on
 #define SCREEN_DIAG_FIELD_SOURCE_X 620
 
 // The network's lines: the label, the state, the network's name or the

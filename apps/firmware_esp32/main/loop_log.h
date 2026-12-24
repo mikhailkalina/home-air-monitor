@@ -4,7 +4,9 @@
 // happened (core/app/app_core.h, app_observer_t) and this words it -- each
 // redraw and how it ended, taps, changes of screen and of the link shown, what
 // the reporter published -- and once a minute every source's latest sample and
-// the battery's.
+// the battery's, and the temperature and humidity shown, which two sensors have
+// a part in (docs/adr/0049): whose numbers they are, and what they do until
+// their source's next reading.
 //
 // These lines are read back from the card, by eye and by scripts, months
 // later: a changed name or field breaks a comparison with the days before.
@@ -37,6 +39,12 @@ typedef struct {
     uint32_t refused;
 } loop_log_counts_t;
 
+// Whose number is shown, and how it goes on.
+typedef struct {
+    uint8_t source_id;
+    value_follow_t follow;
+} loop_log_origin_t;
+
 typedef struct {
     const port_log_t *log;
     const sensor_manager_t *sensors;
@@ -45,6 +53,8 @@ typedef struct {
 
     uint64_t next_sample_ms;
     power_source_t source;
+    loop_log_origin_t temperature;  // as last logged
+    loop_log_origin_t humidity;
     loop_log_counts_t counted;
     uint64_t next_hour_ms;
 } loop_log_t;
@@ -57,7 +67,8 @@ void loop_log_init(loop_log_t *l, const port_log_t *log, const sensor_manager_t 
 app_observer_t loop_log_observer(loop_log_t *l);
 
 // app_hooks_t's on_reading: once a minute the samples, and a line at once
-// whenever USB comes or goes (docs/adr/0043).
+// whenever USB comes or goes (docs/adr/0043), or another source's number is
+// shown, or it goes on another way.
 void loop_log_reading(loop_log_t *l, const air_reading_t *reading, uint64_t now_ms);
 
 // app_hooks_t's first_redraw_over, with the time, which the board's "radio

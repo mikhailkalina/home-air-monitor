@@ -696,7 +696,9 @@ its entry.
   "Phase 3c's measurements", "USB sensed and the rail down")
 - **An SCD41 that goes on through a reset**: `goes_on=true` in its line, CO2, temperature and
   humidity good in the first sample, and in still air no drift in the minutes after. And a
-  start from cold, the number moving from the fifth minute. ("Ten minutes of one temperature")
+  start from cold, the number moving from the fifth minute: `t_follow=waits` in the log's `shown`
+  lines until then, `moved` after; by eye, the same on the diagnostics screen. ("Ten minutes of one
+  temperature")
 - **The SCD41 in outdoor air, and its CO2's warm-up**: `SCD4X_CO2_WARMUP_MS` is an
   ESTIMATE until a run with it at 0. ("Phase 3c's measurements", "The SCD41's
   warm-up")

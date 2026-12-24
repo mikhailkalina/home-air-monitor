@@ -4252,4 +4252,7 @@ minutes. Not run on the board yet.
 
 **To see on the board**, by its log after an update or `restart`: `scd4x: sensor ready ...
 found_measuring=true goes_on=true`, all three numbers in the first `scd4x: sample`, and with a window
-opened a redraw with `reason=temperature` within the first five minutes.
+opened a redraw with `reason=temperature` within the first five minutes. `event_loop: shown` says which
+number that is: `t_follow=measured` at each reading of the BME680's and `moved` from five seconds after
+it; after a loss of power `waits` until the second. The diagnostics screen has the same in the lines of
+temperature and humidity.

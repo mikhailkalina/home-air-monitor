@@ -77,18 +77,22 @@ static void build_slot(diag_slot_view_t *out, const diag_source_t *source)
     count_text(out->restarts, sizeof(out->restarts), source->restarts);
 }
 
-// The name of the source that produced `m`, "" when none of them did.
-static const char *source_name(const diag_facts_t *f, const measurement_f32_t *m)
+// The name of the source with this id, NULL when none of them has it.
+static const char *name_of(const diag_facts_t *f, uint8_t id)
 {
-    if (m->status == VAL_UNAVAILABLE || m->source_id == 0u) {
-        return "";
-    }
     for (size_t i = 0u; i < f->source_count && i < DIAG_MAX_SLOTS; ++i) {
-        if (f->sources[i].id == m->source_id) {
+        if (f->sources[i].id == id) {
             return name_or_unknown(f->sources[i].name);
         }
     }
-    return "";
+    return NULL;
+}
+
+// The name of the source that produced `m`, "" when none of them did.
+static const char *source_name(const diag_facts_t *f, const measurement_f32_t *m)
+{
+    const char *name = (m->status == VAL_UNAVAILABLE) ? NULL : name_of(f, m->source_id);
+    return (name != NULL) ? name : "";
 }
 
 // --- readings ------------------------------------------------------------------------
@@ -112,12 +116,54 @@ static const char *status_word(value_status_t status)
     return "n/a";
 }
 
-static void build_field(diag_field_view_t *out, const char *label, const measurement_f32_t *m,
-                        const diag_facts_t *f)
+// How the number goes on between two readings of its source.
+static void follow_note(char *dst, size_t cap, const diag_facts_t *f,
+                        const measurement_follow_t *follow)
 {
-    out->label = label;
+    const char *words = "-";
+    const char *other = name_or_unknown(name_of(f, follow->source_id));
+    switch (follow->how) {
+        case FOLLOW_WAITS:
+            words = "waits for ";
+            break;
+        case FOLLOW_MOVED:
+            words = "follows ";
+            break;
+        case FOLLOW_MEASURED:
+            words = "as measured";
+            other = "";
+            break;
+        case FOLLOW_NONE:
+            other = "";
+            break;
+    }
+    (void)append(dst, cap, append(dst, cap, 0u, words), other);
+}
+
+static const struct {
+    const char *label;
+    quantity_t quantity;
+} FIELDS[DIAG_FIELD_COUNT] = {
+    [DIAG_FIELD_CO2] = {"CO2", QUANTITY_CO2},
+    [DIAG_FIELD_TEMPERATURE] = {"Temperature", QUANTITY_TEMPERATURE},
+    [DIAG_FIELD_HUMIDITY] = {"Humidity", QUANTITY_HUMIDITY},
+    [DIAG_FIELD_PRESSURE] = {"Pressure", QUANTITY_PRESSURE},
+    [DIAG_FIELD_IAQ] = {"IAQ", QUANTITY_IAQ},
+    [DIAG_FIELD_GAS] = {"Gas", QUANTITY_GAS_RESISTANCE},
+};
+
+static void build_field(diag_view_t *v, diag_field_t field, const diag_facts_t *f)
+{
+    diag_field_view_t *out = &v->fields[field];
+    const quantity_t quantity = FIELDS[field].quantity;
+    const measurement_f32_t *m = &f->reading->air.by_quantity[quantity];
+    out->label = FIELDS[field].label;
     out->status = status_word(m->status);
-    out->accuracy = measurement_accuracy_name(m->accuracy);  // "-" when not reported
+    if (m->accuracy != ACC_NOT_REPORTED) {
+        (void)append(out->note, sizeof(out->note), 0u, measurement_accuracy_name(m->accuracy));
+    } else {
+        follow_note(out->note, sizeof(out->note), f, &f->follows[quantity]);
+    }
     (void)append(out->source, sizeof(out->source), 0u, source_name(f, m));
     out->trouble = m->status == VAL_ERROR || (m->status == VAL_OK && measurement_low_accuracy(m));
 }
@@ -383,12 +429,9 @@ void diag_view_build(diag_view_t *v, const diag_facts_t *facts)
     }
     build_devices(v, facts);
 
-    build_field(&v->fields[DIAG_FIELD_CO2], "CO2", &r->air.co2_ppm, facts);
-    build_field(&v->fields[DIAG_FIELD_TEMPERATURE], "Temperature", &r->air.temperature_c, facts);
-    build_field(&v->fields[DIAG_FIELD_HUMIDITY], "Humidity", &r->air.humidity_rh, facts);
-    build_field(&v->fields[DIAG_FIELD_PRESSURE], "Pressure", &r->air.pressure_hpa, facts);
-    build_field(&v->fields[DIAG_FIELD_IAQ], "IAQ", &r->air.iaq, facts);
-    build_field(&v->fields[DIAG_FIELD_GAS], "Gas", &r->air.gas_resistance_ohm, facts);
+    for (unsigned i = 0u; i < (unsigned)DIAG_FIELD_COUNT; ++i) {
+        build_field(v, (diag_field_t)i, facts);
+    }
 
     v->clock_set = r->wall_time_ms != 0u;
     size_t len = append(v->clock_text, sizeof(v->clock_text), 0u,
@@ -461,7 +504,7 @@ bool diag_view_equal(const diag_view_t *a, const diag_view_t *b)
         const diag_field_view_t *x = &a->fields[i];
         const diag_field_view_t *y = &b->fields[i];
         if (x->trouble != y->trouble || !same_text(x->label, y->label) ||
-            !same_text(x->status, y->status) || !same_text(x->accuracy, y->accuracy) ||
+            !same_text(x->status, y->status) || !same_text(x->note, y->note) ||
             !same_text(x->source, y->source)) {
             return false;
         }

@@ -16,9 +16,11 @@
 //   no_telemetry  the normal device without telemetry, as a board without
 //            a network in its image is: both network lines "off", the RTC's
 //            drift never measured, USB with no cell -- no percentage, the
-//            supply's millivolts
+//            supply's millivolts; minutes after a power-on, temperature and
+//            humidity waiting for the SCD41
 //   usb      the normal device on USB, a cell charging behind it: "USB" and
-//            the charger's millivolts
+//            the charger's millivolts; temperature and humidity the BME680's
+//            moved by the SCD41
 //            (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md)
 //
 // (docs/adr/0031-the-network-on-the-screen.md for the network's lines,
@@ -143,6 +145,8 @@ static void on_usb(void)
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
         .clock_source = "sntp",
+        .follows =
+            {[QUANTITY_TEMPERATURE] = {FOLLOW_MOVED, 1u}, [QUANTITY_HUMIDITY] = {FOLLOW_MOVED, 1u}},
         .network = n,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,
@@ -163,6 +167,8 @@ static void no_telemetry(void)
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
         .clock_source = "rtc",
+        .follows =
+            {[QUANTITY_TEMPERATURE] = {FOLLOW_WAITS, 1u}, [QUANTITY_HUMIDITY] = {FOLLOW_WAITS, 1u}},
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,
         .touch = {.state = DIAG_DEVICE_RUNNING, .failures = 0u, .address = 0x5Du},

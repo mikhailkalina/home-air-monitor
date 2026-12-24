@@ -796,6 +796,70 @@ static void a_quicker_source_moves_nothing_while_it_warms_up(void)
     HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.7f, VALUE_EPS);
 }
 
+// Whose number it is, for the diagnostics screen and the log.
+static void check_follow(const pair_t *p, quantity_t quantity, value_follow_t how, uint8_t other,
+                         int line)
+{
+    const measurement_follow_t *f = &p->mgr.follows[quantity];
+    hac_test_check(f->how == how && f->source_id == other, measurement_follow_name(how),
+                   measurement_follow_name(f->how), line);
+}
+
+static void a_merged_number_says_how_it_goes_on(void)
+{
+    // The quick one warms up: the number waits for it.
+    pair_t p;
+    pair_init(&p);
+    p.quick.says.temperature_c.status = VAL_WARMUP;
+    pair_run_until(&p, 0u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    check_follow(&p, QUANTITY_HUMIDITY, FOLLOW_MEASURED, CO2_ID, __LINE__);
+    // Nothing else measures the pressure, and nothing measures the gas.
+    check_follow(&p, QUANTITY_PRESSURE, FOLLOW_NONE, 0u, __LINE__);
+    check_follow(&p, QUANTITY_GAS_RESISTANCE, FOLLOW_NONE, 0u, __LINE__);
+
+    // Warm by now, with nothing of its own at the slow one's last reading.
+    told_says(&p.quick, 23.0f, 40.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS - 1u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    check_follow(&p, QUANTITY_HUMIDITY, FOLLOW_MOVED, CO2_ID, __LINE__);
+
+    // The two together, and from the quick one's next reading on it moves.
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MEASURED, CO2_ID, __LINE__);
+    pair_run_until(&p, SLOW_INTERVAL_MS + INTERVAL_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MOVED, CO2_ID, __LINE__);
+
+    // The quick one gone: the last number stands, and waits.
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, SLOW_INTERVAL_MS + 60000u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+}
+
+static void a_number_with_nothing_quicker_beside_it_follows_nothing(void)
+{
+    // The fallback's own number, while the slow one fails.
+    pair_t p;
+    pair_init(&p);
+    p.slow.read_result = HAL_ERR_IO;
+    pair_run_until(&p, 60000u);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.source_id, CO2_ID);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_NONE, 0u, __LINE__);
+
+    // No number at all.
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, 120000u);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.status, VAL_ERROR);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_NONE, 0u, __LINE__);
+
+    // One pace for both, as on a battery.
+    pair_t q;
+    pair_init(&q);
+    HAC_CHECK(sensor_manager_set_interval(&q.mgr, CO2_ID, SLOW_INTERVAL_MS));
+    pair_run_until(&q, SLOW_INTERVAL_MS + 60000u);
+    check_follow(&q, QUANTITY_TEMPERATURE, FOLLOW_NONE, 0u, __LINE__);
+}
+
 static void a_slow_source_that_fails_is_asked_again_within_seconds(void)
 {
     pair_t p;
@@ -1648,6 +1712,8 @@ int main(void)
     HAC_RUN(a_sum_of_two_humidities_stays_on_the_scale);
     HAC_RUN(without_the_quicker_source_the_last_reading_stands);
     HAC_RUN(a_quicker_source_moves_nothing_while_it_warms_up);
+    HAC_RUN(a_merged_number_says_how_it_goes_on);
+    HAC_RUN(a_number_with_nothing_quicker_beside_it_follows_nothing);
     HAC_RUN(a_slow_source_that_fails_is_asked_again_within_seconds);
     HAC_RUN(a_slow_source_may_take_long_over_a_measurement);
     HAC_RUN(a_source_measured_seldom_stalls_as_soon_as_any);

@@ -133,14 +133,14 @@ static void every_reading_with_status_accuracy_and_source(void)
     const diag_field_view_t *f = v.fields;
     HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].label, "CO2") == 0);
     HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].status, "ok") == 0);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].accuracy, "-") == 0);
+    HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].note, "-") == 0);
     HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].source, "scd4x") == 0);
     HAC_CHECK(strcmp(f[DIAG_FIELD_TEMPERATURE].source, "scd4x") == 0);
     HAC_CHECK(strcmp(f[DIAG_FIELD_HUMIDITY].status, "ERR") == 0);
     HAC_CHECK(f[DIAG_FIELD_HUMIDITY].trouble);
     HAC_CHECK(strcmp(f[DIAG_FIELD_PRESSURE].status, "stale") == 0);
     HAC_CHECK(!f[DIAG_FIELD_PRESSURE].trouble);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_IAQ].accuracy, "low") == 0);
+    HAC_CHECK(strcmp(f[DIAG_FIELD_IAQ].note, "low") == 0);
     HAC_CHECK(f[DIAG_FIELD_IAQ].trouble);  // a number its source has not calibrated
     HAC_CHECK(strcmp(f[DIAG_FIELD_GAS].label, "Gas") == 0);
 
@@ -153,6 +153,41 @@ static void every_reading_with_status_accuracy_and_source(void)
     g_r.air.co2_ppm.source_id = 9u;
     const diag_view_t u = build(NULL, DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(u.fields[DIAG_FIELD_CO2].source, "") == 0);
+}
+
+// In the accuracy's place, which only IAQ's source fills.
+static void how_a_reading_goes_on_between_its_source_s(void)
+{
+    setup();
+    g_r.air.iaq = measurement_ok(55.0f, 100u, 2u);
+    g_r.air.iaq.accuracy = ACC_HIGH;
+    static const struct {
+        measurement_follow_t follow;
+        const char *note;
+    } k_cases[] = {
+        {{FOLLOW_NONE, 0u}, "-"},
+        {{FOLLOW_WAITS, 1u}, "waits for scd4x"},
+        {{FOLLOW_MEASURED, 1u}, "as measured"},
+        {{FOLLOW_MOVED, 1u}, "follows scd4x"},
+        {{FOLLOW_MOVED, 9u}, "follows ?"},  // an id none of them has
+    };
+    diag_facts_t f = facts();
+    diag_view_t before;
+    memset(&before, 0, sizeof(before));
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        f.follows[QUANTITY_TEMPERATURE] = k_cases[i].follow;
+        f.follows[QUANTITY_IAQ] = k_cases[i].follow;
+        diag_view_t v;
+        diag_view_build(&v, &f);
+        const diag_field_view_t *t = &v.fields[DIAG_FIELD_TEMPERATURE];
+        hac_test_check(strcmp(t->note, k_cases[i].note) == 0, t->note, k_cases[i].note, __LINE__);
+        HAC_CHECK(!t->trouble);
+        HAC_CHECK(strcmp(t->source, "bme68x") == 0);
+        HAC_CHECK(strcmp(v.fields[DIAG_FIELD_HUMIDITY].note, "-") == 0);
+        HAC_CHECK(strcmp(v.fields[DIAG_FIELD_IAQ].note, "high") == 0);  // the accuracy first
+        HAC_CHECK(!diag_view_equal(&v, &before));                       // each is another picture
+        before = v;
+    }
 }
 
 static void the_clock_and_the_recorder(void)
@@ -672,6 +707,7 @@ int main(void)
     HAC_RUN(a_source_without_a_name_is_a_question_mark);
     HAC_RUN(counts_stop_at_999_plus);
     HAC_RUN(every_reading_with_status_accuracy_and_source);
+    HAC_RUN(how_a_reading_goes_on_between_its_source_s);
     HAC_RUN(the_clock_and_the_recorder);
     HAC_RUN(equal_ignores_what_the_screen_does_not_draw);
     HAC_RUN(without_sources_there_are_no_lines_for_them);

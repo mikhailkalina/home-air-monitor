@@ -1114,3 +1114,7 @@ number moves from the first seconds; after a loss of power from the BME680's sec
 minutes, for an error of 0.3 C in still air. On USB the simulator's lines are the same but for the sensor's own; on a
 battery the looks begin five minutes sooner after a cold start. The faults put into the new code on
 purpose were noticed. Not run on the board yet.
+
+With it, by the owner's wish, the diagnostics screen and the log say what the shown temperature and
+humidity do between two of the BME680's readings: wait for the SCD41, stand as just measured, or
+follow it. The home screen, the MQTT messages and the recordings are the same bytes.

@@ -52,6 +52,23 @@ typedef enum {
     ACC_HIGH,              // calibrated
 } value_accuracy_t;
 
+// How a number merged from several sources goes on between two readings of the one whose
+// level it keeps (the sensor manager's merge, docs/adr/0049-bsec-every-300-s.md): it moves
+// with a source that is measured more often, once the two have been read together. Not a
+// status: the number is as good as its status says, and this goes to the diagnostics screen
+// and the log alone.
+typedef enum {
+    FOLLOW_NONE = 0,  // no other source is measured more often, or there is no number
+    FOLLOW_WAITS,     // one is, and has no good reading, or had none beside this one: it stands
+    FOLLOW_MEASURED,  // just read, the quicker source's reading beside it
+    FOLLOW_MOVED,     // moved by what the quicker source's has changed by since
+} value_follow_t;
+
+typedef struct {
+    value_follow_t how;
+    uint8_t source_id;  // the quicker source; 0 for FOLLOW_NONE
+} measurement_follow_t;
+
 // The link to the smart home, as the screen shows it
 // (docs/adr/0031-the-network-on-the-screen.md): not the link as it is this
 // instant, which may flap, but a state it has held for a while
@@ -173,6 +190,9 @@ bool measurement_moved(const measurement_f32_t *now, const measurement_f32_t *th
 
 // "-", "unreliable", "low", "medium", "high"; never NULL.
 const char *measurement_accuracy_name(value_accuracy_t accuracy);
+
+// "none", "waits", "measured", "moved", for logs; never NULL.
+const char *measurement_follow_name(value_follow_t how);
 
 // "off", "unknown", "no-wifi", "no-broker", "online", for logs; never NULL.
 const char *link_status_name(link_status_t link);

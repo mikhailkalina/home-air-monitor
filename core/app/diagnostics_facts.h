@@ -21,7 +21,8 @@ extern "C" {
 #endif
 
 // The sources `m` drives, in the order they were added, into facts->sources
-// and facts->source_count. NULL: none.
+// and facts->source_count, and how the numbers it merged go on, into
+// facts->follows. NULL: none.
 void diagnostics_facts_sources(diag_facts_t *facts, const sensor_manager_t *m);
 
 // The state of a recorder that is there; DIAG_RECORDER_NONE is for a

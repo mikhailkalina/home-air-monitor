@@ -310,6 +310,54 @@ static void log_samples(const loop_log_t *l)
     }
 }
 
+static const char *source_name(const loop_log_t *l, uint8_t id)
+{
+    for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
+        const sensor_manager_slot_t *slot = sensor_manager_slot(l->sensors, i);
+        if (slot != NULL && slot->source->id == id) {
+            return slot->source->name;
+        }
+    }
+    return "-";
+}
+
+static loop_log_origin_t origin_of(const loop_log_t *l, const air_reading_t *reading, quantity_t q)
+{
+    const loop_log_origin_t o = {
+        .source_id = reading->air.by_quantity[q].source_id,
+        .follow = l->sensors->follows[q].how,
+    };
+    return o;
+}
+
+static bool same_origin(const loop_log_origin_t *a, const loop_log_origin_t *b)
+{
+    return a->source_id == b->source_id && a->follow == b->follow;
+}
+
+// The two numbers that are not one sensor's sample: with BSEC, the BME680's of up to five
+// minutes ago, moved by the SCD41's. A line when it is `due`, each minute, and at every change of
+// whose they are or how they go on: on USB two at each reading of the BME680's.
+static void log_shown(loop_log_t *l, const air_reading_t *reading, bool due)
+{
+    const loop_log_origin_t t = origin_of(l, reading, QUANTITY_TEMPERATURE);
+    const loop_log_origin_t rh = origin_of(l, reading, QUANTITY_HUMIDITY);
+    if (!due && same_origin(&t, &l->temperature) && same_origin(&rh, &l->humidity)) {
+        return;
+    }
+    l->temperature = t;
+    l->humidity = rh;
+    const log_field_t fields[] = {
+        value_field("t_c", &reading->air.temperature_c),
+        log_str("t_from", source_name(l, t.source_id)),
+        log_str("t_follow", measurement_follow_name(t.follow)),
+        value_field("rh", &reading->air.humidity_rh),
+        log_str("rh_from", source_name(l, rh.source_id)),
+        log_str("rh_follow", measurement_follow_name(rh.follow)),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "shown", fields, COUNT_OF(fields));
+}
+
 static void log_supply(loop_log_t *l, power_source_t source)
 {
     if (source == l->source) {
@@ -343,12 +391,13 @@ static void log_battery(const loop_log_t *l, const air_reading_t *reading)
 void loop_log_reading(loop_log_t *l, const air_reading_t *reading, uint64_t now_ms)
 {
     log_supply(l, reading->power_source);
-    if (now_ms < l->next_sample_ms) {
-        return;
+    const bool minute_over = now_ms >= l->next_sample_ms;
+    if (minute_over) {
+        l->next_sample_ms = now_ms + SAMPLE_INTERVAL_MS;
+        log_battery(l, reading);
+        log_samples(l);
     }
-    l->next_sample_ms = now_ms + SAMPLE_INTERVAL_MS;
-    log_battery(l, reading);
-    log_samples(l);
+    log_shown(l, reading, minute_over);
 }
 
 void loop_log_first_frame(const loop_log_t *l, bool shown, uint64_t now_ms)

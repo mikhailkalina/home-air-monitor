@@ -184,6 +184,22 @@ between minutes 1 and 15, in the median:
 Those rooms were mostly still. In one that is aired the number that does not move is wrong by
 degrees, 2.6 C in the case that was found.
 
+**Which of these a number is, is told**, at the owner's wish: a number that stands was marked `ok`
+like one that moves, and only the source's own samples in the log let one tell them apart. The manager's merge
+says of every quantity how it goes on (`value_follow_t`), the diagnostics screen shows it where an
+accuracy would stand, and the log has a line `event_loop: shown`, each minute and at every change,
+with the two numbers on the screen, whose they are and that word:
+
+| Diagnostics screen | Log | |
+|---|---|---|
+| `waits for scd4x` | `waits` | it stands: the SCD41 has no good reading, or had none at the BME680's last |
+| `as measured` | `measured` | the BME680's reading of this moment, the SCD41's beside it |
+| `follows scd4x` | `moved` | that reading, moved by what the SCD41's has changed by since |
+| `-` | `none` | nothing measured more often: every other quantity, both on a battery, the SCD41's own as the fallback |
+
+It is not a status. `ok`, `warmup` and `error` say whether there is a number to use; they go to
+Home Assistant and into the recordings, and both are as they were.
+
 Considered and left:
 
 - **From the third minute**, two sooner, over the BME680's number of three minutes before. That

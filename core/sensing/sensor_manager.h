@@ -184,6 +184,9 @@ typedef struct {
 
     // Per quantity: source ids, most preferred first; 0 ends the list.
     uint8_t priority[QUANTITY_COUNT][SENSOR_MANAGER_MAX_SOURCES];
+
+    // How each number of the last merge goes on, for the diagnostics screen and the log.
+    measurement_follow_t follows[QUANTITY_COUNT];
 } sensor_manager_t;
 
 // The defaults above.
@@ -233,7 +236,7 @@ hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantit
 // level stays the preferred sensor's, whose id the value keeps; the time is the
 // quicker one's. Two sensors that disagree by half a degree so never alternate
 // on the screen. While the quicker one has no good reading, the last number of
-// the preferred one stands.
+// the preferred one stands. Which of these it was is in `follows`.
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged);
 
 // --- the pace, set by whoever knows the supply (core/app/duty_cycle.h) ------------
