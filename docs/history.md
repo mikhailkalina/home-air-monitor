@@ -1107,3 +1107,10 @@ After that hour the owner doubled what a battery takes for CO2 that has moved, 1
 measurements and for the reports; the screen and USB keep 50. The recorded days have 74 reports and come to
 67 days by the model, for CO2 that is off by over 100 ppm in Home Assistant 1.6 % of the time and not 0.7.
 On USB the simulator's output and frames are the same bytes as before. Not run on the board yet.
+
+The next image's first ten minutes, with a window open, showed one temperature for five of them and moved
+with the SCD41 only from the tenth. A reset no longer stops an SCD41 that is measuring, so after one the
+number moves from the first seconds; after a loss of power from the BME680's second reading, at five
+minutes, for an error of 0.3 C in still air. On USB the simulator's lines are the same but for the sensor's own; on a
+battery the looks begin five minutes sooner after a cold start. The faults put into the new code on
+purpose were noticed. Not run on the board yet.

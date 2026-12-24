@@ -44,6 +44,11 @@ static uint64_t now_ms(void)
     return adp_clock_ms_at((uint64_t)esp_timer_get_time());
 }
 
+uint64_t adp_clock_powered_ms(void)
+{
+    return esp_rtc_get_time_us() / US_PER_MS;
+}
+
 void adp_clock_prepare_sleep(void)
 {
     s_kept.now_ms = now_ms();

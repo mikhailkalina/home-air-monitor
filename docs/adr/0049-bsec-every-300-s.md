@@ -7,8 +7,9 @@ Date: 2026-12-23
 Accepted; the mode is the owner's decision of 2026-12-22 (`docs/phase-5-plan.md`,
 "What the makers require"). Verified on the host, against Bosch's x86-64 library
 and on the owner's recordings; the board's first evening is in `board_log.md`
-("BSEC every 300 s, its state kept"). Amended 2026-12-24: the first reading after a
-start is made otherwise ("Amendment" below). Replaces ADR 0020's "BSEC sets the
+("BSEC every 300 s, its state kept"). Amended 2026-12-24, twice: the first reading after
+a start is made otherwise ("Amendment" below), and after a start the number moves
+with the SCD41 sooner ("Second amendment"). Replaces ADR 0020's "BSEC sets the
 schedule and the heater" where it names low-power mode, its configuration, and
 its "Timing".
 
@@ -154,3 +155,39 @@ what to try is among the open items of `board_notes.md`.
 **On a battery BSEC must not be started at every wake**, or there would be no IAQ at all.
 On the host its whole instance, kept in memory and put back, goes on as if nothing had
 been: one measurement a wake, no burst, the right numbers (`docs/phase-5-plan.md`, 5e).
+
+## Second amendment, 2026-12-24: when the number begins to move
+
+The owner's finding (`board_log.md`, "Ten minutes of one temperature"): after a restart
+temperature and humidity stood still for ten minutes, shown as good, while the room was
+being aired. The rule above is as it was: what the number moves from is what the SCD41 reads
+at a reading of the BME680's. But the SCD41's eight minutes of warm-up were not over at the
+second of those, so the third was the first that counted.
+
+- **After a reset that left the SCD41 its power the number moves from the BME680's first
+  reading**, five seconds in: the sensor goes on measuring and has nothing to warm up from
+  (ADR 0015, amended).
+- **After a loss of power it moves from the second**, five minutes in: the warm-up is taken to
+  be over at four. The number stands until then.
+
+What is left of the warm-up moves the number by itself. On 29 recorded starts, the worst error
+between minutes 1 and 15, in the median:
+
+| The SCD41 followed from | Long without power, 7 starts | A shorter cut, 22 starts |
+|---|---|---|
+| minute 1 | 0.80 C, 1.7 % | 1.24 C, 3.7 % |
+| minute 3 | 0.43 C, 1.7 % | 0.26 C, 1.1 % |
+| **minute 5, the BME680's second reading** | 0.30 C, 1.7 % | 0.28 C, 1.1 % |
+| minute 8 | 0.16 C, 1.0 % | 0.28 C, 0.7 % |
+| never | 0.15 C, 0.3 % | 0.28 C, 0.7 % |
+
+Those rooms were mostly still. In one that is aired the number that does not move is wrong by
+degrees, 2.6 C in the case that was found.
+
+Considered and left:
+
+- **From the third minute**, two sooner, over the BME680's number of three minutes before. That
+  number may be off by then, and what the room did in those minutes stays missing until the next
+  one. Two minutes, after a loss of power only, are not worth it: the owner's decision.
+- **The SCD41's own numbers** until the two can be set against each other. They differ by up to a
+  degree in the first minutes, so the screen would jump there and back.

@@ -71,6 +71,10 @@ const adp_clock_start_t *adp_clock_boot(void);
 // now_ms() at a moment stamped with esp_timer's time in this boot: an interrupt's.
 uint64_t adp_clock_ms_at(uint64_t timer_us);
 
+// How long the chip has had its power, by the RTC timer: through every reset and sleep
+// but a power-on, which it starts from 0 at.
+uint64_t adp_clock_powered_ms(void);
+
 // Just before a deep sleep, and nowhere else: what now_ms() is to go on from.
 void adp_clock_prepare_sleep(void);
 

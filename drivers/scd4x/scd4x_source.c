@@ -143,13 +143,12 @@ static void fill_rht(const scd4x_source_t *s, sensor_sample_t *out, uint16_t t_w
 {
     const float t = (float)(-TEMPERATURE_OFFSET_C + TEMPERATURE_SPAN_C * t_word / TICKS_FULL_SCALE);
     const float rh = (float)(HUMIDITY_SPAN_RH * rh_word / TICKS_FULL_SCALE);
-    const uint64_t warm_at_ms = s->kept.rht_from_ms + SCD4X_RHT_WARMUP_MS;
 
     memset(out, 0, sizeof *out);
-    out->temperature_c =
-        judge(s, t, t >= SCD4X_TEMPERATURE_MIN_C && t <= SCD4X_TEMPERATURE_MAX_C, warm_at_ms, now);
-    out->humidity_rh =
-        judge(s, rh, rh >= SCD4X_HUMIDITY_MIN_RH && rh <= SCD4X_HUMIDITY_MAX_RH, warm_at_ms, now);
+    out->temperature_c = judge(s, t, t >= SCD4X_TEMPERATURE_MIN_C && t <= SCD4X_TEMPERATURE_MAX_C,
+                               s->kept.rht_good_ms, now);
+    out->humidity_rh = judge(s, rh, rh >= SCD4X_HUMIDITY_MIN_RH && rh <= SCD4X_HUMIDITY_MAX_RH,
+                             s->kept.rht_good_ms, now);
 }
 
 static void fill_sample(const scd4x_source_t *s, sensor_sample_t *out, uint16_t co2_word,
@@ -158,7 +157,7 @@ static void fill_sample(const scd4x_source_t *s, sensor_sample_t *out, uint16_t 
     fill_rht(s, out, t_word, rh_word, now);
     out->co2_ppm =
         judge(s, (float)co2_word, co2_word >= SCD4X_CO2_MIN_PPM && co2_word <= SCD4X_CO2_MAX_PPM,
-              s->kept.first_start_ms + SCD4X_CO2_WARMUP_MS, now);
+              s->kept.co2_good_ms, now);
 }
 
 // The bus or the sensor failed: every capability VAL_ERROR, and the next
@@ -207,59 +206,35 @@ static bool means_not_yet(const scd4x_source_t *s, int16_t error)
     return s->mode == SCD4X_MODE_SINGLE_SHOT && now_ms(s) < s->busy_until_ms + SCD4X_BUSY_GRACE_MS;
 }
 
-static hal_status_t src_init(sensor_source_t *self)
+// The warm-ups of a sensor that has been measuring for `already_ms`.
+static void begin_warm_up(scd4x_source_t *s, uint64_t already_ms)
 {
-    scd4x_source_t *s = self_of(self);
-    memset(&s->kept, 0, sizeof s->kept);
-    s->initialized = false;
-    s->measuring = false;
-    s->next_read_ms = 0u;
-    s->busy_until_ms = 0u;
-    s->found_measuring = false;
-    format_serial(0u, s->serial_text);
+    const uint64_t now = now_ms(s);
+    s->kept.started = true;
+    s->kept.co2_good_ms =
+        now + ((already_ms < SCD4X_CO2_WARMUP_MS) ? SCD4X_CO2_WARMUP_MS - already_ms : 0u);
+    s->kept.rht_good_ms =
+        now + ((already_ms < SCD4X_RHT_WARMUP_MS) ? SCD4X_RHT_WARMUP_MS - already_ms : 0u);
+}
 
-    hal_status_t status = scd4x_hal_claim(s, s->cfg.bus, s->cfg.clock);
-    if (status != HAL_OK) {
-        log_failure(s, "sensor not usable", "claim", status);
-        return status;
-    }
-    scd4x_init(s->cfg.address);
+static hal_status_t unusable(const scd4x_source_t *s, const char *step, hal_status_t status)
+{
+    log_failure(s, "sensor not usable", step, status);
+    return status;
+}
 
-    // The supply may have risen only just now (scd4x_limits.h).
-    s->cfg.clock->delay_ms(s->cfg.clock, SCD4X_POWER_UP_MS);
-
-    // Stop first: a sensor left measuring by a reset that kept its supply
-    // refuses everything else (scd4x_source.h, "Resets"). Asking for the
-    // serial number just before shows which case this is; it changes
-    // nothing, and the stop runs either way. Then reinit, so its settings
-    // are what EEPROM holds whatever the last firmware changed.
+// Who the sensor is, which only an idle one says.
+static hal_status_t read_identity(scd4x_source_t *s)
+{
     uint16_t words[SERIAL_WORDS] = {0u, 0u, 0u};
-    const bool refused_before_stop = scd4x_get_serial_number(words, SERIAL_WORDS) != NO_ERROR;
-    status = vendor_status(scd4x_stop_periodic_measurement());
+    hal_status_t status = vendor_status(scd4x_get_serial_number(words, SERIAL_WORDS));
     if (status != HAL_OK) {
-        log_failure(s, "sensor not usable", "stop_periodic_measurement", status);
-        return status;
-    }
-    status = vendor_status(scd4x_reinit());
-    if (status != HAL_OK) {
-        log_failure(s, "sensor not usable", "reinit", status);
-        return status;
-    }
-
-    s->kept.calibrated_for_ms = SCD4X_CALIBRATION_INTERVAL_MS;  // the EEPROM's: the factory's
-
-    // Refused before the stop, answering after it: it was measuring. Refused
-    // before and the stop failed too: it is not there, reported above.
-    s->found_measuring = refused_before_stop;
-
-    status = vendor_status(scd4x_get_serial_number(words, SERIAL_WORDS));
-    if (status != HAL_OK) {
-        log_failure(s, "sensor not usable", "get_serial_number", status);
-        return status;
+        return unusable(s, "get_serial_number", status);
     }
     // Sensirion copies the serial's bytes into `words` as they came off the
     // wire, most significant first, whatever this CPU's byte order.
     const uint8_t *bytes = (const uint8_t *)words;
+    s->kept.serial = 0u;
     for (unsigned i = 0; i < SERIAL_BYTES; i++) {
         s->kept.serial = (s->kept.serial << 8) | bytes[i];
     }
@@ -273,13 +248,78 @@ static hal_status_t src_init(sensor_source_t *self)
     if (status == HAL_OK) {
         s->kept.variant = variant_of(variant);
     } else if (status != HAL_ERR_IO) {
-        log_failure(s, "sensor not usable", "get_sensor_variant", status);
-        return status;
+        return unusable(s, "get_sensor_variant", status);
     }
+    return HAL_OK;
+}
 
-    if (s->mode == SCD4X_MODE_SINGLE_SHOT && s->kept.variant == SCD4X_VARIANT_SCD40) {
+static bool has_single_shots(const scd4x_source_t *s)
+{
+    return s->kept.variant != SCD4X_VARIANT_SCD40;
+}
+
+// Idle, and with the settings its EEPROM holds, whatever the last firmware changed.
+static hal_status_t start_over(scd4x_source_t *s)
+{
+    hal_status_t status = vendor_status(scd4x_stop_periodic_measurement());
+    if (status != HAL_OK) {
+        return unusable(s, "stop_periodic_measurement", status);
+    }
+    status = vendor_status(scd4x_reinit());
+    if (status != HAL_OK) {
+        return unusable(s, "reinit", status);
+    }
+    s->kept.calibrated_for_ms = SCD4X_CALIBRATION_INTERVAL_MS;  // the EEPROM's: the factory's
+    status = read_identity(s);
+    if (status == HAL_OK && s->mode == SCD4X_MODE_SINGLE_SHOT && !has_single_shots(s)) {
         log_failure(s, "single shot needs an SCD41 or SCD43", "mode", HAL_ERR_UNSUPPORTED);
         return HAL_ERR_UNSUPPORTED;
+    }
+    return status;
+}
+
+// Whether a sensor that refused its serial number does so because it measures by itself:
+// then it answers this, and one that is not there, or busy with a command, does not.
+static bool measures_by_itself(void)
+{
+    bool ready = false;
+    return vendor_status(scd4x_get_data_ready_status(&ready)) == HAL_OK;
+}
+
+static hal_status_t src_init(sensor_source_t *self)
+{
+    scd4x_source_t *s = self_of(self);
+    const bool first = !s->init_tried;
+    memset(&s->kept, 0, sizeof s->kept);
+    s->init_tried = true;
+    s->initialized = false;
+    s->goes_on = false;
+    s->measuring = false;
+    s->next_read_ms = 0u;
+    s->busy_until_ms = 0u;
+    s->found_measuring = false;
+    format_serial(0u, s->serial_text);
+
+    hal_status_t status = scd4x_hal_claim(s, s->cfg.bus, s->cfg.clock);
+    if (status != HAL_OK) {
+        return unusable(s, "claim", status);
+    }
+    scd4x_init(s->cfg.address);
+
+    // The supply may have risen only just now (scd4x_limits.h).
+    s->cfg.clock->delay_ms(s->cfg.clock, SCD4X_POWER_UP_MS);
+
+    uint16_t words[SERIAL_WORDS];
+    s->found_measuring =
+        scd4x_get_serial_number(words, SERIAL_WORDS) != NO_ERROR && measures_by_itself();
+    if (s->found_measuring && first && s->mode == SCD4X_MODE_PERIODIC) {
+        s->goes_on = true;
+        begin_warm_up(s, s->cfg.supply_up_ms);
+    } else {
+        status = start_over(s);
+        if (status != HAL_OK) {
+            return status;
+        }
     }
 
     const log_field_t fields[] = {
@@ -288,6 +328,7 @@ static hal_status_t src_init(sensor_source_t *self)
         log_str("variant", scd4x_variant_name(s->kept.variant)),
         log_str("mode", mode_name(s->mode)),
         log_bool("found_measuring", s->found_measuring),
+        log_bool("goes_on", s->goes_on),
     };
     port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "sensor ready", fields,
                    sizeof fields / sizeof fields[0]);
@@ -336,48 +377,60 @@ static hal_status_t set_calibration(scd4x_source_t *s)
     return HAL_OK;
 }
 
+static hal_status_t start_periodic(scd4x_source_t *s)
+{
+    if (s->measuring) {
+        return HAL_OK;
+    }
+    const uint64_t now = now_ms(s);
+    if (s->goes_on) {
+        s->goes_on = false;
+        s->next_read_ms = now;  // its last reading waits to be fetched
+    } else {
+        hal_status_t status = set_calibration(s);
+        if (status == HAL_OK) {
+            status = vendor_status(scd4x_start_periodic_measurement());
+        }
+        if (status != HAL_OK) {
+            return status;
+        }
+        s->next_read_ms = now + SCD4X_PERIODIC_INTERVAL_MS;
+    }
+    s->measuring = true;
+    return HAL_OK;
+}
+
+static hal_status_t start_single_shot(scd4x_source_t *s)
+{
+    const uint64_t now = now_ms(s);
+    if (now < s->busy_until_ms) {
+        return HAL_ERR_BUSY;  // the previous shot is still being measured
+    }
+    hal_status_t status = set_calibration(s);
+    if (status == HAL_OK) {
+        status = send_without_wait(s, (uint16_t)SCD4X_MEASURE_SINGLE_SHOT_CMD_ID);
+    }
+    if (status != HAL_OK) {
+        return status;
+    }
+    s->measuring = true;
+    s->busy_until_ms = now + SCD4X_SINGLE_SHOT_MS;
+    s->next_read_ms = s->busy_until_ms;
+    return HAL_OK;
+}
+
 static hal_status_t src_start(sensor_source_t *self)
 {
     scd4x_source_t *s = self_of(self);
     if (!s->initialized) {
         return HAL_ERR_INVALID_ARG;
     }
-    const uint64_t now = now_ms(s);
-
-    if (s->mode == SCD4X_MODE_PERIODIC) {
-        if (!s->measuring) {
-            hal_status_t status = set_calibration(s);
-            if (status == HAL_OK) {
-                status = vendor_status(scd4x_start_periodic_measurement());
-            }
-            if (status != HAL_OK) {
-                return status;
-            }
-            s->measuring = true;
-            s->next_read_ms = now + SCD4X_PERIODIC_INTERVAL_MS;
-        }
-    } else {
-        if (now < s->busy_until_ms) {
-            return HAL_ERR_BUSY;  // the previous shot is still being measured
-        }
-        hal_status_t status = set_calibration(s);
-        if (status == HAL_OK) {
-            status = send_without_wait(s, (uint16_t)SCD4X_MEASURE_SINGLE_SHOT_CMD_ID);
-        }
-        if (status != HAL_OK) {
-            return status;
-        }
-        s->measuring = true;
-        s->busy_until_ms = now + SCD4X_SINGLE_SHOT_MS;
-        s->next_read_ms = s->busy_until_ms;
+    const hal_status_t status =
+        (s->mode == SCD4X_MODE_PERIODIC) ? start_periodic(s) : start_single_shot(s);
+    if (status == HAL_OK && !s->kept.started) {
+        begin_warm_up(s, 0u);
     }
-
-    if (!s->kept.started) {
-        s->kept.started = true;
-        s->kept.first_start_ms = now;
-        s->kept.rht_from_ms = now;
-    }
-    return HAL_OK;
+    return status;
 }
 
 static uint32_t src_ready_in_ms(const sensor_source_t *self)
@@ -445,12 +498,13 @@ static hal_status_t src_read(sensor_source_t *self, sensor_sample_t *out)
 // anew, with init().
 static hal_status_t suspend_periodic(scd4x_source_t *s, size_t *size)
 {
-    if (s->measuring) {
+    if (s->measuring || s->goes_on) {
         const hal_status_t status = vendor_status(scd4x_stop_periodic_measurement());
         if (status != HAL_OK) {
             return status;
         }
         s->measuring = false;
+        s->goes_on = false;
     }
     *size = 0u;
     return HAL_OK;
@@ -499,6 +553,22 @@ static scd4x_mode_t mode_for(uint32_t interval_ms)
                                                       : SCD4X_MODE_PERIODIC;
 }
 
+// The sensor idle, and known for who it is, before it measures in another mode.
+static hal_status_t leave_periodic(scd4x_source_t *s)
+{
+    hal_status_t status = HAL_OK;
+    if (s->measuring || s->goes_on) {
+        status = vendor_status(scd4x_stop_periodic_measurement());
+    }
+    s->measuring = false;
+    s->goes_on = false;
+    if (status == HAL_OK && s->kept.serial == 0u) {
+        status = read_identity(s);
+    }
+    s->initialized = s->kept.serial != 0u;  // still a stranger: init() starts it over
+    return status;
+}
+
 static hal_status_t src_set_interval(sensor_source_t *self, uint32_t interval_ms)
 {
     scd4x_source_t *s = self_of(self);
@@ -508,20 +578,22 @@ static hal_status_t src_set_interval(sensor_source_t *self, uint32_t interval_ms
         s->interval_ms = interval_ms;
         return HAL_OK;
     }
-    if (mode == SCD4X_MODE_SINGLE_SHOT && s->kept.variant == SCD4X_VARIANT_SCD40) {
+    if (mode == SCD4X_MODE_SINGLE_SHOT && !has_single_shots(s)) {
         return HAL_ERR_UNSUPPORTED;
     }
-    const bool measuring = s->measuring;
-    if (measuring && s->mode == SCD4X_MODE_SINGLE_SHOT) {
+    if (s->measuring && s->mode == SCD4X_MODE_SINGLE_SHOT) {
         return HAL_ERR_BUSY;
+    }
+    hal_status_t status = HAL_OK;
+    if (mode == SCD4X_MODE_SINGLE_SHOT) {
+        status = leave_periodic(s);
+        if (status == HAL_OK && !has_single_shots(s)) {
+            return HAL_ERR_UNSUPPORTED;  // only now known: the next start() is periodic again
+        }
     }
     s->mode = mode;
     s->interval_ms = interval_ms;
-    s->measuring = false;
-    s->kept.rht_from_ms = now_ms(s);
-    // Nothing to say to a sensor that is idle: the next start() is the new mode's.
-    const hal_status_t status =
-        measuring ? vendor_status(scd4x_stop_periodic_measurement()) : HAL_OK;
+    s->kept.rht_good_ms = now_ms(s) + SCD4X_RHT_WARMUP_MS;
     const log_field_t fields[] = {
         log_str("mode", mode_name(mode)),
         log_str("status", hal_status_name(status)),
@@ -560,6 +632,7 @@ static void src_deinit(sensor_source_t *self)
 {
     scd4x_source_t *s = self_of(self);
     s->initialized = false;
+    s->goes_on = false;
     s->measuring = false;
     scd4x_hal_release(s);
 }

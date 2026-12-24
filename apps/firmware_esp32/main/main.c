@@ -627,6 +627,9 @@ static void compose_sensors(board_t *b)
         .id = SCD4X_SOURCE_ID,
         // On USB; single shots at a battery's pace, which the core sets (docs/adr/0052).
         .mode = SCD4X_MODE_PERIODIC,
+        // Found measuring, it has had its supply for as long as the chip: they share it, or
+        // the rail between them stayed up.
+        .supply_up_ms = adp_clock_powered_ms(),
     };
     const bme68x_composed_config_t bme68x_cfg = {
         .bus = adp_i2c_port(&b->i2c),

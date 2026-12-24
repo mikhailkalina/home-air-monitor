@@ -220,7 +220,8 @@ Read 2026-12-23 in Sensirion's SCD4x datasheet (v1.7, April 2025) and its Sensor
   never show CO2. `init()` is for a loss of power and a failure. A change from USB to battery
   needs only the periodic measurement stopped (500 ms).
 - **After a start its temperature and humidity are off for minutes** in periodic mode, by 1 C and
-  3 % at first, as its warmth settles; the driver withholds them for 8 (`SCD4X_RHT_WARMUP_MS`).
+  3 % at first, as its warmth settles; the driver withholds them for 4 (`SCD4X_RHT_WARMUP_MS`),
+  so that the screen's number moves with them from BSEC's second reading (ADR 0049, amended).
   A change between USB and battery changes its warmth too, without an `init()`. It must not reach
   the screen: there temperature and humidity may move with the SCD41 again only once it has
   settled in the new mode.

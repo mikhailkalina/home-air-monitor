@@ -4006,6 +4006,9 @@ minutes in one boot, on USB; the SCD41 kept its power, so this is the second kin
 
 Still to see: a start from cold, after 12 minutes or more without power.
 
+**The 480 s are 240 since 2026-12-24**, and a sensor that kept its power owes none: "Ten minutes of
+one temperature".
+
 ## BSEC's first reading after a start (ADR 0049, amended)
 
 **What was wrong** is in "BSEC every 300 s, its state kept": after a start 0.5 C too low, 2.5 % too
@@ -4210,3 +4213,43 @@ What it drew, at the cell, a wake at a time, its boot in it. The model is `energ
   other. Not run on the board yet.
 
 **Still to see**: a day and a night of it, and the list in `board_notes.md`, "Power".
+
+## Ten minutes of one temperature (ADR 0049 and 0015, amended)
+
+**The owner's finding, 2026-12-24**, on the first boot of the image with the battery's 100 ppm (ELF
+`90e93e329...`, the BSEC image, installed from the card; on USB; ten minutes of the terminal's log,
+20:16-20:26 UTC). The update itself went as it should: 35 s, confirmed at the first frame, 2.8 s
+after the restart; Wi-Fi at the first attempt, an MQTT session, the RTC written, no reset and nothing
+refused. But the room was being aired from the second minute, and the screen did not show it:
+
+| After the start | CO2, ppm | Temperature and humidity on the screen |
+|---|---|---|
+| 5 s | warming up | 24.29 C, 51.9 %: the BME680's first reading |
+| 2, 3, 4 min | 1,398, 1,116, 943 | the same, as good |
+| 5 min | 735 | 21.72 C, 40.6 %: its second reading, 2.6 C and 11 % lower |
+| 8 min | 560 | the same; the SCD41's warm-up is over |
+| 10 min | 520 | its third reading; from here on the number moves with the SCD41 |
+
+- *Why*: what the number moves from is taken down at a reading of the BME680's, every five minutes.
+  At the second the SCD41's warm-up of eight minutes was not over; it was ready two minutes before the
+  third.
+- *The SCD41 had never stopped* (`found_measuring=true`). The driver stopped it, reinitialised it and
+  started it, and then waited out the warm-up that this brings about.
+- *How often that is so*: the owner's kept logs have 63 boots, after `restart`, an update, a USB
+  host's reset, a watchdog's or a panic's, that found it measuring. At every one the chip's clock had
+  run on too (`kept_across_reset=true`), so how long both have had their power is known.
+- *What the warm-up is*, on all 29 recorded starts against the BME680, from the first minute on: long
+  without power 0.94-1.21 C low at one minute, 0.67-0.83 at three, 0.39-0.57 at four, 0.31-0.41 at
+  five, 0.11-0.21 at eight, much the same each time; after a shorter cut 0.8-1.4 C high at one minute and within
+  0.3-0.4 C from the third. ADR 0049 has what following it from each minute costs.
+- *BSEC's own way to a reading between two of its calls*, its measurement on demand, was tried on a PC
+  with Bosch's x86-64 library: refused at every moment from 24 to 294 s after a call, with one output
+  asked for or all of them, and the regular ones went on undisturbed. Not tried with a state restored.
+
+**The change**: after a reset that left the SCD41 measuring it goes on, and temperature and humidity
+move from the BME680's first reading; after a loss of power they move from its second, at five
+minutes. Not run on the board yet.
+
+**To see on the board**, by its log after an update or `restart`: `scd4x: sensor ready ...
+found_measuring=true goes_on=true`, all three numbers in the first `scd4x: sample`, and with a window
+opened a redraw with `reason=temperature` within the first five minutes.

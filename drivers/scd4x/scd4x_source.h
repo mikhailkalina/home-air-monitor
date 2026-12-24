@@ -43,8 +43,9 @@
 //                      start(), CO2 for SCD4X_CO2_WARMUP_MS, temperature and
 //                      humidity for SCD4X_RHT_WARMUP_MS -- and for that long
 //                      after a change of mode, which changes how warm the sensor
-//                      keeps itself -- else VAL_OK. Every other field
-//                      VAL_UNAVAILABLE.
+//                      keeps itself -- else VAL_OK. For a sensor that a reset left
+//                      measuring ("Resets") the time it had its supply before
+//                      counts. Every other field VAL_UNAVAILABLE.
 //   HAL_ERR_NOT_READY  untouched: nothing new yet; ask again after
 //                      ready_in_ms().
 //   anything else      CO2, temperature and humidity VAL_ERROR: the bus or the
@@ -60,11 +61,18 @@
 // board's wiring (docs/hardware/board_notes.md, "The sensor wiring this
 // implies"): fed from VDD3V3, as on this unit, none does; from the switched
 // 3V3, RST does and esp_restart() does not. A sensor that kept its power is
-// still measuring if it was, and then refuses all but five commands. init()
-// therefore stops periodic measurement first and reinitialises, whatever the
-// reset was, so both cases continue identically. It costs about 0.56 s of
-// init(). Which case it was is logged (found_measuring): before the stop,
-// init() asks for the serial number once, which a measuring sensor refuses.
+// still measuring if it was, and then refuses all but five commands: init()
+// asks for the serial number, which a measuring sensor refuses, and logs which
+// case it was (found_measuring).
+//
+// One found so by the first init() after the source was set up, when a periodic
+// measurement is what the pace asks for, is left to go on: its readings are good
+// from the first, where a sensor started over is off by a degree for minutes. Its
+// settings are those the firmware before the reset gave it, and who it is stays
+// unread until it is next idle. Any other is stopped and reinitialised, at about
+// 0.56 s: an idle one, one that a battery's pace wants for single shots, and
+// whatever a later init() finds, since that one is there to start a failing
+// sensor over.
 //
 // The self-calibration (SCD41 only). The sensor takes the lowest CO2 of a period for
 // that of fresh air, and in single shots tells the time by counting them, five minutes
@@ -112,6 +120,9 @@ typedef struct {
     uint8_t address;        // BOARD_SCD4X_I2C_ADDRESS on the board
     uint8_t id;             // becomes source_id on every reading
     scd4x_mode_t mode;      // until set_interval() says otherwise
+    // How long the sensor has had its supply already, as far as is known: what a sensor
+    // found measuring has behind it of its warm-up. 0 when it is not known.
+    uint64_t supply_up_ms;
 } scd4x_source_config_t;
 
 // "0x" and twelve hex digits: the 48-bit serial number, for the log.
@@ -119,13 +130,14 @@ typedef struct {
 
 // What a deep sleep leaves of a source in single-shot mode (suspend(), resume()).
 typedef struct {
-    bool started;  // since init(): the warm-ups count from the two times
-    uint64_t first_start_ms;
-    uint64_t rht_from_ms;  // the same, or the last change of mode
-    bool failing;          // the last read failed; logged once per streak
-    uint64_t serial;       // 48 bits, read by init()
+    bool started;          // since init(): the two times below are set
+    uint64_t co2_good_ms;  // when each warm-up is over
+    uint64_t rht_good_ms;
+    bool failing;     // the last read failed; logged once per streak
+    uint64_t serial;  // 48 bits; 0 until it could be asked
     scd4x_variant_t variant;
-    uint32_t calibrated_for_ms;  // the interval the sensor's self-calibration is set for
+    // The interval the sensor's self-calibration is set for; 0 when that is not known.
+    uint32_t calibrated_for_ms;
 } scd4x_kept_t;
 
 typedef struct {
@@ -136,10 +148,12 @@ typedef struct {
     uint32_t interval_ms;  // what set_interval() said last; 0 before
 
     bool initialized;
+    bool init_tried;         // since it was set up: the next init() starts the sensor over
+    bool goes_on;            // init() left it measuring, and start() has not been called
     bool measuring;          // periodic: running; single shot: a shot not yet collected
     uint64_t next_read_ms;   // what ready_in_ms() counts down to
     uint64_t busy_until_ms;  // single shot: not to be addressed before this
-    bool found_measuring;    // init() found it measuring: a reset kept its supply
+    bool found_measuring;    // by the last init()
     char serial_text[SCD4X_SERIAL_TEXT_LEN];
 } scd4x_source_t;
 

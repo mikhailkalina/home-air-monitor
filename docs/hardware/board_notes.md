@@ -525,19 +525,23 @@ read off the modules and the rise time seen on a scope.
 
 **After a start the SCD41's temperature and humidity are wrong for minutes**, its CO2
 is not: 1.1 C low and 3 % RH high after twelve minutes or more without power, 1 C
-high after a mere reset. The driver withholds the two for 8 minutes, CO2 for one.
-("The SCD41's warm-up" in the log)
+high after a shorter cut. The driver withholds the two for 4 minutes, CO2 for one, so
+the screen's number moves with them from the BME680's second reading, five minutes in; what is
+left then is 0.3-0.4 C. A sensor that a reset left measuring, as
+every reset but a loss of power does here, goes on and owes none of it. ("The SCD41's
+warm-up" and "Ten minutes of one temperature" in the log)
 
 **BSEC's first reading after a start would be wrong too**: 0.5 C low, 2.5 % RH high, IAQ far too
 good, by the burst that conditions the heater 3 s before it. The driver takes temperature and
 humidity from the measurement before the burst, and withholds gas resistance and IAQ until the
 second reading, five minutes later. ("BSEC's first reading after a start" in the log)
 
-**Each driver starts its part over at every `init()`**, whatever the reset was,
-and waits its power-up time before the first transfer. The SCD4x's (30 ms: its
-datasheet v1.7, Table 7, maximum) stops the periodic measurement and
-reinitialises; it logs the serial number, the variant and whether the sensor was
-still measuring (`found_measuring`). The BME68x's (2 ms: BME680 datasheet, Table
+**Each driver starts its part over at `init()`**, whatever the reset was, but for
+an SCD4x found measuring by the first one, and waits its power-up time before the
+first transfer. The SCD4x's (30 ms: its datasheet v1.7, Table 7, maximum) stops the
+periodic measurement and reinitialises; it logs the serial number, the variant,
+whether the sensor was still measuring (`found_measuring`) and whether it was left to
+(`goes_on`; then without the first two, which it does not tell). The BME68x's (2 ms: BME680 datasheet, Table
 1, `t_startup`) resets the sensor through Bosch's `bme68x_init()`; it logs the
 chip, the variant and the calibration (ADR 0015, 0016).
 
@@ -690,6 +694,9 @@ its entry.
   the air around the sensors (requirements 12). Days, not an hour: the two
   sensors' own difference wanders between -0.1 and 1.0 C. ("BSEC on the board",
   "Phase 3c's measurements", "USB sensed and the rail down")
+- **An SCD41 that goes on through a reset**: `goes_on=true` in its line, CO2, temperature and
+  humidity good in the first sample, and in still air no drift in the minutes after. And a
+  start from cold, the number moving from the fifth minute. ("Ten minutes of one temperature")
 - **The SCD41 in outdoor air, and its CO2's warm-up**: `SCD4X_CO2_WARMUP_MS` is an
   ESTIMATE until a run with it at 0. ("Phase 3c's measurements", "The SCD41's
   warm-up")
@@ -752,6 +759,11 @@ its entry.
 - **The extra CO2 measurements while somebody is near**, with 100 ppm for CO2 that has moved, the owner's
   since that hour (ADR 0052): at 50 they were 23 of 41 in the first hour, a minute apart, and the device
   drew 4.6 mA then, against 1.1 in quiet air. How many are left, and the draw.
+- **Temperature and humidity on a battery stand for five minutes**, though the looks and the extra
+  shots see them move: both sensors have one interval there, and the number moves only with a source
+  that is measured more often (ADR 0049). In the simulator a look saw a window opened, CO2 was drawn and
+  reported at once, and the temperature 200 s later. Whether it should move with every shot is the
+  owner's; a shot soon after another reads 0.1 C high, as below.
 - **A look that takes the sensor's own warmth for a change**, 2 of the first hour's 3: a shot soon after
   another reads 0.1 C high. What counts as moved there is the owner's. ("The battery mode on the board")
 - **The deep sleep's parts still to see in the firmware** (ADR 0051): BSEC's record found after the update
@@ -773,7 +785,7 @@ its entry.
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
     line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's
     (ADR 0053). Whether its looks count as shots is Sensirion's to say;
-  - how far the SCD41's temperature shifts at a change between its two modes, and whether 8
+  - how far the SCD41's temperature shifts at a change between its two modes, and whether 4
     minutes are enough (`SCD4X_RHT_WARMUP_MS`);
   - a battery's session at the broker: every message there before the goodbye, and no will published
     after the radio is off;

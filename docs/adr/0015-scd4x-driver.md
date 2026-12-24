@@ -22,6 +22,24 @@ temperature and humidity. Since ADR 0049 those two move the number on the screen
 they were about 1.1 C and 3 % off when the 60 s were over (`board_log.md`, "The SCD41's
 warm-up").
 
+**Amended 2026-12-24** (`board_log.md`, "Ten minutes of one temperature"):
+
+- **A sensor that a reset left measuring goes on.** The first `init()` after the source is
+  set up no longer stops it, if a periodic measurement is what is wanted: the stop, `reinit`
+  and start are what made it read 0.4-0.7 C high for minutes after a restart that had never
+  taken its power. Its last reading is there at once. How much of a warm-up it still owes
+  follows from how long it has had its supply, which the board's composition knows from the
+  chip's RTC timer (`supply_up_ms`), since both share it. A later `init()` starts the sensor
+  over as before, so one that fails is no worse off. What it costs: the settings a firmware
+  before gave the sensor stay until its power goes or it fails, where `reinit` restored the
+  EEPROM's at every boot. This firmware sets the pressure, handed over again at once, and the
+  self-calibration's periods, which a periodic measurement always has at the factory's. And
+  the serial number and the variant are not in the log of such a boot: a measuring sensor
+  does not tell them. They are read when it is next idle.
+- **Temperature and humidity are withheld for 240 s, not 480**, after any other start: over
+  by BSEC's second reading, five minutes in, from which the screen's number can move with
+  them (ADR 0049, second amendment).
+
 ## Context
 
 Phase 3a brings the first sensor, the SCD41 (true CO2, plus temperature and

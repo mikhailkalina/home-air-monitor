@@ -207,23 +207,153 @@ static void init_logs_the_serial_number_and_the_variant(void)
     rig_done(r);
 }
 
-static void init_stops_a_sensor_a_reset_left_measuring(void)
+// The board after a reset that kept the sensor's supply: it goes on measuring, as the
+// firmware before the reset had it, and the source is set up afresh. `supply_up_ms` is
+// what the composition knows of how long.
+static rig_t *rig_after_a_reset(scd4x_mode_t mode, uint64_t supply_up_ms)
 {
-    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
-    scd41_model_set_measuring(&r->sensor, 0u);  // a software reset kept its supply
+    rig_t *r = rig_make(mode, true);
+    scd41_model_set_measuring(&r->sensor, 0u);
     advance(r, 12345u);
+    r->source.cfg.supply_up_ms = supply_up_ms;
+    return r;
+}
 
+static void init_goes_on_with_a_sensor_a_reset_left_measuring(void)
+{
+    rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, SCD4X_RHT_WARMUP_MS);
+    r->sensor.ambient_pressure_hpa = 987u;
+    sensor_sample_t s;
     HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
-    // One refusal, on purpose: the serial number asked before the stop.
-    HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 1);
     HAC_CHECK(r->source.found_measuring);
     HAC_CHECK_EQ_INT(log_count(&r->log, "found_measuring=true"), 1);
-    HAC_CHECK(r->sensor.stats.history_len >= 4u);
-    HAC_CHECK_EQ_INT(r->sensor.stats.history[0], 0x3F86);  // stop_periodic_measurement first
-    HAC_CHECK_EQ_INT(r->sensor.stats.history[1], 0x3646);  // then reinit
-    HAC_CHECK_EQ_INT(r->sensor.stats.history[2], 0x3682);  // then the serial number
-    HAC_CHECK_EQ_INT(r->sensor.stats.history[3], 0x202F);  // and the variant
+    HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);  // not started yet
+
+    // What it measured last is there at once, and good: it never cooled.
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->ready_in_ms(r->src), 0);
+    HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
+    HAC_CHECK(s.humidity_rh.status == VAL_OK);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);  // and the next, 5 s later
+
+    // Nothing stopped it or started it over: the one refusal is the serial number's.
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+    HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 1);
+    HAC_CHECK_EQ_INT((int)r->sensor.ambient_pressure_hpa, 987);
+    for (size_t i = 0u; i < r->sensor.stats.history_len; i++) {
+        const uint16_t command = r->sensor.stats.history[i];
+        HAC_CHECK(command == SCD4X_GET_DATA_READY_STATUS_RAW_CMD_ID ||
+                  command == SCD4X_READ_MEASUREMENT_RAW_CMD_ID);
+    }
+    rig_done(r);
+}
+
+static void a_reset_soon_after_the_power_leaves_the_rest_of_the_warm_up(void)
+{
+    // A terminal opened twenty seconds after the cable: the sensor is as cold as it was.
+    rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, 20000u);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    const uint64_t started_ms = r->clock.now_ms;
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_WARMUP);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);
+
+    advance(r, SCD4X_CO2_WARMUP_MS - 20000u);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);
+    advance(r, started_ms + SCD4X_RHT_WARMUP_MS - 20000u - r->clock.now_ms);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
+    rig_done(r);
+}
+
+static void init_again_starts_a_measuring_sensor_over(void)
+{
+    // As the sensor manager does with one that fails: going on is for the first init().
+    rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, SCD4X_RHT_WARMUP_MS);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    r->sensor.stats.history_len = 0u;
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK(r->source.found_measuring);
+    HAC_CHECK(r->sensor.stats.history_len >= 5u);
+    HAC_CHECK_EQ_INT(r->sensor.stats.history[0], 0xE4B8);  // is it measuring: it answers
+    HAC_CHECK_EQ_INT(r->sensor.stats.history[1], 0x3F86);  // stop_periodic_measurement
+    HAC_CHECK_EQ_INT(r->sensor.stats.history[2], 0x3646);  // then reinit
+    HAC_CHECK_EQ_INT(r->sensor.stats.history[3], 0x3682);  // then the serial number
+    HAC_CHECK_EQ_INT(r->sensor.stats.history[4], 0x202F);  // and the variant
     HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);
+    rig_done(r);
+}
+
+static void a_battery_starts_a_measuring_sensor_over(void)
+{
+    // USB went with the reset: the periodic measurement is not what the pace asks for.
+    rig_t *r = rig_after_a_reset(SCD4X_MODE_SINGLE_SHOT, SCD4X_RHT_WARMUP_MS);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK(r->source.found_measuring);
+    HAC_CHECK_EQ_INT(r->sensor.stats.history[1], 0x3F86);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+    HAC_CHECK(r->source.kept.variant == SCD4X_VARIANT_SCD41);
+    rig_done(r);
+}
+
+static void a_sensor_gone_on_with_can_change_its_mode(void)
+{
+    // Before the first start() and after it: stopped, asked who it is, which it could
+    // not say while it measured, and told of the pace.
+    for (int started = 0; started < 2; started++) {
+        rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, SCD4X_RHT_WARMUP_MS);
+        HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+        if (started == 1) {
+            HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+        }
+        HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_OK);
+        HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+        HAC_CHECK(r->source.kept.variant == SCD4X_VARIANT_SCD41);
+        HAC_CHECK(strcmp(r->source.serial_text, "0xf8969f073bbe") == 0);
+        HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+        HAC_CHECK_EQ_INT(log_count(&r->log, "self-calibration set"), 1);
+        sensor_sample_t s;
+        HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+        HAC_CHECK(s.co2_ppm.status == VAL_OK);
+        HAC_CHECK(s.temperature_c.status == VAL_WARMUP);  // another mode, another warmth
+        rig_done(r);
+    }
+}
+
+static void an_scd40_gone_on_with_goes_on_as_it_can(void)
+{
+    rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, SCD4X_RHT_WARMUP_MS);
+    r->sensor.variant_word = SCD41_MODEL_VARIANT_SCD40;
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_ERR_UNSUPPORTED);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+    rig_done(r);
+}
+
+static void a_sensor_gone_on_with_is_stopped_for_a_sleep(void)
+{
+    rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, SCD4X_RHT_WARMUP_MS);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
     rig_done(r);
 }
 
@@ -1082,7 +1212,13 @@ static void the_hal_reports_what_the_port_said(void)
 int main(void)
 {
     HAC_RUN(init_logs_the_serial_number_and_the_variant);
-    HAC_RUN(init_stops_a_sensor_a_reset_left_measuring);
+    HAC_RUN(init_goes_on_with_a_sensor_a_reset_left_measuring);
+    HAC_RUN(a_reset_soon_after_the_power_leaves_the_rest_of_the_warm_up);
+    HAC_RUN(init_again_starts_a_measuring_sensor_over);
+    HAC_RUN(a_battery_starts_a_measuring_sensor_over);
+    HAC_RUN(a_sensor_gone_on_with_can_change_its_mode);
+    HAC_RUN(an_scd40_gone_on_with_goes_on_as_it_can);
+    HAC_RUN(a_sensor_gone_on_with_is_stopped_for_a_sleep);
     HAC_RUN(without_the_stop_a_measuring_sensor_refuses_init);
     HAC_RUN(init_waits_out_the_power_up_time);
     HAC_RUN(every_vendor_wait_is_at_least_the_datasheets);
