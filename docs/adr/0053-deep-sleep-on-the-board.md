@@ -51,9 +51,20 @@ The interval counted is the setting's. The shots beside it, for CO2 on the move 
 looks are taken not to count, as they measure no CO2; neither document says so, and if they did, a
 week would pass in under three days of the dynamic mode. That is Sensirion's to answer.
 
+**A recording goes on through a sleep.** ADR 0024 never reopens a file, because a reboot starts
+the monotonic clock over and because the last bytes before a power cut are not known. Neither is so
+at a deep sleep: the clock goes on, and the file was closed. Without this a day on a battery would be
+576 files of one row. `recorder_suspend()` closes the files and leaves, for each source, the file's
+number, its first row's time, its fields and its length; `recorder_resume()` takes that up, and the
+next row goes on in that file if it is still the last of its day and exactly as long as it was left.
+Otherwise -- another card, a PC's editing, a new day, a write that failed -- the next file starts, as
+after a reboot. The simulator's card goes through the same.
+
 ## Consequences
 
 - **The bootloader has to be flashed over USB once.** An update from the card (ADR 0037) replaces
   the application alone, and with the old bootloader every wake would take its 0.32 s more.
+- A row on the card costs a listing of `data/` at every wake: how long that takes with a year's
+  files there is not known.
 - A flash that goes bad between two ordinary resets is not noticed at a wake; the next ordinary
   reset still checks it.

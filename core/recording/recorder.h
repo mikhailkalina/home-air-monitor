@@ -24,7 +24,9 @@
 // A file is one continuous episode on one monotonic clock: t_offset_s counts
 // from its first row, so a file is never reopened once closed -- a reboot, a
 // failed write or the clock set back starts the next file of that day
-// ("_2", "_3"; record_files.h). A missing medium is a state, not a fault:
+// ("_2", "_3"; record_files.h). A deep sleep is no reboot: the clock goes on
+// through it, and so does the file (recorder_suspend(), docs/adr/0053), 288
+// times a day on a battery. A missing medium is a state, not a fault:
 // rows are dropped and counted, the state is logged once, and the next row
 // tries again. A full or failing one is retried after RECORD_RETRY_MS.
 //
@@ -92,6 +94,23 @@ typedef struct {
     uint32_t retry_ms;
 } recorder_config_t;
 
+// The file a source had when the device went into deep sleep.
+typedef struct {
+    uint8_t source_id;  // 0: none
+    char key[RECORD_KEY_MAX];
+    uint32_t index;
+    sensor_caps_t caps;
+    uint64_t first_row_ms;
+    uint64_t size_bytes;  // closed, with every row
+} recorder_kept_file_t;
+
+// What the recorder goes on with after a deep sleep: plain data, for memory that
+// outlives it.
+typedef struct {
+    recorder_kept_file_t files[RECORDER_MAX_SOURCES];
+    uint32_t undated_seq;  // this boot's, 0 while none was needed
+} recorder_kept_t;
+
 typedef struct {
     uint8_t id;
     char tag[RECORD_TAG_MAX];
@@ -101,7 +120,11 @@ typedef struct {
     char buf[RECORDER_BUFFER_BYTES];
     sensor_caps_t file_caps;  // what the open file's header claims
     uint64_t first_row_ms;    // the open file's first row, on the monotonic clock
-    uint32_t files_opened;    // since recorder_init()
+    uint32_t file_index;      // the open file's
+    uint64_t found_bytes;     // what the open file held when it was opened
+    uint32_t files_opened;    // since recorder_init(), new ones
+
+    recorder_kept_file_t before;  // the last deep sleep: the file it had then
 } recorder_source_t;
 
 typedef struct {
@@ -150,6 +173,16 @@ void recorder_flush(recorder_t *r, uint64_t now_ms);
 // Flushes and closes every file -- before the medium is taken away, and at
 // exit. The next row opens a new file.
 void recorder_close(recorder_t *r, uint64_t now_ms);
+
+// Before a deep sleep: flushes and closes every file, as recorder_close(), and leaves in
+// `out` what recorder_resume() goes on with. A file whose last rows were lost is not
+// among them.
+void recorder_suspend(recorder_t *r, uint64_t now_ms, recorder_kept_t *out);
+
+// After it, once recorder_init() is done and the sources are added. A source's next row
+// goes on in the file it had, if the medium still has that file as it was left and it is
+// the one the row belongs to; otherwise it starts the next file, as after a reboot.
+void recorder_resume(recorder_t *r, const recorder_kept_t *kept);
 
 // Rows and bytes written, rows dropped, over every source.
 uint32_t recorder_rows_written(const recorder_t *r);

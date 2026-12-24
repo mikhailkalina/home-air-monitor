@@ -432,6 +432,195 @@ static void a_closed_file_is_never_reopened(void)
     rig_dispose(&again, 1000u);
 }
 
+// --- through a deep sleep ---------------------------------------------------------------
+
+// Asleep and awake again: the recorder's RAM is lost, the card is the same.
+static recorder_kept_t sleep_and_wake(rig_t *r, uint64_t now_ms)
+{
+    recorder_kept_t kept;
+    recorder_suspend(&r->rec, now_ms, &kept);
+    port_files_t *files = r->rec.medium.files;
+    memset(&r->rec, 0xA5, sizeof(r->rec));
+    const recorder_config_t cfg = recorder_config_default();
+    recorder_init(&r->rec, files, &r->log.port, &r->zone, &cfg);
+    HAC_CHECK_EQ_INT(recorder_add_source(&r->rec, SCD4X_ID, "scd4x", 0), HAL_OK);
+    HAC_CHECK_EQ_INT(recorder_add_source(&r->rec, BME68X_ID, "bme68x", SENS_CAP_IAQ), HAL_OK);
+    recorder_resume(&r->rec, &kept);
+    return kept;
+}
+
+static void record_co2(rig_t *r, uint64_t after_ms, float co2)
+{
+    const recorder_event_t ev = scd4x_event(BOOT_MS + after_ms, NOON_UTC + after_ms, co2);
+    recorder_record(&r->rec, &ev);
+}
+
+#define SLEEP_MS 300000u
+
+// `bytes` of nothing in a file of the card's.
+static void put_file(const char *rel, size_t bytes)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", ROOT, rel);
+    FILE *f = fopen(path, "ab");
+    HAC_CHECK(f != NULL);
+    for (size_t i = 0u; f != NULL && i < bytes; ++i) {
+        HAC_CHECK(fputc('\n', f) != EOF);
+    }
+    HAC_CHECK(f != NULL && fclose(f) == 0);
+}
+
+static void a_file_goes_on_through_deep_sleeps(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    record_co2(&r, 0u, 600.0f);
+    put_file("data/2026-10-16_bme68x_7.csv", 1u);  // another source's says nothing of it
+    for (unsigned i = 1u; i <= 3u; ++i) {
+        (void)sleep_and_wake(&r, BOOT_MS + (i - 1u) * SLEEP_MS);
+        record_co2(&r, i * SLEEP_MS, 600.0f + (float)i);
+    }
+    // A wake with nothing to record keeps the file for the one after it.
+    (void)sleep_and_wake(&r, BOOT_MS + 3u * SLEEP_MS);
+    (void)sleep_and_wake(&r, BOOT_MS + 3u * SLEEP_MS + 1000u);
+    record_co2(&r, 4u * SLEEP_MS, 604.0f);
+    rig_dispose(&r, BOOT_MS + 4u * SLEEP_MS);
+
+    char text[4096];
+    HAC_CHECK(read_file("data/2026-10-16_scd4x.csv", text, sizeof(text)) > 0u);
+    HAC_CHECK(!exists("data/2026-10-16_scd4x_2.csv"));
+    HAC_CHECK(!exists("data/2026-10-16_bme68x.csv"));
+    // One header, and the rows' times from the first of all.
+    const char *header = strstr(text, "t_offset_s");
+    HAC_CHECK(header != NULL && strstr(header + 1, "t_offset_s") == NULL);
+    HAC_CHECK(strstr(text, "\n0,") != NULL || strstr(text, "\n0.") != NULL);
+    HAC_CHECK(strstr(text, "\n300") != NULL && strstr(text, "\n600") != NULL);
+    HAC_CHECK(strstr(text, "\n900") != NULL && strstr(text, "\n1200") != NULL);
+    HAC_CHECK_EQ_INT((int)lines(&r.log, "recording"), 1);
+}
+
+static void a_sleep_through_midnight_starts_the_days_file(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    const uint64_t before_ms = MIDNIGHT_UTC - NOON_UTC - 1000u;
+    record_co2(&r, before_ms, 600.0f);
+    (void)sleep_and_wake(&r, BOOT_MS + before_ms);
+    record_co2(&r, before_ms + SLEEP_MS, 601.0f);
+    rig_dispose(&r, BOOT_MS + before_ms + SLEEP_MS);
+    char text[4096];
+    HAC_CHECK(read_file("data/2026-10-17_scd4x.csv", text, sizeof(text)) > 0u);
+    HAC_CHECK(strstr(text, "t_offset_s") != NULL);
+    HAC_CHECK(strstr(text, "\n300") == NULL);  // its own first row is its 0
+}
+
+// The day turns while the device is awake, in a file it has gone on with; the next sleep
+// leaves the new day's.
+static void the_day_may_turn_between_two_sleeps(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    const uint64_t before_ms = MIDNIGHT_UTC - NOON_UTC - 1000u;
+    record_co2(&r, before_ms - SLEEP_MS, 600.0f);
+    (void)sleep_and_wake(&r, BOOT_MS + before_ms - SLEEP_MS);
+    record_co2(&r, before_ms, 601.0f);
+    record_co2(&r, before_ms + 5000u, 602.0f);
+    (void)sleep_and_wake(&r, BOOT_MS + before_ms + 5000u);
+    record_co2(&r, before_ms + SLEEP_MS, 603.0f);
+    rig_dispose(&r, BOOT_MS + before_ms + SLEEP_MS);
+    HAC_CHECK(exists("data/2026-10-16_scd4x.csv") && !exists("data/2026-10-16_scd4x_2.csv"));
+    HAC_CHECK(exists("data/2026-10-17_scd4x.csv") && !exists("data/2026-10-17_scd4x_2.csv"));
+}
+
+// Rows of a file that is not as it was left would be of two clocks.
+static void a_file_not_as_it_was_left_is_not_gone_on_with(void)
+{
+    static rig_t r;
+    char text[4096];
+    // Longer: a PC has edited it, or it is another card's.
+    rig_init(&r, NULL);
+    record_co2(&r, 0u, 600.0f);
+    (void)sleep_and_wake(&r, BOOT_MS);
+    put_file("data/2026-10-16_scd4x.csv", 1u);
+    record_co2(&r, SLEEP_MS, 601.0f);
+    HAC_CHECK(exists("data/2026-10-16_scd4x_2.csv"));
+    rig_dispose(&r, BOOT_MS + SLEEP_MS);
+
+    // Not there any more.
+    rig_init(&r, NULL);
+    record_co2(&r, 0u, 600.0f);
+    (void)sleep_and_wake(&r, BOOT_MS);
+    HAC_CHECK_EQ_INT(unlink(ROOT "/data/2026-10-16_scd4x.csv"), 0);
+    record_co2(&r, SLEEP_MS, 601.0f);
+    rig_dispose(&r, BOOT_MS + SLEEP_MS);
+    HAC_CHECK(read_file("data/2026-10-16_scd4x.csv", text, sizeof(text)) > 0u);
+    HAC_CHECK(strstr(text, "t_offset_s") != NULL && strstr(text, "\n300") == NULL);
+
+    // Another has come after it, as long as it by chance.
+    rig_init(&r, NULL);
+    record_co2(&r, 0u, 600.0f);
+    const recorder_kept_t kept = sleep_and_wake(&r, BOOT_MS);
+    put_file("data/2026-10-16_scd4x_2.csv", (size_t)kept.files[0].size_bytes);
+    record_co2(&r, SLEEP_MS, 601.0f);
+    HAC_CHECK(exists("data/2026-10-16_scd4x_3.csv"));
+    rig_dispose(&r, BOOT_MS + SLEEP_MS);
+
+    // Other fields than its header's.
+    rig_init(&r, NULL);
+    record_co2(&r, 0u, 600.0f);
+    (void)sleep_and_wake(&r, BOOT_MS);
+    recorder_event_t ev = scd4x_event(BOOT_MS + SLEEP_MS, NOON_UTC + SLEEP_MS, 601.0f);
+    ev.caps = SENS_CAP_CO2;
+    recorder_record(&r.rec, &ev);
+    HAC_CHECK(exists("data/2026-10-16_scd4x_2.csv"));
+    rig_dispose(&r, BOOT_MS + SLEEP_MS);
+}
+
+// Without a clock every wake would else be a boot that needs a number of its own.
+static void an_undated_file_goes_on_too(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    recorder_event_t ev = scd4x_event(BOOT_MS, 0u, 600.0f);
+    recorder_record(&r.rec, &ev);
+    (void)sleep_and_wake(&r, BOOT_MS);
+    ev = scd4x_event(BOOT_MS + SLEEP_MS, 0u, 601.0f);
+    recorder_record(&r.rec, &ev);
+    rig_dispose(&r, BOOT_MS + SLEEP_MS);
+    HAC_CHECK(exists("data/undated-0001_scd4x.csv"));
+    HAC_CHECK(!exists("data/undated-0001_scd4x_2.csv"));
+    HAC_CHECK(!exists("data/undated-0002_scd4x.csv"));
+}
+
+static hal_status_t failing_append(port_files_t *self, port_file_t *file, const void *data,
+                                   size_t len)
+{
+    (void)self;
+    (void)file;
+    (void)data;
+    (void)len;
+    return HAL_ERR_IO;
+}
+
+// Its last rows lost, the file is not one to go on with: how long it is now is not known.
+static void a_file_that_fails_before_the_sleep_is_left(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    record_co2(&r, 0u, 600.0f);
+    recorder_flush(&r.rec, BOOT_MS);
+    record_co2(&r, 5000u, 601.0f);
+    port_files_t *files = r.rec.medium.files;
+    hal_status_t (*append)(port_files_t *, port_file_t *, const void *, size_t) = files->append;
+    files->append = failing_append;
+    const recorder_kept_t kept = sleep_and_wake(&r, BOOT_MS + 5000u);
+    HAC_CHECK_EQ_INT(kept.files[0].source_id, 0);
+    files->append = append;
+    record_co2(&r, SLEEP_MS, 602.0f);
+    HAC_CHECK(exists("data/2026-10-16_scd4x_2.csv"));
+    rig_dispose(&r, BOOT_MS + SLEEP_MS);
+}
+
 static void a_missing_medium_is_a_state_said_once(void)
 {
     static rig_t r;
@@ -575,6 +764,12 @@ int main(void)
     HAC_RUN(the_file_turns_at_local_midnight);
     HAC_RUN(rows_without_a_clock_go_to_an_undated_file);
     HAC_RUN(a_closed_file_is_never_reopened);
+    HAC_RUN(a_file_goes_on_through_deep_sleeps);
+    HAC_RUN(a_sleep_through_midnight_starts_the_days_file);
+    HAC_RUN(the_day_may_turn_between_two_sleeps);
+    HAC_RUN(a_file_not_as_it_was_left_is_not_gone_on_with);
+    HAC_RUN(an_undated_file_goes_on_too);
+    HAC_RUN(a_file_that_fails_before_the_sleep_is_left);
     HAC_RUN(a_missing_medium_is_a_state_said_once);
     HAC_RUN(a_full_medium_stops_recording_and_is_retried);
     HAC_RUN(a_full_medium_costs_a_file_nothing_it_has);

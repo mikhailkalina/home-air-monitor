@@ -373,8 +373,8 @@ recordings:
   up with the rail down; the card written at each wake.
 - **The core's sleep on the board** (ADR 0051), built and tested on the host in 5d: the frame on the
   glass drawn again before a partial refresh, the SCD41 and BSEC taken up at a wake without `init()`.
-- **The card's recorder across a wake**: its files are never reopened after a boot (ADR 0024), and a
-  battery's day has 288 boots.
+- **The card's recorder across a wake** (its half in the core built, ADR 0053): its files are never
+  reopened after a boot (ADR 0024), and a battery's day has 288 boots.
 - **The SCD41 in single shot,** idle between two shots:
   - its self-calibration's periods set for the rate, and again when the setting changes;
   - its temperature against the BME680's in this mode, and at a change between USB and battery.

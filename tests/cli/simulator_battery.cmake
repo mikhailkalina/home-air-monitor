@@ -59,6 +59,21 @@ foreach(sensors IN ITEMS replay fake-i2c)
            "${sensors}: what the battery was spent on")
 endforeach()
 
+# The card through a dozen sleeps: one file a sensor, the rows' times on one clock
+# (docs/adr/0053-deep-sleep-on-the-board.md).
+file(REMOVE_RECURSE ${WORK_DIR}/card)
+simulate(text --duration 3500 --power battery:3900 --record ${WORK_DIR}/card)
+expect("${text}" "recorded 2[45] rows, [0-9]+ bytes, 0 dropped" "the rows counted over the sleeps")
+file(GLOB files RELATIVE ${WORK_DIR}/card/data ${WORK_DIR}/card/data/*)
+if(NOT files STREQUAL "2026-12-23_bme68x.csv;2026-12-23_scd4x.csv")
+    message(FATAL_ERROR "not one file a sensor: ${files}")
+endif()
+foreach(file IN LISTS files)
+    file(READ ${WORK_DIR}/card/data/${file} rows)
+    expect_count("${rows}" "t_offset_s" 1 "${file}: headers")
+    expect("${rows}" "\n0[.,].*\n300[.,].*\n3300[.,]" "${file}: an hour's times")
+endforeach()
+
 # Every ten minutes, and the looks in between.
 simulate(text --duration 3500 --power battery:3900 --interval 600 --dynamic)
 expect("${text}" "CO2 every 600 s, looks on" "the settings")

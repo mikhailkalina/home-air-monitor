@@ -108,4 +108,5 @@ The simulator does the same from its command line: `--power battery:<mv> --deep-
   screen up, so nobody is looking at the first.
 - **The card's recorder is not part of it.** Its files are never reopened after a boot (ADR
   0024), and 288 boots a day would be as many files. In the simulator the recorder lives
-  beside the chip; the board's has to take its file up again, which is phase 5e's.
+  beside the chip; the board's has to take its file up again, which is phase 5e's. (**Since ADR
+  0053** both do.)
