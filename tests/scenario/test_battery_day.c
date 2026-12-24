@@ -43,12 +43,11 @@ static void begin(battery_rig_room_fn room, settings_t settings)
 static double report(const char *what)
 {
     const energy_use_t *u = &g_day.meter.use;
-    const double ma = energy_model_average_ma(u, ENERGY_WAKE_LEAN_MC);
+    const double ma = energy_model_average_ma(u);
     printf("  %s: %u wakes, %u + %u measurements, %u looks, %u reports (%u failed), %zu "
-           "redraws; %.2f mA: %.0f days, %.0f with today's boot\n",
+           "redraws; %.2f mA: %.0f days\n",
            what, u->wakes, u->co2_measurements, u->air_measurements, u->looks, u->reports,
-           g_day.failed_reports, g_day.redraw_count, ma, energy_model_days(ma),
-           energy_model_days(energy_model_average_ma(u, ENERGY_WAKE_TODAY_MC)));
+           g_day.failed_reports, g_day.redraw_count, ma, energy_model_days(ma));
     return energy_model_days(ma);
 }
 

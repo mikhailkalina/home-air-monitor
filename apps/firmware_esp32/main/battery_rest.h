@@ -32,7 +32,8 @@ extern "C" {
 #define BATTERY_REST_BUTTON_MS 60000u
 
 // ESTIMATE: a wait shorter than this is waited awake: going into light sleep and back takes
-// the chip a few milliseconds of its own. To replace: the fourth probe recording.
+// the chip a few milliseconds of its own. To replace: the battery firmware's recording,
+// phase 5e.
 #define BATTERY_REST_SHORTEST_LIGHT_MS 20u
 
 // battery_rest_deps_t's deep_sleep, for a sleep the timer does not end.

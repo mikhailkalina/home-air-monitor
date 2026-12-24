@@ -8,7 +8,7 @@
 //   * On a battery the CO2 source is measured at the setting's interval
 //     (core/config/settings.h), any other no more often than every
 //     DUTY_CYCLE_OTHERS_MS; and the extra measurements and looks come in between.
-//   * A wake costs as much as a measurement, so what is due a few seconds apart is
+//   * A wake is a whole boot, so what is due a few seconds apart is
 //     done in one, and the CO2 source's times are moved, a little at a time, until
 //     they fall on the slowest source's, which has its own.
 //

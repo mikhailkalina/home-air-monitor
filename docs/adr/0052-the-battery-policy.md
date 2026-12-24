@@ -38,10 +38,9 @@ median of five comes before them, so at a wake in five minutes an empty cell is 
 some 25 minutes after, about 1 mAh later.
 
 **Two settings of the owner's**, in `core/config/settings.h`, kept by `port_storage`: the
-interval between full measurements, 1 to 10 minutes, 5 by default, and the dynamic mode, off
-by default until 5e has measured what a wake costs. The simulator sets them with `--interval`
-and `--dynamic`. The console's commands come with the board's battery mode: there they would
-change nothing yet.
+interval between full measurements, 1 to 10 minutes, 5 by default, and the dynamic mode, on by
+default since 5e measured what a wake costs (2026-12-24, ADR 0053). The simulator sets them with
+`--interval` and `--dynamic on|off`, the board's console with `settings`.
 
 **The extras.** After CO2 has moved by more than 50 ppm from one measurement to the next, the
 SCD41 alone is measured every minute until two readings in a row hold still. In the dynamic
@@ -55,7 +54,8 @@ between two measurements, starts nothing and ends nothing. `set_interval()`, opt
 tells a source how often it will be asked. From it the SCD41's driver chooses between its
 periodic mode and single shots, which is the sensor's own business and no composition's.
 
-**One wake for all that is due within ten seconds.** A wake costs as much as a measurement. The
+**One wake for all that is due within ten seconds.** A wake cost as much as half a measurement then,
+and is still a boot now. The
 BSEC source has its own times, which may not be moved; so the CO2 source's are moved towards
 them, by a tenth of its interval at most each time, until one wake serves both.
 
@@ -98,33 +98,37 @@ last. The model of the plan and this code agree term by term (`test_energy_model
 **The owner's recordings**, 32 whole days from 2026-11-01 to 12-18, played through the
 simulator: the code that will run, not a script beside it. They are private and were analysed
 on the owner's machine alone. Averages of a day; the days a cell lasts are ESTIMATES, on 2,060
-usable mAh, with a lean wake (8 mC) and with today's boot (45 mC):
+usable mAh, with the wake and the deep sleep as measured on 2026-12-24 (4.7 mC, 0.42 mA):
 
-| Settings | Wakes | CO2 measured | CO2 off by over 100 ppm | Redraws, full among them | Reports | Days: lean / today's |
+| Settings | Wakes | CO2 measured | CO2 off by over 100 ppm | Redraws, full among them | Reports | Days |
 |---|---|---|---|---|---|---|
-| every 5 minutes | 317 | 318 | 0.41 % of the time | 110, 11 | 107 | 49 / 46 |
-| ... and the looks | 878 | 344 | 0.16 % | 114, 11 | 108 | 46 / 39 |
-| every 10 minutes | 329 | 186 | 1.35 % | 108, 10 | 108 | 53 / 49 |
+| every 5 minutes | 317 | 318 | 0.41 % of the time | 110, 11 | 107 | 63 |
+| **... and the looks, the default** | 878 | 344 | 0.16 % | 114, 11 | 108 | 60 |
+| every 10 minutes | 329 | 186 | 1.35 % | 108, 10 | 108 | 71 |
+
+Before that recording the same days came to 49, 46 and 53, with a deep sleep of 0.81 mA and a wake of
+8 mC that was only hoped for.
 
 The measurements and what they miss are the plan's, whose own simulation had 0.41-0.45 %, 341
-shots and 0.20 %. The days are some six fewer, and the reports are why: the plan reckoned with
-the hour's 24 and a few events, 0.03-0.08 mA, and the recordings have 107, 0.4 mA in all. Half
-of them are for IAQ, a quarter for CO2.
+shots and 0.20 %. The reports are not: the plan reckoned with the hour's 24 and a few events,
+0.03-0.08 mA, and the recordings have 107, 0.4 mA in all, some six days of the cell when this was
+written and fifteen now. Half of them are for IAQ, a quarter for CO2.
 
 **Wider deltas for the reports were tried on the same days**, with the looks on. What Home
-Assistant shows, against the air:
+Assistant shows, against the air. The days here are from the reports' counts, 325 mC each, beside the
+60 of the table above, not from runs of their own:
 
-| Deltas: CO2, temperature, humidity, IAQ | Reports | Days: lean / today's | CO2 off by > 100 ppm | IAQ off by > 10, > 20 |
+| Deltas: CO2, temperature, humidity, IAQ | Reports | Days | CO2 off by > 100 ppm | IAQ off by > 10, > 20 |
 |---|---|---|---|---|
-| **50 ppm, 0.2 C, 1 %, 5: USB's, chosen** | 108 | 46 / 39 | 0.70 % | 4.3 %, 1.5 % |
-| 50, 0.2, 1, 10 | 84 | 49 / 40 | 0.73 % | 7.5 %, 1.5 % |
-| 50, 0.2, 2, 10 | 79 | 49 / 40 | 0.75 % | 7.9 %, 1.6 % |
-| 100, 0.5, 2, 10 | 65 | 51 / 42 | 1.7 % | 8.8 %, 1.6 % |
-| 100, 0.5, 2, 20 | 51 | 52 / 42 | 2.2 % | 22 %, 3.3 % |
+| **50 ppm, 0.2 C, 1 %, 5: USB's, chosen** | 108 | 60 | 0.70 % | 4.3 %, 1.5 % |
+| 50, 0.2, 1, 10 | 84 | 64 | 0.73 % | 7.5 %, 1.5 % |
+| 50, 0.2, 2, 10 | 79 | 65 | 0.75 % | 7.9 %, 1.6 % |
+| 100, 0.5, 2, 10 | 65 | 68 | 1.7 % | 8.8 %, 1.6 % |
+| 100, 0.5, 2, 20 | 51 | 71 | 2.2 % | 22 %, 3.3 % |
 
 P2 is the owner's: at once for a change past the deltas. It was decided on an estimate that has
 turned out four times too low, so it is the owner's to look at again; until then it stands as
-decided. **Doubling IAQ's delta alone gives most of what there is**, two and a half days, and
+decided. **Doubling IAQ's delta alone gives the most for the least**, some four days, and
 leaves IAQ no more often far off. It is one line in `reporter_config_default()`.
 
 ## How it is known
@@ -140,10 +144,9 @@ leaves IAQ no more often far off. It is one line in `reporter_config_default()`.
 
 ## Consequences
 
-- **The dynamic mode costs three days with a lean wake and seven without**: 5e measures the
-  wake first, and the default follows.
-- **With the deltas as they are, a lively room is at six weeks and little more** (P8 asks for
-  six or more), and with today's boot and the looks on it is under them.
+- **The dynamic mode costs three days or so** of nine weeks, by the wake as measured: on by default.
+- **With the deltas as they are, the owner's days come to eight and a half weeks** by the model (P8 asks
+  for six or more, measured), where it had been six and little more before the wake was.
 - **A device whose sensors have all failed still reports**, an interval after a report is due:
   nothing else would wake it.
 - **An interval under five minutes wears the SCD41's self-calibration**, whose memory is made

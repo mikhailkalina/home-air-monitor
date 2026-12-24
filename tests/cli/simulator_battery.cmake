@@ -46,7 +46,7 @@ function(refuse pattern)
 endfunction()
 
 foreach(sensors IN ITEMS replay fake-i2c)
-    simulate(text --duration 3500 --sensors ${sensors} --power battery:3900
+    simulate(text --duration 3500 --sensors ${sensors} --power battery:3900 --dynamic off
              --taps "100:480,270")
     expect_count("${text}" "reason=first-frame" 1 "${sensors}: first frames")
     expect_count("${text}" "\\[sleep\\] stays awake" 0 "${sensors}: reasons to stay awake")
@@ -74,8 +74,8 @@ foreach(file IN LISTS files)
     expect("${rows}" "\n0[.,].*\n300[.,].*\n3300[.,]" "${file}: an hour's times")
 endforeach()
 
-# Every ten minutes, and the looks in between.
-simulate(text --duration 3500 --power battery:3900 --interval 600 --dynamic)
+# Every ten minutes, and the looks in between, which are there unless they are put off.
+simulate(text --duration 3500 --power battery:3900 --interval 600)
 expect("${text}" "CO2 every 600 s, looks on" "the settings")
 expect("${text}" " 6 CO2 and 12 air measurements, 30 looks" "the settings' day")
 
@@ -99,6 +99,7 @@ expect_count("${text}" "\\[sleep\\]|\\[battery\\]|\\[power\\]" 0 "a battery's li
 
 refuse("--interval must be 60 to 600 whole seconds" --power battery:3900 --interval 59)
 refuse("--interval must be 60 to 600 whole seconds" --power battery:3900 --interval 5m)
-refuse("they need --power" --dynamic)
+refuse("they need --power" --dynamic off)
+refuse("--dynamic must be on or off, not 300" --power battery:3900 --dynamic 300)
 refuse("--power must be usb" --power battery:full)
 refuse("the header is not" --power profile:${SCENARIOS}/normal_day.csv)

@@ -3650,6 +3650,30 @@ rail down (`on_vdd3v3=true`). Every step ran, no fault, "Done".
 **Closed 2026-12-23.** The three programs have run. Their figures are in `board_notes.md`, "What it
 draws"; what they add up to, and the decisions taken on them, in `docs/phase-5-plan.md`.
 
+**The fourth program, built and run 2026-12-24** (ADR 0053; commit `d2930af`, ELF `0cacd1a6e...`,
+flashed over USB with its bootloader; a cell at 4.17 V, 170 s at 100 kHz, the card's `log/`, analysed
+locally, never committed): what a wake from deep sleep costs. Both series ran whole, no fault, "Done".
+
+| Twenty wakes of | Awake | Charge above the floor | The floor between them |
+|---|---|---|---|
+| nothing: back to sleep as `app_main()` begins | 111.5 ms | **4.68 mC**, all within 3 % | 0.388 mA |
+| the bus, the RTC's time and a look at the SCD41 | 177.4 ms | **7.06 mC**, all within 2 % | 0.419 mA |
+
+The charge is of the nineteen wakes of each series that go back to sleep.
+- **A wake costs a tenth of what it did**: 44-47 mC and 0.8 s before (third run). The log has
+  `boot_us=110369`, least 110,321 and most 110,443 of both series; 54 ms of it after the bootloader.
+- **A look comes to 2.4 mC over the wake**, all twenty answered (`looks_ok=20`).
+- **The floor is half of the third run's**, 0.39-0.42 against 0.81 mA, in what should be the same
+  state. Likely 0.33 of it was the RTC's INT held low through its 10 kOhm: before that run the board's
+  power went within seconds of an SNTP start, which is when the RTC's alarm is armed; the alarm goes off
+  on the backup cell, and no boot of a probe's program lets it go (`net_time_init()` does). The log
+  does not reach far enough to show it armed. This run had the same chance, and shows no step at the
+  minute. The other 0.06-0.09 is not explained.
+- **The chip's slow clock is 0.1 % fast** beside the PPK2's: 3.1074 s from wake to wake, where the chip
+  counted at least 3.1104. Of BSEC's 300 s that is 0.3 s.
+- The battery firmware's sleeps have the RTC's peripherals powered for the button (`ext0`), which this
+  program's do not: their floor is still to measure.
+
 ## The reliability fixes on the board
 
 Built 2026-12-22, branch

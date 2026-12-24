@@ -77,8 +77,9 @@ nothing, as from a power-on. There is no attempt to save a part of it.
 meaningless otherwise. `port_clock.h` promises it now; the board's clock, which restarts,
 has to be taught it before the board sleeps (5e).
 
-**The shortest sleep is 20 s**, an ESTIMATE: a wake costs some 44 mC today, against 2.2 mA
-that light sleep draws more. A lean wake will move it.
+**The shortest sleep is 20 s**, an ESTIMATE, made when a wake cost some 44 mC against the 2.2 mA
+that light sleep draws more. A bare wake is 4.7 mC since (ADR 0053), which two seconds of deep sleep
+pay back; the 20 stay until the battery firmware's own wake is recorded, which does more than a bare one.
 
 ## How it is known that nothing is missing
 

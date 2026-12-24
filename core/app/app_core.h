@@ -173,9 +173,10 @@ typedef struct {
     app_hooks_t hooks;
 } app_core_deps_t;
 
-// ESTIMATE: a deep sleep shorter than this costs more than it saves: a wake is 44 mC
-// (docs/phase-5-plan.md) over the light sleep it is chosen before, which draws some
-// 2.2 mA more. To replace: the lean wake's own figure, phase 5e.
+// ESTIMATE, and a cautious one: a deep sleep shorter than this costs more than it saves. A
+// bare wake is 4.7 mC, two seconds of the 2.5 mA that light sleep draws more
+// (docs/hardware/board_notes.md, "What it draws"); what the firmware does in each wake
+// comes on top. To replace: the battery firmware's own recording, phase 5e.
 #define APP_CORE_DEFAULT_SHORTEST_SLEEP_MS 20000u
 
 typedef struct {

@@ -19,8 +19,9 @@ extern "C" {
 // board with a PPK2, but where it says ESTIMATE.
 
 // Deep sleep, the switched rail down, CLKOUT off and the SCD41 idle on its supply
-// (2026-12-22).
-#define ENERGY_ASLEEP_MA 0.81
+// (2026-12-24, between the looks; 0.39 before the first). The recording of 2026-12-22 had
+// 0.81, 0.33 of it likely the RTC's INT held low, which this firmware lets go.
+#define ENERGY_ASLEEP_MA 0.42
 
 // A single shot of the SCD41 with the chip waiting for it in light sleep, 5.7 s, some 57
 // of it the sensor's own (2026-12-22). The recording had a plain BME680 measurement in
@@ -32,9 +33,9 @@ extern "C" {
 // firmware's recording.
 #define ENERGY_AIR_MEASUREMENT_MC 30.0
 
-// ESTIMATE: temperature and humidity alone, 50 ms of the sensor and the chip awake. To
-// replace: the same recording.
-#define ENERGY_LOOK_MC 2.0
+// Temperature and humidity alone, 50 ms of the sensor, with the bus and the RTC's time
+// before it, over a bare wake (2026-12-24: 7.06 with it).
+#define ENERGY_LOOK_MC 2.4
 
 // A report from cold: the radio up, a join, an MQTT session, a state, the radio off, some
 // 7 s (2026-12-21).
@@ -51,11 +52,10 @@ extern "C" {
 // The card's rows written from cold (2026-12-21).
 #define ENERGY_CARD_WRITE_MC 11.0
 
-// The wake itself, before the firmware does anything: read from the third recording's
-// boots, 44 to 47 (2026-12-22); and what is hoped of it without the image's validation
-// and the PSRAM's test, an ESTIMATE. To replace: 5e's recording of bare wakes.
-#define ENERGY_WAKE_TODAY_MC 45.0
-#define ENERGY_WAKE_LEAN_MC 8.0
+// The wake itself, 0.11 s before the firmware does anything (2026-12-24: 4.68, all
+// within 3 %). What the firmware does in each, whatever it wakes for, is not in it: setting up
+// the core and the drivers. That is the battery firmware's recording to say.
+#define ENERGY_WAKE_MC 4.7
 
 // ESTIMATE: 85 % of the owner's 2,500 mAh cell, less two months' self-discharge. To
 // replace: the cell run down with the finished firmware (docs/phase-5-plan.md, 5g).
@@ -75,7 +75,7 @@ typedef struct {
     uint32_t card_writes;  // wakes that measured
 } energy_use_t;
 
-// What it cost, by what, but for the wakes.
+// What it cost, by what.
 typedef struct {
     double asleep_mc;
     double sensors_mc;
@@ -83,12 +83,13 @@ typedef struct {
     double reports_mc;
     double redraws_mc;
     double card_mc;
+    double wakes_mc;
 } energy_charge_t;
 
 energy_charge_t energy_model_charge(const energy_use_t *use);
 
-// The average current over the time used, with `wake_mc` for each wake; 0 for no time.
-double energy_model_average_ma(const energy_use_t *use, double wake_mc);
+// The average current over the time used; 0 for no time.
+double energy_model_average_ma(const energy_use_t *use);
 
 // How long ENERGY_USABLE_MAH lasts at that average.
 double energy_model_days(double average_ma);

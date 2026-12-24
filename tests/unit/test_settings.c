@@ -22,7 +22,7 @@ static port_storage_t *empty_storage(void)
 static void check_default(const settings_t *s)
 {
     HAC_CHECK_EQ_INT(s->interval_s, 300);
-    HAC_CHECK(!s->dynamic);
+    HAC_CHECK(s->dynamic);
 }
 
 static void nothing_kept_is_the_default(void)
@@ -35,11 +35,11 @@ static void nothing_kept_is_the_default(void)
 static void what_is_saved_is_loaded(void)
 {
     port_storage_t *storage = empty_storage();
-    const settings_t mine = {.interval_s = 120u, .dynamic = true};
+    const settings_t mine = {.interval_s = 120u, .dynamic = false};
     HAC_CHECK_EQ_INT(settings_save(storage, &mine), HAL_OK);
     const settings_t s = settings_load(storage);
     HAC_CHECK_EQ_INT(s.interval_s, 120);
-    HAC_CHECK(s.dynamic);
+    HAC_CHECK(!s.dynamic);
 }
 
 static void one_minute_to_ten(void)

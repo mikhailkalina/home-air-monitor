@@ -1080,6 +1080,12 @@ RTC's hourly measurement would have left its alarm holding INT low.
 
 Verified on the host: on USB the simulator gives the same bytes as before the branch; some 90 faults
 put into the new code on purpose were noticed, or got a test. The firmware builds in all its variants.
-**Nothing has run on the board**, and little of what is new can be seen anywhere else: the pads, the
-wake sources, light sleep, the late start of EPDiy and the times are all its to show. The settings
-from Home Assistant are left for after that.
+Little of what is new can be seen anywhere but on the board: the pads, the wake sources, light sleep, the
+late start of EPDiy and the times. The settings from Home Assistant are left for after that.
+
+On the board, 2026-12-24: the fourth recording has a wake at 0.11 s and 4.7 mC where it was 0.8 s and
+44-47, 7.1 with a look, and deep sleep at 0.39-0.42 mA where it had been 0.81. So the dynamic mode is on by
+default, and the owner's recorded days come to 60 on a cell by the model. The battery mode's own first run
+kept its state through four sleeps and stayed in none: the button's pad has a pull-down of the RTC's, on
+by default, which ended each at once. The fix has a test for the board and has not run there; nor has any
+wake by the timer.

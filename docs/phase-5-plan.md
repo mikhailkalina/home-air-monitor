@@ -39,7 +39,8 @@ What the bench established, all on this unit:
   them. Pre-charging through those lines is not used: it draws about 100 mA and changes
   nothing.
 - **Deep sleep's floor: 0.81 mA**, or 0.68 mA with the SCD41 sent `power_down` (the
-  SCD41 idles at 0.13 mA). Light sleep's is 2.9-3.1 mA. Deep sleep wins between wakes.
+  SCD41 idles at 0.13 mA). **0.39-0.42 in the recording of 2026-12-24**; some 0.33 of the
+  first was likely the RTC's INT, held low. Light sleep's is 2.9-3.1 mA. Deep sleep wins between wakes.
 - **A battery wake's measurement with the rail down: 93 mC** (5.7 s at 16 mA), against
   464 mC with the rail up. The SCD41's own burst is about 57 mC of it.
 - **A report from cold: 325 mC.** That is radio up, join, an MQTT session, a state,
@@ -59,25 +60,26 @@ few percent of self-discharge over two months):
 
 | Term | Average |
 |---|---|
-| Deep sleep's floor, the SCD41 idle | 0.81 mA |
+| Deep sleep's floor, the SCD41 idle (2026-12-24; 0.81 before) | 0.42 mA |
 | A measurement every 300 s, 93 mC | 0.31 mA |
 | A heartbeat report every hour, 325 mC | 0.09 mA |
 | Reports at once for changes, and the SCD41's bursts (a few events a day) | 0.03-0.08 mA |
 | The card written at every wake, 11 mC | 0.04 mA |
 | Redraws, some 50-100 a day: rise, partial, EPDiy's start after deep sleep (not measured) | 0.03-0.17 mA |
 | BSEC's ULP measurement every 300 s: the heater for about 2 s (Bosch: under 0.1 mA in all) | up to 0.1 mA |
-| The wake itself, 44-47 mC with today's boot | 0.16 mA |
-| ... with a lean boot, about 8 mC, a target and not a measurement | 0.03 mA |
-| **Total** | **1.5-1.8 mA: 7-8 weeks, about a week less in a lively room** |
+| The wake itself, 4.7 mC (2026-12-24; 44-47 mC and 0.16 mA with the boot before) | 0.02 mA |
+| ... with the looks, 864 wakes and 2.4 mC a look | 0.06 mA |
+| **Total** | **0.9-1.3 mA: 10-13 weeks** |
 
-The floor and the measurements are two thirds of it. Reports less often than hourly would
-gain days, not weeks.
+By the simulator over the owner's recordings, whose reports are 107 a day and not the 24 and a few of
+this table (ADR 0052): **63 days, 60 with the looks**. The floor and the measurements are half of it, the
+reports a third.
 
 The wake's cost is read from the third probe recording: the first 0.8-0.85 s of two boots
 after a deep sleep. Two parts of it are ESP-IDF's and need not run at every wake: the
 image's validation (about 0.32 s; `CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP`) and the
-PSRAM's memory test (about 0.44 s; `CONFIG_SPIRAM_MEMTEST`). What is left once they are gone
-is measured first in 5e, because the dynamic mode below depends on it.
+PSRAM's memory test (about 0.44 s; `CONFIG_SPIRAM_MEMTEST`). Without them a wake is 0.11 s and
+4.7 mC, 7.1 with a look (the fourth recording, 2026-12-24).
 
 ## The shape of the battery mode
 
@@ -149,11 +151,12 @@ lasts, is the owner's to set.
 - **The look is the SCD41's own** `measure_single_shot_rht_only`: 50 ms, against 5 s for
   CO2. Not the BME680's, which BSEC alone configures (below). Its reading is compared with
   the SCD41's own last one, never with the BME680's.
-- **On by default, if 5e confirms the lean wake.** The looks triple the number of wakes, so
-  a wake's own cost decides whether they are cheap.
+- **On by default**, since 5e's recording confirmed the lean wake (2026-12-24): 7.1 mC with a look.
+  The looks triple the number of wakes, so a wake's own cost decides whether they are cheap.
 
 Simulated on the owner's recordings, 34 whole days from 2026-11-01 to 12-18 (analysed
-locally, never committed). The days of life are ESTIMATES, on 2,060 mAh usable:
+locally, never committed). The days of life are ESTIMATES of that time, on 2,060 mAh usable; ADR 0052
+has them by the code that runs and the charges as measured since:
 
 | Mode | Full measurements a day | CO2 off by over 100 ppm | Days: lean wake / today's boot |
 |---|---|---|---|
@@ -359,8 +362,8 @@ recordings:
 - **The owner's recordings replayed** through the policy, locally: the table above from the
   code that will run, not from a script beside it. It holds for the measurements. **The reports were
   underestimated**: 107 a day by USB's deltas, half of them IAQ's, 0.4 mA where the model above has
-  0.12-0.17, and so 49 days with a lean wake and 46 with the looks. ADR 0052 has what wider deltas
-  would give; P2 is the owner's to look at again.
+  0.12-0.17, and so 49 days with a lean wake and 46 with the looks (63 and 60 since the fourth
+  recording). ADR 0052 has what wider deltas would give; P2 is the owner's to look at again.
 - **On the board:** nothing yet; this is the model the board is then held to.
 
 ### 5e: the battery mode on the board
@@ -394,15 +397,15 @@ can:
 
 **On the board**, in this order:
 
-1. The fourth recording (`docs/hardware/phase-5-bench-plan.md`). The dynamic mode is on by default
-   only if a look costs about 8 mC, not 45.
+1. The fourth recording (`docs/hardware/phase-5-bench-plan.md`): **done 2026-12-24**, 7.1 mC a wake with
+   a look, so the dynamic mode is on by default.
 2. The battery firmware on USB for an evening: nothing changed there.
 3. The battery firmware on the cell for an hour with the card: the items of `board_notes.md`, "Power".
+   **Tried 2026-12-24 for five minutes**: every sleep ended at once by the button's pad, fixed since
+   (`board_log.md`, "The battery mode on the board"). To do again.
 4. A PPK2 recording of it for an hour against 5d's prediction, term by term.
 5. A day on the cell with the card: wakes, reports, redraws and IAQ's accuracy with BSEC in ULP; the
    SCD41's temperature against the BME680's in this mode, and at a change between USB and battery;
-   **Tried 2026-12-24 for five minutes**: every sleep ended at once by the button's pad, fixed since
-   (`board_log.md`, "The battery mode on the board"). To do again.
    `now_ms()` against SNTP and the BM8563; the time the lease takes.
 
 ### 5f: low battery and the cut-off

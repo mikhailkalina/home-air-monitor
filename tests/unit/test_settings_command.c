@@ -33,7 +33,7 @@ static void alone_it_shows_and_changes_nothing(void)
     g_s = settings_default();
     HAC_CHECK_EQ_INT(type(NULL, NULL), SETTINGS_COMMAND_SHOW);
     HAC_CHECK_EQ_INT(g_s.interval_s, SETTINGS_INTERVAL_DEFAULT_S);
-    HAC_CHECK(!g_s.dynamic);
+    HAC_CHECK(g_s.dynamic);
 }
 
 static void each_setting_is_changed_alone(void)
@@ -41,14 +41,14 @@ static void each_setting_is_changed_alone(void)
     g_s = settings_default();
     HAC_CHECK_EQ_INT(type("interval", "60"), SETTINGS_COMMAND_CHANGED);
     HAC_CHECK_EQ_INT(g_s.interval_s, 60);
-    HAC_CHECK(!g_s.dynamic);
-    HAC_CHECK_EQ_INT(type("dynamic", "on"), SETTINGS_COMMAND_CHANGED);
-    HAC_CHECK(g_s.dynamic);
-    HAC_CHECK_EQ_INT(type("interval", "600"), SETTINGS_COMMAND_CHANGED);
-    HAC_CHECK_EQ_INT(g_s.interval_s, 600);
     HAC_CHECK(g_s.dynamic);
     HAC_CHECK_EQ_INT(type("dynamic", "off"), SETTINGS_COMMAND_CHANGED);
     HAC_CHECK(!g_s.dynamic);
+    HAC_CHECK_EQ_INT(type("interval", "600"), SETTINGS_COMMAND_CHANGED);
+    HAC_CHECK_EQ_INT(g_s.interval_s, 600);
+    HAC_CHECK(!g_s.dynamic);
+    HAC_CHECK_EQ_INT(type("dynamic", "on"), SETTINGS_COMMAND_CHANGED);
+    HAC_CHECK(g_s.dynamic);
     HAC_CHECK_EQ_INT(g_s.interval_s, 600);
 }
 
@@ -61,7 +61,6 @@ static void anything_else_is_refused_and_changes_nothing(void)
         {"dynamic", "300"},   {"dynamic", NULL},          {"300", NULL},      {"intervals", "300"},
     };
     g_s = settings_default();
-    g_s.dynamic = true;
     for (size_t i = 0u; i < sizeof(wrong) / sizeof(wrong[0]); ++i) {
         HAC_CHECK_EQ_INT(type(wrong[i][0], wrong[i][1]), SETTINGS_COMMAND_REFUSED);
         HAC_CHECK_EQ_INT(g_s.interval_s, SETTINGS_INTERVAL_DEFAULT_S);

@@ -27,9 +27,9 @@ typedef struct {
     // From one full measurement to the next.
     uint32_t interval_s;
     // Between two of them, quick looks at temperature and humidity, and a full
-    // measurement as soon as either has moved (core/app/duty_cycle.h). Off by
-    // default: they triple the wakes, and what one costs is not measured yet
-    // (docs/phase-5-plan.md, 5e).
+    // measurement as soon as either has moved (core/app/duty_cycle.h). On by default:
+    // they triple the wakes, and a wake with a look costs 7 mC, measured, against a
+    // measurement's 93 (docs/adr/0053-deep-sleep-on-the-board.md).
     bool dynamic;
 } settings_t;
 

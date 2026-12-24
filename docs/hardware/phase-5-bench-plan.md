@@ -181,6 +181,9 @@ are the second's; nothing to do during the run:
 | 1 | 20 deep sleeps of 3 s, the rail down, pins low and held, CLKOUT off; each wake goes back to sleep as `app_main()` begins | The wake's own cost, against 44-47 mC with the boot of before; how much of it is ESP-IDF's |
 | 2 | The same, each wake starting the bus, reading the RTC and taking a look at the SCD41 (`measure_single_shot_rht_only`) | The dynamic mode's look: on by default only if it costs about 8 mC |
 
+**Recorded 2026-12-24** (`board_log.md`, "The power probe on the board", the fourth
+program): both steps, no fault. 4.7 mC a bare wake, 7.1 with a look, 0.39-0.42 mA between.
+
 The log has both in a line each, `probe: power probe: wakes`: the wakes, the time from the
 timer to `app_main()` (`boot_us`, its least and most), the part of it after the bootloader
 (`of_it_app_us`), and the looks answered. **Success**: `wakes=20` in both, `looks_ok=20` in
@@ -244,7 +247,7 @@ hand-taken current reading (all in the recording).
 | 2 | How the board knows it is on a battery | -- | G1, **soldered and read** (`usb_sense` 0 on the cell, 1 on USB, 2026-12-19) |
 | 3 | Whether a wake that only measures raises `PWR_EN` | both recordings | **The rail costs 58-64 mA**; down, CKV, STH and CKH must be driven low or 32.5 mA back-feeds it (2026-12-21). A measurement with the sensors on it costs 464 mC, about 370 of it the rail. A rise after it had really been down reset the chip 11 times in 12 on the bench -- **none in 30, and none at three boots, since the owner's rework** (2026-12-22: 100 uF on `VDD3V3`, the sensors moved there). **Up for redraws alone**: a measurement with the rail down costs 93 mC against 464 with it. No pre-charge: it gained nothing |
 | 4 | "Charging" on the screen | -- | A plug mark from G1; the charger's LEDs stay unread |
-| 5 | Deep or light sleep between wakes | the three recordings, and the fourth | **Deep**: 0.81 mA with the sensors on `VDD3V3` and the SCD41 idle, 0.68 with it powered down (2026-12-22), against light sleep's 2.9-3.1. What a lean wake costs is the fourth recording's to say |
+| 5 | Deep or light sleep between wakes | the three recordings, and the fourth | **Deep**: 0.81 mA with the sensors on `VDD3V3` and the SCD41 idle, 0.68 with it powered down (2026-12-22), against light sleep's 2.9-3.1; 0.39-0.42 on 2026-12-24. A lean wake costs 4.7 mC in 0.11 s, against 44-47 |
 | 6 | The card on a battery | the second recording | A write costs 3 mC warm, 11 from cold: batch them. Idle, with CLKOUT, 0.19 mA in deep sleep; the two are not told apart (step 6 skipped by a reset). Leave it in |
 | 7 | The Wi-Fi window | steps 4, 5, 8 | **Join per report**: one costs 325 mC, what staying associated costs in 48 s. Every 5-15 minutes, sooner for a change past the deltas |
 | 8 | The autonomy to aim for | the energy model from the recording | -- |

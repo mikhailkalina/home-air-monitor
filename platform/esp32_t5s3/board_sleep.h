@@ -7,8 +7,8 @@
 // chip's pins do meanwhile decides what the rest draws, so they are held: the 74HCT4094's
 // lines still, which keeps PWR_EN and the switched rail down; the panel's lines low, which
 // would back-feed that rail; the touch controller's INT low, whose edge would wake it. The
-// sequence is the power probe's third program, 0.81 mA at the cell (docs/hardware/
-// board_notes.md, "What it draws").
+// sequence is the power probe's, 0.4 mA at the cell (docs/hardware/board_notes.md, "What
+// it draws").
 //
 // The held pads stay as they are through the boot that follows, too, and through any later
 // reset but the RST button's, until whoever needs one lets it go: a wake that shows nothing

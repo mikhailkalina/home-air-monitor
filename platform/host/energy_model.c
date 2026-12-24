@@ -17,18 +17,19 @@ energy_charge_t energy_model_charge(const energy_use_t *use)
         .redraws_mc = ENERGY_PARTIAL_REFRESH_MC * use->partial_refreshes +
                       ENERGY_FULL_REFRESH_MC * use->full_refreshes,
         .card_mc = ENERGY_CARD_WRITE_MC * use->card_writes,
+        .wakes_mc = ENERGY_WAKE_MC * use->wakes,
     };
     return charge;
 }
 
-double energy_model_average_ma(const energy_use_t *use, double wake_mc)
+double energy_model_average_ma(const energy_use_t *use)
 {
     if (use->elapsed_ms == 0u) {
         return 0.0;
     }
     const energy_charge_t c = energy_model_charge(use);
     const double all_mc = c.asleep_mc + c.sensors_mc + c.looks_mc + c.reports_mc + c.redraws_mc +
-                          c.card_mc + wake_mc * use->wakes;
+                          c.card_mc + c.wakes_mc;
     return all_mc / ((double)use->elapsed_ms / MS_PER_S);
 }
 

@@ -4,9 +4,10 @@ Date: 2026-12-24
 
 ## Status
 
-Accepted, phase 5e (`docs/phase-5-plan.md`). Built and tested on the host as far as a host can;
-nothing of it has run on the board yet. What only the board can say is in the open items of
-`docs/hardware/board_notes.md`.
+Accepted, phase 5e (`docs/phase-5-plan.md`). Built and tested on the host as far as a host can. On the
+board since 2026-12-24: what a wake costs is measured, and the first run of the battery mode found the
+button's pad ending every sleep at once (below). No lean wake has run there yet. What only the board can
+say is in the open items of `docs/hardware/board_notes.md`.
 
 ## Context
 
@@ -30,12 +31,20 @@ of the 0.8 s, by the times in its own log:
 
 Both are in `sdkconfig.defaults`, and `main.c` refuses to build with an `sdkconfig` from before.
 
-**What is left is measured before anything is built on it.** The power probe's fourth program
-(ADR 0042) makes two series of 20 wakes: bare, and with the least a look at the SCD41 needs. Each
-wake reads the RTC timer, which runs through the sleep, against the time it was to wake at: the
-ROM, the bootloader and ESP-IDF's start-up, which no timer of the firmware's own sees. The charge
-is the Power Profiler's to say. The dynamic mode is on by default only if a look comes to about
-8 mC (`docs/hardware/phase-5-bench-plan.md`, "The fourth recording").
+**What is left was measured**, by the power probe's fourth program (ADR 0042), 2026-12-24: two series
+of 20 wakes, bare, and with the least a look at the SCD41 needs. Each wake reads the RTC timer, which
+runs through the sleep, against the time it was to wake at: the ROM, the bootloader and ESP-IDF's
+start-up, which no timer of the firmware's own sees. The charge is the Power Profiler's.
+
+| A wake | Time | Charge |
+|---|---|---|
+| before | 0.8 s | 44-47 mC |
+| bare | 0.11 s | 4.7 mC |
+| with a look | 0.18 s | 7.1 mC |
+
+**So the dynamic mode is on by default**, as the plan had tied it to a look of about 8 mC. What the
+battery firmware adds in each wake, setting up the core and the drivers, is not in these figures: its own
+recording is to say.
 
 **The SCD41's self-calibration is told how often it measures.** It takes the lowest CO2 of a
 period, 44 hours at first and 156 after, for fresh air's, and in single shots tells the time by
@@ -49,7 +58,9 @@ none. After `init()`, which has the sensor load its EEPROM's, they are written a
 The interval counted is the setting's. The shots beside it, for CO2 on the move (ADR 0052), make some
 341 a day of 288 and the 156 hours some 132: left so, since the count is known only afterwards. The
 looks are taken not to count, as they measure no CO2; neither document says so, and if they did, a
-week would pass in under three days of the dynamic mode. That is Sensirion's to answer.
+week would pass in under three days of the dynamic mode, which is now the default: too short for a room
+to see fresh air in, and CO2 would read low. That is Sensirion's to answer; until then the first weeks'
+lowest CO2 is what shows it.
 
 **A recording goes on through a sleep.** ADR 0024 never reopens a file, because a reboot starts
 the monotonic clock over and because the last bytes before a power cut are not known. Neither is so
@@ -71,7 +82,7 @@ stamps a time in microseconds of its own, an interrupt above all, converts it wi
 contract has no case of a sleep, since a contract cannot live through a boot; the arithmetic is
 tested on the host.
 
-**The pads are held, and the hold outlives the wake.** What the power probe measured at 0.81 mA
+**The pads are held, and the hold outlives the wake.** What the power probe measured at 0.39-0.42 mA
 is done before each sleep (`board_sleep.c`): the shift register's clock, data and strobe held, so
 that `PWR_EN` stays low; the panel's data and clock lines low; the touch controller's INT low. The
 wake sources are the timer, the button (`ext0`) and USB (`ext1` on IO10); a button held down as the

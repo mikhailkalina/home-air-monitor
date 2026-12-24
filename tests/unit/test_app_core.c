@@ -838,7 +838,7 @@ static void set_up_sensors(void)
     HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_room.port, SLOW_CYCLE_MS), HAL_OK);
 }
 
-// On a battery, the sensor measured every five minutes.
+// On a battery, the sensor measured every five minutes and nothing in between.
 static void start_on_battery(void)
 {
     make_device();
@@ -846,6 +846,8 @@ static void start_on_battery(void)
     adp_power_sim_init(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
     set_up_power();
     HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
+    const settings_t settings = {.interval_s = SETTINGS_INTERVAL_DEFAULT_S, .dynamic = false};
+    HAC_CHECK_EQ_INT(settings_save(adp_storage_host_port(&g_storage), &settings), HAL_OK);
     const app_core_deps_t deps = sleeping_deps();
     init_core(&deps);
 }

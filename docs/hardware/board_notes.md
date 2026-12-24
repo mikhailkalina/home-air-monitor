@@ -612,7 +612,7 @@ across the data transfer is inverted against this sequence.
 
 ## What it draws
 
-At the cell, by a Power Profiler Kit II on this unit, 2026-12-19 to 22 ("The
+At the cell, by a Power Profiler Kit II on this unit, 2026-12-19 to 24 ("The
 power probe on the board" in the log; `docs/phase-5-plan.md` has the energy
 model made of these).
 
@@ -627,10 +627,13 @@ model made of these).
 | The switched rail up, on top of anything | 58 awake, 64 asleep |
 | Automatic light sleep while awake | 35 less |
 | Light sleep, the rail down | 2.9-3.1 |
-| Deep sleep, the rail down, CLKOUT off | 0.81; 0.68 with the SCD41 sent `power_down` |
+| Deep sleep, the rail down, CLKOUT off | 0.39-0.42 (2026-12-24); 0.81 on 2026-12-22, likely with the RTC's INT held low, which is 0.33 |
+| ... the SCD41 sent `power_down` | 0.13 less |
 
 | Action | Charge |
 |---|---|
+| A wake from deep sleep, before the firmware does anything | 4.7 mC in 0.11 s |
+| ... with a look at the SCD41's temperature and humidity | 7.1 mC in 0.18 s |
 | A full refresh | 49-70 mC |
 | A partial refresh of a number | 12 mC |
 | A rise of the rail | 5 mC, 0.8 A at its peak |
@@ -719,8 +722,9 @@ its entry.
 - **A boot with nothing in the RTC**: `rtc_stop`, then all power off, and no
   `time_set` after. ("The RTC on the board", "Time from the network on the
   board")
-- **`now_ms()` across a deep sleep**, from the RTC timer since ADR 0053: how far its RC oscillator is
-  off, by a wake's `slept_ms` beside the lines' own time. BSEC wants its call within 18.75 s of its 300.
+- **`now_ms()` across a deep sleep**, from the RTC timer since ADR 0053: its oscillator was 0.1 % off
+  over sleeps of 3 s (2026-12-24); over 300 s, by a wake's `slept_ms` beside the lines' own time. BSEC
+  wants its call within 18.75 s of its 300.
   ("`now_ms()` across a deep sleep", "`now_ms()` and `persisted_state_t`")
 - **The RTC alone on a battery**, 1.8 s a day behind until SNTP is asked again.
 
@@ -747,17 +751,14 @@ its entry.
 - **The button's pad through a deep sleep**: the first run's sleeps were each ended at once by a pull-down
   of the chip's own. Fixed and not run: `test_board_button.c` in the test app, then sleeps that last,
   `by=timer`, and a press that ends one. ("The battery mode on the board")
-- **What a wake from deep sleep costs** with the lean boot (ADR 0053): the power probe's fourth
-  program, built and not run. The dynamic mode's default waits for it.
-  (`phase-5-bench-plan.md`, "The fourth recording")
 - **The deep sleep's parts, none of them run on the board** (ADR 0051): `port_storage`'s contract
   over NVS and RTC memory and `port_sensor`'s with a source taken up again, both in the test app;
   BSEC's record found after the update to this firmware, now read by `adp_storage.c` under the same
   name; `assume_shown()` on the glass, a partial refresh over a frame drawn again.
 - **The battery mode's own parts** (ADR 0053), of which only whole boots have run, not one lean wake:
   - the pads held through the sleep and the boot after it: the blue LED dark through a day of wakes,
-    0.81 mA between them, and the panel driven as before once they are given back, after a crash in a
-    wake too;
+    about 0.4 mA between them, and the panel driven as before once they are given back, after a crash
+    in a wake too;
   - light sleep while the SCD41 measures: that it ends on time, the tasks and the watchdog live
     through it, and from which length it pays (`BATTERY_REST_SHORTEST_LIGHT_MS`, an ESTIMATE);
   - EPDiy started for a redraw (`EPDiy started for a redraw took_ms=`), its charge, and its room in
