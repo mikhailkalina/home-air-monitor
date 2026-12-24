@@ -4256,3 +4256,33 @@ opened a redraw with `reason=temperature` within the first five minutes. `event_
 number that is: `t_follow=measured` at each reading of the BME680's and `moved` from five seconds after
 it; after a loss of power `waits` until the second. The diagnostics screen has the same in the lines of
 temperature and humidity.
+
+## The SCD41's single shots (phase 5e, ADR 0049, amended)
+
+Out of the card's recordings of the battery mode's first hour (2026-12-24, "The battery mode on the
+board"), what the plan had asked 5e to measure: how far the SCD41's temperature shifts where it
+measures in single shots. Each pair is of one moment, the SCD41's reading less the BME680's, by BSEC:
+
+| | Pairs | Temperature | Humidity |
+|---|---|---|---|
+| Periodic, every 5 s, on USB (13:17-14:07 UTC) | 11 | -0.33 to +0.02 C, -0.1 in the middle | -0.1 to -1.1 % |
+| Single shots, on a battery (16:23-17:22) | 13 | -4.04 to -4.39 C, -4.2 in the middle | +8.0 to +9.3 %, once +13.5 |
+
+- *Why*: the sensor takes 4 C off for its own warmth (`set_temperature_offset`'s default), which the
+  periodic measurement brings about and a shot in minutes does not. Its datasheet has the offset found in
+  the mode it is used in (3.7.1); the driver leaves it as the factory set it.
+- *Its warmth after shots a minute apart* is the rest of the spread: 4.36-4.39 less after five minutes of
+  rest, 4.04-4.20 where CO2 was being followed.
+- *The humidity that stands out*, +13.5 % at 16:52, is of an airing: the BME680 had fallen by 5.6 %
+  since its last reading and the SCD41, 2 s later, by 1.0; five minutes on by 5.3 more. Temperature
+  went together: from 16:47 to 16:57 the BME680 fell by 0.80 C and the SCD41 by 0.72.
+- *After the change of mode* the first shot recorded, ten minutes after, is within 0.1 C of the next ones;
+  the driver withheld those before it.
+
+**What follows from it**: temperature and humidity on a battery now move with every shot, the numbers of
+the two modes are never set against each other, and the simulator's SCD41 reads its shots 4.3 C colder
+(`SCD41_MODEL_SHOT_COLDER_C`). Not run on the board yet.
+
+**To see on the board**: in `event_loop: shown`, `t_follow=measured` after a wake of both sensors, `moved`
+after an extra shot; USB pulled out and plugged in with the shown temperature moving no more than the room;
+the first good shot after USB is pulled out against those from the tenth minute on.

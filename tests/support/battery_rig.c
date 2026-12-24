@@ -194,6 +194,7 @@ static void make_the_room(void)
 {
     if (g_cfg.room != NULL) {
         scd41_model_set_reading(&g_scd41_model, scd41_measures, NULL);
+        g_scd41_model.shot_colder_c = SCD41_MODEL_SHOT_COLDER_C;
         bme680_model_set_reading(&g_bme680_model, bme680_measures, NULL);
         return;
     }

@@ -11,7 +11,8 @@
 //
 //   * the SCD41 measures the CO2 scenario's CO2, temperature and humidity.
 //     A CO2 file without temperature or humidity columns
-//     (sensor_scd41_fault.csv) takes them from the environment file.
+//     (sensor_scd41_fault.csv) takes them from the environment file. A single
+//     shot reads them colder, as the board's does (SCD41_MODEL_SHOT_COLDER_C).
 //   * the BME680 measures the environment scenario's temperature, humidity,
 //     pressure and gas resistance, through a die that runs warmer than the
 //     room by `bme680_self_heating_c` -- which the composition sets to what

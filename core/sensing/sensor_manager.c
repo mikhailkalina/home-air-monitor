@@ -7,6 +7,9 @@
 
 #define LOG_TAG "sensor_manager"
 
+// sensor_manager_slot_t::alike_from_ms between a new interval and the source's hearing of it.
+#define NOT_YET_MS UINT64_MAX
+
 // The most calls one slot gets in one poll: init(), start() and read() when
 // each is due the moment the one before returns -- a replay source, ready as
 // soon as it starts. A bound, so no source can keep a poll from returning.
@@ -174,54 +177,59 @@ static measurement_f32_t aged_reading(const sensor_manager_t *m, const sensor_ma
     return reading;
 }
 
-// The source named `index`-th for `quantity`, if it measures it, and more often than `slot`'s
-// does; or NULL.
-static const sensor_manager_slot_t *nth_quicker(const sensor_manager_t *m,
-                                                const sensor_manager_slot_t *slot,
-                                                quantity_t quantity, size_t index)
+// The source that `slot`'s number of `quantity` moves with between two of its readings: of
+// those named after it that measure the quantity too, the first with a good reading, or the
+// first if none has one. NULL if there is none, and for a source whose own next reading is
+// always near.
+static const sensor_manager_slot_t *companion(const sensor_manager_t *m,
+                                              const sensor_manager_slot_t *slot,
+                                              quantity_t quantity, uint64_t now)
 {
-    const sensor_manager_slot_t *other = nth_preferred(m, quantity, index);
-    const bool quicker = other != NULL && other->interval_ms < slot->interval_ms &&
-                         sensor_caps_have(other->source->caps, quantity);
-    return quicker ? other : NULL;
-}
-
-// The good reading that `quantity` moves with between two of `slot`'s: that of
-// the first source named that is measured more often. VAL_UNAVAILABLE, which has
-// no source, if there is none.
-static measurement_f32_t quicker_reading(const sensor_manager_t *m,
-                                         const sensor_manager_slot_t *slot, quantity_t quantity,
-                                         uint64_t now)
-{
-    for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
-        const measurement_f32_t reading =
-            aged_reading(m, nth_quicker(m, slot, quantity, i), quantity, now);
-        if (reading.status == VAL_OK) {
-            return reading;
-        }
+    if (slot->interval_ms <= SENSOR_MANAGER_BESIDE_MS) {
+        return NULL;
     }
-    return measurement_unavailable();
-}
-
-// The source that `quantity` waits for beside `slot`'s number: the first named that is
-// measured more often, 0 if none is.
-static uint8_t quicker_id(const sensor_manager_t *m, const sensor_manager_slot_t *slot,
-                          quantity_t quantity)
-{
+    const sensor_manager_slot_t *first = NULL;
+    bool after_it = false;
     for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
-        const sensor_manager_slot_t *other = nth_quicker(m, slot, quantity, i);
-        if (other != NULL) {
-            return other->source->id;
+        const sensor_manager_slot_t *other = nth_preferred(m, quantity, i);
+        if (after_it && other != NULL && sensor_caps_have(other->source->caps, quantity)) {
+            if (aged_reading(m, other, quantity, now).status == VAL_OK) {
+                return other;
+            }
+            first = (first == NULL) ? other : first;
         }
+        after_it = after_it || other == slot;
     }
-    return 0u;
+    return first;
 }
 
-// `slot` has a new sample: what the quicker sources say at this moment.
-static void note_beside(const sensor_manager_t *m, sensor_manager_slot_t *slot, uint64_t now)
+// The companion's last reading if it is of the same moment as `slot`'s and may be compared
+// with those to come, or VAL_UNAVAILABLE.
+static measurement_f32_t reading_beside(const sensor_manager_t *m,
+                                        const sensor_manager_slot_t *slot, quantity_t quantity,
+                                        uint64_t now)
 {
-    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
-        slot->beside.by_quantity[q] = quicker_reading(m, slot, (quantity_t)q, now);
+    const sensor_manager_slot_t *other = companion(m, slot, quantity, now);
+    const measurement_f32_t reading = aged_reading(m, other, quantity, now);
+    const uint64_t own_ms = slot->sample.by_quantity[quantity].ts_ms;
+    const uint64_t apart_ms =
+        (reading.ts_ms > own_ms) ? reading.ts_ms - own_ms : own_ms - reading.ts_ms;
+    const bool beside = reading.status == VAL_OK && apart_ms <= SENSOR_MANAGER_BESIDE_MS &&
+                        reading.ts_ms >= other->alike_from_ms;
+    return beside ? reading : measurement_unavailable();
+}
+
+// A source has been read: for every number that has none yet, the reading that it stands
+// beside -- the other source's last one before it, or else the first after it.
+static void note_beside(sensor_manager_t *m, uint64_t now)
+{
+    for (size_t i = 0u; i < m->count; ++i) {
+        for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+            measurement_f32_t *beside = &m->slots[i].beside.by_quantity[q];
+            if (beside->status != VAL_OK) {
+                *beside = reading_beside(m, &m->slots[i], (quantity_t)q, now);
+            }
+        }
     }
 }
 
@@ -388,7 +396,8 @@ static void do_read(sensor_manager_t *m, sensor_manager_slot_t *slot)
 
     if (status == HAL_OK) {
         accept(slot, &sample);
-        note_beside(m, slot, now);
+        memset(&slot->beside, 0, sizeof(slot->beside));  // everything VAL_UNAVAILABLE
+        note_beside(m, now);
         slot->reads++;
         slot->in_cycle = false;
         slot->consecutive_failures = 0u;
@@ -425,6 +434,9 @@ static void tell_interval(sensor_manager_t *m, sensor_manager_slot_t *slot)
         return;  // at the next poll
     }
     slot->interval_told = true;
+    if (slot->alike_from_ms == NOT_YET_MS) {
+        slot->alike_from_ms = now_of(m) + 1u;  // one it has just been read for is not
+    }
     if (status != HAL_OK && status != HAL_ERR_UNSUPPORTED && slot->state == SENSOR_SLOT_IDLE) {
         fail(m, slot, "set_interval", status, now_of(m));
     }
@@ -433,6 +445,7 @@ static void tell_interval(sensor_manager_t *m, sensor_manager_slot_t *slot)
 static void run_slot(sensor_manager_t *m, sensor_manager_slot_t *slot)
 {
     for (unsigned step = 0u; step < STEPS_PER_POLL; ++step) {
+        tell_interval(m, slot);  // also between a reading and a start() due at once
         if (slot->due_ms > now_of(m)) {
             return;
         }
@@ -471,31 +484,35 @@ static int rank_of(value_status_t status)
     }
 }
 
-// `reading`, `slot`'s good one, moved by what the quicker source's has changed by
-// since (sensor_manager_poll()). Returns whether it was, or why not.
-static measurement_follow_t move_with_quicker(const sensor_manager_t *m,
-                                              const sensor_manager_slot_t *slot,
-                                              quantity_t quantity, uint64_t now,
-                                              measurement_f32_t *reading)
+// `reading`, `slot`'s good one, moved by what its companion's has changed by since
+// (sensor_manager_poll()). Returns whether it was, or why not.
+static measurement_follow_t move_with_companion(const sensor_manager_t *m,
+                                                const sensor_manager_slot_t *slot,
+                                                quantity_t quantity, uint64_t now,
+                                                measurement_f32_t *reading)
 {
-    const uint8_t quicker = quicker_id(m, slot, quantity);
-    if (quicker == 0u) {
+    const sensor_manager_slot_t *other = companion(m, slot, quantity, now);
+    if (other == NULL) {
         return (measurement_follow_t){.how = FOLLOW_NONE};
     }
     const measurement_f32_t *then = &slot->beside.by_quantity[quantity];
-    const measurement_f32_t since = quicker_reading(m, slot, quantity, now);
-    if (since.status != VAL_OK || since.source_id != then->source_id) {
-        return (measurement_follow_t){.how = FOLLOW_WAITS, .source_id = quicker};
+    const measurement_f32_t since = aged_reading(m, other, quantity, now);
+    measurement_follow_t follow = {.how = FOLLOW_WAITS, .source_id = other->source->id};
+    if (since.status != VAL_OK || since.source_id != then->source_id ||
+        then->ts_ms < other->alike_from_ms) {
+        return follow;
     }
-    if (since.ts_ms <= reading->ts_ms) {
-        return (measurement_follow_t){.how = FOLLOW_MEASURED, .source_id = since.source_id};
+    if (since.ts_ms == then->ts_ms) {
+        follow.how = FOLLOW_MEASURED;
+        return follow;
     }
     reading->value += since.value - then->value;
     reading->ts_ms = since.ts_ms;
     if (quantity == QUANTITY_HUMIDITY) {
         reading->value = fminf(fmaxf(reading->value, HUMIDITY_MIN_RH), HUMIDITY_MAX_RH);
     }
-    return (measurement_follow_t){.how = FOLLOW_MOVED, .source_id = since.source_id};
+    follow.how = FOLLOW_MOVED;
+    return follow;
 }
 
 static measurement_f32_t merge(const sensor_manager_t *m, quantity_t quantity, uint64_t now,
@@ -511,7 +528,7 @@ static measurement_f32_t merge(const sensor_manager_t *m, quantity_t quantity, u
             best_slot = slot;
         }
     }
-    *follow = (best.status == VAL_OK) ? move_with_quicker(m, best_slot, quantity, now, &best)
+    *follow = (best.status == VAL_OK) ? move_with_companion(m, best_slot, quantity, now, &best)
                                       : (measurement_follow_t){.how = FOLLOW_NONE};
     return best;
 }
@@ -560,9 +577,7 @@ static void hand_ambient(sensor_manager_t *m, const air_sample_t *merged)
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged)
 {
     for (size_t i = 0u; i < m->count; ++i) {
-        tell_interval(m, &m->slots[i]);
         run_slot(m, &m->slots[i]);
-        tell_interval(m, &m->slots[i]);  // one that has just been read listens now
     }
 
     const uint64_t now = now_of(m);
@@ -611,6 +626,9 @@ bool sensor_manager_set_interval(sensor_manager_t *m, uint8_t id, uint32_t inter
     }
     slot->interval_ms = interval_ms;
     slot->interval_told = false;
+    if (slot->source->set_interval != NULL) {
+        slot->alike_from_ms = NOT_YET_MS;  // it may measure another way from now on
+    }
     return true;
 }
 

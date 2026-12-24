@@ -54,6 +54,13 @@ extern "C" {
 #define SCD41_MODEL_SINGLE_SHOT_MS 5000u          // Table 9, measure_single_shot
 #define SCD41_MODEL_STOP_MS 500u                  // Table 9, stop_periodic_measurement
 
+// MEASURED on the board, 2026-12-24, against the BME680 beside it (docs/hardware/board_log.md,
+// "The SCD41's single shots"): 4.0 to 4.4 C less than the periodic measurement reads. The
+// sensor takes 4 C off for a warmth of its own that one shot in minutes does not bring about.
+// The model's humidity is that of the same air at this temperature, 62 % for 48; the board's
+// sensor had 57.
+#define SCD41_MODEL_SHOT_COLDER_C 4.3f
+
 // What the model's identity commands answer by default: the serial number of
 // the datasheet's own example (Table 27) and its SCD41 variant word (Table 31).
 #define SCD41_MODEL_DEFAULT_SERIAL 0xF8969F073BBEull
@@ -126,6 +133,9 @@ typedef struct {
     scd41_model_reading_fn reading;  // NULL: the constant default_reading
     void *reading_ctx;
     scd41_model_reading_t default_reading;
+    // How much colder than that a single shot reads, its humidity to match. 0 unless a
+    // composition sets it: a test that names a reading gets it.
+    float shot_colder_c;
 
     scd41_model_faults_t faults;
     scd41_model_stats_t stats;

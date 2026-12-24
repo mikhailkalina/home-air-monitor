@@ -190,7 +190,7 @@ the column on the right says what is still to do.
 | Single shots every 5 minutes, or the self-calibration's periods scaled | Sensirion, operation guide 4.2.2 | `scd4x_source.c` | Kept: written for the setting's interval before the first shot at it (ADR 0053). In periodic mode they need no scaling |
 | The self-calibration sees fresh air (400 ppm by default) once in its period, for 3 minutes or more, and for longer than the interval between shots | Sensirion, operation guide 2.2.1, 4.2.2 | the room | On these recordings the lowest CO2 in 31 hours is 559 ppm in the median, in 156 hours 428: long enough at the standard period, not at a shortened one |
 | The self-calibration's memory lasts the sensor's life at a shot every 5 minutes, and proportionally less at more | Sensirion, operation guide 4.2.4 | the interval's setting | At 341 shots a day it lasts 0.84 of that; at one a minute, a fifth. The setting's text says so (5d) |
-| The temperature offset is found in the mode it is used in | Sensirion, datasheet 3.7.1 | `scd4x_source.c` | The sensor's own 4 C today. In single shot it heats itself less, so its numbers will shift. 5e measures by how much |
+| The temperature offset is found in the mode it is used in | Sensirion, datasheet 3.7.1 | `scd4x_source.c` | The sensor's own 4 C, in both modes. **Not met in single shot**: there it reads 4.0-4.4 C less than the BME680 (measured 2026-12-24), which the screen shows only while the BME680 fails |
 | Single shots at least 5 s apart; the commands' own times | Sensirion | `scd4x_limits.h`, the vendor's code | Kept, held by the host model |
 | Partial refreshes not for long without a full one | LILYGO | `update_policy`, ADR 0019 | Kept: 10, 20 at most |
 | A cell not discharged below its limit | the cell's maker | `power_policy` | **Nothing protects the cell yet.** 5f |
@@ -223,8 +223,8 @@ Read 2026-12-23 in Sensirion's SCD4x datasheet (v1.7, April 2025) and its Sensor
   3 % at first, as its warmth settles; the driver withholds them for 4 (`SCD4X_RHT_WARMUP_MS`),
   so that the screen's number moves with them from BSEC's second reading (ADR 0049, amended).
   A change between USB and battery changes its warmth too, without an `init()`. It must not reach
-  the screen: there temperature and humidity may move with the SCD41 again only once it has
-  settled in the new mode.
+  the screen: there temperature and humidity move with the SCD41 again only once it has
+  settled in the new mode, from a reading of the BME680's in that mode (ADR 0049, third amendment).
 - **The self-calibration's scaling.** Both periods (44 hours at first, 156 after, multiples of
   4) count every single shot as 5 minutes. At 341 shots a day instead of 288, 156 hours are
   written as 184; at one every 10 minutes, as 80. The setting is kept in the sensor's RAM and
@@ -309,7 +309,7 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
 - **BSEC in ULP mode**, on USB as on a battery: the configuration, the source's period and its
   tolerance.
 - **Temperature and humidity between its calls**: the sensor manager knows a slow source, whose
-  value moves with a quicker one until its next reading.
+  value moves with another one's readings until its next.
 - **BSEC's state across restarts**, in NVS every hour, with BSEC's own time going on by the wall
   clock. IAQ's accuracy no longer starts over at every update.
 - **On the board:**

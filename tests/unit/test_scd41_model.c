@@ -285,6 +285,29 @@ static void single_shot_is_an_scd41_feature(void)
     HAC_CHECK_EQ_INT(command(&scd40, 0x219Du), HAL_ERR_IO);
 }
 
+static void a_single_shot_reads_the_same_air_colder(void)
+{
+    rig_t r;
+    rig_init(&r);
+    r.sensor.shot_colder_c = 4.3f;
+    uint8_t d[9];
+    HAC_CHECK_EQ_INT(command(&r, 0x219Du), HAL_OK);
+    wait_ms(&r, SCD41_MODEL_SINGLE_SHOT_MS);
+    HAC_CHECK_EQ_INT(command(&r, 0xEC05u), HAL_OK);
+    wait_ms(&r, 1u);
+    HAC_CHECK_EQ_INT(read_bytes(&r, d, sizeof d), HAL_OK);
+    HAC_CHECK_EQ_F32(-45.0f + 175.0f * (float)word_at(&d[3]) / 65535.0f, 20.7f, 0.01f);
+    // 37 % at 25 C: the pressure of saturation is 1.297 times that of 20.7 C.
+    HAC_CHECK_EQ_F32(100.0f * (float)word_at(&d[6]) / 65535.0f, 48.0f, 0.05f);
+
+    HAC_CHECK_EQ_INT(command(&r, 0x21B1u), HAL_OK);  // the periodic measurement does not
+    wait_ms(&r, SCD41_MODEL_INTERVAL_MS);
+    HAC_CHECK_EQ_INT(command(&r, 0xEC05u), HAL_OK);
+    wait_ms(&r, 1u);
+    HAC_CHECK_EQ_INT(read_bytes(&r, d, sizeof d), HAL_OK);
+    HAC_CHECK_EQ_F32(-45.0f + 175.0f * (float)word_at(&d[3]) / 65535.0f, 25.0f, 0.01f);
+}
+
 static void a_sleeping_sensor_wakes_without_acknowledging(void)
 {
     rig_t r;
@@ -356,6 +379,7 @@ int main(void)
     HAC_RUN(stop_takes_half_a_second_during_which_the_address_is_refused);
     HAC_RUN(malformed_commands_are_refused);
     HAC_RUN(single_shot_is_an_scd41_feature);
+    HAC_RUN(a_single_shot_reads_the_same_air_colder);
     HAC_RUN(a_sleeping_sensor_wakes_without_acknowledging);
     HAC_RUN(reinit_reloads_settings_and_a_power_cycle_stops_everything);
     HAC_RUN(the_fault_knobs_do_what_they_say);

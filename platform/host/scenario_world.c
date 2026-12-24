@@ -2,28 +2,13 @@
 
 #include "scenario_world.h"
 
-#include <math.h>
 #include <string.h>
 
-// PHYSICS: the Magnus formula for the saturation vapour pressure over water,
-// e_s(t) = 6.112 hPa * exp(17.62 t / (243.12 + t)), with the coefficients of
-// the WMO Guide to Instruments and Methods of Observation (WMO-No. 8). Only
-// the ratio at two temperatures is used, so the 6.112 hPa cancels. A second
-// statement of what drivers/bme68x/bme68x_limits.h holds, kept apart as the
-// models keep theirs: the world is not the driver's to describe.
-#define MAGNUS_B 17.62f
-#define MAGNUS_C_C 243.12f
-
-#define HUMIDITY_MAX_RH 100.0f
+#include "humid_air.h"
 
 // The scenario's source id is irrelevant here: these samples never leave the
 // world.
 #define WORLD_SAMPLE_ID 0u
-
-static float saturation_ratio(float t_c)
-{
-    return expf(MAGNUS_B * t_c / (MAGNUS_C_C + t_c));
-}
 
 static bool ok(const measurement_f32_t *m)
 {
@@ -110,8 +95,7 @@ static void bme680_reading(void *ctx, uint64_t at_ms, bme680_model_reading_t *ou
         const float die_c = t->value + w->bme680_self_heating_c;
         w->bme680_last.temperature_c = die_c;
         if (ok(rh)) {
-            const float moved = rh->value * saturation_ratio(t->value) / saturation_ratio(die_c);
-            w->bme680_last.humidity_rh = (moved < HUMIDITY_MAX_RH) ? moved : HUMIDITY_MAX_RH;
+            w->bme680_last.humidity_rh = humid_air_rh_at(rh->value, t->value, die_c);
         }
     }
     if (ok(p)) {
@@ -159,6 +143,7 @@ void scenario_world_attach(scenario_world_t *w, scd41_model_t *scd41, bme680_mod
     if (scd41 != NULL) {
         w->scd41_last = scd41->default_reading;
         scd41_model_set_reading(scd41, scd41_reading, w);
+        scd41->shot_colder_c = SCD41_MODEL_SHOT_COLDER_C;
     }
     if (bme680 != NULL) {
         w->bme680_last = bme680->default_reading;

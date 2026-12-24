@@ -531,6 +531,11 @@ left then is 0.3-0.4 C. A sensor that a reset left measuring, as
 every reset but a loss of power does here, goes on and owes none of it. ("The SCD41's
 warm-up" and "Ten minutes of one temperature" in the log)
 
+**In single shots the SCD41 reads 4.0-4.4 C less and some 9 % RH more** than the BME680 beside it, where
+its periodic measurement is within 0.3 C and 1 %: its own offset of 4 C stands for a warmth that a shot in
+minutes does not bring about. So its readings of the two modes are never set against each other (ADR
+0049). ("The SCD41's single shots" in the log)
+
 **BSEC's first reading after a start would be wrong too**: 0.5 C low, 2.5 % RH high, IAQ far too
 good, by the burst that conditions the heater 3 s before it. The driver takes temperature and
 humidity from the measurement before the burst, and withholds gas resistance and IAQ until the
@@ -761,11 +766,13 @@ its entry.
 - **The extra CO2 measurements while somebody is near**, with 100 ppm for CO2 that has moved, the owner's
   since that hour (ADR 0052): at 50 they were 23 of 41 in the first hour, a minute apart, and the device
   drew 4.6 mA then, against 1.1 in quiet air. How many are left, and the draw.
-- **Temperature and humidity on a battery stand for five minutes**, though the looks and the extra
-  shots see them move: both sensors have one interval there, and the number moves only with a source
-  that is measured more often (ADR 0049). In the simulator a look saw a window opened, CO2 was drawn and
-  reported at once, and the temperature 200 s later. Whether it should move with every shot is the
-  owner's; a shot soon after another reads 0.1 C high, as below.
+- **Temperature and humidity on a battery moving with the SCD41's extra shots** (ADR 0049, third amendment):
+  in `event_loop: shown`, `t_follow=measured` after each wake of both sensors and `moved` after a shot between
+  two, with a window opened the number changing before the BME680's next reading; pulling USB out or
+  plugging it in moves it by no more than the room does. ("The SCD41's single shots")
+- **The SCD41's temperature offset in single shots**: 4 C too much there, so that with the BME680 failed a
+  battery's device shows its temperature four degrees low. Whether to set it for each mode is the owner's.
+  ("The SCD41's single shots")
 - **A look that takes the sensor's own warmth for a change**, 2 of the first hour's 3: a shot soon after
   another reads 0.1 C high. What counts as moved there is the owner's. ("The battery mode on the board")
 - **The deep sleep's parts still to see in the firmware** (ADR 0051): BSEC's record found after the update
@@ -787,8 +794,9 @@ its entry.
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
     line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's
     (ADR 0053). Whether its looks count as shots is Sensirion's to say;
-  - how far the SCD41's temperature shifts at a change between its two modes, and whether 4
-    minutes are enough (`SCD4X_RHT_WARMUP_MS`);
+  - whether 4 minutes are enough after a change between the SCD41's two modes
+    (`SCD4X_RHT_WARMUP_MS`): its first good shot after USB is pulled out against those from the tenth
+    minute on;
   - a battery's session at the broker: every message there before the goodbye, and no will published
     after the radio is off;
   - the energy model's charges against the battery firmware's own, which are measured now: a redraw

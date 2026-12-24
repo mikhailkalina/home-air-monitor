@@ -98,7 +98,7 @@ static air_reading_t setup(void)
     const port_clock_t *clock = fake_clock_port(&g_clock);
     const sensor_manager_config_t cfg = sensor_manager_config_default();
     sensor_manager_init(&g_sensors, clock, NULL, &cfg);
-    HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_scd4x, 5000u), HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_scd4x, 300000u), HAL_OK);
     HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_bme68x, 3000u), HAL_OK);
     air_reading_t reading;
     air_reading_init(&reading);
@@ -127,8 +127,8 @@ static air_reading_t setup(void)
     "I scd4x: sample state=idle co2_ppm=1293.000 t_c=23.705 rh=52.189\n"                  \
     "I bme68x_bsec: sample state=idle t_c=24.882 rh=48.284 p_hpa=991.912 gas_ohm=warmup " \
     "iaq=warmup\n"                                                                        \
-    "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=waits rh=52.189 rh_from=scd4x " \
-    "rh_follow=waits\n"
+    "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=52.189 "            \
+    "rh_from=scd4x rh_follow=measured\n"
 
 static void once_a_minute_the_battery_and_each_source(void)
 {
@@ -154,11 +154,11 @@ static void whose_number_is_shown_is_logged_when_it_changes(void)
     loop_log_reading(&g_log, &reading, 900u);
     fake_esp_log_keep();
 
-    g_sensors.follows[QUANTITY_TEMPERATURE].how = FOLLOW_MEASURED;
+    g_sensors.follows[QUANTITY_TEMPERATURE].how = FOLLOW_MOVED;
     loop_log_reading(&g_log, &reading, 1000u);
     fake_esp_log_expect(
-        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=52.189 rh_from=scd4x "
-        "rh_follow=waits\n");
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=moved rh=52.189 rh_from=scd4x "
+        "rh_follow=measured\n");
     loop_log_reading(&g_log, &reading, 2000u);
     fake_esp_log_expect("");
 
@@ -166,14 +166,14 @@ static void whose_number_is_shown_is_logged_when_it_changes(void)
     reading.air.humidity_rh = measurement_ok(48.284f, 3000u, g_bme68x.id);
     g_sensors.follows[QUANTITY_HUMIDITY] = (measurement_follow_t){.how = FOLLOW_NONE};
     loop_log_reading(&g_log, &reading, 3000u);
-    fake_esp_log_expect("I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=48.284 "
+    fake_esp_log_expect("I event_loop: shown t_c=23.705 t_from=scd4x t_follow=moved rh=48.284 "
                         "rh_from=bme68x_bsec rh_follow=none\n");
 
-    // Another's again, and still nothing to follow it, as on a battery.
+    // Another's again, and still nothing to follow it.
     reading.air.humidity_rh = measurement_ok(52.189f, 3500u, g_scd4x.id);
     loop_log_reading(&g_log, &reading, 3500u);
     fake_esp_log_expect(
-        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=52.189 rh_from=scd4x "
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=moved rh=52.189 rh_from=scd4x "
         "rh_follow=none\n");
 
     // No number: its status, and nobody's.

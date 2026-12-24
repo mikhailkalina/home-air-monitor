@@ -1118,3 +1118,13 @@ purpose were noticed. Not run on the board yet.
 With it, by the owner's wish, the diagnostics screen and the log say what the shown temperature and
 humidity do between two of the BME680's readings: wait for the SCD41, stand as just measured, or
 follow it. The home screen, the MQTT messages and the recordings are the same bytes.
+
+On a battery the shown temperature and humidity stood for five minutes, though the SCD41 was measured in
+between whenever the room changed. They now move with each of its measurements, and none is added: on the
+recorded days the temperature's error halves while the room changes, for three reports and five redraws a
+day more, two thirds of a day of 67 by the model. Its single shots turned out to read four degrees less
+than its periodic measurement, so the two are never compared, and the simulator's SCD41 does the same now.
+A fault put into the new code led to an older one: a sensor whose interval was changed during a measurement,
+and whose next one was due at once, was never told, so that USB plugged in during a single shot would have
+left the SCD41 in single shots, back to back. On USB the simulator gives the same bytes. Not run on the board
+yet.

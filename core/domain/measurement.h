@@ -54,19 +54,19 @@ typedef enum {
 
 // How a number merged from several sources goes on between two readings of the one whose
 // level it keeps (the sensor manager's merge, docs/adr/0049-bsec-every-300-s.md): it moves
-// with a source that is measured more often, once the two have been read together. Not a
-// status: the number is as good as its status says, and this goes to the diagnostics screen
-// and the log alone.
+// with another source's readings, once the two have been read together. Not a status: the
+// number is as good as its status says, and this goes to the diagnostics screen and the log
+// alone.
 typedef enum {
-    FOLLOW_NONE = 0,  // no other source is measured more often, or there is no number
-    FOLLOW_WAITS,     // one is, and has no good reading, or had none beside this one: it stands
-    FOLLOW_MEASURED,  // just read, the quicker source's reading beside it
-    FOLLOW_MOVED,     // moved by what the quicker source's has changed by since
+    FOLLOW_NONE = 0,  // there is no other source for it to move with, or no number
+    FOLLOW_WAITS,     // there is, and it has no reading to compare: the number stands
+    FOLLOW_MEASURED,  // as measured, the other source's reading beside it
+    FOLLOW_MOVED,     // moved by what the other source's has changed by since
 } value_follow_t;
 
 typedef struct {
     value_follow_t how;
-    uint8_t source_id;  // the quicker source; 0 for FOLLOW_NONE
+    uint8_t source_id;  // the other source; 0 for FOLLOW_NONE
 } measurement_follow_t;
 
 // The link to the smart home, as the screen shows it

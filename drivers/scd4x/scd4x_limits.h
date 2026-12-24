@@ -90,8 +90,9 @@
 // high at first, 0.4-0.6 C low at four minutes, 0.3-0.4 at five, and at eight is within
 // 0.2 C; after a shorter cut it starts 1 C high and is there in three minutes. That is
 // within the datasheet's own accuracy, 0.8 C and 6 % RH (Tables 2 and 3). After a change of
-// mode the sensor's own warmth changes too: taken to be over as soon, an ESTIMATE until the
-// battery mode has shown it (docs/phase-5-plan.md, 5e).
+// mode the sensor's own warmth changes too, and with it what it reads, by 4 C: taken to be over
+// as soon, an ESTIMATE. The one change recorded was within 0.1 C at ten minutes, and has nothing
+// before that (docs/hardware/board_log.md, "The SCD41's single shots").
 #define SCD4X_RHT_WARMUP_MS 240000u
 
 // ESTIMATE: how long past a single shot's 5000 ms a refused address still
