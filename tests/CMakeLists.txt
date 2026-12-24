@@ -279,6 +279,16 @@ target_include_directories(test_hang_watch PRIVATE
     ${HAC_ROOT}/apps/firmware_esp32/main
 )
 
+# How long the SCD41 has been measuring, across the chip's resets.
+add_executable(test_measuring_since
+    unit/test_measuring_since.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/measuring_since.c
+)
+target_include_directories(test_measuring_since PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+)
+
 # An update from the card: real files in a directory, the flash in memory. Two
 # calls of libc's are the test's to fail: a card's read and its delete.
 add_executable(test_fw_update
@@ -326,8 +336,8 @@ target_include_directories(test_adp_storage PRIVATE
 )
 
 foreach(test IN ITEMS
-        test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update
-        test_net_time test_adp_storage)
+        test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch
+        test_measuring_since test_fw_update test_net_time test_adp_storage)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})

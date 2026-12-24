@@ -208,14 +208,14 @@ static void init_logs_the_serial_number_and_the_variant(void)
 }
 
 // The board after a reset that kept the sensor's supply: it goes on measuring, as the
-// firmware before the reset had it, and the source is set up afresh. `supply_up_ms` is
+// firmware before the reset had it, and the source is set up afresh. `measured_for_ms` is
 // what the composition knows of how long.
-static rig_t *rig_after_a_reset(scd4x_mode_t mode, uint64_t supply_up_ms)
+static rig_t *rig_after_a_reset(scd4x_mode_t mode, uint64_t measured_for_ms)
 {
     rig_t *r = rig_make(mode, true);
     scd41_model_set_measuring(&r->sensor, 0u);
     advance(r, 12345u);
-    r->source.cfg.supply_up_ms = supply_up_ms;
+    r->source.cfg.measured_for_ms = measured_for_ms;
     return r;
 }
 
@@ -250,9 +250,9 @@ static void init_goes_on_with_a_sensor_a_reset_left_measuring(void)
     rig_done(r);
 }
 
-static void a_reset_soon_after_the_power_leaves_the_rest_of_the_warm_up(void)
+static void a_reset_soon_after_the_start_leaves_the_rest_of_the_warm_up(void)
 {
-    // A terminal opened twenty seconds after the cable: the sensor is as cold as it was.
+    // A terminal opened twenty seconds after the cable: the sensor is no warmer than it was.
     rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, 20000u);
     HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
     HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
@@ -269,6 +269,42 @@ static void a_reset_soon_after_the_power_leaves_the_rest_of_the_warm_up(void)
     advance(r, started_ms + SCD4X_RHT_WARMUP_MS - 20000u - r->clock.now_ms);
     HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
     HAC_CHECK(s.temperature_c.status == VAL_OK);
+    rig_done(r);
+}
+
+static unsigned s_begins;
+
+static void count_a_start(void)
+{
+    s_begins++;
+}
+
+// What the composition writes down for the next reset: when the measurement began that the
+// reset will find, and not that a boot went on with one.
+static void each_start_of_the_periodic_measurement_is_told_of(void)
+{
+    rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, SCD4X_RHT_WARMUP_MS);
+    r->source.cfg.periodic_begins = count_a_start;
+    s_begins = 0u;
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);  // goes on
+    HAC_CHECK_EQ_INT((int)s_begins, 0);
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_OK);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);  // a single shot
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK_EQ_INT((int)s_begins, 0);
+
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, SCD4X_PERIODIC_INTERVAL_MS), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT((int)s_begins, 1);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);  // the same measurement still
+    HAC_CHECK_EQ_INT((int)s_begins, 1);
+
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);  // started over
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT((int)s_begins, 2);
     rig_done(r);
 }
 
@@ -1213,7 +1249,8 @@ int main(void)
 {
     HAC_RUN(init_logs_the_serial_number_and_the_variant);
     HAC_RUN(init_goes_on_with_a_sensor_a_reset_left_measuring);
-    HAC_RUN(a_reset_soon_after_the_power_leaves_the_rest_of_the_warm_up);
+    HAC_RUN(a_reset_soon_after_the_start_leaves_the_rest_of_the_warm_up);
+    HAC_RUN(each_start_of_the_periodic_measurement_is_told_of);
     HAC_RUN(init_again_starts_a_measuring_sensor_over);
     HAC_RUN(a_battery_starts_a_measuring_sensor_over);
     HAC_RUN(a_sensor_gone_on_with_can_change_its_mode);

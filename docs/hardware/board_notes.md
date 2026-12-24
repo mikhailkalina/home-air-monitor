@@ -528,7 +528,8 @@ is not: 1.1 C low and 3 % RH high after twelve minutes or more without power, 1 
 high after a shorter cut. The driver withholds the two for 4 minutes, CO2 for one, so
 the screen's number moves with them from the BME680's second reading, five minutes in; what is
 left then is 0.3-0.4 C. A sensor that a reset left measuring, as
-every reset but a loss of power does here, goes on and owes none of it. ("The SCD41's
+every reset but a loss of power does here, goes on and owes only what is left of the 4 minutes,
+which count from the start of its measurement and not from its power's. ("The SCD41's
 warm-up" and "Ten minutes of one temperature" in the log)
 
 **In single shots the SCD41 reads 4.0-4.4 C less and some 9 % RH more** than the BME680 beside it, where
@@ -700,7 +701,9 @@ its entry.
   sensors' own difference wanders between -0.1 and 1.0 C. ("BSEC on the board",
   "Phase 3c's measurements", "USB sensed and the rail down")
 - **An SCD41 that goes on through a reset**: `goes_on=true` in its line, CO2, temperature and
-  humidity good in the first sample, and in still air no drift in the minutes after. And a
+  humidity good in the first sample, and in still air no drift in the minutes after. After a reset
+  within 4 minutes of the measurement's start, a second one in a row or USB plugged in just before:
+  `waits` until the fifth minute, over the BME680's own number. And a
   start from cold, the number moving from the fifth minute: `t_follow=waits` in the log's `shown`
   lines until then, `moved` after; by eye, the same on the diagnostics screen. ("Ten minutes of one
   temperature")

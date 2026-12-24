@@ -44,7 +44,7 @@
 //                      humidity for SCD4X_RHT_WARMUP_MS -- and for that long
 //                      after a change of mode, which changes how warm the sensor
 //                      keeps itself -- else VAL_OK. For a sensor that a reset left
-//                      measuring ("Resets") the time it had its supply before
+//                      measuring ("Resets") the time it has been at it
 //                      counts. Every other field VAL_UNAVAILABLE.
 //   HAL_ERR_NOT_READY  untouched: nothing new yet; ask again after
 //                      ready_in_ms().
@@ -67,7 +67,8 @@
 //
 // One found so by the first init() after the source was set up, when a periodic
 // measurement is what the pace asks for, is left to go on: its readings are good
-// from the first, where a sensor started over is off by a degree for minutes. Its
+// as soon as it has been measuring for its warm-up, before the reset and after it,
+// where a sensor started over is off by a degree or two for minutes. Its
 // settings are those the firmware before the reset gave it, and who it is stays
 // unread until it is next idle. Any other is stopped and reinitialised, at about
 // 0.56 s: an idle one, one that a battery's pace wants for single shots, and
@@ -120,9 +121,12 @@ typedef struct {
     uint8_t address;        // BOARD_SCD4X_I2C_ADDRESS on the board
     uint8_t id;             // becomes source_id on every reading
     scd4x_mode_t mode;      // until set_interval() says otherwise
-    // How long the sensor has had its supply already, as far as is known: what a sensor
-    // found measuring has behind it of its warm-up. 0 when it is not known.
-    uint64_t supply_up_ms;
+    // How long a sensor found measuring by itself has been at it, as far as is known: what it
+    // has behind it of its warm-up. 0 when it is not known.
+    uint64_t measured_for_ms;
+    // Told when the periodic measurement begins, for a composition that writes down when,
+    // to know the above after the next reset. May be NULL.
+    void (*periodic_begins)(void);
 } scd4x_source_config_t;
 
 // "0x" and twelve hex digits: the 48-bit serial number, for the log.

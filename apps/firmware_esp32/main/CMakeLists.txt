@@ -38,6 +38,7 @@ idf_component_register(
         fw_image.c
         # The task watchdog over the event loop (docs/adr/0045).
         hang_watch.c
+        measuring_since.c
         # The bench: what a board is measured with, each called only in an
         # image built for it -- the bring-up pattern
         # (CONFIG_HAC_EPD_TEST_PATTERN), the panel's calibration

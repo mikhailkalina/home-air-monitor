@@ -165,9 +165,10 @@ being aired. The rule above is as it was: what the number moves from is what the
 at a reading of the BME680's. But the SCD41's eight minutes of warm-up were not over at the
 second of those, so the third was the first that counted.
 
-- **After a reset that left the SCD41 its power the number moves from the BME680's first
-  reading**, five seconds in: the sensor goes on measuring and has nothing to warm up from
-  (ADR 0015, amended).
+- **After a reset that left the SCD41 measuring the number moves from the BME680's first
+  reading**, five seconds in: the sensor goes on and has nothing to warm up from, if it had
+  been measuring for its four minutes by then; if not, from the second, as below (ADR 0015,
+  amended twice).
 - **After a loss of power it moves from the second**, five minutes in: the warm-up is taken to
   be over at four. The number stands until then.
 

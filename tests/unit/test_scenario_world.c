@@ -170,7 +170,7 @@ typedef struct {
 } fake_rig_t;
 
 // What a boot sets up: the drivers and the manager, over sensors that are what they are.
-static void fake_rig_boot(fake_rig_t *r, uint64_t supply_up_ms)
+static void fake_rig_boot(fake_rig_t *r, uint64_t measured_for_ms)
 {
     const port_clock_t *clock = adp_clock_virtual_port(&r->clock);
     const scd4x_source_config_t scd_cfg = {
@@ -180,7 +180,7 @@ static void fake_rig_boot(fake_rig_t *r, uint64_t supply_up_ms)
         .address = SCD41_ADDR,
         .id = CO2_ID,
         .mode = SCD4X_MODE_PERIODIC,
-        .supply_up_ms = supply_up_ms,
+        .measured_for_ms = measured_for_ms,
     };
     HAC_CHECK_EQ_INT(scd4x_source_setup(&r->scd4x, &scd_cfg), HAL_OK);
     const bme68x_source_config_t bme_cfg = {

@@ -314,7 +314,7 @@ static hal_status_t src_init(sensor_source_t *self)
         scd4x_get_serial_number(words, SERIAL_WORDS) != NO_ERROR && measures_by_itself();
     if (s->found_measuring && first && s->mode == SCD4X_MODE_PERIODIC) {
         s->goes_on = true;
-        begin_warm_up(s, s->cfg.supply_up_ms);
+        begin_warm_up(s, s->cfg.measured_for_ms);
     } else {
         status = start_over(s);
         if (status != HAL_OK) {
@@ -395,6 +395,9 @@ static hal_status_t start_periodic(scd4x_source_t *s)
             return status;
         }
         s->next_read_ms = now + SCD4X_PERIODIC_INTERVAL_MS;
+        if (s->cfg.periodic_begins != NULL) {
+            s->cfg.periodic_begins();
+        }
     }
     s->measuring = true;
     return HAL_OK;

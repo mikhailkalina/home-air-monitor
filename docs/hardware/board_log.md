@@ -4248,7 +4248,7 @@ refused. But the room was being aired from the second minute, and the screen did
 
 **The change**: after a reset that left the SCD41 measuring it goes on, and temperature and humidity
 move from the BME680's first reading; after a loss of power they move from its second, at five
-minutes. Not run on the board yet.
+minutes. Its first run is below.
 
 **To see on the board**, by its log after an update or `restart`: `scd4x: sensor ready ...
 found_measuring=true goes_on=true`, all three numbers in the first `scd4x: sample`, and with a window
@@ -4256,6 +4256,27 @@ opened a redraw with `reason=temperature` within the first five minutes. `event_
 number that is: `t_follow=measured` at each reading of the BME680's and `moved` from five seconds after
 it; after a loss of power `waits` until the second. The diagnostics screen has the same in the lines of
 temperature and humidity.
+
+**The first run of it, 2026-12-24** (ELF `87f13bc7a...`, on USB; the terminal's log from 235 s after the
+boot to 21 minutes): from the fifth minute as designed, and wrong before it.
+
+| After the start | The BME680's own | On the screen | The word |
+|---|---|---|---|
+| 4 min | 23.89 C, 44.5 %, its reading of the boot | **21.81 C, 49.5 %** | `moved` |
+| 5 min | the same | 21.81 C, 49.7 % | `moved` |
+| 5 min 6 s | 23.74 C, 45.4 % | the same | `measured` |
+| 10, 15, 20 min | 23.76, 23.83, 23.69 C | 23.71, 23.79, 23.92 C just before | `moved` |
+
+- *Two degrees low for five minutes*: the number was moved from an SCD41 that had read 25.45 C and 40.4 %
+  beside the BME680's first reading, by the arithmetic, and 23.36 C four minutes later.
+- *Why, most likely*: its measurement had been started again shortly before the reset, which an earlier
+  firmware did at every boot, and it was still warming up. The driver reckoned the warm-up from when the
+  sensor got its power, hours before, and took the reading for good. The log begins after the boot's
+  lines, so when that start was is not seen; the card's log of the evening has it.
+- *The change*: the warm-up counts from the start of the measurement, which the firmware notes across its
+  resets (ADR 0015, amended 2026-12-25). Not run on the board yet.
+- *From the fifth minute on* the number and the BME680's next reading were within 0.05 C twice and 0.22 C
+  apart once, at the twentieth minute, over five in which humidity fell by 1.4 %.
 
 ## The SCD41's single shots (phase 5e, ADR 0049, amended)
 

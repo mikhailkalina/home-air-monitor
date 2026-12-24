@@ -1128,3 +1128,8 @@ A fault put into the new code led to an older one: a sensor whose interval was c
 and whose next one was due at once, was never told, so that USB plugged in during a single shot would have
 left the SCD41 in single shots, back to back. On USB the simulator gives the same bytes. Not run on the board
 yet.
+
+The board, meanwhile, had shown what the change of the day before got wrong: 21.8 C for its first five minutes
+where the BME680 had 23.9. An SCD41 that goes on through a reset was taken to have been warm for as long as it
+had had its power, and this one had likely been started a minute before. What it owes now counts from the start
+of its measurement, which the firmware notes in RTC memory. Not run on the board yet.

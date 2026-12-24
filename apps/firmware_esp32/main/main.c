@@ -99,6 +99,7 @@
 #include "hang_watch.h"
 #include "log_tee.h"
 #include "loop_log.h"
+#include "measuring_since.h"
 #include "net_time.h"
 #include "screen_facts.h"
 #include "wall_clock.h"
@@ -607,6 +608,11 @@ static bool start_net_time(board_t *b)
     return net_time_init(&cfg) == HAL_OK;
 }
 
+static void note_periodic_start(void)
+{
+    measuring_since_note(adp_clock_powered_ms());
+}
+
 // The board's two sensors, set up on the bus and handed to the sensor
 // manager with the priorities of docs/architecture.md 6.3: temperature and
 // humidity from the BME68x, the SCD41 as fallback; CO2 from the SCD41 alone;
@@ -627,9 +633,8 @@ static void compose_sensors(board_t *b)
         .id = SCD4X_SOURCE_ID,
         // On USB; single shots at a battery's pace, which the core sets (docs/adr/0052).
         .mode = SCD4X_MODE_PERIODIC,
-        // Found measuring, it has had its supply for as long as the chip: they share it, or
-        // the rail between them stayed up.
-        .supply_up_ms = adp_clock_powered_ms(),
+        .measured_for_ms = measuring_since_ms(adp_clock_powered_ms()),
+        .periodic_begins = note_periodic_start,
     };
     const bme68x_composed_config_t bme68x_cfg = {
         .bus = adp_i2c_port(&b->i2c),
