@@ -63,6 +63,11 @@
 // (LINK_OFF) or before a state has held (LINK_UNKNOWN). The words replace
 // requirements 9.2's "Connected / Offline", which cannot tell the two ways of
 // being offline apart.
+//
+// A finger that taps, above the CO2 band, while a touch of the screen would be answered
+// (docs/adr/0025-touch-input-gt911.md): on USB whenever the controller answers; on a
+// battery only while the device is awake, the button's minute above all. Without it, a
+// touch does nothing.
 
 #ifndef HAC_CORE_UI_VIEW_MODEL_H
 #define HAC_CORE_UI_VIEW_MODEL_H
@@ -178,6 +183,8 @@ typedef struct {
     const char *link_text;
     uint8_t link_ink;
     bool link_slot;
+
+    bool touch;  // the sign that a touch is answered (above) is drawn
 
     // When the screen's data was measured, in local time: "14:07", or
     // "15.10 23:58" from an earlier day; "--:--", with has_updated false,

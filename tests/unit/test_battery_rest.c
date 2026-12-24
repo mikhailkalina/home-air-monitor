@@ -209,6 +209,15 @@ static void a_lean_wake_waits_for_its_sensors_in_light_sleep(void)
     HAC_CHECK(strcmp(g_b.asked, "cscsccs") == 0);
 }
 
+// The core wants a step at once, and the light sleep would come before it.
+static void a_sign_to_be_taken_off_is_not_waited_for(void)
+{
+    boot(APP_SLEEP_TOUCH_SHOWN, true, 0u);
+    HAC_CHECK_EQ_INT(battery_rest(&g_rest, 5000u), 0u);
+    HAC_CHECK(strcmp(g_b.asked, "c") == 0);
+    HAC_CHECK_EQ_INT(g_errors, 0);
+}
+
 static void usb_in_a_lean_wake_is_told(void)
 {
     boot(APP_SLEEP_ON_USB, true, 0u);
@@ -238,6 +247,7 @@ int main(void)
     HAC_RUN(the_buttons_minute_is_awake_to_its_end);
     HAC_RUN(a_core_that_is_not_ready_is_waited_for);
     HAC_RUN(a_lean_wake_waits_for_its_sensors_in_light_sleep);
+    HAC_RUN(a_sign_to_be_taken_off_is_not_waited_for);
     HAC_RUN(usb_in_a_lean_wake_is_told);
     HAC_RUN(a_state_that_cannot_be_stored_is_said_once);
     return hac_test_summary();

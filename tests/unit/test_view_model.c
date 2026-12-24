@@ -744,10 +744,22 @@ static void on_usb_the_battery_place_says_usb(void)
     HAC_CHECK(text_is(&vm.battery, "64"));
 }
 
+static void the_sign_is_there_while_touch_works(void)
+{
+    view_model_t vm;
+    air_reading_t r = normal_reading(0u);
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(!vm.touch);
+    r.touch_works = true;
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(vm.touch);
+}
+
 int main(void)
 {
     HAC_RUN(a_normal_reading_becomes_numbers_and_units);
     HAC_RUN(on_usb_the_battery_place_says_usb);
+    HAC_RUN(the_sign_is_there_while_touch_works);
     HAC_RUN(negative_and_rounded_values_format_correctly);
     HAC_RUN(every_status_has_its_own_treatment);
     HAC_RUN(faults_are_counted_and_summarized);

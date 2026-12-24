@@ -49,10 +49,11 @@ static void tell_not_stored(battery_rest_t *r)
     }
 }
 
-static void try_deep_sleep(battery_rest_t *r)
+// Whether the core is to be stepped at once instead.
+static bool try_deep_sleep(battery_rest_t *r)
 {
     if (now_ms(r) < r->deps.awake_until_ms || r->deps.kept_awake(r->deps.ctx)) {
-        return;
+        return false;
     }
     uint64_t wake_ms = 0u;
     switch (r->deps.prepare_core(r->deps.ctx, &wake_ms)) {
@@ -67,6 +68,8 @@ static void try_deep_sleep(battery_rest_t *r)
         case APP_SLEEP_NOT_STORED:
             tell_not_stored(r);
             break;
+        case APP_SLEEP_TOUCH_SHOWN:
+            return true;
         case APP_SLEEP_NO_ROOM:
         case APP_SLEEP_NETWORK:
         case APP_SLEEP_SCREEN:
@@ -74,13 +77,16 @@ static void try_deep_sleep(battery_rest_t *r)
         case APP_SLEEP_MEASURING:
             break;
     }
+    return false;
 }
 
 uint32_t battery_rest(void *ctx, uint32_t wait_ms)
 {
     battery_rest_t *r = ctx;
     const uint64_t due_ms = now_ms(r) + wait_ms;
-    try_deep_sleep(r);
+    if (try_deep_sleep(r)) {
+        return 0u;
+    }
     if (r->deps.light_sleep == NULL || wait_ms < BATTERY_REST_SHORTEST_LIGHT_MS ||
         !r->deps.light_sleep(r->deps.ctx, wait_ms)) {
         return wait_ms;

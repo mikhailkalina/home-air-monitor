@@ -45,6 +45,11 @@ extern "C" {
 #define SCREEN_HOME_BANNER_Y 132
 #define SCREEN_HOME_BANNER_H 112
 
+// The sign that touch works (view_model.h), a square above the band, right-aligned with it:
+// the status bar, whose place it would be, is full at "Battery 100 %" beside "no broker".
+#define SCREEN_HOME_TOUCH_SIZE 48
+#define SCREEN_HOME_TOUCH_Y 72
+
 // The grid: SCREEN_HOME_GRID_COLUMNS equal columns across the width inside the
 // margins, a separator at each inner boundary from GRID_SEP_TOP to
 // GRID_SEP_BOTTOM. A cell's text starts SCREEN_HOME_CELL_PAD right of its

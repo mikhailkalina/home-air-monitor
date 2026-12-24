@@ -413,6 +413,24 @@ static void a_change_of_the_held_link_redraws(void)
     }
 }
 
+// Whether a touch is answered is drawn, and says so at once both ways.
+static void touch_coming_and_going_redraws(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    for (unsigned i = 0u; i < 2u; ++i) {
+        fake_clock_advance(&f.clock, 5000u);
+        r.touch_works = !r.touch_works;
+        update_policy_evaluate(&f.policy, &r, &d);
+        HAC_CHECK(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS);
+        update_policy_commit(&f.policy, &r, &d);
+        update_policy_evaluate(&f.policy, &r, &d);
+        HAC_CHECK_EQ_INT((int)d.action, (int)UPDATE_NONE);
+    }
+}
+
 // --- an offset that persists (docs/adr/0028-redraw-a-persistent-offset.md) --
 
 #define SETTLE_MS UPDATE_POLICY_DEFAULT_SETTLE_AFTER_MS
@@ -1677,6 +1695,7 @@ int main(void)
     HAC_RUN(a_status_change_alone_reaches_the_glass);
     HAC_RUN(every_quantitys_status_and_accuracy_mark_redraws);
     HAC_RUN(a_change_of_the_held_link_redraws);
+    HAC_RUN(touch_coming_and_going_redraws);
     HAC_RUN(an_iaq_moving_past_its_delta_redraws_whatever_its_band);
     HAC_RUN(a_change_of_band_alone_does_not_redraw);
     HAC_RUN(an_iaq_trembling_on_a_boundary_never_redraws);

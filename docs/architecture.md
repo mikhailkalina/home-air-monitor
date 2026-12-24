@@ -257,6 +257,7 @@ typedef struct {               /* what the device knows now, for its screens */
     measurement_f32_t battery_mv;
     power_source_t    power_source;   /* USB, the battery, or unknown (ADR 0043) */
 
+    bool touch_works;          /* a touch of the screen would be answered (ADR 0025) */
     link_status_t link;        /* held a minute (ADR 0031) */
     uint64_t wall_time_ms;     /* real time, if synchronized */
 } air_reading_t;

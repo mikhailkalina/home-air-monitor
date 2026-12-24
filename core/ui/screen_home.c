@@ -43,6 +43,10 @@
 #define MARK_SCALE_GRID 2      // beside the 32px unit
 #define MARK_SCALE_HEADLINE 2  // beside the 40px label and unit
 
+// The touch sign's, as large as its place above the band allows, to be seen by whoever has
+// just pressed the button.
+#define TOUCH_SCALE (SCREEN_HOME_TOUCH_SIZE / MARK_SIZE)
+
 // The four quantities under the CO2 headline, in the order they are drawn.
 static const vm_field_t k_grid_fields[] = {
     VM_FIELD_TEMPERATURE,
@@ -87,6 +91,12 @@ static const uint8_t k_mark_low_accuracy[MARK_SIZE * 2] = {
 static const uint8_t k_mark_unavailable[MARK_SIZE * 2] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0xda, 0x7f, 0xfe,
     0x7f, 0xfe, 0x36, 0xda, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+// A finger that taps: a touch of the screen is answered (view_model.h). No value's mark.
+static const uint8_t k_sign_touch[MARK_SIZE * 2] = {
+    0x07, 0x80, 0x08, 0x40, 0x13, 0x20, 0x17, 0xa0, 0x07, 0x80, 0x07, 0x80, 0x07, 0x80, 0x07, 0xf0,
+    0x07, 0xfe, 0x67, 0xff, 0x77, 0xff, 0x3f, 0xff, 0x1f, 0xff, 0x0f, 0xff, 0x07, 0xfe, 0x03, 0xfc,
 };
 
 // --- ink -------------------------------------------------------------------
@@ -233,6 +243,15 @@ static void draw_status_bar(framebuffer_t *fb, const view_model_t *vm)
     draw_rule(fb, SCREEN_HOME_BAR_RULE_Y);
 }
 
+// Alone in its place, so that its coming and going drives its own rows and nothing else.
+static void draw_touch_sign(framebuffer_t *fb, const view_model_t *vm)
+{
+    if (vm->touch) {
+        const int32_t x = (int32_t)fb->width - SCREEN_HOME_MARGIN - SCREEN_HOME_TOUCH_SIZE;
+        blit_mark(fb, x, SCREEN_HOME_TOUCH_Y, k_sign_touch, TOUCH_SCALE, ink(fb, VM_INK_PRIMARY));
+    }
+}
+
 static void draw_headline(framebuffer_t *fb, const view_model_t *vm)
 {
     const vm_field_view_t *co2 = &vm->fields[VM_FIELD_CO2];
@@ -356,6 +375,7 @@ void screen_home_render(framebuffer_t *fb, const view_model_t *vm)
     framebuffer_clear(fb, ink(fb, VM_INK_BACKGROUND));
 
     draw_status_bar(fb, vm);
+    draw_touch_sign(fb, vm);
     draw_headline(fb, vm);
     draw_grid(fb, vm);
     draw_footer(fb, vm);

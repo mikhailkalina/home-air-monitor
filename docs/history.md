@@ -1091,5 +1091,8 @@ by default, which ended each at once. The fix has a test for the board and has n
 wake by the timer.
 
 The same day, by the owner's wish: a battery's reports wait for IAQ to move by 10 and not 5, which takes
-the owner's recorded days from 108 reports to 85 and from 60 days on a cell to 64. It has not run on the
-board.
+the owner's recorded days from 108 reports to 85 and from 60 days on a cell to 64; and the home screen has
+a sign while touch works, taken off before a deep sleep. On the host, on USB, the home screen's frames
+differ from the ones before the branch in the sign's 48 by 48 pixels alone, the diagnostics screen's in its
+line on touch, which the simulator had left empty, and the MQTT messages not at all. Nine faults put into
+the sign on purpose were noticed. Neither has run on the board.

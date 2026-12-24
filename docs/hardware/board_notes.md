@@ -770,7 +770,9 @@ its entry.
   - a wake by the button, with its minute of touch, and by USB, both with the state kept; USB plugged
     in during a lean wake, which restarts; whether the radio's start beside the first redraw of a USB
     wake does any harm;
-  - the owner's: whether the button's minute wants a sign on the glass.
+  - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
+    there at once after a press of the button and gone before the sleep; and by eye, whether it leaves
+    a trace in the white it goes from.
 - **The battery's policy, none of it run on the board** (ADR 0052):
   - `port_sensor`'s `set_interval()` and `look()` against both real sensors, in the test app;
   - whether a look reads the temperature and humidity that a full single shot does a moment

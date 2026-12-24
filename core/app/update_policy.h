@@ -173,9 +173,9 @@ typedef enum {
     UPDATE_REASON_IAQ,
     UPDATE_REASON_BATTERY,
     UPDATE_REASON_SETTLE,  // an offset of more than half a delta held settle_after_ms
-    // A value_status_t, the accuracy mark, the link the bar shows, or whether
-    // the wall time is known, changed -- or, on a screen that compares its
-    // own content, that content.
+    // A value_status_t, the accuracy mark, the link the bar shows, its sign
+    // that touch works, or whether the wall time is known, changed -- or, on a
+    // screen that compares its own content, that content.
     UPDATE_REASON_STATUS,
     UPDATE_REASON_REQUEST,  // update_policy_request(): a change of screen, a failed flush
 } update_reason_t;

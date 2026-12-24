@@ -554,6 +554,34 @@ static void the_co2_unit_and_mark_stay_off_every_reading(void)
     HAC_CHECK(apart);
 }
 
+// The sign that touch works changes nothing but its own square, fills it, and has clear
+// space around: every other pixel is as without it, on the fullest screen there is.
+static void the_touch_sign_keeps_to_its_place(void)
+{
+    static uint8_t without[PANEL_W / 2 * PANEL_H];
+    air_reading_t r = widest_numbers();
+    render(&r);
+    HAC_CHECK(g_fb.pixels_size == sizeof(without));
+    memcpy(without, g_fb.pixels, sizeof(without));
+    r.touch_works = true;
+    render(&r);
+    check_layout("widest numbers, with the touch sign");
+
+    framebuffer_t before;
+    framebuffer_init(&before, without, sizeof(without), PANEL_W, PANEL_H, PIXFMT_GRAY4);
+    rect_t changed;
+    HAC_CHECK(framebuffer_diff_dirty_rect(&g_fb, &before, &changed));
+    const int32_t x = PANEL_W - SCREEN_HOME_MARGIN - SCREEN_HOME_TOUCH_SIZE;
+    HAC_CHECK(changed.x >= x && changed.x + changed.w <= PANEL_W - SCREEN_HOME_MARGIN);
+    HAC_CHECK_EQ_INT(changed.y, SCREEN_HOME_TOUCH_Y);
+    HAC_CHECK_EQ_INT(changed.h, SCREEN_HOME_TOUCH_SIZE);
+    HAC_CHECK(clear(x - HALVES_CLEARANCE, SCREEN_HOME_TOUCH_Y - LINE_CLEARANCE, x - 1,
+                    SCREEN_HOME_TOUCH_Y + SCREEN_HOME_TOUCH_SIZE + LINE_CLEARANCE - 1));
+    HAC_CHECK(clear(x, SCREEN_HOME_TOUCH_Y - LINE_CLEARANCE, PANEL_W - 1, SCREEN_HOME_TOUCH_Y - 1));
+    HAC_CHECK(clear(x, SCREEN_HOME_TOUCH_Y + SCREEN_HOME_TOUCH_SIZE, PANEL_W - 1,
+                    SCREEN_HOME_TOUCH_Y + SCREEN_HOME_TOUCH_SIZE + LINE_CLEARANCE - 1));
+}
+
 int main(void)
 {
     const size_t size = framebuffer_required_size(PANEL_W, PANEL_H, PIXFMT_GRAY4);
@@ -574,6 +602,7 @@ int main(void)
     HAC_RUN(the_widest_update_times_fit);
     HAC_RUN(every_link_word_fits_and_moves_nothing_else);
     HAC_RUN(the_co2_unit_and_mark_stay_off_every_reading);
+    HAC_RUN(the_touch_sign_keeps_to_its_place);
 
     free(g_pixels);
     return hac_test_summary();

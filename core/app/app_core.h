@@ -108,9 +108,10 @@ typedef struct {
     void (*on_reading)(void *ctx, const air_reading_t *reading, const recorder_event_t *events,
                        size_t event_count, uint64_t now_ms);
 
-    // What the diagnostics screen shows that only the composition knows: the
-    // recorder's state, where the wall clock came from, the touch controller
-    // and the RTC. Fills those fields of `in`; the rest are set already.
+    // What the screens show that only the composition knows: the touch controller,
+    // whose state is a sign on the home screen too, and for the diagnostics the
+    // recorder's state, where the wall clock came from and the RTC. Fills those
+    // fields of `in`; the rest are set already. Every step, and at every redraw.
     void (*facts)(void *ctx, screen_inputs_t *in);
 
     // Work of the composition's that has to be done on this thread, in short
@@ -136,14 +137,15 @@ typedef struct {
 
 // Why the core may not be put to sleep now, or that it may.
 typedef enum {
-    APP_SLEEP_READY = 0,   // its state is stored: cut the power, wake it at the time given
-    APP_SLEEP_NO_ROOM,     // the composition gave it nowhere to keep its state
-    APP_SLEEP_ON_USB,      // or on a supply that is not known
-    APP_SLEEP_NETWORK,     // a report is under way
-    APP_SLEEP_SCREEN,      // somebody is looking: another screen than home is up, or asked for
-    APP_SLEEP_TOO_SOON,    // something is due before a sleep pays (shortest_sleep_ms)
-    APP_SLEEP_MEASURING,   // a sensor is; the next step collects it
-    APP_SLEEP_NOT_STORED,  // the storage failed
+    APP_SLEEP_READY = 0,    // its state is stored: cut the power, wake it at the time given
+    APP_SLEEP_NO_ROOM,      // the composition gave it nowhere to keep its state
+    APP_SLEEP_ON_USB,       // or on a supply that is not known
+    APP_SLEEP_NETWORK,      // a report is under way
+    APP_SLEEP_SCREEN,       // somebody is looking: another screen than home is up, or asked for
+    APP_SLEEP_TOO_SOON,     // something is due before a sleep pays (shortest_sleep_ms)
+    APP_SLEEP_MEASURING,    // a sensor is; the next step collects it
+    APP_SLEEP_TOUCH_SHOWN,  // the glass says that touch works: a step, now, takes that off it
+    APP_SLEEP_NOT_STORED,   // the storage failed
 } app_sleep_t;
 
 typedef struct {
@@ -204,6 +206,7 @@ typedef struct {
     uint64_t others_due_ms;  // what the last step returned but for the sensors' and ...
     uint64_t report_due_ms;  // ... the reporter's
     uint32_t sleeps;         // deep sleeps since the last cold start
+    bool about_to_sleep;     // the touch sign is to go: APP_SLEEP_TOUCH_SHOWN was said
 
     uint32_t failures;              // redraws failed in a row
     uint64_t redraw_not_before_ms;  // after one: none is tried sooner
@@ -255,8 +258,9 @@ uint64_t app_core_step(app_core_t *c);
 // -- a report that falls due meanwhile rides along -- or APP_CORE_NO_DEADLINE with a
 // cell that is not to be drained any further: then only USB wakes it. The core is not to
 // be stepped again but by the boot that follows. Anything else: no, step it when it
-// said, and `*wake_ms` is left alone. Whoever calls it does the sleeping: it is one
-// platform's, and does not return (docs/adr/0051-what-survives-a-deep-sleep.md).
+// said -- after APP_SLEEP_TOUCH_SHOWN at once -- and `*wake_ms` is left alone. Whoever calls it
+// does the sleeping: it is one platform's, and does not return
+// (docs/adr/0051-what-survives-a-deep-sleep.md).
 app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms);
 
 // "ready", "no_room", "on_usb"..., for logs; never NULL.

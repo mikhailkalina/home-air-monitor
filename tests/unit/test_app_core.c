@@ -59,6 +59,7 @@ static app_core_t g_core;
 static uint8_t g_glass_pixels[FAKE_PANEL_BYTES];
 static time_zone_t g_zone;
 static uint32_t g_steps;
+static diag_device_state_t g_touch;  // what the composition says of the controller
 
 // Only a device that sleeps has these.
 static adp_power_sim_t g_power_port;
@@ -199,6 +200,12 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
     }
 }
 
+static void facts(void *ctx, screen_inputs_t *in)
+{
+    (void)ctx;
+    in->touch.state = g_touch;
+}
+
 static uint64_t work(void *ctx, uint64_t now_ms)
 {
     (void)ctx;
@@ -216,6 +223,7 @@ static void make_device_with(bool a_sensor)
 {
     memset(&g_told, 0, sizeof(g_told));
     g_steps = 0u;
+    g_touch = DIAG_DEVICE_NONE;
     fake_clock_init(&g_clock);
     fake_panel_init(&g_panel, &g_clock);
     fake_room_init(&g_room, &g_clock);
@@ -248,6 +256,7 @@ static app_core_deps_t usual_deps(void)
             {
                 .ctx = &g_panel,
                 .on_reading = on_reading,
+                .facts = facts,
                 .around_redraw = fake_panel_supply,
                 .first_frame_shown = first_frame_shown,
                 .first_redraw_over = first_redraw_over,
@@ -1432,6 +1441,162 @@ static void with_nowhere_to_sleep_a_battery_is_used_as_usb_is(void)
     HAC_CHECK_EQ_INT(network(), NET_UP);
 }
 
+// --- the sign that touch works --------------------------------------------------------
+
+static void the_glass_says_whether_touch_works(void)
+{
+    static const struct {
+        diag_device_state_t state;
+        bool works;
+    } k_states[] = {
+        {DIAG_DEVICE_RUNNING, true},  {DIAG_DEVICE_ASLEEP, false}, {DIAG_DEVICE_RUNNING, true},
+        {DIAG_DEVICE_MISSING, false}, {DIAG_DEVICE_RUNNING, true}, {DIAG_DEVICE_NONE, false},
+    };
+    start();
+    g_touch = DIAG_DEVICE_STARTING;
+    (void)app_core_step(&g_core);
+    HAC_CHECK(!g_core.policy.kept.last_rendered.touch_works);
+    for (uint32_t i = 0u; i < sizeof(k_states) / sizeof(k_states[0]); ++i) {
+        g_touch = k_states[i].state;
+        fake_clock_advance(&g_clock, CYCLE_MS);
+        (void)app_core_step(&g_core);
+        HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.touch_works, k_states[i].works);
+        HAC_CHECK_EQ_INT(g_panel.partials, i + 1u);
+        HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    }
+    HAC_CHECK_EQ_INT(g_panel.fulls, 1);
+}
+
+// Steps at each deadline, and at once where that is what the answer asks for, until it
+// may sleep; how often the sign was asked off.
+static unsigned until_it_may_sleep(uint64_t *wake_ms)
+{
+    unsigned asked_off = 0u;
+    for (unsigned i = 0u; i < 100u; ++i) {
+        const uint64_t due = app_core_step(&g_core);
+        const app_sleep_t sleep = app_core_prepare_sleep(&g_core, wake_ms);
+        if (sleep == APP_SLEEP_READY) {
+            return asked_off;
+        }
+        if (sleep == APP_SLEEP_TOUCH_SHOWN) {
+            ++asked_off;
+        } else if (due > g_clock.now_ms) {
+            fake_clock_advance(&g_clock, due - g_clock.now_ms);
+        }
+    }
+    HAC_CHECK(!"it never went to sleep");
+    return asked_off;
+}
+
+// Asleep the device hears no touch, and the glass keeps what it shows: the sign goes
+// first. One partial refresh of it, and the wakes by the timer have nothing to correct.
+static void the_sign_is_gone_before_the_sleep(void)
+{
+    const uint64_t untouched = 12345u;
+    uint64_t wake_ms = untouched;
+    start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    fake_clock_advance(&g_clock, 5u * SECOND_MS);  // as a report takes: the next redraw may go
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_TOUCH_SHOWN);
+    HAC_CHECK_EQ_U64(wake_ms, untouched);
+    HAC_CHECK(g_core.policy.kept.last_rendered.touch_works);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 1);
+
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK(!g_core.policy.kept.last_rendered.touch_works);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+
+    g_touch = DIAG_DEVICE_ASLEEP;
+    boot_at(wake_ms);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 2);
+}
+
+// A redraw just before is no way round it: the sleep waits out the time between two.
+static void the_sign_goes_though_a_redraw_has_just_been(void)
+{
+    uint64_t wake_ms = 0u;
+    start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    const uint64_t drawn_ms = g_clock.now_ms;
+    HAC_CHECK_EQ_INT(until_it_may_sleep(&wake_ms), 1);
+    HAC_CHECK(g_clock.now_ms < drawn_ms + UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS + SECOND_MS);
+    HAC_CHECK(!g_core.policy.kept.last_rendered.touch_works);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+// The button's wake: whoever pressed it looks at the glass, and a sensor that measures
+// for five seconds more does not hold the sign up.
+static void the_sign_waits_for_no_reading(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    boot_at(wake_ms);
+    g_room.ready_in_ms = 5u * SECOND_MS;
+    g_room.co2_ppm += 200.0f;
+    g_touch = DIAG_DEVICE_STARTING;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 1);
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 2);
+    HAC_CHECK(g_core.policy.kept.last_rendered.touch_works);
+    // The rest of the wake is as any other: the reading, once.
+    fake_clock_advance(&g_clock, SECOND_MS);
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 2);
+    fake_clock_advance(&g_clock, 4u * SECOND_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_TOUCH_SHOWN);
+    HAC_CHECK_EQ_INT(g_panel.flushes, 3);
+}
+
+// USB in the moment before the sleep: the device stays awake and touch goes on working.
+static void usb_brings_the_sign_back(void)
+{
+    uint64_t wake_ms = 0u;
+    start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    fake_clock_advance(&g_clock, CYCLE_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_TOUCH_SHOWN);
+    (void)app_core_step(&g_core);
+    HAC_CHECK(!g_core.policy.kept.last_rendered.touch_works);
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 4200u);
+    fake_clock_advance(&g_clock, CYCLE_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_ON_USB);
+    HAC_CHECK(g_core.policy.kept.last_rendered.touch_works);
+
+    // Unplugged, it is taken off again.
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
+    fake_clock_advance(&g_clock, CYCLE_MS);
+    HAC_CHECK_EQ_INT(until_it_may_sleep(&wake_ms), 1);
+    HAC_CHECK(!g_core.policy.kept.last_rendered.touch_works);
+}
+
+// A panel that refuses to take the sign off costs its retries, not the night: the sleep
+// comes with the sign still there, and a later wake corrects it.
+static void a_sign_that_does_not_go_keeps_nobody_awake(void)
+{
+    uint64_t wake_ms = 0u;
+    start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    g_panel.failures_left = 6u;  // the sixth is followed by a wait of 32 s
+    HAC_CHECK_EQ_INT(until_it_may_sleep(&wake_ms), 1);
+    HAC_CHECK(g_clock.now_ms < MINUTE_MS);
+    HAC_CHECK(g_core.policy.kept.last_rendered.touch_works);
+
+    g_touch = DIAG_DEVICE_ASLEEP;
+    boot_at(wake_ms);
+    HAC_CHECK_EQ_INT(until_it_may_sleep(&wake_ms), 0);
+    HAC_CHECK(!g_core.policy.kept.last_rendered.touch_works);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
 static void every_reason_has_a_name(void)
 {
     for (int i = (int)APP_SLEEP_READY; i <= (int)APP_SLEEP_NOT_STORED; ++i) {
@@ -1492,6 +1657,12 @@ int main(void)
     HAC_RUN(an_empty_cell_is_left_alone);
     HAC_RUN(without_a_sensor_it_still_wakes_to_report);
     HAC_RUN(with_nowhere_to_sleep_a_battery_is_used_as_usb_is);
+    HAC_RUN(the_glass_says_whether_touch_works);
+    HAC_RUN(the_sign_is_gone_before_the_sleep);
+    HAC_RUN(the_sign_goes_though_a_redraw_has_just_been);
+    HAC_RUN(the_sign_waits_for_no_reading);
+    HAC_RUN(usb_brings_the_sign_back);
+    HAC_RUN(a_sign_that_does_not_go_keeps_nobody_awake);
     HAC_RUN(every_reason_has_a_name);
     return hac_test_summary();
 }

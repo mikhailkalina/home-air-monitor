@@ -386,7 +386,8 @@ can:
   fails. Attempts are bounded by the reporter's session (30 s, ADR 0052).
 - **The network left to the reporter** on a battery.
 - **The settings from the console**, which says what an interval under 5 minutes costs the SCD41.
-- **The button's interactive minute;** USB plugged in returns to the continuous mode.
+- **The button's interactive minute**, with a sign on the glass while touch works; USB plugged in
+  returns to the continuous mode.
 
 **Still to build**, after the first run on the board:
 

@@ -480,7 +480,8 @@ static void bring_up_i2c(board_t *b)
     }
 }
 
-// The touch task has queued input: the event loop looks now.
+// The touch task has queued input, or found or lost its controller: the event loop looks
+// now.
 static void wake_event_loop(void *ctx)
 {
     (void)ctx;
@@ -853,7 +854,7 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
     loop_log_reading(&b->loop_log, reading, now_ms);
 }
 
-// Read on the loop's task; the card's task and the console write these, a word
+// Read on the loop's task, at every step; the card's task and the console write these, a word
 // each, net_time_step() on this task, and the touch task the controller's, read
 // without waiting for its lock.
 static void facts(void *ctx, screen_inputs_t *in)

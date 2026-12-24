@@ -166,6 +166,7 @@ typedef struct {
 // Deep sleep: whether the chip is off, and what came of it all.
 typedef struct {
     bool asleep;
+    bool lean;         // woken on a battery: the board sets up no touch then (ADR 0053)
     app_sleep_t last;  // the last answer, to print only a new one
     uint64_t since_ms;
     uint64_t total_ms;
@@ -322,6 +323,7 @@ static void facts(void *ctx, screen_inputs_t *in)
     in->recorder.present = has_recorder(s);
     in->recorder.state = s->ram.recorder.medium.state;
     in->clock_source = s->clock_word;
+    in->touch.state = s->sleep.lean ? DIAG_DEVICE_ASLEEP : DIAG_DEVICE_RUNNING;
 }
 
 // Set up by a power-on and by every boot after a deep sleep alike.
@@ -480,6 +482,7 @@ static void switch_off(sim_t *s, uint64_t now_ms, uint64_t wake_ms)
 static void boot(sim_t *s, uint64_t now_ms)
 {
     s->sleep.asleep = false;
+    s->sleep.lean = true;
     s->sleep.total_ms += now_ms - s->sleep.since_ms;
     energy_meter_woke(&s->power.meter);
     sim_panel_restart(&s->panel);
@@ -515,6 +518,9 @@ static uint64_t sleep_or_wait(sim_t *s, uint64_t next_step_ms)
                (unsigned long long)now_ms);
     }
     s->sleep.last = sleep;
+    if (sleep == APP_SLEEP_TOUCH_SHOWN) {
+        return now_ms;
+    }
     if (sleep != APP_SLEEP_READY) {
         return next_step_ms;
     }
@@ -529,6 +535,9 @@ static uint64_t step(sim_t *s)
     if (s->sleep.asleep) {
         boot(s, before_ms);
     }
+    if (s->power.port.source == POWER_SOURCE_USB) {
+        s->sleep.lean = false;  // the board restarts with everything
+    }
     uint64_t next = app_core_step(&s->ram.core);
     if (has_power(s)) {
         // The drivers waited for their sensors on the same clock while it stepped.
@@ -537,14 +546,16 @@ static uint64_t step(sim_t *s)
         next = sleep_or_wait(s, next);
     }
     const uint64_t now = s->clock->now_ms(s->clock);
-    return (next > now) ? next : now + SIM_OVERDUE_STEP_MS;
+    // The touch sign is taken off at once, and only once.
+    return (next > now || s->sleep.last == APP_SLEEP_TOUCH_SHOWN) ? next
+                                                                  : now + SIM_OVERDUE_STEP_MS;
 }
 
 // Touch at every pass, not only at the core's steps: a tap that changes the screen is
-// a redraw due now. Asleep, nobody sees it.
+// a redraw due now. Asleep, and in a wake with no touch, nobody sees it.
 static bool take_touch(sim_t *s)
 {
-    if (s->sleep.asleep) {
+    if (s->sleep.asleep || s->sleep.lean) {
         sim_panel_drop_touches(&s->panel);
         return false;
     }

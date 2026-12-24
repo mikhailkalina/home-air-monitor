@@ -128,6 +128,9 @@ typedef struct {
     // charger's voltage would fake (docs/adr/0043).
     power_source_t power_source;
 
+    // Drawn: a touch of the screen would be answered now (docs/adr/0025-touch-input-gt911.md).
+    bool touch_works;
+
     link_status_t link;     // held, so that a flapping one redraws nothing (core/app/link_hold.h)
     uint64_t wall_time_ms;  // real time, if synchronized; 0 otherwise
 } air_reading_t;

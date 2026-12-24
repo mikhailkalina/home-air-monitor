@@ -57,7 +57,8 @@ none. After `init()`, which has the sensor load its EEPROM's, they are written a
 
 The interval counted is the setting's. The shots beside it, for CO2 on the move (ADR 0052), make some
 341 a day of 288 and the 156 hours some 132: left so, since the count is known only afterwards. The
-looks are taken not to count, as they measure no CO2; neither document says so, and if they did, a
+looks are taken not to count, as they measure no CO2; neither document says so, nor did a search of the
+web on 2026-12-24 find anyone who does, and if they did, a
 week would pass in under three days of the dynamic mode, which is now the default: too short for a room
 to see fresh air in, and CO2 would read low. That is Sensirion's to answer; until then the first weeks'
 lowest CO2 is what shows it.
@@ -133,8 +134,14 @@ an update from it, or the card lent to a PC; and the minute after the button
 the radio off, the touch controller asleep, the rail down, the card last, so that what the others say
 is on it. Each of these waits ends.
 
-**The button gives a minute with touch, and nothing on the glass says so.** The plan has the minute;
-a sign for it is the owner's to ask for.
+**The button gives a minute with touch, and the glass says so.** The owner asked for the sign on
+2026-12-24: the finger above the CO2 band, there whenever a touch is answered (ADR 0025, amended). At a
+press it waits for no reading, being the button's only answer. It must not outlive touch, and the glass
+keeps whatever it shows through a deep sleep; so a core that is ready for one, with the sign on the glass,
+first says `APP_SLEEP_TOUCH_SHOWN`, and the step that follows takes the sign off. That is a partial
+refresh of 48 rows, 0.33 s, once after a cold start, a press or USB's leaving: a wake by the timer has no
+touch and no sign. The step may have to wait out the 5 s between two redraws first. A panel that fails to
+take the sign off keeps nothing awake: it is asked for once, and the next wake corrects it.
 
 **USB plugged in during a sleep wakes a whole boot**, with its state. Plugged in during the few
 seconds of a lean wake it restarts the board, since that boot has no console, no touch and no EPDiy to

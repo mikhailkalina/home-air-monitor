@@ -45,6 +45,9 @@ the MQTT session's state, messages sent and refused, and the local time of
 the last -- drawn as they are when the screen is drawn, redrawn only when the
 link the status bar shows changes; its title is 32px to make room.
 
+**Amended 2026-12-24**, with the battery mode (ADR 0053), where touch works only at times: "The sign
+that touch works", below.
+
 ## Context
 
 The board has a touch panel nothing read. `ports/port_input.h` has existed
@@ -247,6 +250,20 @@ because a forced-mode BME68x passes through both every cycle: the screen
 redraws only when what it says changes (`diag_view_equal()`), a status redraw
 under the same policy as the home screen's (`update_policy_evaluate_content()`).
 Trouble is black, what is well is grey.
+
+### The sign that touch works
+
+*Added 2026-12-24, the owner's wish.* The home screen has a finger that taps, above the CO2 band, while a
+touch would be answered: the controller found and awake (`DIAG_DEVICE_RUNNING`, what the diagnostics
+screen calls "running"). So on USB it is always there, and gone when the controller is missing or was put
+to sleep at the console; on a battery it is there while the device is awake with touch, and off the glass
+before each deep sleep (ADR 0053). It is a field of the reading, `touch_works`, as the link is, and its
+change a redraw for `UPDATE_REASON_STATUS`: a partial refresh of its own 48 rows. It has no hold as the
+link has (ADR 0031): a controller that is lost is looked for once a minute, so it cannot flap faster.
+
+It stands above the band and not in the status bar, which is full at "Battery 100 %" beside "no broker".
+The touch task wakes the event loop when it finds or loses the controller, so that the sign does not wait
+for the next reading.
 
 ### A person's redraw
 

@@ -3,8 +3,9 @@
 # The simulated device on a battery, from the command line (--power battery,
 # docs/adr/0051-what-survives-a-deep-sleep.md, 0052-the-battery-policy.md): most of an
 # hour of still air is twelve deep sleeps and one first frame, in both sensor modes, and a
-# touch in between goes nowhere; the settings; a report for each session; the cell that
-# runs down by a profile, and USB that wakes the device; and what is refused.
+# touch in between goes nowhere, which the glass says from before the first sleep; the
+# settings; a report for each session; the cell that runs down by a profile, and USB that
+# wakes the device; and what is refused.
 
 file(WRITE ${WORK_DIR}/still_air.csv
      "t_offset_s,temperature_c,humidity_rh,pressure_hpa,co2_ppm,gas_res_ohm,status\n"
@@ -51,6 +52,7 @@ foreach(sensors IN ITEMS replay fake-i2c)
     expect_count("${text}" "reason=first-frame" 1 "${sensors}: first frames")
     expect_count("${text}" "\\[sleep\\] stays awake" 0 "${sensors}: reasons to stay awake")
     expect_count("${text}" "the device is asleep" 1 "${sensors}: touches lost")
+    expect_count("${text}" "rect=894,72 46x48" 1 "${sensors}: the touch sign taken off, once")
     expect_count("${text}" "\\[screen\\]" 0 "${sensors}: changes of screen")
     expect_count("${text}" "\\[pace\\]" 0 "${sensors}: extra measurements")
     expect("${text}" "\\[sleep\\] summary: 1[23] deep sleeps, 3[45][0-9][0-9] of 3500 s asleep"
