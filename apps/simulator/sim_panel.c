@@ -108,6 +108,29 @@ uint64_t sim_panel_next_touch_ms(const sim_panel_t *p)
     return adp_input_script_next_ms(&p->script);
 }
 
+void sim_panel_restart(sim_panel_t *p)
+{
+#ifdef HAC_SIM_GUI
+    if (p->window != NULL) {
+        adp_display_sdl_restart(p->window);
+    }
+#endif
+    if (p->png_started) {
+        adp_display_png_restart(&p->png);
+    }
+}
+
+void sim_panel_drop_touches(sim_panel_t *p)
+{
+    input_event_t ev;
+    while (next_event(p, &ev)) {
+        if (ev.kind == INPUT_TOUCH_DOWN) {
+            printf("[input] a touch at %u,%u t=%llu ms: the device is asleep\n", ev.x, ev.y,
+                   (unsigned long long)ev.ts_ms);
+        }
+    }
+}
+
 bool sim_panel_present(sim_panel_t *p)
 {
 #ifdef HAC_SIM_GUI

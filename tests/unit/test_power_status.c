@@ -130,11 +130,40 @@ static void a_change_of_source_starts_the_gauge_over(void)
     HAC_CHECK_EQ_INT((int)g_sim.reads, (int)reads + 2);
 }
 
+// A cold boot in the middle of the window: the gauge just set up goes on with it. A
+// cable plugged in during the sleep is a change of supply like any other.
+static void it_goes_on_after_a_deep_sleep(void)
+{
+    fresh(POWER_SOURCE_BATTERY, 3800u);
+    air_reading_t r;
+    memset(&r, 0, sizeof(r));
+    for (uint64_t t = 0u; t < 3u * INTERVAL; t += INTERVAL) {
+        power_status_step(&g_ps, t, &r);
+    }
+    power_status_kept_t kept;
+    power_status_keep(&g_ps, &kept);
+
+    fresh(POWER_SOURCE_BATTERY, 3800u);
+    power_status_resume(&g_ps, &kept);
+    memset(&r, 0, sizeof(r));
+    power_status_step(&g_ps, 3u * INTERVAL - 1u, &r);
+    HAC_CHECK_EQ_INT((int)g_sim.reads, 0);  // not due yet
+    HAC_CHECK_EQ_INT((int)r.battery_percent.status, (int)VAL_OK);
+    HAC_CHECK(r.battery_percent.value > 49.0f && r.battery_percent.value < 51.0f);
+
+    fresh(POWER_SOURCE_USB, 4220u);
+    power_status_resume(&g_ps, &kept);
+    power_status_step(&g_ps, 3u * INTERVAL - 1u, &r);
+    HAC_CHECK_EQ_INT((int)g_sim.reads, 1);
+    HAC_CHECK(r.battery_mv.value > 4219.0f && r.battery_mv.value < 4221.0f);
+}
+
 int main(void)
 {
     HAC_RUN(the_source_reaches_the_reading_at_every_step);
     HAC_RUN(the_cell_is_read_only_when_the_gauge_is_due);
     HAC_RUN(a_refused_reading_is_a_failed_burst);
     HAC_RUN(a_change_of_source_starts_the_gauge_over);
+    HAC_RUN(it_goes_on_after_a_deep_sleep);
     return hac_test_summary();
 }

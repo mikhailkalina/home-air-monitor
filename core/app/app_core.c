@@ -21,8 +21,33 @@ app_core_config_t app_core_config_default(void)
         .policy = update_policy_config_default(),
         .screens = screen_controller_config_default(),
         .link = link_hold_config_default(),
+        .shortest_sleep_ms = APP_CORE_DEFAULT_SHORTEST_SLEEP_MS,
     };
     return cfg;
+}
+
+// The state the last deep sleep left, if one did, into the modules just set up.
+static void go_on_after_a_sleep(app_core_t *c)
+{
+    port_storage_t *storage = c->deps.storage;
+    const persisted_state_t *was = c->deps.sleep_room;
+    if (storage == NULL ||
+        storage->retained_get(storage, c->deps.sleep_room, sizeof(*was)) != HAL_OK ||
+        !persisted_state_valid(was, c->deps.clock->now_ms(c->deps.clock))) {
+        return;
+    }
+    sensor_manager_resume(c->deps.sensors, &was->sensors);
+    if (c->deps.power != NULL) {
+        power_status_resume(c->deps.power, &was->power);
+    }
+    c->policy.kept = was->policy;
+    c->watch = was->watch;
+    c->rendered_ms = was->rendered_ms;
+    c->failures = was->failures;
+    c->redraw_not_before_ms = was->redraw_not_before_ms;
+    c->frame_shown = was->frame_shown;
+    c->redraw_over = was->redraw_over;
+    c->sleeps = was->sleeps;
 }
 
 hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app_core_config_t *cfg)
@@ -32,7 +57,8 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
         return HAL_ERR_INVALID_ARG;
     }
     const port_display_t *d = deps->display;
-    if (deps->glass_pixels_size < framebuffer_required_size(d->width, d->height, d->format)) {
+    if (deps->glass_pixels_size < framebuffer_required_size(d->width, d->height, d->format) ||
+        (deps->storage != NULL) != (deps->sleep_room != NULL)) {
         return HAL_ERR_INVALID_ARG;
     }
     memset(c, 0, sizeof(*c));
@@ -46,6 +72,8 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
     screen_controller_init(&c->screens, &cfg->screens);
     link_hold_init(&c->link, &cfg->link);
     recorder_watch_init(&c->watch);
+    c->shortest_sleep_ms = cfg->shortest_sleep_ms;
+    go_on_after_a_sleep(c);
     return HAL_OK;
 }
 
@@ -102,6 +130,19 @@ static screen_inputs_t screen_inputs(const app_core_t *c, uint64_t now_ms)
     return in;
 }
 
+// What was put on the glass before a deep sleep, drawn again: the same reading at the
+// same time gives the same frame. For what is to be compared with it, here and in the
+// display's driver.
+static void draw_the_glass_again(app_core_t *c, framebuffer_t *fb)
+{
+    screen_inputs_t in = screen_inputs(c, c->rendered_ms);
+    in.reading = &c->policy.kept.last_rendered;
+    screen_controller_render(&c->screens, fb, &in);
+    memcpy(c->glass.pixels, fb->pixels, fb->pixels_size);
+    c->deps.display->assume_shown(c->deps.display);
+    c->glass_known = true;
+}
+
 // Draws the frame and brings it to the glass. The policy is told only what
 // happened there (docs/adr/0044-how-a-redraw-ends.md).
 static app_redraw_result_t draw(app_core_t *c, const update_decision_t *d, uint64_t now_ms,
@@ -113,12 +154,15 @@ static app_redraw_result_t draw(app_core_t *c, const update_decision_t *d, uint6
         r->no_framebuffer = true;
         return APP_REDRAW_FAILED;
     }
-    const screen_inputs_t in = screen_inputs(c, now_ms);
-    screen_controller_render(&c->screens, fb, &in);
-
     // A full refresh repaints the whole panel (NULL); a partial one only what
     // differs from the glass.
     const bool full = (d->action == UPDATE_FULL);
+    if (!full && !c->glass_known) {
+        draw_the_glass_again(c, fb);
+    }
+    const screen_inputs_t in = screen_inputs(c, now_ms);
+    screen_controller_render(&c->screens, fb, &in);
+
     rect_t changed;
     if (!full && !framebuffer_diff_dirty_rect(fb, &c->glass, &changed)) {
         // Due, and it draws what is there: humidity gone from 45.6 to 46.3 is
@@ -127,6 +171,7 @@ static app_redraw_result_t draw(app_core_t *c, const update_decision_t *d, uint6
         // backoff holding a tap for up to a minute; flushed, it would spend a
         // partial refresh on nothing.
         update_policy_already_shown(&c->policy, &c->reading);
+        c->rendered_ms = now_ms;
         return APP_REDRAW_ALREADY_SHOWN;
     }
 
@@ -142,6 +187,8 @@ static app_redraw_result_t draw(app_core_t *c, const update_decision_t *d, uint6
     }
     update_policy_commit(&c->policy, &c->reading, d);
     memcpy(c->glass.pixels, fb->pixels, fb->pixels_size);
+    c->glass_known = true;
+    c->rendered_ms = now_ms;
     return APP_REDRAW_SHOWN;
 }
 
@@ -308,5 +355,89 @@ uint64_t app_core_step(app_core_t *c)
         due = earlier(due, c->deps.hooks.work(c->deps.hooks.ctx, now_ms));
     }
     due = earlier(due, screen_controller_tick(&c->screens, &c->policy, now_ms));
-    return earlier(due, step_redraw(c, now_ms));
+    c->next_step_ms = earlier(due, step_redraw(c, now_ms));
+    return c->next_step_ms;
+}
+
+// --- deep sleep ----------------------------------------------------------------
+
+// Whether anything but the sensors and the storage is in the way.
+static app_sleep_t may_sleep(const app_core_t *c, uint64_t now_ms)
+{
+    if (c->deps.storage == NULL) {
+        return APP_SLEEP_NO_ROOM;
+    }
+    if (c->reading.power_source != POWER_SOURCE_BATTERY) {
+        return APP_SLEEP_ON_USB;
+    }
+    if (c->deps.reporter != NULL) {
+        return APP_SLEEP_NETWORK;
+    }
+    if (!screen_controller_at_rest(&c->screens)) {
+        return APP_SLEEP_SCREEN;
+    }
+    if (c->next_step_ms < now_ms + c->shortest_sleep_ms) {
+        return APP_SLEEP_TOO_SOON;
+    }
+    return APP_SLEEP_READY;
+}
+
+static void keep(const app_core_t *c, persisted_state_t *s)
+{
+    s->sleeps = c->sleeps + 1u;
+    s->policy = c->policy.kept;
+    s->rendered_ms = c->rendered_ms;
+    s->failures = c->failures;
+    s->redraw_not_before_ms = c->redraw_not_before_ms;
+    s->frame_shown = c->frame_shown;
+    s->redraw_over = c->redraw_over;
+    s->watch = c->watch;
+    if (c->deps.power != NULL) {
+        power_status_keep(c->deps.power, &s->power);
+    }
+}
+
+app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms)
+{
+    const app_sleep_t verdict = may_sleep(c, c->deps.clock->now_ms(c->deps.clock));
+    if (verdict != APP_SLEEP_READY) {
+        return verdict;
+    }
+    persisted_state_t *s = c->deps.sleep_room;
+    memset(s, 0, sizeof(*s));
+    if (sensor_manager_suspend(c->deps.sensors, &s->sensors) != HAL_OK) {
+        return APP_SLEEP_MEASURING;
+    }
+    keep(c, s);
+    persisted_state_seal(s, c->deps.clock->now_ms(c->deps.clock));
+    port_storage_t *storage = c->deps.storage;
+    if (storage->retained_set(storage, s, sizeof(*s)) != HAL_OK) {
+        sensor_manager_stay_awake(c->deps.sensors);
+        return APP_SLEEP_NOT_STORED;
+    }
+    *wake_ms = c->next_step_ms;
+    return APP_SLEEP_READY;
+}
+
+const char *app_sleep_name(app_sleep_t sleep)
+{
+    switch (sleep) {
+        case APP_SLEEP_READY:
+            return "ready";
+        case APP_SLEEP_NO_ROOM:
+            return "no_room";
+        case APP_SLEEP_ON_USB:
+            return "on_usb";
+        case APP_SLEEP_NETWORK:
+            return "network";
+        case APP_SLEEP_SCREEN:
+            return "screen";
+        case APP_SLEEP_TOO_SOON:
+            return "too_soon";
+        case APP_SLEEP_MEASURING:
+            return "measuring";
+        case APP_SLEEP_NOT_STORED:
+            return "not_stored";
+    }
+    return "?";
 }

@@ -69,6 +69,7 @@ typedef struct {
     const char *broker;      // --broker, as given
     const char *mqtt_user;   // --mqtt-user
     const char *power;       // --power, unparsed
+    bool deep_sleep;
 #ifdef HAC_SIM_MQTT
     adp_telemetry_mqtt_url_t broker_url;  // --broker, parsed
 #endif

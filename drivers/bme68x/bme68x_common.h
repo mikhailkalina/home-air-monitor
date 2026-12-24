@@ -52,6 +52,20 @@ hal_status_t bme68x_vendor_status(const struct bme68x_dev *dev, int8_t rslt);
 // asleep after it, HAL_ERR_IO). dev->chip_id holds what was read either way.
 hal_status_t bme68x_bring_up(struct bme68x_dev *dev, bme68x_hal_t *hal, const char **failed_step);
 
+// What bme68x_bring_up() read from the sensor: a part goes on with it after a deep
+// sleep it kept its supply through, instead of being reset and read again.
+typedef struct {
+    struct bme68x_calib_data calib;
+    uint8_t chip_id;
+    uint8_t variant_id;
+} bme68x_identity_t;
+
+void bme68x_identity_of(const struct bme68x_dev *dev, bme68x_identity_t *out);
+
+// `dev` as bme68x_bring_up() leaves it, over `hal` and with `identity`. Touches no
+// bus.
+void bme68x_take_up(struct bme68x_dev *dev, bme68x_hal_t *hal, const bme68x_identity_t *identity);
+
 // HAL_OK when the sensor reports sleep mode, HAL_ERR_BUSY while it is still
 // measuring, or the bus's failure.
 hal_status_t bme68x_check_asleep(struct bme68x_dev *dev);

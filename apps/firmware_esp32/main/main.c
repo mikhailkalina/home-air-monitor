@@ -43,11 +43,11 @@
 #include "adp_net.h"
 #include "adp_power.h"
 #include "adp_sd.h"
+#include "adp_storage.h"
 #include "board_battery.h"
 #include "board_button.h"
 #include "board_config.h"
 #include "board_gpio_isr.h"
-#include "board_nvs.h"
 #include "board_power.h"
 
 #include "app/app_core.h"
@@ -537,7 +537,8 @@ static void compose_sensors(board_t *b)
         .mode = SCD4X_MODE_PERIODIC,  // USB power (requirements 11.2); single shot is phase 5e's
     };
 #if CONFIG_HAC_BSEC
-    static board_nvs_blob_t s_bsec_state = {.key = "bsec"};
+    static adp_storage_t s_storage;  // for what BSEC has learnt (docs/adr/0050)
+    adp_storage_init(&s_storage);
 #endif
     const bme68x_composed_config_t bme68x_cfg = {
         .bus = adp_i2c_port(&b->i2c),
@@ -546,7 +547,7 @@ static void compose_sensors(board_t *b)
         .address = BOARD_BME68X_I2C_ADDRESS,
         .id = BME68X_SOURCE_ID,
 #if CONFIG_HAC_BSEC
-        .store = {.load = board_nvs_load, .save = board_nvs_save, .ctx = &s_bsec_state},
+        .storage = adp_storage_port(&s_storage),
 #endif
     };
     (void)scd4x_source_setup(&b->scd4x, &scd4x_cfg);

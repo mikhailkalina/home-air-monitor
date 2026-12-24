@@ -597,9 +597,9 @@ static hal_status_t rs_start(sensor_source_t *self)
 {
     replay_source_t *rs = self_of(self);
 
-    if (!rs->started) {
-        rs->start_ms = rs->clock->now_ms(rs->clock);
-        rs->started = true;
+    if (!rs->kept.started) {
+        rs->kept.start_ms = rs->clock->now_ms(rs->clock);
+        rs->kept.started = true;
     }
     rs->measuring = true;
     return HAL_OK;
@@ -620,15 +620,25 @@ static hal_status_t rs_read(sensor_source_t *self, sensor_sample_t *out)
     }
 
     const uint64_t now = rs->clock->now_ms(rs->clock);
-    const uint64_t elapsed_ms = (now >= rs->start_ms) ? (now - rs->start_ms) : 0u;
+    const uint64_t elapsed_ms = (now >= rs->kept.start_ms) ? (now - rs->kept.start_ms) : 0u;
     replay_timeline_sample(&rs->timeline, elapsed_ms, rs->interpolate, now, self->id, out);
     return HAL_OK;
 }
 
-static hal_status_t rs_suspend(sensor_source_t *self)
+static hal_status_t rs_suspend(sensor_source_t *self, void *state, size_t *size)
 {
-    (void)self;
-    return HAL_OK;  // nothing to flush: there is no hardware behind a replay source
+    replay_source_t *rs = self_of(self);
+    const hal_status_t status = sensor_state_write(state, size, &rs->kept, sizeof rs->kept);
+    if (status == HAL_OK) {
+        rs->measuring = false;
+    }
+    return status;
+}
+
+static hal_status_t rs_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    replay_source_t *rs = self_of(self);
+    return sensor_state_read(state, size, &rs->kept, sizeof rs->kept);
 }
 
 static void rs_deinit(sensor_source_t *self)
@@ -674,6 +684,7 @@ hal_status_t replay_source_init(replay_source_t *out, const char *path, sensor_c
     out->port.ready_in_ms = rs_ready_in_ms;
     out->port.read = rs_read;
     out->port.suspend = rs_suspend;
+    out->port.resume = rs_resume;
     out->port.deinit = rs_deinit;
     out->port.impl = out;
 
@@ -683,4 +694,9 @@ hal_status_t replay_source_init(replay_source_t *out, const char *path, sensor_c
 void replay_source_deinit(replay_source_t *rs)
 {
     replay_timeline_dispose(&rs->timeline);
+}
+
+void replay_source_forget(replay_source_t *rs)
+{
+    memset(&rs->kept, 0, sizeof rs->kept);
 }

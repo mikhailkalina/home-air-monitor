@@ -101,6 +101,23 @@ typedef struct {
 // Static: the rig is large, and every test makes one.
 static rig_t g_rig;
 
+// Room for suspend()'s bytes.
+#define STATE_BYTES 128u
+
+static void source_make(rig_t *r, scd4x_mode_t mode)
+{
+    const scd4x_source_config_t cfg = {
+        .bus = adp_i2c_fake_port(&r->bus),
+        .clock = adp_clock_virtual_port(&r->clock),
+        .log = &r->log.port,
+        .address = ADDR,
+        .id = SOURCE_ID,
+        .mode = mode,
+    };
+    (void)scd4x_source_setup(&r->source, &cfg);
+    r->src = &r->source.port;
+}
+
 static rig_t *rig_make(scd4x_mode_t mode, bool attach)
 {
     rig_t *r = &g_rig;
@@ -115,17 +132,7 @@ static rig_t *rig_make(scd4x_mode_t mode, bool attach)
     }
     r->log.port.write = capture_write;
     r->log.port.impl = &r->log;
-
-    const scd4x_source_config_t cfg = {
-        .bus = adp_i2c_fake_port(&r->bus),
-        .clock = adp_clock_virtual_port(&r->clock),
-        .log = &r->log.port,
-        .address = ADDR,
-        .id = SOURCE_ID,
-        .mode = mode,
-    };
-    (void)scd4x_source_setup(&r->source, &cfg);
-    r->src = &r->source.port;
+    source_make(r, mode);
     return r;
 }
 
@@ -156,6 +163,15 @@ static hal_status_t read_when_ready(rig_t *r, sensor_sample_t *out)
     return status;
 }
 
+static uint8_t s_state[STATE_BYTES];
+static size_t s_state_size;
+
+static hal_status_t suspend(rig_t *r)
+{
+    s_state_size = sizeof s_state;
+    return r->src->suspend(r->src, s_state, &s_state_size);
+}
+
 // Past the warm-up, so statuses say VAL_OK or VAL_ERROR.
 static void start_and_warm_up(rig_t *r)
 {
@@ -184,7 +200,7 @@ static void init_logs_the_serial_number_and_the_variant(void)
     HAC_CHECK_EQ_INT(log_count(&r->log, "mode=periodic"), 1);
     HAC_CHECK_EQ_INT(log_count(&r->log, "address=98"), 1);
     HAC_CHECK_EQ_INT(log_count(&r->log, "found_measuring=false"), 1);  // freshly powered
-    HAC_CHECK(r->source.variant == SCD4X_VARIANT_SCD41);
+    HAC_CHECK(r->source.kept.variant == SCD4X_VARIANT_SCD41);
     rig_done(r);
 }
 
@@ -245,7 +261,7 @@ static void every_vendor_wait_is_at_least_the_datasheets(void)
         HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
     }
     HAC_CHECK_EQ_INT(scd4x_source_set_ambient_pressure(&r->source, 1000.0f), HAL_OK);
-    HAC_CHECK_EQ_INT(r->src->suspend(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
     HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
     HAC_CHECK_EQ_INT((int)r->sensor.stats.nacked_while_busy, 0);
     HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 0);
@@ -521,10 +537,11 @@ static void a_single_shot_is_not_disturbed_while_it_measures(void)
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);
     HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_ERR_BUSY);
     HAC_CHECK_EQ_INT(scd4x_source_set_ambient_pressure(&r->source, 1013.0f), HAL_ERR_BUSY);
-    HAC_CHECK_EQ_INT(r->src->suspend(r->src), HAL_ERR_BUSY);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_ERR_BUSY);
     HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);  // the bus was left alone
 
     advance(r, 1u);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_ERR_BUSY);  // not collected yet
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_OK);
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);  // one shot, one reading
     HAC_CHECK_EQ_INT((int)r->sensor.stats.nacked_while_busy, 0);
@@ -658,7 +675,8 @@ static void suspend_stops_periodic_measurement_and_start_resumes_it(void)
 {
     rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
     start_and_warm_up(r);
-    HAC_CHECK_EQ_INT(r->src->suspend(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
+    HAC_CHECK_EQ_INT((int)s_state_size, 0);  // stopped: after a sleep it starts with init()
     HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
     sensor_sample_t s;
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);
@@ -672,6 +690,50 @@ static void suspend_stops_periodic_measurement_and_start_resumes_it(void)
 }
 
 // --- the HAL glue --------------------------------------------------------------
+
+static void after_a_deep_sleep_the_single_shots_go_on(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(scd4x_source_set_ambient_pressure(&r->source, 951.0f), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
+
+    // Past the warm-up, which counts from the first shot and not from the wake.
+    advance(r, SCD4X_RHT_WARMUP_MS);
+    memset(&r->source, 0xA5, sizeof r->source);
+    source_make(r, SCD4X_MODE_SINGLE_SHOT);
+    const uint32_t transfers = r->bus.transfers;
+    HAC_CHECK_EQ_INT(r->src->resume(r->src, s_state, s_state_size), HAL_OK);
+    HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);
+    HAC_CHECK(r->source.kept.variant == SCD4X_VARIANT_SCD41);
+    HAC_CHECK_EQ_INT(r->sensor.ambient_pressure_hpa, 951);  // init() would have lost it
+
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
+    rig_done(r);
+}
+
+static void resume_takes_only_its_own_state_in_single_shot_mode(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    s_state_size = sizeof(scd4x_kept_t) - 1u;
+    HAC_CHECK_EQ_INT(r->src->suspend(r->src, s_state, &s_state_size), HAL_ERR_NO_MEM);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->resume(r->src, s_state, s_state_size + 1u), HAL_ERR_INVALID_ARG);
+
+    // The USB's mode: the sensor is to be started over, and measured continuously.
+    source_make(r, SCD4X_MODE_PERIODIC);
+    HAC_CHECK_EQ_INT(r->src->resume(r->src, s_state, s_state_size), HAL_ERR_INVALID_ARG);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    rig_done(r);
+}
 
 static void the_hal_sleeps_at_least_as_long_as_asked(void)
 {
@@ -755,6 +817,8 @@ int main(void)
     HAC_RUN(an_out_of_range_value_is_an_error_even_during_warm_up);
     HAC_RUN(ambient_pressure_reaches_the_sensor_within_its_range);
     HAC_RUN(suspend_stops_periodic_measurement_and_start_resumes_it);
+    HAC_RUN(after_a_deep_sleep_the_single_shots_go_on);
+    HAC_RUN(resume_takes_only_its_own_state_in_single_shot_mode);
     HAC_RUN(the_hal_sleeps_at_least_as_long_as_asked);
     HAC_RUN(an_unclaimed_hal_touches_no_bus);
     HAC_RUN(the_hal_reports_what_the_port_said);

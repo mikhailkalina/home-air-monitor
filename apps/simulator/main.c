@@ -20,6 +20,7 @@
 //   simulator --headless --taps "30:480,270;45:480,270" ...
 //   simulator --telemetry loopback --net-script "600:down;1200:up" ...
 //   simulator --telemetry stdout --device-id kitchen ...
+//   simulator --headless --duration 86400 --power battery:3900 --deep-sleep ...
 //   HAC_MQTT_PASSWORD=... simulator --broker mqtt://192.168.1.10:1883 --mqtt-user hac ...
 //
 // Its parts: the command line (sim_args.h), the sensors (sim_sensors.h), the
@@ -78,8 +79,15 @@
 // without a DISCONNECT, so the broker publishes the last will: Home Assistant
 // shows the device unavailable, as when the board loses its power.
 //
-// Not yet wired, and deliberately: the control panel and deep-sleep
-// emulation.
+// Deep sleep (docs/adr/0051-what-survives-a-deep-sleep.md): with --deep-sleep, on a
+// battery, whenever the core may sleep the simulated chip is switched off until the
+// core's next step: what its RAM holds is wiped, and a boot sets everything up again
+// over what goes on without it -- the clock, the sensors, the glass, the board's
+// flash and RTC memory. The card's recorder goes on too, which the board's will have
+// to be taught (phase 5e). Each sleep is a [sleep] line, and so is a new reason to
+// stay awake.
+//
+// Not yet wired, and deliberately: the control panel.
 
 #include <signal.h>
 #include <stdbool.h>
@@ -93,9 +101,11 @@
 #include "adp_files_dir.h"
 #include "adp_log_console.h"
 #include "adp_power_sim.h"
+#include "adp_storage_host.h"
 #include "app/app_core.h"
 #include "app/battery_gauge.h"
 #include "app/link_hold.h"
+#include "app/persisted_state.h"
 #include "app/power_status.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
@@ -136,6 +146,27 @@
 // move by itself, and the loop must.
 #define SIM_OVERDUE_STEP_MS 1000u
 
+// What the simulated chip has in its RAM, and loses in a deep sleep; the sensors'
+// drivers' part of it is in their rig.
+typedef struct {
+    sensor_manager_t sensors;
+    power_status_t power;
+    persisted_state_t sleep_room;
+    app_core_t core;
+} sim_ram_t;
+
+// Deep sleep: whether the chip is off, and what came of it all.
+typedef struct {
+    bool asleep;
+    app_sleep_t last;  // the last answer, to print only a new one
+    uint64_t since_ms;
+    uint64_t total_ms;
+    uint32_t count;
+} sim_sleep_t;
+
+// What fills the RAM of a chip that is off.
+#define SIM_LOST_MEMORY 0xA5
+
 // Everything there is one of. Static, in main(): the sensors' rig and the
 // models are too large for comfort on the stack.
 typedef struct {
@@ -153,16 +184,18 @@ typedef struct {
     const char *clock_word;   // ... and for the diagnostics screen; NULL without one
 
     sim_sensors_rig_t rig;
-    sensor_manager_t sensors;
     sim_panel_t panel;
     adp_power_sim_t power_port;
-    power_status_t power;
+    adp_storage_host_t storage;
     sim_telemetry_t telemetry;
     adp_files_dir_t record_dir;
     recorder_t recorder;
 
     sim_log_t core_log;
-    app_core_t core;
+    uint8_t *glass_pixels;  // the core's second frame, RAM like the rest
+    size_t frame_bytes;
+    sim_ram_t ram;
+    sim_sleep_t sleep;
 } sim_t;
 
 static bool has_telemetry(const sim_t *s)
@@ -244,22 +277,27 @@ static bool start_recording(sim_t *s)
 // --power: a straight line from 3,300 mV empty to 4,200 mV full, not the
 // board's ESTIMATE (platform/esp32_t5s3/board_battery.c): the simulator
 // shows the plumbing, not a cell.
-static bool start_power(sim_t *s)
+static void set_up_power(sim_t *s)
 {
     static const battery_curve_point_t k_curve[] = {{3300u, 0u}, {4200u, 100u}};
-    adp_power_sim_init(&s->power_port, POWER_SOURCE_UNKNOWN, 0u);
-    if (!adp_power_sim_parse(&s->power_port, s->args.power)) {
-        fprintf(stderr, "--power must be usb or battery:<mv>, <mv> 1 to 9999, not %s\n",
-                s->args.power);
-        return false;
-    }
     battery_gauge_config_t cfg = battery_gauge_config_default();
     cfg.curve = k_curve;
     cfg.curve_points = sizeof(k_curve) / sizeof(k_curve[0]);
     cfg.lowest_cell_mv = SIM_LOWEST_CELL_MV;
     cfg.highest_cell_mv = SIM_HIGHEST_CELL_MV;
     cfg.source_id = SIM_BATTERY_SOURCE_ID;
-    power_status_init(&s->power, adp_power_sim_port(&s->power_port), &cfg);
+    power_status_init(&s->ram.power, adp_power_sim_port(&s->power_port), &cfg);
+}
+
+static bool start_power(sim_t *s)
+{
+    adp_power_sim_init(&s->power_port, POWER_SOURCE_UNKNOWN, 0u);
+    if (!adp_power_sim_parse(&s->power_port, s->args.power)) {
+        fprintf(stderr, "--power must be usb or battery:<mv>, <mv> 1 to 9999, not %s\n",
+                s->args.power);
+        return false;
+    }
+    set_up_power(s);
     printf("[sim] power: %s, the node at %u mV\n", power_source_name(s->power_port.source),
            (unsigned)s->power_port.battery_mv);
     return true;
@@ -293,27 +331,37 @@ static void facts(void *ctx, screen_inputs_t *in)
     in->clock_source = s->clock_word;
 }
 
-static bool start_core(sim_t *s)
+// Set up by a power-on and by every boot after a deep sleep alike.
+static bool set_up_core(sim_t *s)
 {
-    const port_display_t *d = s->panel.display;
-    const size_t frame_bytes = framebuffer_required_size(d->width, d->height, d->format);
-    s->core_log.panel = s->panel.model;
     const app_core_deps_t deps = {
         .clock = s->clock,
         .display = s->panel.display,
         .input = &s->panel.input,
         .zone = &s->zone,
-        .sensors = &s->sensors,
-        .power = (s->args.power != NULL) ? &s->power : NULL,
+        .sensors = &s->ram.sensors,
+        .power = (s->args.power != NULL) ? &s->ram.power : NULL,
         .reporter = has_telemetry(s) ? &s->telemetry.reporter : NULL,
-        .glass_pixels = malloc(frame_bytes),
-        .glass_pixels_size = frame_bytes,
+        .glass_pixels = s->glass_pixels,
+        .glass_pixels_size = s->frame_bytes,
+        .storage = s->args.deep_sleep ? adp_storage_host_port(&s->storage) : NULL,
+        .sleep_room = s->args.deep_sleep ? &s->ram.sleep_room : NULL,
         .observer = sim_log_observer(&s->core_log),
         .hooks = {.ctx = s, .on_reading = on_reading, .facts = facts},
     };
     const app_core_config_t cfg = app_core_config_default();
-    if (app_core_init(&s->core, &deps, &cfg) != HAL_OK) {
-        fprintf(stderr, "cannot start the core: no memory for a %zu-byte frame?\n", frame_bytes);
+    return app_core_init(&s->ram.core, &deps, &cfg) == HAL_OK;
+}
+
+static bool start_core(sim_t *s)
+{
+    const port_display_t *d = s->panel.display;
+    s->frame_bytes = framebuffer_required_size(d->width, d->height, d->format);
+    s->glass_pixels = malloc(s->frame_bytes);
+    s->core_log.panel = s->panel.model;
+    (void)adp_storage_host_init(&s->storage, NULL);
+    if (!set_up_core(s)) {
+        fprintf(stderr, "cannot start the core: no memory for a %zu-byte frame?\n", s->frame_bytes);
         return false;
     }
     return true;
@@ -331,7 +379,7 @@ static int compose(sim_t *s)
     if (!sim_sensors_build(&s->rig, &s->args, &s->vclock, s->log)) {
         return 1;
     }
-    sim_sensors_compose(&s->sensors, &s->rig, s->clock, s->log);
+    sim_sensors_compose(&s->ram.sensors, &s->rig, &s->args, s->clock, s->log);
     set_wall_clock(s);
     const int panel = sim_panel_start(&s->panel, &s->args, s->clock);
     if (panel != 0) {
@@ -396,11 +444,72 @@ static void follow_real_time(sim_t *s, uint64_t *last_real_ms)
     adp_clock_virtual_advance(&s->vclock, adp_clock_virtual_scale_ms(&s->vclock, elapsed));
 }
 
+// --- deep sleep: --deep-sleep ---
+
+// The chip is off from here on. Not zeros: whatever would go on reading it is to be
+// seen.
+static void switch_off(sim_t *s, uint64_t now_ms, uint64_t wake_ms)
+{
+    printf("[sleep] deep sleep now_ms=%llu until %llu\n", (unsigned long long)now_ms,
+           (unsigned long long)wake_ms);
+    memset(&s->ram, SIM_LOST_MEMORY, sizeof(s->ram));
+    memset(s->glass_pixels, SIM_LOST_MEMORY, s->frame_bytes);
+    s->sleep.asleep = true;
+    s->sleep.since_ms = now_ms;
+    s->sleep.count++;
+}
+
+// Everything that compose() set up in the chip, once more.
+static void boot(sim_t *s, uint64_t now_ms)
+{
+    s->sleep.asleep = false;
+    s->sleep.total_ms += now_ms - s->sleep.since_ms;
+    sim_panel_restart(&s->panel);
+    sim_sensors_reboot(&s->rig, &s->args, s->clock, s->log);
+    sim_sensors_compose(&s->ram.sensors, &s->rig, &s->args, s->clock, s->log);
+    set_up_power(s);
+    (void)set_up_core(s);
+}
+
+// Returns when the loop is to look again: at the wake, or at the core's next step.
+static uint64_t sleep_or_wait(sim_t *s, uint64_t next_step_ms)
+{
+    const uint64_t now_ms = s->clock->now_ms(s->clock);
+    uint64_t wake_ms = next_step_ms;
+    const app_sleep_t sleep = app_core_prepare_sleep(&s->ram.core, &wake_ms);
+    if (sleep == APP_SLEEP_READY) {
+        switch_off(s, now_ms, wake_ms);
+    } else if (sleep != s->sleep.last && sleep != APP_SLEEP_MEASURING &&
+               sleep != APP_SLEEP_TOO_SOON) {
+        printf("[sleep] stays awake: %s now_ms=%llu\n", app_sleep_name(sleep),
+               (unsigned long long)now_ms);
+    }
+    s->sleep.last = sleep;
+    return wake_ms;
+}
+
 static uint64_t step(sim_t *s)
 {
-    const uint64_t next = app_core_step(&s->core);
+    if (s->sleep.asleep) {
+        boot(s, s->clock->now_ms(s->clock));
+    }
+    uint64_t next = app_core_step(&s->ram.core);
+    if (s->args.deep_sleep) {
+        next = sleep_or_wait(s, next);
+    }
     const uint64_t now = s->clock->now_ms(s->clock);
     return (next > now) ? next : now + SIM_OVERDUE_STEP_MS;
+}
+
+// Touch at every pass, not only at the core's steps: a tap that changes the screen is
+// a redraw due now. Asleep, nobody sees it.
+static bool take_touch(sim_t *s)
+{
+    if (s->sleep.asleep) {
+        sim_panel_drop_touches(&s->panel);
+        return false;
+    }
+    return app_core_take_input(&s->ram.core);
 }
 
 static bool run_goes_on(sim_t *s, uint64_t now_ms)
@@ -433,9 +542,7 @@ static void run(sim_t *s)
         const uint64_t now_ms = s->clock->now_ms(s->clock);
 
         const bool network = has_telemetry(s) && sim_telemetry_wakes(&s->telemetry, now_ms);
-        // Touch at every pass, not only at the core's steps: a tap that changes
-        // the screen is a redraw due now.
-        const bool tapped = app_core_take_input(&s->core);
+        const bool tapped = take_touch(s);
         if (network || tapped || now_ms >= next_step_ms) {
             next_step_ms = step(s);
         }
@@ -462,8 +569,16 @@ static void print_end(sim_t *s)
     }
     if (has_telemetry(s)) {
         sim_telemetry_summary(&s->telemetry);
-        printf("[sim] link on the screen: %u changes, last %s\n", s->core.link.changes,
-               link_status_name(link_hold_shown(&s->core.link)));
+        const link_hold_t *link = &s->ram.core.link;
+        printf("[sim] link on the screen: %u changes, last %s\n", link->changes,
+               link_status_name(link_hold_shown(link)));
+    }
+    if (s->args.deep_sleep) {
+        const uint64_t now_ms = s->clock->now_ms(s->clock);
+        const uint64_t asleep_ms =
+            s->sleep.total_ms + (s->sleep.asleep ? now_ms - s->sleep.since_ms : 0u);
+        printf("[sleep] summary: %u deep sleeps, %llu of %llu s asleep\n", s->sleep.count,
+               (unsigned long long)(asleep_ms / 1000u), (unsigned long long)(now_ms / 1000u));
     }
 }
 
@@ -477,7 +592,7 @@ static void dispose(sim_t *s)
     }
     sim_panel_close(&s->panel);
     sim_sensors_dispose(&s->rig);
-    free(s->core.deps.glass_pixels);
+    free(s->glass_pixels);
 }
 
 int main(int argc, char **argv)

@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 
+#include "epd_glass.h"
 #include "epd_model.h"
 #include "frame/framebuffer.h"
 #include "hal_status.h"
@@ -25,12 +26,9 @@ typedef struct {
     uint8_t *pixels;  // the GRAY4 framebuffer the core draws into
     epd_model_t model;
 
-    // What the emulated glass shows, one GRAY4 level per pixel: not drawn
-    // anywhere, but it is what decides which rows a flush drives, and so how
-    // long it takes (epd_model_flush()). Must agree with the windowed
-    // adapter's, or headless runs and windowed runs time the same frames
-    // differently.
-    uint8_t *glass;
+    // The emulated glass: what the frames are written from, and what decides which
+    // rows a flush drives, and so how long it takes (epd_model_flush()).
+    epd_glass_t glass;
 
     // epd_level_display_grey() for every level: the frames show each level as
     // light as the glass does, as the window does.
@@ -52,6 +50,10 @@ hal_status_t adp_display_png_init(adp_display_png_t *d, uint16_t width, uint16_t
                                   const char *out_dir);
 
 port_display_t *adp_display_png_port(adp_display_png_t *d);
+
+// The chip has just booted, from a deep sleep: the framebuffer and the driver's idea
+// of the glass are gone, the glass is as it was.
+void adp_display_png_restart(adp_display_png_t *d);
 
 void adp_display_png_deinit(adp_display_png_t *d);
 

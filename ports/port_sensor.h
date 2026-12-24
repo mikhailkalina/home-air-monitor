@@ -12,7 +12,9 @@
 #define HAC_PORTS_PORT_SENSOR_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "domain/measurement.h"
 #include "hal_status.h"
@@ -95,6 +97,24 @@ typedef struct sensor_source_s sensor_source_t;
 //                  accepts, HAL_ERR_BUSY when it cannot take one now,
 //                  HAL_ERR_NOT_READY before init(). Lost by init(), which
 //                  restores the sensor's own defaults.
+//
+// Through a deep sleep the sensor keeps its supply and goes on, while the source
+// comes back as from its setup, with nothing in memory
+// (docs/adr/0051-what-survives-a-deep-sleep.md):
+//
+//   suspend()      before it: leaves the sensor idle, and writes into `state` what
+//                  the source needs to go on. `size` comes in as the room there
+//                  and goes out as the bytes written: 0 if there is nothing to go
+//                  on with, and init() is what follows the sleep. HAL_ERR_BUSY
+//                  while a measurement that start() began is running or not
+//                  collected, HAL_ERR_NO_MEM with too little room, both with
+//                  nothing written; or what the sensor's failure was. A source
+//                  that is not put to sleep after all goes on with the next
+//                  start().
+//   resume()       after it, instead of init(): the source as it was at
+//                  suspend(), from the bytes that wrote, with nothing said to the
+//                  sensor. HAL_ERR_INVALID_ARG for bytes that are not such;
+//                  init() then does as after a reset.
 struct sensor_source_s {
     const char *name;
     uint8_t id;          // becomes measurement_f32_t::source_id on every reading
@@ -104,12 +124,36 @@ struct sensor_source_s {
     hal_status_t (*start)(sensor_source_t *self);          // begin a measurement
     uint32_t (*ready_in_ms)(const sensor_source_t *self);  // when to call read()
     hal_status_t (*read)(sensor_source_t *self, sensor_sample_t *out);
-    hal_status_t (*suspend)(sensor_source_t *self);  // before deep sleep
+    hal_status_t (*suspend)(sensor_source_t *self, void *state, size_t *size);
+    hal_status_t (*resume)(sensor_source_t *self, const void *state, size_t size);
     void (*deinit)(sensor_source_t *self);
     hal_status_t (*set_ambient)(sensor_source_t *self, const sensor_ambient_t *ambient);
 
     void *impl;
 };
+
+// The two halves of suspend() and resume() in a source that has all it goes on
+// with in one struct without pointers, `kept`.
+static inline hal_status_t sensor_state_write(void *state, size_t *size, const void *kept,
+                                              size_t kept_bytes)
+{
+    if (*size < kept_bytes) {
+        return HAL_ERR_NO_MEM;
+    }
+    memcpy(state, kept, kept_bytes);
+    *size = kept_bytes;
+    return HAL_OK;
+}
+
+static inline hal_status_t sensor_state_read(const void *state, size_t size, void *kept,
+                                             size_t kept_bytes)
+{
+    if (size != kept_bytes) {
+        return HAL_ERR_INVALID_ARG;
+    }
+    memcpy(kept, state, kept_bytes);
+    return HAL_OK;
+}
 
 #ifdef __cplusplus
 }

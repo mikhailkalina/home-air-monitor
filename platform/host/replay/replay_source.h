@@ -143,13 +143,17 @@ void replay_timeline_sample(const replay_timeline_t *tl, uint64_t elapsed_ms, bo
 // A source backed by an already-parsed timeline plus the sensor_source_t
 // state (start time, playback position) layered on top of it.
 typedef struct {
+    uint64_t start_ms;
+    bool started;  // the scenario's clock runs from start_ms
+} replay_kept_t;
+
+typedef struct {
     sensor_source_t port;
 
     replay_timeline_t timeline;
     const port_clock_t *clock;
-    uint64_t start_ms;
-    bool started;    // the scenario's clock runs from start_ms
-    bool measuring;  // start() since the last init(): read() returns data
+    replay_kept_t kept;  // through a deep sleep: the scenario goes on
+    bool measuring;      // start() since the last init(): read() returns data
     bool interpolate;
     char name[64];
 } replay_source_t;
@@ -168,6 +172,10 @@ hal_status_t replay_source_init(replay_source_t *out, const char *path, sensor_c
                                 uint8_t id, const port_clock_t *clock, bool interpolate);
 
 void replay_source_deinit(replay_source_t *rs);
+
+// The chip has just booted, from a deep sleep: what the source had of the run is gone,
+// the file it plays is not. resume() or init() next, as for any source set up afresh.
+void replay_source_forget(replay_source_t *rs);
 
 #ifdef __cplusplus
 }

@@ -1015,3 +1015,27 @@ Verified on the host: the tests failed before the change, and nine faults put in
 all noticed. On the board, at an update from the card, the first reading was 0.03 C from what the
 SCD41's movement since the last one gave. The run showed one thing more: each restart shifts IAQ's
 scale, there by 20 points, which by the host's library a day of ordinary air undoes.
+
+## Phase 5d, first half: a deep sleep, in the simulator
+
+On branch `phase-5d-sleep-in-the-simulator` (ADR 0051). What a battery's board will need between
+two measurements: a place for what outlives the RAM, `port_storage`, over NVS and RTC memory on the
+board and a file on the PC; a block with what each module goes on with; the core's word whether the
+device may sleep and until when; and a wake that takes it all up again. The sensors' sources go
+through a sleep without starting their parts over, BSEC with its whole instance. The picture stays on
+the glass while the display's driver forgets it, so the core draws the last frame again before its
+first partial refresh.
+
+The simulator sleeps with `--power battery:<mv> --deep-sleep`: the chip's memory is filled with
+rubbish and set up again on the virtual clock. A day of 288 sleeps over the real drivers and the
+device models gives the same readings, redraws and pictures, bit for bit, as the same day without
+one.
+
+Nothing of it runs in the firmware yet but BSEC's hourly record, which moved from `board_nvs.c` to
+the new port's adapter, under the same name in NVS. The board does not sleep: that is phase 5e.
+
+Verified on the host: without `--deep-sleep` the simulator gives the same bytes as before the branch,
+frames and MQTT messages too. Faults put in on purpose, each kept part forgotten in turn among them,
+were noticed, but for two fields of BSEC's source: a count for its log, and a value that no sleep
+can come in the middle of. The firmware builds in all
+its variants; no run on the board, whose contract suites for storage and sensors have new cases.

@@ -74,19 +74,19 @@ static measurement_f32_t judge_gas(bme68x_source_t *s, const struct bme68x_data 
     const bool valid = (d->status & BME68X_GASM_VALID_MSK) != 0u;
     const bool stable = (d->status & BME68X_HEAT_STAB_MSK) != 0u;
     if (!valid || !stable) {
-        if (!s->gas_failing) {
+        if (!s->kept.gas_failing) {
             const log_field_t fields[] = {
                 log_bool("gas_valid", valid),
                 log_bool("heat_stab", stable),
             };
             port_log_write(s->cfg.log, LOG_LEVEL_WARN, LOG_TAG, "gas not measured", fields,
                            sizeof fields / sizeof fields[0]);
-            s->gas_failing = true;
+            s->kept.gas_failing = true;
         }
         return measurement_status(VAL_ERROR, now, s->cfg.id);
     }
-    s->gas_failing = false;
-    if (now < s->burn_in_until_ms) {
+    s->kept.gas_failing = false;
+    if (now < s->kept.burn_in_until_ms) {
         return measurement_status(VAL_WARMUP, now, s->cfg.id);
     }
     return measurement_ok(d->gas_resistance, now, s->cfg.id);
@@ -129,9 +129,9 @@ static hal_status_t fail(bme68x_source_t *s, sensor_sample_t *out, hal_status_t 
     const uint64_t now = now_ms(s);
     sensor_sample_set_status(out, s->port.caps, VAL_ERROR, now, s->cfg.id);
     s->measuring = false;
-    if (!s->failing) {
+    if (!s->kept.failing) {
         log_failure(s, "read failed", step, status);  // once, not every measurement
-        s->failing = true;
+        s->kept.failing = true;
     }
     return status;
 }
@@ -139,30 +139,20 @@ static hal_status_t fail(bme68x_source_t *s, sensor_sample_t *out, hal_status_t 
 static hal_status_t src_init(sensor_source_t *self)
 {
     bme68x_source_t *s = self_of(self);
+    memset(&s->kept, 0, sizeof s->kept);
     s->initialized = false;
     s->measuring = false;
-    s->measurement_ms = 0u;
     s->ready_at_ms = 0u;
     s->next_read_ms = 0u;
-    s->burn_in_started = false;
-    s->burn_in_until_ms = 0u;
-    s->failing = false;
-    s->gas_failing = false;
-    s->chip_id = 0u;
-    s->variant_id = 0u;
     bme68x_format_id(0u, s->chip_id_text);
     bme68x_format_id(0u, s->variant_id_text);
 
     // Start-up time, soft reset, ids, calibration, asleep (bme68x_common.h).
     // The reset puts a sensor a software reset left configured, or
     // measuring, back to its power-on state (bme68x_source.h, "Resets").
-    s->hal.bus = s->cfg.bus;
-    s->hal.clock = s->cfg.clock;
-    s->hal.address = s->cfg.address;
     const char *step = "init";
     hal_status_t status = bme68x_bring_up(&s->dev, &s->hal, &step);
-    s->chip_id = s->dev.chip_id;
-    bme68x_format_id(s->chip_id, s->chip_id_text);
+    bme68x_format_id(s->dev.chip_id, s->chip_id_text);
     if (status == HAL_ERR_UNSUPPORTED) {
         const log_field_t fields[] = {
             log_str("chip_id", s->chip_id_text),
@@ -176,8 +166,8 @@ static hal_status_t src_init(sensor_source_t *self)
         log_failure(s, "sensor not usable", step, status);
         return status;
     }
-    s->variant_id = (uint8_t)s->dev.variant_id;
-    bme68x_format_id(s->variant_id, s->variant_id_text);
+    bme68x_identity_of(&s->dev, &s->kept.identity);
+    bme68x_format_id(s->kept.identity.variant_id, s->variant_id_text);
 
     s->conf.os_temp = HAC_BME68X_OS_TEMPERATURE;
     s->conf.os_pres = HAC_BME68X_OS_PRESSURE;
@@ -205,14 +195,14 @@ static hal_status_t src_init(sensor_source_t *self)
     // sum its forced-mode example waits.
     const uint32_t us = bme68x_get_meas_dur(BME68X_FORCED_MODE, &s->conf, &s->dev) +
                         (uint32_t)HAC_BME68X_HEATER_DURATION_MS * US_PER_MS;
-    s->measurement_ms = us / US_PER_MS + ((us % US_PER_MS) != 0u ? 1u : 0u);
+    s->kept.measurement_ms = us / US_PER_MS + ((us % US_PER_MS) != 0u ? 1u : 0u);
 
     const log_field_t fields[] = {
         log_u64("address", s->cfg.address),
         log_str("chip_id", s->chip_id_text),
-        log_str("variant", bme68x_variant_name(s->variant_id)),
+        log_str("variant", bme68x_variant_name(s->kept.identity.variant_id)),
         log_str("variant_id", s->variant_id_text),
-        log_u64("measurement_ms", s->measurement_ms),
+        log_u64("measurement_ms", s->kept.measurement_ms),
     };
     port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "sensor ready", fields,
                    sizeof fields / sizeof fields[0]);
@@ -248,11 +238,11 @@ static hal_status_t src_start(sensor_source_t *self)
     }
 
     s->measuring = true;
-    s->ready_at_ms = now + s->measurement_ms;
+    s->ready_at_ms = now + s->kept.measurement_ms;
     s->next_read_ms = s->ready_at_ms;
-    if (!s->burn_in_started) {
-        s->burn_in_started = true;
-        s->burn_in_until_ms = now + HAC_BME68X_GAS_BURN_IN_MS;
+    if (!s->kept.burn_in_started) {
+        s->kept.burn_in_started = true;
+        s->kept.burn_in_until_ms = now + HAC_BME68X_GAS_BURN_IN_MS;
     }
     return HAL_OK;
 }
@@ -305,25 +295,36 @@ static hal_status_t src_read(sensor_source_t *self, sensor_sample_t *out)
 
     fill_sample(s, out, &data, now_ms(s));
     s->measuring = false;  // collected; the next start() takes another
-    if (s->failing) {
-        s->failing = false;
+    if (s->kept.failing) {
+        s->kept.failing = false;
         port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "reading again", NULL, 0u);
     }
     return HAL_OK;
 }
 
-static hal_status_t src_suspend(sensor_source_t *self)
+// Between forced measurements the sensor sleeps by itself: nothing to tell it.
+static hal_status_t src_suspend(sensor_source_t *self, void *state, size_t *size)
 {
-    bme68x_source_t *s = self_of(self);
+    const bme68x_source_t *s = self_of(self);
     if (!s->initialized) {
+        *size = 0u;
         return HAL_OK;
     }
-    if (s->measuring && now_ms(s) < s->ready_at_ms) {
-        return HAL_ERR_BUSY;  // a measurement is running; ready_in_ms() says how long
+    if (s->measuring) {
+        return HAL_ERR_BUSY;  // ready_in_ms() says how long until read()
     }
-    // Between forced measurements the sensor sleeps by itself; a reading not
-    // collected is dropped.
-    s->measuring = false;
+    return sensor_state_write(state, size, &s->kept, sizeof s->kept);
+}
+
+static hal_status_t src_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    bme68x_source_t *s = self_of(self);
+    const hal_status_t status = sensor_state_read(state, size, &s->kept, sizeof s->kept);
+    if (status != HAL_OK) {
+        return status;
+    }
+    bme68x_take_up(&s->dev, &s->hal, &s->kept.identity);
+    s->initialized = true;
     return HAL_OK;
 }
 
@@ -341,6 +342,7 @@ hal_status_t bme68x_source_setup(bme68x_source_t *s, const bme68x_source_config_
     }
     memset(s, 0, sizeof *s);
     s->cfg = *cfg;
+    s->hal = (bme68x_hal_t){.bus = cfg->bus, .clock = cfg->clock, .address = cfg->address};
     bme68x_format_id(0u, s->chip_id_text);
     bme68x_format_id(0u, s->variant_id_text);
 
@@ -352,6 +354,7 @@ hal_status_t bme68x_source_setup(bme68x_source_t *s, const bme68x_source_config_
     s->port.ready_in_ms = src_ready_in_ms;
     s->port.read = src_read;
     s->port.suspend = src_suspend;
+    s->port.resume = src_resume;
     s->port.deinit = src_deinit;
     s->port.impl = s;
     return HAL_OK;

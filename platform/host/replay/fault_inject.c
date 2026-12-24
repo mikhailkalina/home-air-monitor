@@ -91,10 +91,16 @@ static hal_status_t fi_read(sensor_source_t *self, sensor_sample_t *out)
     return HAL_OK;
 }
 
-static hal_status_t fi_suspend(sensor_source_t *self)
+static hal_status_t fi_suspend(sensor_source_t *self, void *state, size_t *size)
 {
     fault_inject_t *fi = self_of(self);
-    return fi->inner->suspend(fi->inner);
+    return fi->inner->suspend(fi->inner, state, size);
+}
+
+static hal_status_t fi_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    fault_inject_t *fi = self_of(self);
+    return fi->inner->resume(fi->inner, state, size);
 }
 
 static void fi_deinit(sensor_source_t *self)
@@ -127,6 +133,7 @@ void fault_inject_init(fault_inject_t *fi, sensor_source_t *inner)
     fi->port.ready_in_ms = fi_ready_in_ms;
     fi->port.read = fi_read;
     fi->port.suspend = fi_suspend;
+    fi->port.resume = fi_resume;
     fi->port.deinit = fi_deinit;
     fi->port.set_ambient = (inner->set_ambient != NULL) ? fi_set_ambient : NULL;
     fi->port.impl = fi;

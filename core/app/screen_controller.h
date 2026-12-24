@@ -183,6 +183,10 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
 
 screen_id_t screen_controller_screen(const screen_controller_t *sc);
 
+// The home screen is up and nobody has asked for another: nothing of the screens is
+// lost if they start from it again.
+bool screen_controller_at_rest(const screen_controller_t *sc);
+
 // "home", "diagnostics", "firmware_update"; never NULL.
 const char *screen_controller_screen_name(screen_id_t screen);
 

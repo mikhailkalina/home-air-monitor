@@ -232,6 +232,39 @@ hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantit
 // the preferred one stands.
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged);
 
+// --- through a deep sleep (docs/adr/0051-what-survives-a-deep-sleep.md) ---------
+
+// CHOICE: room for what the sources of one device need to go on, all together
+// (sensor_source_t's suspend()): BSEC's whole instance with its source's own, some
+// 1,550 bytes, and a few dozen for each of the others.
+#define SENSOR_MANAGER_STATES_BYTES 2048u
+
+typedef struct {
+    size_t count;
+    struct {
+        uint8_t id;                  // the source's
+        uint16_t state_bytes;        // of its state in `states`; 0: it starts over
+        sensor_manager_slot_t slot;  // but its source and interval, the new setup's
+    } slots[SENSOR_MANAGER_MAX_SOURCES];
+    uint8_t states[SENSOR_MANAGER_STATES_BYTES];  // one after another, in that order
+} sensor_manager_kept_t;
+
+// Before the sleep: every source suspended, and what the manager and they go on
+// with in `out`. HAL_ERR_BUSY while a source is measuring: nothing is to be put to
+// sleep yet, and the next poll goes on as if this had not been called. Nothing else
+// is in the way of a sleep: a source that failed to suspend, or that had no room
+// left, is started over after it.
+hal_status_t sensor_manager_suspend(sensor_manager_t *m, sensor_manager_kept_t *out);
+
+// The sleep did not come after all.
+void sensor_manager_stay_awake(sensor_manager_t *m);
+
+// After it: a manager just set up, its sources added, goes on as if it had not
+// slept. A source with nothing to go on with, or that refuses what it is given, is
+// initialised when it is due next, its last reading good until it is too old; one
+// that was not there before is initialised at once.
+void sensor_manager_resume(sensor_manager_t *m, const sensor_manager_kept_t *kept);
+
 // The slot registered `index`-th, or NULL past the last.
 const sensor_manager_slot_t *sensor_manager_slot(const sensor_manager_t *m, size_t index);
 

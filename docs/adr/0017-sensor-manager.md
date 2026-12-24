@@ -188,4 +188,4 @@ a degree, a tenth of a hectopascal, 2 % of gas resistance.
   counts 32-bit words, but it counts `StackType_t`, which ESP-IDF's Xtensa
   port defines as `uint8_t`.
 - Not done here: the manager does not suspend sources before deep sleep, and
-  persists nothing. Both are phase 5's, with `persisted_state_t`.
+  persists nothing. Both came with phase 5d (ADR 0051).

@@ -83,11 +83,12 @@
 // What BSEC has learnt outlives both (docs/adr/0050). Called again -- a failing
 // sensor started over -- init() takes the state from the instance before BSEC
 // is reset and gives it back after. The first init() after a restart takes the
-// one that `store` last saved, every HAC_BSEC_STATE_SAVE_INTERVAL_MS, and lets
+// one that `storage` last took, every HAC_BSEC_STATE_SAVE_INTERVAL_MS, and lets
 // BSEC's time go on from it by the time that has passed on the wall clock: BSEC
 // judges by itself whether the gap costs it its accuracy. One saved under another
 // configuration, or that BSEC refuses, is not used: BSEC starts afresh, and the
-// next save replaces it.
+// next save replaces it. Through a deep sleep BSEC goes on whole, with the schedule
+// it is on (suspend(), resume(), docs/adr/0051).
 
 #ifndef HAC_DRIVERS_BME68X_BME68X_BSEC_SOURCE_H
 #define HAC_DRIVERS_BME68X_BME68X_BSEC_SOURCE_H
@@ -105,6 +106,7 @@
 #include "port_i2c.h"
 #include "port_log.h"
 #include "port_sensor.h"
+#include "port_storage.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -119,60 +121,34 @@ typedef struct {
     uint8_t state[HAC_BSEC_STATE_BYTES];
 } bme68x_bsec_record_t;
 
-// Where the record is kept through a restart and a loss of power. Functions and
-// not a port: the board has one, over NVS, and no other program runs BSEC.
-typedef struct {
-    // The record last saved. HAL_ERR_NOT_FOUND if there is none of `size` bytes.
-    hal_status_t (*load)(void *ctx, void *record, size_t size);
-    // Once HAL_OK, a load() gives this record; until then, the one before.
-    hal_status_t (*save)(void *ctx, const void *record, size_t size);
-    void *ctx;
-} bme68x_bsec_store_t;
+// The storage's key for it (ports/port_storage.h).
+#define BME68X_BSEC_STATE_KEY "bsec"
 
 typedef struct {
     port_i2c_t *bus;
     const port_clock_t *clock;
-    const port_log_t *log;      // may be NULL
-    uint8_t address;            // BOARD_BME68X_I2C_ADDRESS on the board
-    uint8_t id;                 // becomes source_id on every reading
-    bme68x_bsec_store_t store;  // without load and save, a restart starts BSEC afresh
+    const port_log_t *log;    // may be NULL
+    uint8_t address;          // BOARD_BME68X_I2C_ADDRESS on the board
+    uint8_t id;               // becomes source_id on every reading
+    port_storage_t *storage;  // NULL: a restart starts BSEC afresh
 } bme68x_bsec_source_config_t;
 
 // "255.255.255.255" and its terminator.
 #define BME68X_BSEC_VERSION_TEXT_LEN 16u
 
+// What a deep sleep leaves of a source (suspend(), resume()): BSEC's whole
+// instance, which goes on wherever it is put, and not its state alone, from which
+// it would condition the heater at every wake (docs/adr/0049).
 typedef struct {
-    sensor_source_t port;
-    bme68x_bsec_source_config_t cfg;
-    bme68x_hal_t hal;
-
-    // Bosch's Sensor API: the calibration it read, and the settings BSEC last
-    // asked for, with which of the inputs it wants from the measurement.
-    struct bme68x_dev dev;
-    struct bme68x_conf conf;
-    struct bme68x_heatr_conf heater;
-    uint32_t process_data;
-
-    // BSEC: this source's instance, and its state on the way out or in.
     _Alignas(max_align_t) uint8_t instance[HAC_BSEC_INSTANCE_BYTES];
-    bool bsec_started;       // the instance has been initialised since setup
-    int64_t bsec_ahead_ms;   // BSEC's time less the clock's: what went before this boot
-    const char *state_from;  // what the last init() started BSEC with, for the log
+    bme68x_identity_t identity;
+    int64_t bsec_ahead_ms;  // BSEC's time less the clock's: what went before this boot
     uint64_t next_save_ms;
-    bme68x_bsec_record_t record;
-    char bsec_version_text[BME68X_BSEC_VERSION_TEXT_LEN];
 
-    bool initialized;
-    bool running;             // start() since init()
-    bool next_call_known;     // BSEC has named its next call since init()
-    uint64_t next_call_ms;    // when BSEC wants bsec_sensor_control() next
-    bool owed;                // a measurement BSEC asked for that it has not been given
-    uint64_t asked_ms;        // when it asked
-    bool measuring;           // a measurement BSEC asked for, not yet collected
-    uint64_t measured_at_ms;  // when it began: its inputs' time stamp
-    uint64_t ready_at_ms;     // when it should be done
-    uint64_t next_read_ms;    // what ready_in_ms() counts down to while measuring
-    uint16_t heater_temp_c;   // the heater profile last used, logged on a change
+    bool running;            // start() since init()
+    bool next_call_known;    // BSEC has named its next call since init()
+    uint64_t next_call_ms;   // when BSEC wants bsec_sensor_control() next
+    uint16_t heater_temp_c;  // the heater profile last used, logged on a change
     uint16_t heater_dur_ms;
 
     // For the first reading since init(): what the sensor measured before its
@@ -189,15 +165,40 @@ typedef struct {
     bool stabilized;
     bool run_in_done;
 
-    uint32_t measurements;    // measurements begun since setup
-    uint32_t late_calls;      // calls BSEC answered BSEC_W_SC_CALL_TIMING_VIOLATION
-    bool failing;             // the last read failed; logged once per streak
-    bool gas_failing;         // the last gas value was not valid; likewise
-    bool bsec_warning;        // the last bsec_do_steps() warned; likewise
+    uint32_t measurements;  // measurements begun since setup
+    uint32_t late_calls;    // calls BSEC answered BSEC_W_SC_CALL_TIMING_VIOLATION
+    bool failing;           // the last read failed; logged once per streak
+    bool gas_failing;       // the last gas value was not valid; likewise
+    bool bsec_warning;      // the last bsec_do_steps() warned; likewise
+} bme68x_bsec_kept_t;
+
+typedef struct {
+    sensor_source_t port;
+    bme68x_bsec_source_config_t cfg;
+    bme68x_hal_t hal;
+    bme68x_bsec_kept_t kept;
+
+    // Bosch's Sensor API: the calibration it read, and the settings BSEC last
+    // asked for, with which of the inputs it wants from the measurement.
+    struct bme68x_dev dev;
+    struct bme68x_conf conf;
+    struct bme68x_heatr_conf heater;
+    uint32_t process_data;
+
+    bool bsec_started;            // the instance has been initialised since setup
+    const char *state_from;       // what the last init() started BSEC with, for the log
+    bme68x_bsec_record_t record;  // BSEC's state on its way out or in
+    char bsec_version_text[BME68X_BSEC_VERSION_TEXT_LEN];
+
+    bool initialized;
+    bool owed;                // a measurement BSEC asked for that it has not been given
+    uint64_t asked_ms;        // when it asked
+    bool measuring;           // a measurement BSEC asked for, not yet collected
+    uint64_t measured_at_ms;  // when it began: its inputs' time stamp
+    uint64_t ready_at_ms;     // when it should be done
+    uint64_t next_read_ms;    // what ready_in_ms() counts down to while measuring
     bool calibration_logged;  // the first init() logs the sensor's calibration
 
-    uint8_t chip_id;
-    uint8_t variant_id;
     char chip_id_text[BME68X_ID_TEXT_LEN];
     char variant_id_text[BME68X_ID_TEXT_LEN];
 } bme68x_bsec_source_t;

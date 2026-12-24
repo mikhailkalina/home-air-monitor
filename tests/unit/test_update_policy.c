@@ -1614,7 +1614,8 @@ static void partial_only_on_a_panel_without_partials_is_full(void)
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK(d.deferred_by_min_interval);
     HAC_CHECK(!d.held_for_redraw_interval);
-    HAC_CHECK_EQ_U64(d.next_deadline_ms, f.policy.last_full_refresh_ms + TEST_MIN_FULL_INTERVAL_MS);
+    HAC_CHECK_EQ_U64(d.next_deadline_ms,
+                     f.policy.kept.last_full_refresh_ms + TEST_MIN_FULL_INTERVAL_MS);
     fake_clock_advance(&f.clock, d.next_deadline_ms - f.clock.now_ms);
     update_policy_evaluate_partial_content(&f.policy, true, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);

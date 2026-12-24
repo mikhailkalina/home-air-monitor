@@ -1346,7 +1346,8 @@ static void step_scd41_periodic(probe_t *p, probe_step_t step)
     window_close(p, step, "periodic", t0, st);
     const log_field_t fields[] = {log_u64("reads", reads)};
     log_line(p, LOG_LEVEL_INFO, "scd41 periodic", fields, 1u);
-    (void)periodic->suspend(periodic);  // stops the periodic measurement
+    size_t kept = 0u;
+    (void)periodic->suspend(periodic, NULL, &kept);  // stops the periodic measurement
     periodic->deinit(periodic);
     (void)single->init(single);  // the probe's own again, the sensor idle
 }

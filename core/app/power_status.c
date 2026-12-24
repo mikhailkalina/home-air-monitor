@@ -36,3 +36,15 @@ void power_status_step(power_status_t *ps, uint64_t now_ms, air_reading_t *readi
     }
     battery_gauge_fill(&ps->gauge, now_ms, &reading->battery_percent, &reading->battery_mv);
 }
+
+void power_status_keep(const power_status_t *ps, power_status_kept_t *out)
+{
+    out->gauge = ps->gauge.kept;
+    out->source = ps->source;
+}
+
+void power_status_resume(power_status_t *ps, const power_status_kept_t *kept)
+{
+    ps->gauge.kept = kept->gauge;
+    ps->source = kept->source;
+}

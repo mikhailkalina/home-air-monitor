@@ -23,7 +23,9 @@ add_library(hac_platform_host STATIC
     adp_log_console.c
     adp_net_sim.c
     adp_power_sim.c
+    adp_storage_host.c
     adp_telemetry_loopback.c
+    epd_glass.c
     epd_model.c
     host_args.c
     host_time.c

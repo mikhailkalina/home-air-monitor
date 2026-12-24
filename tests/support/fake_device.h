@@ -56,9 +56,14 @@ typedef struct {
     uint64_t flush_ms[FAKE_PANEL_FLUSHES_KEPT];  // when each of the first ones began
     uint64_t idle_since_ms;
     rect_t last_partial;
+    uint32_t assumed;  // assume_shown() calls
 } fake_panel_t;
 
 void fake_panel_init(fake_panel_t *p, fake_clock_t *clock);
+
+// The chip has just booted, from a deep sleep: its memory is as at any boot, and the
+// driver takes the glass for white. The glass itself is as it was.
+void fake_panel_restart(fake_panel_t *p);
 
 // app_hooks_t's around_redraw, `ctx` the panel: its supply up, then down again,
 // whatever came of the redraw between.
@@ -80,7 +85,10 @@ typedef struct {
     bool failing;
     uint32_t ready_in_ms;    // how long a measurement takes
     uint32_t read_takes_ms;  // the clock moves on while it is read
-    uint32_t reads;
+    bool measuring;
+    bool periodic;  // suspend() ends its measuring, and leaves nothing to go on with
+    uint32_t inits;
+    uint32_t reads;  // goes on through a deep sleep: it is what the source keeps
     uint64_t last_read_ms;
 } fake_room_t;
 

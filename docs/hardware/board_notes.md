@@ -714,7 +714,8 @@ its entry.
 - **A boot with nothing in the RTC**: `rtc_stop`, then all power off, and no
   `time_set` after. ("The RTC on the board", "Time from the network on the
   board")
-- **`now_ms()` across a deep sleep**: phase 5e takes it from the RTC timer.
+- **`now_ms()` across a deep sleep**: `port_clock` promises it since ADR 0051, the board does not
+  keep it yet; phase 5e takes it from the RTC timer.
   ("`now_ms()` across a deep sleep", "`now_ms()` and `persisted_state_t`")
 
 **The panel**
@@ -736,6 +737,11 @@ its entry.
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
+
+- **The deep sleep's parts, none of them run on the board** (ADR 0051): `port_storage`'s contract
+  over NVS and RTC memory and `port_sensor`'s with a source taken up again, both in the test app;
+  BSEC's record found after the update to this firmware, now read by `adp_storage.c` under the same
+  name; `assume_shown()` on the glass, a partial refresh over a frame drawn again.
 
 **The network**
 

@@ -51,8 +51,8 @@ idf_component_register(
         # port_power over G1 and that divider (docs/adr/0043).
         ${HAC_ROOT}/platform/esp32_t5s3/adp_power.c
         ${HAC_ROOT}/platform/esp32_t5s3/board_markers.c
-        # Blobs in NVS: BSEC's state across restarts (docs/adr/0050).
-        ${HAC_ROOT}/platform/esp32_t5s3/board_nvs.c
+        # port_storage over NVS and RTC slow memory (docs/adr/0051).
+        ${HAC_ROOT}/platform/esp32_t5s3/adp_storage.c
     INCLUDE_DIRS
         ${HAC_ROOT}/platform/esp32_t5s3
     PRIV_INCLUDE_DIRS
@@ -76,7 +76,7 @@ idf_component_register(
         vfs
         # The Wi-Fi station (adp_net.c): the driver, lwIP behind esp_netif,
         # the default event loop, and NVS for the radio's calibration data and
-        # board_nvs.c.
+        # adp_storage.c.
         esp_wifi
         esp_netif
         esp_event

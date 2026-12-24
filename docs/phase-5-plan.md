@@ -20,6 +20,8 @@ branches that use it, by the rule "nothing without a caller" (`CLAUDE.md`, "Code
 **Amended 2026-12-23**, after Sensirion's documents were read for P5: the SCD41 stays powered and
 idle between two shots, never `power_down` ("The SCD41 between two shots" below).
 
+**Amended 2026-12-24**: 5d lands in two halves, the sleep first and the battery's policy after it.
+
 ## Where it starts
 
 What the bench established, all on this unit:
@@ -316,11 +318,22 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
 
 ### 5d: the battery cycle, in the simulator
 
+**The first half**, built 2026-12-24 (ADR 0051), verified on the host:
+
 - **`ports/port_storage.h`** (architecture 5.6):
   - `kv_*` over NVS on the board and a file on the host;
   - `retained_*` over RTC slow memory and a file;
   - a contract on both.
-- **`persisted_state_t`** with its version and check.
+- **`persisted_state_t`** with its version and check, 4,240 bytes.
+- **`app_core_prepare_sleep()`,** and the simulator's deep sleep as architecture 7.3 has it: what
+  the chip has in its RAM wiped, the clock advanced, the core set up again from the retained block.
+  A day of 288 such sleeps over the real drivers gives the bits of a day without one.
+- **The sources through a sleep** (`port_sensor`'s `suspend()` and `resume()`), BSEC's instance and
+  the SCD41's warm-up among what they keep; and **the frame on the glass drawn again** before a
+  partial refresh. Both were 5e's here; the simulator needed them first.
+
+**The second half:**
+
 - **The two settings** and their defaults in `core/config/`, stored with `kv_*`, shown and
   changed from the console, which says what an interval under 5 minutes costs the SCD41.
 - **`core/app/power_policy.c`.** The modes are USB, battery, low and critical; the wake
@@ -328,8 +341,6 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
   looks and thresholds.
 - **The SCD41's looks**: an optional call in `port_sensor` or a mode of `scd4x_source`,
   decided here, with `measure_single_shot_rht_only` in the host's SCD41 model.
-- **`app_core_prepare_sleep()`,** and the simulator's deep sleep as architecture 7.3 has
-  it: the core destroyed, the clock advanced, the core rebuilt from the retained block.
 - **`--power battery` and a battery profile** (`scenarios/battery_drain.csv`).
 - **The energy model's figures** in one table of ESTIMATES, each naming its recording.
   The simulator prints the charge spent and the autonomy predicted.
@@ -338,8 +349,7 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
   - an event the looks catch, and one only the next full measurement does;
   - redraws bounded, none full unless due;
   - the predicted mAh a day;
-  - nothing lost across the sleeps: the frame on the glass, BSEC's state, the
-    reporter's discovery.
+  - nothing lost across the sleeps: the reporter's discovery now too.
 - **The owner's recordings replayed** through the policy, locally: the table above from the
   code that will run, not from a script beside it.
 - **On the board:** nothing yet; this is the model the board is then held to.
@@ -352,20 +362,18 @@ from already. What only a sleeping board needs has moved to 5d and 5e.
   on IO10; the 74HC4094's lines and the panel's held through it.
 - **A lean wake path** in `main.c`: no EPDiy, no Wi-Fi and no touch unless due; the bus
   up with the rail down; the card written at each wake.
-- **The frame on the glass re-rendered** before a partial refresh (above).
+- **The core's sleep on the board** (ADR 0051), built and tested on the host in 5d: the frame on the
+  glass drawn again before a partial refresh, the SCD41 and BSEC taken up at a wake without `init()`.
+- **The card's recorder across a wake**: its files are never reopened after a boot (ADR 0024), and a
+  battery's day has 288 boots.
 - **The SCD41 in single shot,** idle between two shots:
-  - taken up at a wake without `init()`, its warm-up not started again;
   - its self-calibration's periods set for the rate, and again when the setting changes;
   - its temperature against the BME680's in this mode, and at a change between USB and battery.
 - **`now_ms()` across a deep sleep**: on the board from the RTC timer, which runs through it, not
   `esp_timer`, which restarts. The `port_clock` contract gains the case, and the board measures
   it against SNTP and the BM8563.
-- **BSEC across the sleeps**: a wake goes on with BSEC's instance from the retained block and does
-  not start it. Started from its state at every wake it would give only first readings, which have
-  no IAQ (ADR 0049, amended), and heat for a second more each time. On the host the instance, put
-  back at another address, went on as if nothing had been: one measurement a wake, the right
-  numbers. So the BSEC source needs, as the SCD41's does, a way to be taken up without `init()`. Its
-  state from NVS stays for a loss of power, and the mode has been ULP since 5c.
+- **BSEC across the sleeps**, seen on the board: a wake goes on with BSEC's instance from the
+  retained block and does not start it (ADR 0051). Its state from NVS stays for a loss of power.
 - **A fast join:**
   - the channel and BSSID from the retained block;
   - the lease's time measured;

@@ -99,6 +99,22 @@ typedef struct {
 // Static: the rig is large, and every test makes one.
 static rig_t g_rig;
 
+// Room for suspend()'s bytes.
+#define STATE_BYTES 256u
+
+static void source_make(rig_t *r)
+{
+    const bme68x_source_config_t cfg = {
+        .bus = adp_i2c_fake_port(&r->bus),
+        .clock = adp_clock_virtual_port(&r->clock),
+        .log = &r->log.port,
+        .address = ADDR,
+        .id = SOURCE_ID,
+    };
+    (void)bme68x_source_setup(&r->source, &cfg);
+    r->src = &r->source.port;
+}
+
 static rig_t *rig_make(bool attach)
 {
     rig_t *r = &g_rig;
@@ -116,16 +132,7 @@ static rig_t *rig_make(bool attach)
     }
     r->log.port.write = capture_write;
     r->log.port.impl = &r->log;
-
-    const bme68x_source_config_t cfg = {
-        .bus = adp_i2c_fake_port(&r->bus),
-        .clock = adp_clock_virtual_port(&r->clock),
-        .log = &r->log.port,
-        .address = ADDR,
-        .id = SOURCE_ID,
-    };
-    (void)bme68x_source_setup(&r->source, &cfg);
-    r->src = &r->source.port;
+    source_make(r);
     return r;
 }
 
@@ -201,7 +208,7 @@ static void init_logs_the_chip_and_its_variant(void)
     HAC_CHECK_EQ_INT(log_count(&r->log, "chip_id=0x61"), 1);
     HAC_CHECK_EQ_INT(log_count(&r->log, "variant=BME680 variant_id=0x00"), 1);
     HAC_CHECK_EQ_INT(log_count(&r->log, "measurement_ms=143"), 1);
-    HAC_CHECK_EQ_INT(r->source.measurement_ms, MEASUREMENT_MS);
+    HAC_CHECK_EQ_INT(r->source.kept.measurement_ms, MEASUREMENT_MS);
     r->src->deinit(r->src);
 }
 
@@ -337,7 +344,10 @@ static void an_absent_sensor_fails_init_as_not_found(void)
     sensor_sample_t s;
     HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_ERR_INVALID_ARG);
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);
-    HAC_CHECK_EQ_INT(r->src->suspend(r->src), HAL_OK);
+    uint8_t state[STATE_BYTES];
+    size_t size = sizeof state;
+    HAC_CHECK_EQ_INT(r->src->suspend(r->src, state, &size), HAL_OK);
+    HAC_CHECK_EQ_INT((int)size, 0);  // nothing to go on with
 }
 
 static void something_else_at_the_address_is_unsupported(void)
@@ -479,29 +489,48 @@ static void before_it_is_done_the_bus_is_left_alone(void)
     HAC_CHECK_EQ_INT(r->src->ready_in_ms(r->src), 1);
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);
     HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_ERR_BUSY);
-    HAC_CHECK_EQ_INT(r->src->suspend(r->src), HAL_ERR_BUSY);
+    uint8_t state[STATE_BYTES];
+    size_t size = sizeof state;
+    HAC_CHECK_EQ_INT(r->src->suspend(r->src, state, &size), HAL_ERR_BUSY);
     HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);
     uint8_t untouched[sizeof s];
     memset(untouched, 0xA5, sizeof untouched);
     HAC_CHECK(memcmp(&s, untouched, sizeof s) == 0);  // out is left alone
 
     advance(r, 1u);
+    HAC_CHECK_EQ_INT(r->src->suspend(r->src, state, &size), HAL_ERR_BUSY);  // not collected yet
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_OK);
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);  // one start, one reading
-    HAC_CHECK_EQ_INT(r->src->suspend(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->suspend(r->src, state, &size), HAL_OK);
+    HAC_CHECK_EQ_INT(measure(r, &s), HAL_OK);  // not put to sleep after all
 }
 
-static void suspend_drops_a_reading_not_collected(void)
+static void after_a_deep_sleep_it_measures_as_if_there_had_been_none(void)
 {
     rig_t *r = rig_make(true);
-    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
-    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
-    advance(r, MEASUREMENT_MS);
-    HAC_CHECK_EQ_INT(r->src->suspend(r->src), HAL_OK);
-    sensor_sample_t s;
-    HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_NOT_READY);
-    HAC_CHECK_EQ_INT(r->src->ready_in_ms(r->src), 0);
-    HAC_CHECK_EQ_INT(measure(r, &s), HAL_OK);  // and starts again as ever
+    init_and_burn_in(r);
+    sensor_sample_t before;
+    HAC_CHECK_EQ_INT(measure(r, &before), HAL_OK);
+    uint8_t state[STATE_BYTES];
+    size_t size = sizeof state;
+    HAC_CHECK_EQ_INT(r->src->suspend(r->src, state, &size), HAL_OK);
+
+    advance(r, 300000u);
+    memset(&r->source, 0xA5, sizeof r->source);
+    source_make(r);
+    const uint32_t transfers = r->bus.transfers;
+    HAC_CHECK_EQ_INT(r->src->resume(r->src, state, size), HAL_OK);
+    HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);
+
+    // The sensor's own settings and calibration, and the burn-in long over.
+    sensor_sample_t after;
+    HAC_CHECK_EQ_INT(measure(r, &after), HAL_OK);
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        HAC_CHECK_EQ_INT(after.by_quantity[q].status, before.by_quantity[q].status);
+        HAC_CHECK_EQ_F32(after.by_quantity[q].value, before.by_quantity[q].value, 0.0f);
+    }
+    HAC_CHECK_EQ_INT(after.gas_resistance_ohm.status, VAL_OK);
+    HAC_CHECK_EQ_INT((int)r->sensor.stats.soft_resets, 1);  // init's
 }
 
 // --- the gas status bits -------------------------------------------------------
@@ -835,7 +864,7 @@ int main(void)
     HAC_RUN(a_reading_carries_the_offset_and_the_moved_humidity);
     HAC_RUN(the_burn_in_ends_exactly_when_it_says);
     HAC_RUN(before_it_is_done_the_bus_is_left_alone);
-    HAC_RUN(suspend_drops_a_reading_not_collected);
+    HAC_RUN(after_a_deep_sleep_it_measures_as_if_there_had_been_none);
     HAC_RUN(gas_not_marked_valid_is_not_a_reading);
     HAC_RUN(an_invalid_gas_value_is_an_error_even_during_burn_in);
     HAC_RUN(the_operating_range_bounds_temperature_and_takes_the_rest_with_it);

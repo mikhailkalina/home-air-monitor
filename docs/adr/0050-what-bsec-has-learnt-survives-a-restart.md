@@ -34,7 +34,7 @@ What the host's library showed about a state given back:
 hour (a CHOICE) and reads it at its first `init()`. The record holds the state, the
 name of the configuration, BSEC's time and the wall clock's. Two functions, `load`
 and `save`, are handed to it by the composition. On the board they are
-`board_nvs.c`'s, a blob in the flash's NVS.
+`adp_storage.c`'s (`port_storage`, ADR 0051), a blob in the flash's NVS.
 
 **BSEC's time goes on.** The clock starts from zero at every boot, so the source
 keeps an offset. After a restart BSEC's time is the record's, plus the time the wall
@@ -49,8 +49,8 @@ then starts afresh, the log says why, and the next save replaces the record.
 **No `port_storage`, and no `persisted_state_t` yet.** `docs/architecture.md` has
 both, and the plan had them in this branch. They would have had one user, with one
 implementation: nothing else has a state to keep until the board sleeps, and no other
-program runs BSEC. The rule is "nothing without a caller". The port comes with what
-needs it, the settings and the sleep of phases 5d and 5e.
+program runs BSEC. The rule is "nothing without a caller". The port came with what
+needs it, the sleep of phase 5d, and took this record over (ADR 0051).
 
 ## Consequences
 

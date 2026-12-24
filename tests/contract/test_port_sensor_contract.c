@@ -48,9 +48,23 @@ static void report_to_hac_test(void *ctx, const char *check, bool ok)
     hac_test_check(ok, check, __FILE__, __LINE__);
 }
 
+// What the suite asks of its runner: the clock moved on, and the source's own setup
+// run again over it.
+typedef struct {
+    adp_clock_virtual_t *clock;
+    sensor_source_t *(*set_up)(void *rig);
+    void *rig;
+} runner_t;
+
 static void advance_virtual_clock(void *ctx, uint64_t ms)
 {
-    adp_clock_virtual_advance((adp_clock_virtual_t *)ctx, ms);
+    adp_clock_virtual_advance(((runner_t *)ctx)->clock, ms);
+}
+
+static sensor_source_t *set_up_again(void *ctx)
+{
+    const runner_t *runner = (const runner_t *)ctx;
+    return runner->set_up(runner->rig);
 }
 
 static char *write_temp_csv(const char *name, const char *content)
@@ -67,12 +81,44 @@ static char *write_temp_csv(const char *name, const char *content)
     return path;
 }
 
-static void run(sensor_source_t *src, adp_clock_virtual_t *clock, const char *implementation)
+static void run(runner_t runner, const char *implementation)
 {
-    const port_sensor_contract_env_t env = {.advance = advance_virtual_clock, .ctx = clock};
+    const port_sensor_contract_env_t env = {
+        .advance = advance_virtual_clock, .set_up_again = set_up_again, .ctx = &runner};
     contract_print_ctx_t ctx = {.port = "port_sensor", .implementation = implementation};
-    const unsigned failures = port_sensor_contract_run(src, &env, report_to_hac_test, &ctx);
+    const unsigned failures =
+        port_sensor_contract_run(set_up_again(&runner), &env, report_to_hac_test, &ctx);
     HAC_CHECK_EQ_INT((int)failures, 0);
+}
+
+typedef struct {
+    adp_clock_virtual_t clock;
+    const char *path;
+    sensor_caps_t caps;
+    uint8_t id;
+    replay_source_t source;
+} replay_rig_t;
+
+static sensor_source_t *replay_set_up(void *ctx)
+{
+    replay_rig_t *r = (replay_rig_t *)ctx;
+    replay_source_deinit(&r->source);  // its rows: a process that ends gives them back
+    HAC_CHECK_EQ_INT(replay_source_init(&r->source, r->path, r->caps, r->id,
+                                        adp_clock_virtual_port(&r->clock), true),
+                     HAL_OK);
+    return &r->source.port;
+}
+
+static void run_replay(const char *path, sensor_caps_t caps, uint8_t id, const char *implementation)
+{
+    HAC_CHECK(path != NULL);
+    static replay_rig_t rig;
+    memset(&rig, 0, sizeof rig);
+    adp_clock_virtual_init(&rig.clock, 1.0);
+    rig.path = path;
+    rig.caps = caps;
+    rig.id = id;
+    run((runner_t){.clock = &rig.clock, .set_up = replay_set_up, .rig = &rig}, implementation);
 }
 
 static void replay_source_satisfies_the_sensor_source_contract(void)
@@ -81,40 +127,37 @@ static void replay_source_satisfies_the_sensor_source_contract(void)
         write_temp_csv("contract_full.csv", "t_offset_s,temperature_c,humidity_rh,co2_ppm,status\n"
                                             "0,21.5,45.0,620,ok\n"
                                             "60,22.0,46.0,650,ok\n");
-    HAC_CHECK(path != NULL);
-
-    adp_clock_virtual_t vc;
-    adp_clock_virtual_init(&vc, 1.0);
-
-    replay_source_t rs;
-    sensor_caps_t caps = SENS_CAP_TEMPERATURE | SENS_CAP_HUMIDITY | SENS_CAP_CO2;
-    HAC_CHECK_EQ_INT(replay_source_init(&rs, path, caps, 1u, adp_clock_virtual_port(&vc), true),
-                     HAL_OK);
-
-    run(&rs.port, &vc, "replay_source");
+    run_replay(path, SENS_CAP_TEMPERATURE | SENS_CAP_HUMIDITY | SENS_CAP_CO2, 1u, "replay_source");
 }
 
 static void a_co2_only_replay_source_reports_nothing_outside_its_capability(void)
 {
     char *path = write_temp_csv("contract_co2_only.csv", "t_offset_s,co2_ppm,status\n0,600,ok\n");
-    HAC_CHECK(path != NULL);
-
-    adp_clock_virtual_t vc;
-    adp_clock_virtual_init(&vc, 1.0);
-
-    replay_source_t rs;
-    HAC_CHECK_EQ_INT(
-        replay_source_init(&rs, path, SENS_CAP_CO2, 2u, adp_clock_virtual_port(&vc), true), HAL_OK);
-
-    run(&rs.port, &vc, "replay_source(co2_only)");
+    run_replay(path, SENS_CAP_CO2, 2u, "replay_source(co2_only)");
 }
 
 typedef struct {
     adp_clock_virtual_t clock;
     adp_i2c_fake_t bus;
     scd41_model_t sensor;
+    scd4x_mode_t mode;
     scd4x_source_t source;
 } scd4x_rig_t;
+
+static sensor_source_t *scd4x_set_up(void *ctx)
+{
+    scd4x_rig_t *r = (scd4x_rig_t *)ctx;
+    const scd4x_source_config_t cfg = {
+        .bus = adp_i2c_fake_port(&r->bus),
+        .clock = adp_clock_virtual_port(&r->clock),
+        .log = NULL,
+        .address = SCD41_ADDR,
+        .id = SCD41_SOURCE_ID,
+        .mode = r->mode,
+    };
+    HAC_CHECK_EQ_INT(scd4x_source_setup(&r->source, &cfg), HAL_OK);
+    return &r->source.port;
+}
 
 static void scd4x_rig_init(scd4x_rig_t *r, scd4x_mode_t mode)
 {
@@ -122,32 +165,27 @@ static void scd4x_rig_init(scd4x_rig_t *r, scd4x_mode_t mode)
     adp_i2c_fake_init(&r->bus, &r->clock);
     scd41_model_init(&r->sensor, r->clock.now_ms);
     HAC_CHECK(adp_i2c_fake_attach(&r->bus, SCD41_ADDR, scd41_model_port(&r->sensor)));
+    r->mode = mode;
+}
 
-    const scd4x_source_config_t cfg = {
-        .bus = adp_i2c_fake_port(&r->bus),
-        .clock = adp_clock_virtual_port(&r->clock),
-        .log = NULL,
-        .address = SCD41_ADDR,
-        .id = SCD41_SOURCE_ID,
-        .mode = mode,
-    };
-    HAC_CHECK_EQ_INT(scd4x_source_setup(&r->source, &cfg), HAL_OK);
+static runner_t scd4x_runner(scd4x_rig_t *r)
+{
+    return (runner_t){.clock = &r->clock, .set_up = scd4x_set_up, .rig = r};
 }
 
 static void scd4x_source_satisfies_the_sensor_source_contract_in_periodic_mode(void)
 {
     static scd4x_rig_t rig;
     scd4x_rig_init(&rig, SCD4X_MODE_PERIODIC);
-    run(&rig.source.port, &rig.clock, "scd4x_source(periodic)+scd41_model");
+    run(scd4x_runner(&rig), "scd4x_source(periodic)+scd41_model");
 
     // Over the real protocol, one refusal and no more: the suite's second
     // init() met the sensor still measuring, and the serial-number request
     // init() sends before its stop -- to find out exactly that -- was
     // refused, as a measuring SCD4x refuses it (scd4x_source.h, "Resets").
     HAC_CHECK_EQ_INT((int)rig.sensor.stats.rejected, 1);
-    HAC_CHECK(rig.source.found_measuring);
+    HAC_CHECK(!rig.source.found_measuring);  // after the sleep: suspend() had stopped it
     HAC_CHECK_EQ_INT((int)rig.sensor.stats.nacked_while_busy, 0);
-    HAC_CHECK(rig.sensor.state == SCD41_MODEL_IDLE);  // suspend() stopped it
     // The second init()'s reinit put the pressure back to its default
     // (datasheet 3.7.5), so this is what the sensor holds afterwards, not
     // the 1013.25 the suite handed it before -- which reached it as 1013 too.
@@ -159,7 +197,7 @@ static void scd4x_set_ambient_reaches_the_sensor_as_whole_hectopascals(void)
     static scd4x_rig_t rig;
     scd4x_rig_init(&rig, SCD4X_MODE_PERIODIC);
     adp_clock_virtual_advance(&rig.clock, SCD41_MODEL_POWER_UP_MS);
-    sensor_source_t *src = &rig.source.port;
+    sensor_source_t *src = scd4x_set_up(&rig);
     HAC_CHECK_EQ_INT(src->init(src), HAL_OK);
     HAC_CHECK_EQ_INT(src->start(src), HAL_OK);
 
@@ -180,75 +218,101 @@ static void scd4x_source_satisfies_the_sensor_source_contract_in_single_shot_mod
 {
     static scd4x_rig_t rig;
     scd4x_rig_init(&rig, SCD4X_MODE_SINGLE_SHOT);
-    run(&rig.source.port, &rig.clock, "scd4x_source(single_shot)+scd41_model");
+    run(scd4x_runner(&rig), "scd4x_source(single_shot)+scd41_model");
 
     HAC_CHECK_EQ_INT((int)rig.sensor.stats.rejected, 0);
     HAC_CHECK_EQ_INT((int)rig.sensor.stats.nacked_while_busy, 0);
 }
 
-static void bme68x_source_satisfies_the_sensor_source_contract(void)
-{
-    static adp_clock_virtual_t clock;
-    static adp_i2c_fake_t bus;
-    static bme680_model_t sensor;
-    static bme68x_source_t source;
-    adp_clock_virtual_init(&clock, 1.0);
-    adp_i2c_fake_init(&bus, &clock);
-    bme680_model_init(&sensor, clock.now_ms);
-    HAC_CHECK(adp_i2c_fake_attach(&bus, BME680_ADDR, bme680_model_port(&sensor)));
+typedef struct {
+    adp_clock_virtual_t clock;
+    adp_i2c_fake_t bus;
+    bme680_model_t sensor;
+    bme68x_source_t source;
+} bme68x_rig_t;
 
+static sensor_source_t *bme68x_set_up(void *ctx)
+{
+    bme68x_rig_t *r = (bme68x_rig_t *)ctx;
     const bme68x_source_config_t cfg = {
-        .bus = adp_i2c_fake_port(&bus),
-        .clock = adp_clock_virtual_port(&clock),
+        .bus = adp_i2c_fake_port(&r->bus),
+        .clock = adp_clock_virtual_port(&r->clock),
         .log = NULL,
         .address = BME680_ADDR,
         .id = BME680_SOURCE_ID,
     };
-    HAC_CHECK_EQ_INT(bme68x_source_setup(&source, &cfg), HAL_OK);
-    run(&source.port, &clock, "bme68x_source+bme680_model");
+    HAC_CHECK_EQ_INT(bme68x_source_setup(&r->source, &cfg), HAL_OK);
+    return &r->source.port;
+}
+
+static void bme680_on_a_bus(adp_clock_virtual_t *clock, adp_i2c_fake_t *bus, bme680_model_t *sensor)
+{
+    adp_clock_virtual_init(clock, 1.0);
+    adp_i2c_fake_init(bus, clock);
+    bme680_model_init(sensor, clock->now_ms);
+    HAC_CHECK(adp_i2c_fake_attach(bus, BME680_ADDR, bme680_model_port(sensor)));
+}
+
+static void bme68x_source_satisfies_the_sensor_source_contract(void)
+{
+    static bme68x_rig_t rig;
+    bme680_on_a_bus(&rig.clock, &rig.bus, &rig.sensor);
+    run((runner_t){.clock = &rig.clock, .set_up = bme68x_set_up, .rig = &rig},
+        "bme68x_source+bme680_model");
 
     // Over the real register protocol: nothing read early, nothing written
-    // that the sensor dropped, nothing refused. Two measurements: one before
-    // the suite's second init(), one after.
-    HAC_CHECK_EQ_INT((int)sensor.stats.completed, 2);
-    HAC_CHECK_EQ_INT((int)sensor.stats.early_reads, 0);
-    HAC_CHECK_EQ_INT((int)sensor.stats.ignored_writes, 0);
-    HAC_CHECK_EQ_INT((int)sensor.stats.read_only_writes, 0);
-    HAC_CHECK_EQ_INT((int)sensor.stats.address_nacks, 0);
+    // that the sensor dropped, nothing refused. Three measurements: one before
+    // the suite's second init(), one after, one after the sleep, which reset
+    // nothing.
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.completed, 3);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.soft_resets, 2);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.early_reads, 0);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.ignored_writes, 0);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.read_only_writes, 0);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.address_nacks, 0);
 }
 
 #if HAC_BSEC
-// BSEC decides when the sensor measures: after each of the suite's two init()s
-// it conditions the heater first, and the reading comes a few seconds later
-// (bme68x_bsec_source.h).
-static void bme68x_bsec_source_satisfies_the_sensor_source_contract(void)
-{
-    static adp_clock_virtual_t clock;
-    static adp_i2c_fake_t bus;
-    static bme680_model_t sensor;
-    static bme68x_bsec_source_t source;
-    adp_clock_virtual_init(&clock, 1.0);
-    adp_i2c_fake_init(&bus, &clock);
-    bme680_model_init(&sensor, clock.now_ms);
-    HAC_CHECK(adp_i2c_fake_attach(&bus, BME680_ADDR, bme680_model_port(&sensor)));
+typedef struct {
+    adp_clock_virtual_t clock;
+    adp_i2c_fake_t bus;
+    bme680_model_t sensor;
+    bme68x_bsec_source_t source;
+} bsec_rig_t;
 
+static sensor_source_t *bsec_set_up(void *ctx)
+{
+    bsec_rig_t *r = (bsec_rig_t *)ctx;
     const bme68x_bsec_source_config_t cfg = {
-        .bus = adp_i2c_fake_port(&bus),
-        .clock = adp_clock_virtual_port(&clock),
+        .bus = adp_i2c_fake_port(&r->bus),
+        .clock = adp_clock_virtual_port(&r->clock),
         .log = NULL,
         .address = BME680_ADDR,
         .id = BME680_SOURCE_ID,
     };
-    HAC_CHECK_EQ_INT(bme68x_bsec_source_setup(&source, &cfg), HAL_OK);
-    run(&source.port, &clock, "bme68x_bsec_source+bme680_model");
+    HAC_CHECK_EQ_INT(bme68x_bsec_source_setup(&r->source, &cfg), HAL_OK);
+    return &r->source.port;
+}
+
+// BSEC decides when the sensor measures: after each of the suite's two init()s
+// it conditions the heater first, and the reading comes a few seconds later; after
+// the sleep it goes on with the call it had named (bme68x_bsec_source.h).
+static void bme68x_bsec_source_satisfies_the_sensor_source_contract(void)
+{
+    static bsec_rig_t rig;
+    bme680_on_a_bus(&rig.clock, &rig.bus, &rig.sensor);
+    run((runner_t){.clock = &rig.clock, .set_up = bsec_set_up, .rig = &rig},
+        "bme68x_bsec_source+bme680_model");
 
     // Every measurement BSEC asked for, and nothing read early or written while
     // the sensor measured.
-    HAC_CHECK(source.measurements > 2u);
-    HAC_CHECK_EQ_INT((int)sensor.stats.completed, (int)source.measurements);
-    HAC_CHECK_EQ_INT((int)sensor.stats.early_reads, 0);
-    HAC_CHECK_EQ_INT((int)sensor.stats.ignored_writes, 0);
-    HAC_CHECK_EQ_INT((int)sensor.stats.address_nacks, 0);
+    HAC_CHECK(rig.source.kept.measurements > 3u);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.completed, (int)rig.source.kept.measurements);
+    HAC_CHECK_EQ_INT((int)rig.source.kept.late_calls, 0);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.soft_resets, 2);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.early_reads, 0);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.ignored_writes, 0);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.address_nacks, 0);
 }
 #endif
 
@@ -264,6 +328,12 @@ typedef enum {
     MUTANT_INIT_ONLY_ONCE,            // a second init() reports a failure
     MUTANT_AMBIENT_WANTS_EVERYTHING,  // set_ambient() refuses a pressure nobody measured
     MUTANT_AMBIENT_REFUSES_PRESSURE,  // set_ambient() refuses a plausible pressure
+    MUTANT_START_FAILS_ONCE_SUSPENDED,
+    MUTANT_SUSPEND_IGNORES_THE_ROOM,  // writes its state into room for none
+    MUTANT_SUSPEND_FAILS,             // suspend() reports a failure
+    MUTANT_RESUME_FAILS,              // resume() refuses its own bytes
+    MUTANT_RESUME_TAKES_ANYTHING,     // resume() takes part of the state
+    MUTANT_RESUME_MEASURES,           // read() gives a reading right after resume()
 } mutant_kind_t;
 
 typedef struct {
@@ -271,6 +341,8 @@ typedef struct {
     sensor_source_t *inner;
     mutant_kind_t kind;
     unsigned inits;
+    bool suspended;
+    bool resumed;
 } mutant_t;
 
 static hal_status_t mutant_init(sensor_source_t *self)
@@ -300,7 +372,12 @@ static hal_status_t mutant_set_ambient(sensor_source_t *self, const sensor_ambie
 static hal_status_t mutant_start(sensor_source_t *self)
 {
     mutant_t *m = (mutant_t *)self->impl;
-    return m->inner->start(m->inner);
+    m->resumed = false;
+    const hal_status_t status = m->inner->start(m->inner);
+    if (m->kind == MUTANT_START_FAILS_ONCE_SUSPENDED && m->suspended) {
+        return HAL_ERR_NOT_READY;  // the inner source did start; only the answer lies
+    }
+    return status;
 }
 
 static uint32_t mutant_ready_in_ms(const sensor_source_t *self)
@@ -313,7 +390,9 @@ static hal_status_t mutant_read(sensor_source_t *self, sensor_sample_t *out)
 {
     mutant_t *m = (mutant_t *)self->impl;
     hal_status_t status = m->inner->read(m->inner, out);
-    if (m->kind == MUTANT_READS_BEFORE_START && status == HAL_ERR_NOT_READY) {
+    if ((m->kind == MUTANT_READS_BEFORE_START ||
+         (m->kind == MUTANT_RESUME_MEASURES && m->resumed)) &&
+        status == HAL_ERR_NOT_READY) {
         out->co2_ppm = measurement_ok(400.0f, 0u, self->id);
         status = HAL_OK;
     }
@@ -323,10 +402,28 @@ static hal_status_t mutant_read(sensor_source_t *self, sensor_sample_t *out)
     return status;
 }
 
-static hal_status_t mutant_suspend(sensor_source_t *self)
+static hal_status_t mutant_suspend(sensor_source_t *self, void *state, size_t *size)
 {
     mutant_t *m = (mutant_t *)self->impl;
-    return m->inner->suspend(m->inner);
+    const bool no_room = *size == 0u;
+    if (m->kind == MUTANT_SUSPEND_IGNORES_THE_ROOM && no_room) {
+        *size = PORT_SENSOR_CONTRACT_STATE_BYTES;
+    }
+    const hal_status_t status = m->inner->suspend(m->inner, state, size);
+    m->suspended = status == HAL_OK;
+    return (m->kind == MUTANT_SUSPEND_FAILS && status == HAL_OK) ? HAL_ERR_IO : status;
+}
+
+static hal_status_t mutant_resume(sensor_source_t *self, const void *state, size_t size)
+{
+    mutant_t *m = (mutant_t *)self->impl;
+    const hal_status_t status = m->inner->resume(m->inner, state, size);
+    m->suspended = false;
+    m->resumed = status == HAL_OK;
+    if (m->kind == MUTANT_RESUME_FAILS && status == HAL_OK) {
+        return HAL_ERR_IO;
+    }
+    return (m->kind == MUTANT_RESUME_TAKES_ANYTHING) ? HAL_OK : status;
 }
 
 static void mutant_deinit(sensor_source_t *self)
@@ -360,34 +457,41 @@ static bool failed(const failure_log_t *log, const char *check)
     return false;
 }
 
+typedef struct {
+    scd4x_rig_t scd4x;
+    mutant_kind_t kind;
+    mutant_t mutant;
+} mutant_rig_t;
+
+static sensor_source_t *mutant_set_up(void *ctx)
+{
+    mutant_rig_t *r = (mutant_rig_t *)ctx;
+    sensor_source_t *inner = scd4x_set_up(&r->scd4x);
+    r->mutant = (mutant_t){.port = *inner, .inner = inner, .kind = r->kind};
+    r->mutant.port.name = "mutant";
+    r->mutant.port.init = mutant_init;
+    r->mutant.port.start = mutant_start;
+    r->mutant.port.ready_in_ms = mutant_ready_in_ms;
+    r->mutant.port.read = mutant_read;
+    r->mutant.port.suspend = mutant_suspend;
+    r->mutant.port.resume = mutant_resume;
+    r->mutant.port.deinit = mutant_deinit;
+    r->mutant.port.set_ambient = mutant_set_ambient;
+    r->mutant.port.impl = &r->mutant;
+    return &r->mutant.port;
+}
+
+// Over the single shot: the mode whose source has something to go on with.
 static failure_log_t run_against_mutant(mutant_kind_t kind)
 {
-    static scd4x_rig_t rig;
-    scd4x_rig_init(&rig, SCD4X_MODE_PERIODIC);
-
-    mutant_t m = {
-        .port =
-            {
-                .name = "mutant",
-                .id = rig.source.port.id,
-                .caps = rig.source.port.caps,
-                .init = mutant_init,
-                .start = mutant_start,
-                .ready_in_ms = mutant_ready_in_ms,
-                .read = mutant_read,
-                .suspend = mutant_suspend,
-                .deinit = mutant_deinit,
-            },
-        .inner = &rig.source.port,
-        .kind = kind,
-        .inits = 0u,
-    };
-    m.port.set_ambient = mutant_set_ambient;
-    m.port.impl = &m;
-
-    const port_sensor_contract_env_t env = {.advance = advance_virtual_clock, .ctx = &rig.clock};
+    static mutant_rig_t rig;
+    scd4x_rig_init(&rig.scd4x, SCD4X_MODE_SINGLE_SHOT);
+    rig.kind = kind;
+    runner_t runner = {.clock = &rig.scd4x.clock, .set_up = mutant_set_up, .rig = &rig};
+    const port_sensor_contract_env_t env = {
+        .advance = advance_virtual_clock, .set_up_again = set_up_again, .ctx = &runner};
     failure_log_t log = {.count = 0u};
-    (void)port_sensor_contract_run(&m.port, &env, record_failures, &log);
+    (void)port_sensor_contract_run(set_up_again(&runner), &env, record_failures, &log);
     return log;
 }
 
@@ -398,14 +502,15 @@ static void the_contract_catches_a_source_reporting_outside_its_capabilities(voi
     HAC_CHECK_EQ_INT((int)log.count, 1);
 }
 
-// Data with no measurement asked for breaks the rule twice in the suite:
-// before the first start(), and right after the second init().
+// Data with no measurement asked for breaks the rule three times in the suite:
+// before the first start(), right after the second init() and after the sleep.
 static void the_contract_catches_a_source_reading_before_start(void)
 {
     const failure_log_t log = run_against_mutant(MUTANT_READS_BEFORE_START);
     HAC_CHECK(failed(&log, "sensor.read_before_start_not_ready"));
     HAC_CHECK(failed(&log, "sensor.init_again_forgets_the_measurement"));
-    HAC_CHECK_EQ_INT((int)log.count, 2);
+    HAC_CHECK(failed(&log, "sensor.read_after_a_sleep_not_ready"));
+    HAC_CHECK_EQ_INT((int)log.count, 3);
 }
 
 static void the_contract_catches_a_source_that_cannot_start_over(void)
@@ -429,6 +534,28 @@ static void the_contract_catches_set_ambient_refusing_a_plausible_pressure(void)
     HAC_CHECK_EQ_INT((int)log.count, 1);
 }
 
+static void the_contract_catches_a_source_that_suspends_or_resumes_wrongly(void)
+{
+    static const struct {
+        mutant_kind_t kind;
+        const char *check;
+        int failures;
+    } CASES[] = {
+        {MUTANT_START_FAILS_ONCE_SUSPENDED, "sensor.start_after_suspend_ok", 1},
+        {MUTANT_SUSPEND_IGNORES_THE_ROOM, "sensor.suspend_writes_no_more_than_the_room", 1},
+        // And the start after the first suspend(), and that start's reading.
+        {MUTANT_SUSPEND_FAILS, "sensor.suspend_ok", 3},
+        {MUTANT_RESUME_FAILS, "sensor.resume_ok", 1},
+        {MUTANT_RESUME_TAKES_ANYTHING, "sensor.resume_refuses_part_of_the_state", 1},
+        {MUTANT_RESUME_MEASURES, "sensor.read_after_a_sleep_not_ready", 1},
+    };
+    for (unsigned i = 0u; i < sizeof CASES / sizeof CASES[0]; ++i) {
+        const failure_log_t log = run_against_mutant(CASES[i].kind);
+        HAC_CHECK(failed(&log, CASES[i].check));
+        HAC_CHECK_EQ_INT((int)log.count, CASES[i].failures);
+    }
+}
+
 int main(void)
 {
     HAC_RUN(replay_source_satisfies_the_sensor_source_contract);
@@ -445,5 +572,6 @@ int main(void)
     HAC_RUN(the_contract_catches_a_source_that_cannot_start_over);
     HAC_RUN(the_contract_catches_set_ambient_refusing_an_unmeasured_pressure);
     HAC_RUN(the_contract_catches_set_ambient_refusing_a_plausible_pressure);
+    HAC_RUN(the_contract_catches_a_source_that_suspends_or_resumes_wrongly);
     return hac_test_summary();
 }

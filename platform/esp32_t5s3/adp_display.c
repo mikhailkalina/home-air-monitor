@@ -207,6 +207,13 @@ static void model_glass_as_white(const adp_display_t *d)
     memset(s_hl.back_fb, 0xFF, d->fb.pixels_size);
 }
 
+// The same of a picture the glass kept through a deep sleep.
+static void adp_assume_shown(port_display_t *port)
+{
+    const adp_display_t *d = self_of(port);
+    memcpy(s_hl.back_fb, d->pixels, d->fb.pixels_size);
+}
+
 // epd_push_pixels()'s colour argument (epdiy.h): which way a push drives.
 #define EPD_PUSH_DARKEN 0
 #define EPD_PUSH_LIGHTEN 1
@@ -597,6 +604,7 @@ hal_status_t adp_display_init(adp_display_t *d, uint16_t width, uint16_t height,
     d->port.max_partial_refreshes_before_full = BOARD_EPD_MAX_PARTIAL_REFRESHES_BEFORE_FULL;
     d->port.get_framebuffer = adp_get_framebuffer;
     d->port.flush = adp_flush;
+    d->port.assume_shown = adp_assume_shown;
     d->port.impl = d;
 
     return HAL_OK;

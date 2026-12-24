@@ -139,6 +139,12 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-co2 scenarios/co2_spike_meeting.csv \
     --scenario-env scenarios/normal_day.csv --time-scale 60
 
+# A battery's deep sleeps (ADR 0051): between its measurements the chip's memory is wiped and
+# set up again, on the virtual clock; each is a [sleep] line, and a summary at the end
+./build/host-debug/apps/simulator/simulator --headless --duration 7200 \
+    --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
+    --power battery:3900 --deep-sleep        # with --sensors fake-i2c: the real drivers
+
 # Record what the sources report, as the board records to its card (ADR 0024), and replay
 # a recording -- the board's, from its card's data/, or this one -- through the same merge
 ./build/host-debug/apps/simulator/simulator --headless --duration 3600 --record out/card \
@@ -354,10 +360,10 @@ silent addition.
 
 Done: phases 0 to 4 -- the core and the simulator, the board, the sensors with BSEC, the
 clock, the card, touch, MQTT into Home Assistant -- and, of phase 5 (`docs/phase-5-plan.md`),
-5a, USB sensed and the rail down when idle, 5b, the loop in the core, and 5c, BSEC every 300 s
-and what it has learnt kept across restarts.
+5a, USB sensed and the rail down when idle, 5b, the loop in the core, 5c, BSEC every 300 s
+and what it has learnt kept across restarts, and 5d's first half, a deep sleep in the simulator.
 
-Next: phase 5d, the battery cycle in the simulator. What the board still owes is in the open items of
+Next: phase 5d's second half, the battery's policy, settings and energy model. What the board still owes is in the open items of
 `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over unattended
 days, which are the acceptance of requirements 16, "Phase 3", and the sensors' temperature
 against a reference beside the device.

@@ -89,10 +89,22 @@ typedef struct {
     uint8_t id;             // becomes source_id on every reading
 } bme68x_source_config_t;
 
+// What a deep sleep leaves of a source (suspend(), resume()). The sensor keeps the
+// settings init() gave it.
+typedef struct {
+    bme68x_identity_t identity;
+    uint32_t measurement_ms;  // one forced measurement, rounded up; from init()
+    bool burn_in_started;
+    uint64_t burn_in_until_ms;
+    bool failing;      // the last read failed; logged once per streak
+    bool gas_failing;  // the last gas value was not valid; likewise
+} bme68x_kept_t;
+
 typedef struct {
     sensor_source_t port;
     bme68x_source_config_t cfg;
     bme68x_hal_t hal;
+    bme68x_kept_t kept;
 
     // Bosch's state: the calibration it read, and the settings init() gave it.
     struct bme68x_dev dev;
@@ -100,20 +112,13 @@ typedef struct {
     struct bme68x_heatr_conf heater;
 
     bool initialized;
-    uint32_t measurement_ms;  // one forced measurement, rounded up; from init()
     bool measuring;           // a measurement started and not yet collected
     uint64_t ready_at_ms;     // when it should be done
     uint64_t next_read_ms;    // what ready_in_ms() counts down to
-    bool burn_in_started;
-    uint64_t burn_in_until_ms;
-    bool failing;             // the last read failed; logged once per streak
-    bool gas_failing;         // the last gas value was not valid; likewise
     bool calibration_logged;  // the first init() logs the sensor's calibration
 
-    uint8_t chip_id;     // BME68X_CHIP_ID (0x61) for any BME68x
-    uint8_t variant_id;  // 0x00 a BME680, 0x01 a BME688
-    char chip_id_text[BME68X_ID_TEXT_LEN];
-    char variant_id_text[BME68X_ID_TEXT_LEN];
+    char chip_id_text[BME68X_ID_TEXT_LEN];     // BME68X_CHIP_ID (0x61) for any BME68x
+    char variant_id_text[BME68X_ID_TEXT_LEN];  // 0x00 a BME680, 0x01 a BME688
 } bme68x_source_t;
 
 // Wires `s->port` up as a sensor_source_t named "bme68x", with temperature,

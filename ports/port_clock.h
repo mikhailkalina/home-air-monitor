@@ -20,7 +20,9 @@ typedef struct port_clock_s port_clock_t;
 
 struct port_clock_s {
     // Milliseconds since an arbitrary origin. Never goes backwards within one
-    // power cycle; deep sleep is a cold start, so it may restart from 0.
+    // power cycle, and goes on through a deep sleep, by its length: what is kept
+    // through one is full of times (docs/adr/0051-what-survives-a-deep-sleep.md). A
+    // reset that is not a wake from one restarts it from 0.
     uint64_t (*now_ms)(const port_clock_t *self);
 
     // Milliseconds since the Unix epoch (UTC), or 0 while unsynchronized.
