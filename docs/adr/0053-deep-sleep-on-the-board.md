@@ -6,7 +6,8 @@ Date: 2026-12-24
 
 Accepted, phase 5e (`docs/phase-5-plan.md`). Built and tested on the host as far as a host can. On the
 board since 2026-12-24: what a wake costs is measured, and the first run of the battery mode found the
-button's pad ending every sleep at once (below). No lean wake has run there yet. What only the board can
+button's pad ending every sleep at once (below). With that fixed it slept and woke for an hour, 48 times,
+as designed (`docs/hardware/board_log.md`, "The battery mode on the board"). What else only the board can
 say is in the open items of `docs/hardware/board_notes.md`.
 
 ## Context

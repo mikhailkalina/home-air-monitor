@@ -4145,4 +4145,64 @@ the telemetry's; 19 minutes each, 15 of them BSEC's three waits of 300 s.
   runs of eight without the fix, and in none of 32 with it. One of the 32 failed another check, that
   `connect()` returns within 10 ms, with sixteen runs sharing the PC. Not run on the board yet.
 
-**Still to see**: everything a lean wake does, and the list in `board_notes.md`, "Power".
+**It sleeps: 16:12-17:24 UTC, the same day** (ELF `24a25869b...`, built from what became `3f75546`, without
+the fix above; the card's log and two PPK2 recordings, 16:12:56-16:52:56 and 16:55:32-17:24:55). A cell,
+no USB, the default settings, the owner in the room and at the device twice. 48 wakes, 46 by the timer
+and 2 by the button, both of those pressed; no reset, nothing refused or not stored.
+- *The pace, and why*. Of 41 CO2 measurements 15 were the regular ones, every five minutes with BSEC's; 3
+  followed a look; **23 were the extra ones a minute apart**, after CO2 that had moved by more than 50 ppm.
+  The looks were 12: 9 found the room as it was. Only the last ten minutes, 17:12-17:22, went as the
+  policy means a quiet room to: measure, look, look, measure.
+
+| UTC | What it did | Why |
+|---|---|---|
+| 16:12-16:15 | awake, 122 s | a power-on: the RTC measured against SNTP and set |
+| 16:15-16:27 | every 5 min; a press at 16:23 | no looks until the SCD41's 8 minutes of warm-up were over |
+| 16:28-16:39 | every minute, twice over | 1,161 to 1,217 ppm, then up and down by 56-125 |
+| 16:42-16:48 | every minute | 1,222 to 1,313, and back |
+| 16:52-16:58 | every minute | aired: 1,071 to 592 ppm from 16:50 to 16:55, humidity 57.8 to 49.8 % |
+| 16:59-17:05 | every minute, a press at 17:02 | a look saw humidity 1.5 % higher; CO2 on its way back up |
+| 17:05-17:10 | every minute | 1,118 beside the person at the device, 953 after |
+| 17:10-17:23 | every 5 min, two looks between | CO2 943-966 |
+
+- *CO2 from shot to shot was not still while somebody was there*: from 16:23 to 16:50, before the
+  airing, it scattered by 43 ppm about its own course, and 10 of 18 steps passed the policy's 50. The five
+  readings from 17:09 on, by 13. In the periodic mode, on USB, a minute apart, 4 steps of 760 did in the
+  fourteen hours before. What it is, not proven: air that moves, a breath above all, since humidity rose with CO2
+  (correlation 0.5), which the periodic mode's stream smooths and a shot shows; the sensor's own
+  repeatability is 10 ppm by its datasheet. Sensirion says to take several shots in a row and average them
+  where noise matters (datasheet v1.7, "Single shot"). The owner's recorded days, all of the periodic
+  mode, have too little of it, so the simulation's 344 measurements a day are too few for a day with
+  people at the device.
+- *A look reads what a full shot does*: the three that were followed by one at once, within 0.013 C and
+  0.05 %. But two of those three were the sensor's own warmth: a shot 40 s after another reads some 0.1 C
+  high, and the look 100 s later finds the room "cooler" by the 0.1 C that calls for a measurement.
+- *The straight join* worked every time, 10 of 10: 4.2-4.4 s from the radio's start to an address, 3.2 of
+  it the lease. Ten reports; from 17:10 on none, since nothing had moved past the deltas.
+- *The clock*: BSEC's calls 300.17 s apart by `now_ms()`, 299.5 by the RTC and by the PPK2. So
+  `now_ms()` runs 0.2 % fast through sleeps, 0.65 s in five minutes, of the 18.75 that BSEC allows.
+- *EPDiy for a redraw*: 55 ms, 25 times, never without room.
+- *The files*: one for each sensor through all 46 wakes.
+
+What it drew, at the cell, a wake at a time, its boot in it. The model is `energy_model.h`, not changed yet:
+
+| Wake | Charge | The model's |
+|---|---|---|
+| a look | 19.6 mC in 0.39 s | 7.1 |
+| CO2 measured | 116 mC in 5.6 s | 109 |
+| CO2 and the BME680 | 160 mC in 5.8 s | 139 |
+| ... a partial redraw of the readings, on top | 114-130 mC, 0.9 s | 17 |
+| ... a full one | 253 mC, 2.0 s | 75 |
+| ... a report | 420-530 mC, 5.6-6.8 s | 325 |
+| deep sleep | 0.417-0.424 mA | 0.42 |
+
+- *On average*: **1.08 mA in the quiet ten minutes**, before any report; 4.6 mA from 16:28 to 16:49. Over
+  2,060 mAh the first alone would last 80 days, the second 19.
+- *A look's 0.39 s*: 0.12 before the firmware, 0.12 in it by its log, and 0.15 after "to deep sleep", at
+  40-90 mA: laying the board down. What of it takes the time is not logged.
+- *The chip while the SCD41 measures*: 5 mA in light sleep for 3.3 s, then the sensor's own burst, some
+  50 mA for 1.2 s; it ended on time at every one.
+- *The recorded days with these charges*, their 344 measurements, 534 looks, 115 redraws and 85 reports a
+  day: 1.7 mA, some 50 days by an ESTIMATE where the model had 64.
+
+**Still to see**: a day and a night of it, and the list in `board_notes.md`, "Power".

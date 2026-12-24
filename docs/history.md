@@ -1090,8 +1090,10 @@ kept its state through four sleeps and stayed in none: the button's pad has a pu
 by default, which ended each at once. The fix has a test for the board, which passed there twice the same
 day, and so did the test app's contracts but for one check of the telemetry's in the second run, whose
 message came twice. esp-mqtt had sent it again of its own accord, which it no longer does; found and
-verified on a PC, with the board's adapter over esp-mqtt built for ESP-IDF's Linux target. No wake by the
-timer has been seen yet.
+verified on a PC, with the board's adapter over esp-mqtt built for ESP-IDF's Linux target. The battery
+mode's third run then slept for an hour, 48 wakes and every one as designed, under the PPK2: 1.1 mA in
+quiet air, 4.6 with somebody near, whose air moves a single shot's CO2 by more than the policy takes for
+still. A redraw, a look and a report cost more than the energy model has.
 
 The same day, by the owner's wish: a battery's reports wait for IAQ to move by 10 and not 5, which takes
 the owner's recorded days from 108 reports to 85 and from 60 days on a cell to 64; and the home screen has

@@ -639,6 +639,9 @@ model made of these).
 | A rise of the rail | 5 mC, 0.8 A at its peak |
 | Both sensors measured from a battery wake, the rail down | 93 mC in 5.7 s, some 57 of it the SCD41's single shot |
 | A report from cold: radio up, join, an MQTT session, a state, radio off | 325 mC in 7 s |
+| The battery firmware's wakes, boot and all (2026-12-24, "The battery mode on the board"): a look | 20 mC in 0.4 s |
+| ... CO2 measured; with the BME680 | 116 mC in 5.6 s; 160 in 5.8 |
+| ... on top, a partial redraw of the readings; a full one; a report | 114-130 mC; 253; 420-530 |
 | A write to the card | 3 mC, 11 from cold |
 
 ## Memory budget
@@ -722,10 +725,8 @@ its entry.
 - **A boot with nothing in the RTC**: `rtc_stop`, then all power off, and no
   `time_set` after. ("The RTC on the board", "Time from the network on the
   board")
-- **`now_ms()` across a deep sleep**, from the RTC timer since ADR 0053: its oscillator was 0.1 % off
-  over sleeps of 3 s (2026-12-24); over 300 s, by a wake's `slept_ms` beside the lines' own time. BSEC
-  wants its call within 18.75 s of its 300.
-  ("`now_ms()` across a deep sleep", "`now_ms()` and `persisted_state_t`")
+- **`now_ms()` across a deep sleep** in a cold room and a warm one: at 24 C it runs 0.2 % fast, 0.6 s in
+  BSEC's 300, of the 18.75 that it allows (2026-12-24). ("The battery mode on the board")
 - **The RTC alone on a battery**, 1.8 s a day behind until SNTP is asked again.
 
 **The panel**
@@ -748,33 +749,27 @@ its entry.
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
-- **The button's pad through a deep sleep**: the first run's sleeps were each ended at once by a pull-down
-  of the chip's own. Pulled up it stays high in the test app; still to see are sleeps that last,
-  `by=timer`, and a press that ends one. ("The battery mode on the board")
+- **The extra CO2 measurements while somebody is near**: 23 of 41 in the first hour, a minute apart, since
+  a single shot's CO2 moves by more than the policy's 50 ppm from one to the next, and 2 of the 3 a look
+  asked for were the sensor's own warmth. 4.6 mA then, against 1.1 in quiet air. Sensirion averages
+  several shots against noise. What counts as moved is the owner's (ADR 0052). ("The battery mode on the
+  board")
 - **The deep sleep's parts still to see in the firmware** (ADR 0051): BSEC's record found after the update
   to it, now read by `adp_storage.c` under the same name; `assume_shown()` on the glass, a partial
   refresh over a frame drawn again.
-- **The battery mode's own parts** (ADR 0053), of which only whole boots have run, not one lean wake:
-  - the pads held through the sleep and the boot after it: the blue LED dark through a day of wakes,
-    about 0.4 mA between them, and the panel driven as before once they are given back, after a crash
-    in a wake too;
-  - light sleep while the SCD41 measures: that it ends on time, the tasks and the watchdog live
-    through it, and from which length it pays (`BATTERY_REST_SHORTEST_LIGHT_MS`, an ESTIMATE);
-  - EPDiy started for a redraw (`EPDiy started for a redraw took_ms=`), its charge, and its room in
-    internal RAM beside a report's radio: `no room for EPDiy now` should not appear;
-  - the straight join (`straight to the last session's access point`), how often it fails, and what
-    DHCP takes after it;
-  - the card at a wake: how long the mount, the listing of `data/` with a year's files, and the write
-    take; the rows going on in one file;
-  - a wake by the button, with its minute of touch, and by USB, both with the state kept; USB plugged
-    in during a lean wake, which restarts; whether the radio's start beside the first redraw of a USB
-    wake does any harm;
+- **The battery mode's own parts** (ADR 0053), after its first 72 minutes, 48 wakes:
+  - a day and a night of it; the panel driven as before after a crash in a wake; and by eye, the blue
+    LED dark but for the redraws;
+  - from which length light sleep pays (`BATTERY_REST_SHORTEST_LIGHT_MS`, an ESTIMATE);
+  - what a wake does in the 0.15 s after `to deep sleep`, a third of a look's length, and the card's
+    listing of `data/` with a year's files;
+  - what of a report's 420-530 mC is DHCP's 3.2 s;
+  - a wake by USB, with the state kept; USB plugged in during a lean wake, which restarts; whether the
+    radio's start beside the first redraw of a USB wake does any harm;
   - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
     there at once after a press of the button and gone before the sleep; and by eye, whether it leaves
     a trace in the white it goes from.
-- **The battery's policy, of which only its ports' contracts have run on the board** (ADR 0052):
-  - whether a look reads the temperature and humidity that a full single shot does a moment
-    later, which its thresholds of 0.1 C and 0.5 % take for granted;
+- **The battery's policy** (ADR 0052):
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
     line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's
     (ADR 0053). Whether its looks count as shots is Sensirion's to say;
@@ -782,7 +777,9 @@ its entry.
     minutes are enough (`SCD4X_RHT_WARMUP_MS`);
   - a battery's session at the broker: every message there before the goodbye, and no will published
     after the radio is off;
-  - the energy model's charges, each an ESTIMATE until a recording of the battery firmware.
+  - the energy model's charges against the battery firmware's own, which are measured now: a redraw
+    costs seven times the model's, a look three, a report a third more. Until it has them its days are
+    too many: some 50 for the recorded ones, not 64.
 
 **The network**
 

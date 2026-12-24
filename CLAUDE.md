@@ -369,7 +369,7 @@ and what it has learnt kept across restarts, 5d, the battery's cycle in the simu
 sleep, the policy, the settings and the energy model, and, of 5e, the battery mode on the board, what
 could be built without the board (ADR 0053), with what a wake costs measured there.
 
-Next: 5e's runs on the board, the battery mode's sleeps first, which no run has seen last yet, and what
+Next: 5e's runs on the board, a day and a night of the battery mode after its first hour, and what
 the plan leaves to build after them. What the board still owes is in the open items of
 `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over unattended
 days, which are the acceptance of requirements 16, "Phase 3", and the sensors' temperature
