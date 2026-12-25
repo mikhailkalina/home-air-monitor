@@ -37,6 +37,11 @@ extern "C" {
 // the pump still turns (hang_watch.h).
 typedef void (*event_loop_alive_fn)(void *ctx);
 
+// Called on the pump's task after each pass, unless another task has posted something, with
+// how long the pump would now wait: the composition may spend the time in a sleep of its own
+// (battery_rest.h). Returns what is left to wait.
+typedef uint32_t (*event_loop_rest_fn)(void *ctx, uint32_t wait_ms);
+
 typedef struct {
     app_core_t *core;  // app_core_init()-ed; the pump's alone from here on
     const port_clock_t *clock;
@@ -44,6 +49,8 @@ typedef struct {
 
     event_loop_alive_fn alive;  // may be NULL
     void *alive_ctx;
+    event_loop_rest_fn rest;  // may be NULL
+    void *rest_ctx;
 } event_loop_deps_t;
 
 // Starts the task: forever, it steps the core and sleeps until the deadline
@@ -64,6 +71,11 @@ bool event_loop_start(const event_loop_deps_t *deps, uint32_t stack_bytes, int p
 // after that every milestone is only left for it, until it answers again.
 // Never from the pump itself; the card is started after event_loop_start().
 void event_loop_firmware_update(const firmware_update_progress_t *progress);
+
+// From the console's task: the owner's settings changed. The pump, which alone may write
+// the flash (ports/port_storage.h), hands them to the core and logs what came of it: a
+// "settings" line. Never waits; of two that come before the pump looks, the later one counts.
+void event_loop_change_settings(const settings_t *settings);
 
 // From another task: input is waiting -- the pump looks now rather than at
 // its next deadline. Never waits; a wake that does not fit the queue is

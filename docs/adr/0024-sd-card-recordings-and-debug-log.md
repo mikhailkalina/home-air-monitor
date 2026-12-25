@@ -27,6 +27,10 @@ on the board (phase 3f)".
 Numbered 24: 22 is the proposal on the branch `sensor-and-display-tasks`, 23
 the wall clock.
 
+**Amended 2026-12-24** (ADR 0053): a deep sleep is no reboot. The monotonic
+clock goes on through it, and so does the source's file, where the reasons
+below for never reopening one do not hold.
+
 ## Context
 
 The device now measures for hours on its own, but everything it learns goes

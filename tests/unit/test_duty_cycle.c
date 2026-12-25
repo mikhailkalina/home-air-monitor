@@ -162,6 +162,19 @@ static void each_supply_has_its_intervals(void)
     HAC_CHECK_EQ_INT(interval_ms(1u), 5000);
 }
 
+static void changed_settings_hold_from_the_next_step(void)
+{
+    rig(300u, false);
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 250000u);
+    HAC_CHECK_EQ_INT(g.co2.looks, 0);
+    const settings_t settings = {.interval_s = 600u, .dynamic = true};
+    duty_cycle_change_settings(&g.duty, &settings);
+    (void)step(POWER_SOURCE_BATTERY, 3900.0f);
+    HAC_CHECK_EQ_INT(interval_ms(0u), 600000);
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 500000u);
+    HAC_CHECK(g.co2.looks > 0u);
+}
+
 static void a_source_slower_than_that_stays_so(void)
 {
     rig(300u, false);
@@ -191,7 +204,7 @@ static void co2_that_moves_is_measured_a_minute_later(void)
     rig(300u, false);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 299000u);
     HAC_CHECK_EQ_INT(reads(0u), 1);
-    g.co2.co2_ppm = 700.0f;
+    g.co2.co2_ppm = 800.0f;
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 330000u);
     HAC_CHECK_EQ_INT(reads(0u), 2);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 590000u);
@@ -397,6 +410,7 @@ static void it_goes_on_after_a_sleep(void)
 int main(void)
 {
     HAC_RUN(each_supply_has_its_intervals);
+    HAC_RUN(changed_settings_hold_from_the_next_step);
     HAC_RUN(a_source_slower_than_that_stays_so);
     HAC_RUN(without_a_co2_source_there_is_nothing_to_pace);
     HAC_RUN(co2_that_moves_is_measured_a_minute_later);

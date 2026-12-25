@@ -17,9 +17,10 @@
 
 CONFIG_HAC_POWER_PROBE=y
 
-# The program (main/Kconfig.projbuild): 3, the rises -- the third run's; 2 rebuilds the
-# floors of the second, 1 the survey of the first (ADR 0042 and its amendments).
-CONFIG_HAC_POWER_PROBE_PROGRAM=3
+# The program (main/Kconfig.projbuild): 4, the wakes (ADR 0053); 3 rebuilds the rises of
+# the third run, 2 the floors of the second, 1 the survey of the first (ADR 0042 and its
+# amendments).
+CONFIG_HAC_POWER_PROBE_PROGRAM=4
 
 # Power management, for the program's automatic light sleep: dynamic
 # frequency between 80 MHz and the default, and FreeRTOS's tickless idle,

@@ -294,6 +294,11 @@ BaseType_t xQueueReceive(QueueHandle_t queue, void *item, TickType_t ticks)
     return pdTRUE;
 }
 
+UBaseType_t uxQueueMessagesWaiting(QueueHandle_t queue)
+{
+    return (UBaseType_t)queue->count;
+}
+
 QueueHandle_t xQueueCreateWithCaps(UBaseType_t length, UBaseType_t item_bytes, UBaseType_t caps)
 {
     (void)caps;

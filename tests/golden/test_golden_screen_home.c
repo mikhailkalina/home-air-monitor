@@ -3,7 +3,7 @@
 // The home screen at the panel's real 960x540, byte-compared against
 // tests/golden/screen_home_*.bin.
 //
-// Seven readings, chosen because they are the ones the requirements care
+// Ten readings, chosen because they are the ones the requirements care
 // about and the ones a rendering change is most likely to break:
 //
 //   normal   every quantity fresh -- the picture the device shows most of the
@@ -29,6 +29,8 @@
 //   usb      the normal reading on USB: "USB" in the battery's place, no
 //            percentage the charger's voltage would fake
 //            (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md)
+//   touch    the normal reading while a touch is answered: the finger after
+//            the title (docs/adr/0025-touch-input-gt911.md)
 //
 // Run with UPDATE_GOLDEN=1 to adopt an intentional rendering change:
 //   UPDATE_GOLDEN=1 ./build/host-debug/tests/golden/test_golden_screen_home
@@ -181,6 +183,13 @@ static void on_usb(void)
     render_and_check(&r, "screen_home_usb");
 }
 
+static void touch_works(void)
+{
+    air_reading_t r = base_reading();
+    r.touch_works = true;
+    render_and_check(&r, "screen_home_touch");
+}
+
 static void everything_warming_up(void)
 {
     air_reading_t r;
@@ -208,5 +217,6 @@ int main(void)
     HAC_RUN(no_wall_time);
     HAC_RUN(no_broker);
     HAC_RUN(on_usb);
+    HAC_RUN(touch_works);
     return hac_test_summary();
 }

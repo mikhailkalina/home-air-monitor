@@ -18,6 +18,9 @@
 
 #define TAG "test"
 
+// The clock went on through a sleep of an hour; the boot's own timer began at 0.
+#define SLEPT_MS 3600000u
+
 static fake_clock_t g_clock;
 
 // What reached the console: its last line, and how many.
@@ -38,7 +41,7 @@ static const char *next_line(char *level, uint64_t *mono_ms)
     static char text[LOG_TEE_SLOT_BYTES];
     text[0] = '\0';
     log_ring_t *ring = log_tee_ring();
-    const log_ring_slot_t *slot = log_ring_peek(ring, g_clock.now_ms);
+    const log_ring_slot_t *slot = log_ring_peek(ring, SLEPT_MS + g_clock.now_ms);
     if (slot == NULL) {
         return text;
     }
@@ -56,7 +59,7 @@ static const char *next_line(char *level, uint64_t *mono_ms)
 static void without_memory_nothing_is_hooked(void)
 {
     fake_rtos_set_memory(false);
-    HAC_CHECK_EQ_INT(log_tee_start(ESP_LOG_DEBUG), HAL_ERR_NO_MEM);
+    HAC_CHECK_EQ_INT(log_tee_start(ESP_LOG_DEBUG, SLEPT_MS), HAL_ERR_NO_MEM);
     fake_rtos_set_memory(true);
     HAC_CHECK(log_tee_ring() == NULL);
     ESP_LOGI(TAG, "to the console alone");
@@ -68,9 +71,9 @@ static void without_memory_nothing_is_hooked(void)
 static void a_line_of_another_task_as_the_hook_goes_in(void)
 {
     fake_esp_log_line_at_install("in between");
-    HAC_CHECK_EQ_INT(log_tee_start(ESP_LOG_DEBUG), HAL_OK);
+    HAC_CHECK_EQ_INT(log_tee_start(ESP_LOG_DEBUG, SLEPT_MS), HAL_OK);
     HAC_CHECK(strcmp(next_line(NULL, NULL), "I (0) other_task: in between\n") == 0);
-    HAC_CHECK_EQ_INT(log_tee_start(ESP_LOG_DEBUG), HAL_OK);  // in already
+    HAC_CHECK_EQ_INT(log_tee_start(ESP_LOG_DEBUG, SLEPT_MS), HAL_OK);  // in already
 }
 
 static void a_line_goes_to_the_console_and_the_ring(void)
@@ -82,7 +85,7 @@ static void a_line_goes_to_the_console_and_the_ring(void)
     uint64_t mono_ms = 0u;
     HAC_CHECK(strcmp(next_line(&level, &mono_ms), "W (1234) test: answer=42\n") == 0);
     HAC_CHECK(level == 'W');
-    HAC_CHECK_EQ_U64(mono_ms, 1234u);
+    HAC_CHECK_EQ_U64(mono_ms, SLEPT_MS + 1234u);
 }
 
 // The file more verbose than the console, as it was started here.

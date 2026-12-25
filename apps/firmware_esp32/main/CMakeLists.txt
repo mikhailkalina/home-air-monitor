@@ -19,6 +19,7 @@ idf_component_register(
         i2c_scan.c
         wall_clock.c
         console.c
+        settings_command.c
         # The microSD card's task and the log's tee into it (docs/adr/0024).
         card_writer.c
         log_ring.c
@@ -29,12 +30,15 @@ idf_component_register(
         # or net_time_step().
         net_time.c
         rtc_sync.c
+        # The battery's sleeps between two steps of the core (docs/adr/0053).
+        battery_rest.c
         # Firmware from the card (docs/adr/0037): the update into the other
         # OTA slot, and the image's header.
         fw_update.c
         fw_image.c
         # The task watchdog over the event loop (docs/adr/0045).
         hang_watch.c
+        measuring_since.c
         # The bench: what a board is measured with, each called only in an
         # image built for it -- the bring-up pattern
         # (CONFIG_HAC_EPD_TEST_PATTERN), the panel's calibration

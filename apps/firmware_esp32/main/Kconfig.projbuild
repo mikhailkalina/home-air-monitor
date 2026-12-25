@@ -227,9 +227,9 @@ menu "Home Air Monitor"
     if HAC_POWER_PROBE
 
         config HAC_POWER_PROBE_PROGRAM
-            int "Program: 1 the survey, 2 the floors, 3 the rises"
-            range 1 3
-            default 3
+            int "Program: 1 the survey, 2 the floors, 3 the rises, 4 the wakes"
+            range 1 4
+            default 4
             help
                 1 is the first run's program (2026-12-19), step 0 the usual
                 firmware for HAC_POWER_PROBE_BASELINE_S. 2 measures what it
@@ -239,8 +239,10 @@ menu "Home Air Monitor"
                 (docs/adr/0042-the-power-probe.md, amendment). 3 counts how
                 often the rail's rise resets the chip once its domain has been
                 really down, plain and pre-charged, and measures the sensors
-                on VDD3V3 (third amendment). Each starts at a power-on without
-                USB, or with the button held.
+                on VDD3V3 (third amendment). 4 measures what a wake from deep sleep
+                costs before the firmware does anything, and with a look at the
+                SCD41 (docs/adr/0053). Each starts at a power-on without USB, or
+                with the button held.
 
         config HAC_POWER_PROBE_BASELINE_S
             int "Seconds of the usual firmware before the survey (its step 0)"

@@ -169,23 +169,10 @@ typedef struct {
     air_sample_t air;
 } fake_rig_t;
 
-static void fake_rig_init(fake_rig_t *r, const char *co2_path, const char *env_path)
+// What a boot sets up: the drivers and the manager, over sensors that are what they are.
+static void fake_rig_boot(fake_rig_t *r, uint64_t measured_for_ms)
 {
-    memset(r, 0, sizeof(*r));
-    adp_clock_virtual_init(&r->clock, 1.0);
     const port_clock_t *clock = adp_clock_virtual_port(&r->clock);
-
-    adp_i2c_fake_init(&r->bus, &r->clock);
-    scd41_model_init(&r->scd41, r->clock.now_ms);
-    bme680_model_init(&r->bme680, r->clock.now_ms);
-    HAC_CHECK(adp_i2c_fake_attach(&r->bus, SCD41_ADDR, scd41_model_port(&r->scd41)));
-    HAC_CHECK(adp_i2c_fake_attach(&r->bus, BME680_ADDR, bme680_model_port(&r->bme680)));
-
-    HAC_CHECK_EQ_INT(
-        scenario_world_init(&r->world, co2_path, env_path, true, HAC_BME68X_SELF_HEATING_C),
-        HAL_OK);
-    scenario_world_attach(&r->world, &r->scd41, &r->bme680);
-
     const scd4x_source_config_t scd_cfg = {
         .bus = adp_i2c_fake_port(&r->bus),
         .clock = clock,
@@ -193,6 +180,7 @@ static void fake_rig_init(fake_rig_t *r, const char *co2_path, const char *env_p
         .address = SCD41_ADDR,
         .id = CO2_ID,
         .mode = SCD4X_MODE_PERIODIC,
+        .measured_for_ms = measured_for_ms,
     };
     HAC_CHECK_EQ_INT(scd4x_source_setup(&r->scd4x, &scd_cfg), HAL_OK);
     const bme68x_source_config_t bme_cfg = {
@@ -210,6 +198,24 @@ static void fake_rig_init(fake_rig_t *r, const char *co2_path, const char *env_p
     HAC_CHECK_EQ_INT(sensor_manager_add(&r->mgr, &r->bme68x.port, INTERVAL_MS), HAL_OK);
     set_board_priorities(&r->mgr);
     memset(&r->air, 0, sizeof(r->air));
+}
+
+static void fake_rig_init(fake_rig_t *r, const char *co2_path, const char *env_path)
+{
+    memset(r, 0, sizeof(*r));
+    adp_clock_virtual_init(&r->clock, 1.0);
+
+    adp_i2c_fake_init(&r->bus, &r->clock);
+    scd41_model_init(&r->scd41, r->clock.now_ms);
+    bme680_model_init(&r->bme680, r->clock.now_ms);
+    HAC_CHECK(adp_i2c_fake_attach(&r->bus, SCD41_ADDR, scd41_model_port(&r->scd41)));
+    HAC_CHECK(adp_i2c_fake_attach(&r->bus, BME680_ADDR, bme680_model_port(&r->bme680)));
+
+    HAC_CHECK_EQ_INT(
+        scenario_world_init(&r->world, co2_path, env_path, true, HAC_BME68X_SELF_HEATING_C),
+        HAL_OK);
+    scenario_world_attach(&r->world, &r->scd41, &r->bme680);
+    fake_rig_boot(r, 0u);
 }
 
 static void fake_rig_dispose(fake_rig_t *r)
@@ -294,6 +300,61 @@ static void the_drivers_warm_up_where_the_replay_does_not(void)
     fake_rig_dispose(&fake);
 }
 
+// A window opened as the BME680, read every five minutes as BSEC has it, has just been
+// read: 24 C falls by 3 in two minutes.
+#define SLOW_INTERVAL_MS 300000u
+
+static void fake_rig_air(fake_rig_t *r, const char *opened_s, const char *cold_s)
+{
+    char csv[200];
+    (void)snprintf(csv, sizeof(csv),
+                   "t_offset_s,co2_ppm,temperature_c,humidity_rh,pressure_hpa,status\n"
+                   "0,900,24.0,50.0,1010,ok\n%s,900,24.0,50.0,1010,ok\n"
+                   "%s,500,21.0,40.0,1010,ok\n9000,500,21.0,40.0,1010,ok\n",
+                   opened_s, cold_s);
+    const char *path = write_temp_csv("world_airing.csv", csv);
+    HAC_CHECK(path != NULL);
+    fake_rig_init(r, path, path);
+    HAC_CHECK(sensor_manager_set_interval(&r->mgr, ENV_ID, SLOW_INTERVAL_MS));
+}
+
+static void temperature_moves_from_the_second_reading_after_the_power_came(void)
+{
+    static fake_rig_t fake;
+    fake_rig_air(&fake, "310", "430");
+    run_until(&fake.mgr, &fake.clock, &fake.air, SLOW_INTERVAL_MS + 10000u);
+    HAC_CHECK_EQ_F32(fake.air.temperature_c.value, 24.0f, 0.1f);
+
+    // Long before the BME680's third: the SCD41 was warm at its second.
+    run_until(&fake.mgr, &fake.clock, &fake.air, 450000u);
+    HAC_CHECK_EQ_INT((int)sensor_manager_slot(&fake.mgr, 1)->reads, 2);
+    HAC_CHECK_EQ_F32(fake.air.temperature_c.value, 21.0f, 0.1f);
+    HAC_CHECK_EQ_F32(fake.air.humidity_rh.value, 40.0f, 1.5f);
+    HAC_CHECK_EQ_INT(fake.air.temperature_c.source_id, ENV_ID);
+    fake_rig_dispose(&fake);
+}
+
+static void temperature_moves_from_the_first_reading_after_a_reset(void)
+{
+    static fake_rig_t fake;
+    fake_rig_air(&fake, "710", "830");
+    run_until(&fake.mgr, &fake.clock, &fake.air, 700000u);
+
+    // Everything but the sensors starts anew, five seconds later.
+    adp_clock_virtual_advance(&fake.clock, 5000u);
+    fake.scd4x.port.deinit(&fake.scd4x.port);
+    fake_rig_boot(&fake, 705000u);
+    HAC_CHECK(sensor_manager_set_interval(&fake.mgr, ENV_ID, SLOW_INTERVAL_MS));
+    run_until(&fake.mgr, &fake.clock, &fake.air, 706000u);
+    HAC_CHECK_EQ_F32(fake.air.temperature_c.value, 24.0f, 0.1f);
+    HAC_CHECK_EQ_INT(fake.air.co2_ppm.status, VAL_OK);
+
+    run_until(&fake.mgr, &fake.clock, &fake.air, 850000u);
+    HAC_CHECK_EQ_INT((int)sensor_manager_slot(&fake.mgr, 1)->reads, 1);
+    HAC_CHECK_EQ_F32(fake.air.temperature_c.value, 21.0f, 0.1f);
+    fake_rig_dispose(&fake);
+}
+
 static void a_failing_row_is_a_failed_read_on_the_bus(void)
 {
     // CO2 fails from 400 s to 460 s; the rest of the room carries on.
@@ -347,6 +408,8 @@ int main(void)
 {
     HAC_RUN(both_modes_show_the_same_room_once_the_sensors_have_settled);
     HAC_RUN(the_drivers_warm_up_where_the_replay_does_not);
+    HAC_RUN(temperature_moves_from_the_second_reading_after_the_power_came);
+    HAC_RUN(temperature_moves_from_the_first_reading_after_a_reset);
     HAC_RUN(a_failing_row_is_a_failed_read_on_the_bus);
     HAC_RUN(any_row_that_is_not_ok_fails_the_read);
     return hac_test_summary();

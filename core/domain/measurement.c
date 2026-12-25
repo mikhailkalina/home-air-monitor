@@ -97,6 +97,21 @@ const char *measurement_accuracy_name(value_accuracy_t accuracy)
     return "-";
 }
 
+const char *measurement_follow_name(value_follow_t how)
+{
+    switch (how) {
+        case FOLLOW_WAITS:
+            return "waits";
+        case FOLLOW_MEASURED:
+            return "measured";
+        case FOLLOW_MOVED:
+            return "moved";
+        case FOLLOW_NONE:
+            break;
+    }
+    return "none";
+}
+
 const char *link_status_name(link_status_t link)
 {
     switch (link) {

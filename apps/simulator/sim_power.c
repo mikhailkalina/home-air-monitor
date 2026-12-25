@@ -118,15 +118,11 @@ void sim_power_summary(const sim_power_t *p)
            u->full_refreshes);
     const energy_charge_t c = energy_model_charge(u);
     printf("[battery] charge, mAh: asleep %.2f, sensors %.2f, looks %.2f, reports %.2f, redraws "
-           "%.2f, card %.2f, wakes %.2f with today's boot, %.2f with a lean one\n",
+           "%.2f, card %.2f, wakes %.2f\n",
            c.asleep_mc / MC_PER_MAH, c.sensors_mc / MC_PER_MAH, c.looks_mc / MC_PER_MAH,
            c.reports_mc / MC_PER_MAH, c.redraws_mc / MC_PER_MAH, c.card_mc / MC_PER_MAH,
-           ENERGY_WAKE_TODAY_MC * u->wakes / MC_PER_MAH,
-           ENERGY_WAKE_LEAN_MC * u->wakes / MC_PER_MAH);
-    const double today_ma = energy_model_average_ma(u, ENERGY_WAKE_TODAY_MC);
-    const double lean_ma = energy_model_average_ma(u, ENERGY_WAKE_LEAN_MC);
-    printf("[battery] at that pace (an ESTIMATE): %.2f mA, a cell of %.0f mAh lasts %.0f days; "
-           "%.2f mA, %.0f days with a lean boot\n",
-           today_ma, ENERGY_USABLE_MAH, energy_model_days(today_ma), lean_ma,
-           energy_model_days(lean_ma));
+           c.wakes_mc / MC_PER_MAH);
+    const double ma = energy_model_average_ma(u);
+    printf("[battery] at that pace (an ESTIMATE): %.2f mA, a cell of %.0f mAh lasts %.0f days\n",
+           ma, ENERGY_USABLE_MAH, energy_model_days(ma));
 }

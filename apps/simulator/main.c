@@ -20,7 +20,7 @@
 //   simulator --headless --taps "30:480,270;45:480,270" ...
 //   simulator --telemetry loopback --net-script "600:down;1200:up" ...
 //   simulator --telemetry stdout --device-id kitchen ...
-//   simulator --headless --duration 86400 --power battery:3900 --interval 300 --dynamic ...
+//   simulator --headless --duration 86400 --power battery:3900 --interval 300 --dynamic off ...
 //   simulator --headless --duration 306000 --power profile:scenarios/battery_drain.csv ...
 //   HAC_MQTT_PASSWORD=... simulator --broker mqtt://192.168.1.10:1883 --mqtt-user hac ...
 //
@@ -86,10 +86,9 @@
 // simulated chip is switched off until the core's next step or until USB comes
 // (docs/adr/0051-what-survives-a-deep-sleep.md): what its RAM holds is wiped, and a boot
 // sets everything up again over what goes on without it -- the clock, the sensors, the
-// glass, the network, the board's flash and RTC memory. The card's recorder goes on too,
-// which the board's will have to be taught (phase 5e). Each sleep is a [sleep] line, each
-// change of the core's mode a [power] line, and the run ends with what the battery was
-// spent on and how long a cell would last so, an ESTIMATE
+// glass, the network, the card, the board's flash and RTC memory. Each sleep is a [sleep]
+// line, each change of the core's mode a [power] line, and the run ends with what the
+// battery was spent on and how long a cell would last so, an ESTIMATE
 // (platform/host/energy_model.h).
 //
 // Not yet wired, and deliberately: the control panel.
@@ -152,11 +151,22 @@ typedef struct {
     power_status_t power;
     persisted_state_t sleep_room;
     app_core_t core;
+    recorder_t recorder;
 } sim_ram_t;
+
+// --record: the card, and what the recorder goes on with after a deep sleep.
+typedef struct {
+    adp_files_dir_t dir;
+    recorder_kept_t kept;
+    uint32_t rows;  // before the last sleep
+    uint32_t rows_dropped;
+    uint64_t bytes;
+} sim_card_t;
 
 // Deep sleep: whether the chip is off, and what came of it all.
 typedef struct {
     bool asleep;
+    bool lean;         // woken on a battery: the board sets up no touch then (ADR 0053)
     app_sleep_t last;  // the last answer, to print only a new one
     uint64_t since_ms;
     uint64_t total_ms;
@@ -184,8 +194,7 @@ typedef struct {
     sim_power_t power;
     adp_storage_host_t storage;
     sim_telemetry_t telemetry;
-    adp_files_dir_t record_dir;
-    recorder_t recorder;
+    sim_card_t card;
 
     sim_log_t core_log;
     uint8_t *glass_pixels;  // the core's second frame, RAM like the rest
@@ -259,20 +268,32 @@ static void print_start(const sim_t *s)
     }
 }
 
+static void set_up_recorder(sim_t *s)
+{
+    const recorder_config_t cfg = recorder_config_default();
+    recorder_init(&s->ram.recorder, adp_files_dir_port(&s->card.dir), s->log, &s->zone, &cfg);
+    sim_sensors_record(&s->ram.recorder, &s->rig);
+}
+
 // --record: the board's recorder over a directory, the same tags, so the files
 // are named and laid out as on the card.
 static bool start_recording(sim_t *s)
 {
     const char *dir = s->args.record_dir;
-    if (adp_files_dir_init(&s->record_dir, dir) != HAL_OK) {
+    if (adp_files_dir_init(&s->card.dir, dir) != HAL_OK) {
         fprintf(stderr, "--record: cannot use %s as the card (is its parent there?)\n", dir);
         return false;
     }
-    const recorder_config_t cfg = recorder_config_default();
-    recorder_init(&s->recorder, adp_files_dir_port(&s->record_dir), s->log, &s->zone, &cfg);
-    sim_sensors_record(&s->recorder, &s->rig);
+    set_up_recorder(s);
     printf("[sim] recording into %s/data/\n", dir);
     return true;
+}
+
+static void count_recorded(sim_t *s)
+{
+    s->card.rows += recorder_rows_written(&s->ram.recorder);
+    s->card.rows_dropped += recorder_rows_dropped(&s->ram.recorder);
+    s->card.bytes += recorder_bytes_written(&s->ram.recorder);
 }
 
 // --- the core's hooks, `ctx` the simulator ---
@@ -287,9 +308,9 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
     energy_meter_samples(&s->power.meter, events, event_count);
     if (has_recorder(s)) {
         for (size_t i = 0u; i < event_count; ++i) {
-            recorder_record(&s->recorder, &events[i]);
+            recorder_record(&s->ram.recorder, &events[i]);
         }
-        recorder_tick(&s->recorder, now_ms);
+        recorder_tick(&s->ram.recorder, now_ms);
     }
     if (has_telemetry(s)) {
         sim_telemetry_before_step(&s->telemetry, now_ms);
@@ -300,8 +321,9 @@ static void facts(void *ctx, screen_inputs_t *in)
 {
     const sim_t *s = ctx;
     in->recorder.present = has_recorder(s);
-    in->recorder.state = s->recorder.medium.state;
+    in->recorder.state = s->ram.recorder.medium.state;
     in->clock_source = s->clock_word;
+    in->touch.state = s->sleep.lean ? DIAG_DEVICE_ASLEEP : DIAG_DEVICE_RUNNING;
 }
 
 // Set up by a power-on and by every boot after a deep sleep alike.
@@ -442,6 +464,10 @@ static void switch_off(sim_t *s, uint64_t now_ms, uint64_t wake_ms)
     } else {
         printf("%llu\n", (unsigned long long)wake_ms);
     }
+    if (has_recorder(s)) {
+        recorder_suspend(&s->ram.recorder, now_ms, &s->card.kept);
+        count_recorded(s);
+    }
     memset(&s->ram, SIM_LOST_MEMORY, sizeof(s->ram));
     memset(s->glass_pixels, SIM_LOST_MEMORY, s->frame_bytes);
     if (has_telemetry(s)) {
@@ -456,12 +482,17 @@ static void switch_off(sim_t *s, uint64_t now_ms, uint64_t wake_ms)
 static void boot(sim_t *s, uint64_t now_ms)
 {
     s->sleep.asleep = false;
+    s->sleep.lean = true;
     s->sleep.total_ms += now_ms - s->sleep.since_ms;
     energy_meter_woke(&s->power.meter);
     sim_panel_restart(&s->panel);
     sim_sensors_reboot(&s->rig, &s->args, s->clock, s->log);
     sim_sensors_compose(&s->ram.sensors, &s->rig, s->clock, s->log);
     sim_power_set_up(&s->power, &s->ram.power);
+    if (has_recorder(s)) {
+        set_up_recorder(s);
+        recorder_resume(&s->ram.recorder, &s->card.kept);
+    }
     if (has_telemetry(s)) {
         sim_telemetry_reboot(&s->telemetry, s->log);
     }
@@ -487,6 +518,9 @@ static uint64_t sleep_or_wait(sim_t *s, uint64_t next_step_ms)
                (unsigned long long)now_ms);
     }
     s->sleep.last = sleep;
+    if (sleep == APP_SLEEP_TOUCH_SHOWN) {
+        return now_ms;
+    }
     if (sleep != APP_SLEEP_READY) {
         return next_step_ms;
     }
@@ -501,6 +535,9 @@ static uint64_t step(sim_t *s)
     if (s->sleep.asleep) {
         boot(s, before_ms);
     }
+    if (s->power.port.source == POWER_SOURCE_USB) {
+        s->sleep.lean = false;  // the board restarts with everything
+    }
     uint64_t next = app_core_step(&s->ram.core);
     if (has_power(s)) {
         // The drivers waited for their sensors on the same clock while it stepped.
@@ -509,14 +546,16 @@ static uint64_t step(sim_t *s)
         next = sleep_or_wait(s, next);
     }
     const uint64_t now = s->clock->now_ms(s->clock);
-    return (next > now) ? next : now + SIM_OVERDUE_STEP_MS;
+    // The touch sign is taken off at once, and only once.
+    return (next > now || s->sleep.last == APP_SLEEP_TOUCH_SHOWN) ? next
+                                                                  : now + SIM_OVERDUE_STEP_MS;
 }
 
 // Touch at every pass, not only at the core's steps: a tap that changes the screen is
-// a redraw due now. Asleep, nobody sees it.
+// a redraw due now. Asleep, and in a wake with no touch, nobody sees it.
 static bool take_touch(sim_t *s)
 {
-    if (s->sleep.asleep) {
+    if (s->sleep.asleep || s->sleep.lean) {
         sim_panel_drop_touches(&s->panel);
         return false;
     }
@@ -574,11 +613,12 @@ static void print_end(sim_t *s)
 {
     epd_model_log_summary(s->panel.model);
     if (has_recorder(s)) {
-        recorder_close(&s->recorder, s->clock->now_ms(s->clock));
-        printf("[sim] recorded %u rows, %llu bytes, %u dropped, into %s/data/\n",
-               recorder_rows_written(&s->recorder),
-               (unsigned long long)recorder_bytes_written(&s->recorder),
-               recorder_rows_dropped(&s->recorder), s->args.record_dir);
+        if (!s->sleep.asleep) {
+            recorder_close(&s->ram.recorder, s->clock->now_ms(s->clock));
+            count_recorded(s);
+        }
+        printf("[sim] recorded %u rows, %llu bytes, %u dropped, into %s/data/\n", s->card.rows,
+               (unsigned long long)s->card.bytes, s->card.rows_dropped, s->args.record_dir);
     }
     const bool slept = s->sleep.count > 0u;
     if (has_telemetry(s)) {
@@ -604,7 +644,7 @@ static void print_end(sim_t *s)
 static void dispose(sim_t *s)
 {
     if (has_recorder(s)) {
-        adp_files_dir_deinit(&s->record_dir);
+        adp_files_dir_deinit(&s->card.dir);
     }
     if (has_telemetry(s)) {
         sim_telemetry_end(&s->telemetry);

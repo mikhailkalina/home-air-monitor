@@ -21,7 +21,11 @@
 //   * each reading the home screen shows, and the gas resistance under it:
 //     its status in the home screen's words, its accuracy where the source
 //     gives one, and which source the merge took it from -- a temperature
-//     "from scd4x" is the fallback at work;
+//     "from scd4x" is the fallback at work. Where the source is a slow one
+//     and another measures the same more often, the accuracy's place says
+//     what the number does between two readings of its own
+//     (docs/adr/0049-bsec-every-300-s.md): "waits for scd4x", it stands;
+//     "as measured", just read; "follows scd4x";
 //   * the network (docs/adr/0031-the-network-on-the-screen.md): the Wi-Fi
 //     link's state, the network's name, the signal and the device's address;
 //     the MQTT session's state, the state messages sent, the messages the
@@ -202,9 +206,11 @@ typedef struct {
 } diag_slot_view_t;
 
 typedef struct {
-    const char *label;           // "CO2", "Temperature", ...
-    const char *status;          // "ok", "warm", "stale", "ERR", "n/a" -- the home screen's words
-    const char *accuracy;        // "high", "medium", "low", "unreliable", or "-" when not reported
+    const char *label;   // "CO2", "Temperature", ...
+    const char *status;  // "ok", "warm", "stale", "ERR", "n/a" -- the home screen's words
+    // The accuracy, "high" to "unreliable", where its source reports one; else how the
+    // number goes on, "waits for scd4x", "as measured", "follows scd4x"; or "-".
+    char note[DIAG_LINE_MAX];
     char source[DIAG_NAME_MAX];  // the name of the slot it came from, "" when none
     bool trouble;                // an error, or a number its source has not calibrated
 } diag_field_view_t;
@@ -258,6 +264,7 @@ typedef struct {
     const air_reading_t *reading;           // required
     diag_source_t sources[DIAG_MAX_SLOTS];  // the first source_count of them
     uint8_t source_count;
+    measurement_follow_t follows[QUANTITY_COUNT];  // how each of reading->air goes on
     diag_recorder_state_t recorder;
     // Where the wall clock came from, in the composition's word -- "rtc",
     // "console", "--wall-time" -- or NULL. Shown only while it is set.

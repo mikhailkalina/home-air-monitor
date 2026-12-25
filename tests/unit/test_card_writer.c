@@ -57,6 +57,7 @@ typedef struct {
 static struct {
     bool in_slot;
     uint32_t count_free_ms;  // how long its free space takes to count
+    uint32_t mount_ms;       // ... and a mount
     card_file_t files[CARD_FILES_MAX];
     size_t file_count;
     uint32_t loud_mounts;
@@ -195,6 +196,9 @@ hal_status_t adp_sd_mount(adp_sd_t *sd, bool quiet)
     }
     sd->mount_attempts++;
     g_card.loud_mounts += quiet ? 0u : 1u;
+    if (g_card.mount_ms > 0u) {
+        vTaskDelay(pdMS_TO_TICKS(g_card.mount_ms));
+    }
     if (!g_card.in_slot) {
         sd->state = ADP_SD_NO_CARD;
         sd->last_mount_err = ESP_FAIL;
@@ -300,6 +304,7 @@ static struct {
 
 static bool g_button;
 static fw_update_result_t g_update;
+static uint32_t g_update_ms;  // how long the look for one takes
 
 hal_status_t usb_disk_start(adp_sd_t *sd, uint64_t now_ms)
 {
@@ -357,6 +362,7 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
     (void)mount_point;
     (void)progress;
     (void)progress_ctx;
+    vTaskDelay(pdMS_TO_TICKS(g_update_ms));
     return g_update;
 }
 
@@ -392,24 +398,18 @@ static unsigned said(const char *start)
 
 // --- the board around it ---------------------------------------------------------
 
-// A boot, the wall clock set or not, a card in the slot or not.
-static void boot(bool wall_clock, bool card)
+// All a boot begins with: the RAM, and what the firmware sets up in it.
+static void begin(void)
 {
     memset(&g_sd, 0, sizeof(g_sd));
-    memset(&g_card, 0, sizeof(g_card));
     memset(&g_usb, 0, sizeof(g_usb));
     memset(&g_said, 0, sizeof(g_said));
     memset(&g_status, 0, sizeof(g_status));
     g_button = false;
     g_update = FW_UPDATE_RESULT_NONE;
-    g_card.in_slot = card;
+    g_update_ms = 0u;
     g_said.port.write = said_write;
     log_ring_init(&g_ring, g_ring_storage, LOG_TEE_SLOT_BYTES, RING_SLOTS);
-
-    fake_clock_init(&g_clock);
-    if (wall_clock) {
-        fake_clock_set_wall(&g_clock, NOON_UTC);
-    }
     fake_rtos_start(&g_clock);
 
     g_sd.port.open_append = card_open_append;
@@ -426,7 +426,19 @@ static void boot(bool wall_clock, bool card)
     log_file_init(&g_log_file, &g_sd.port, &g_zone);
 }
 
-static void start(void)
+// A boot, the wall clock set or not, a card in the slot or not.
+static void boot(bool wall_clock, bool card)
+{
+    memset(&g_card, 0, sizeof(g_card));
+    g_card.in_slot = card;
+    fake_clock_init(&g_clock);
+    if (wall_clock) {
+        fake_clock_set_wall(&g_clock, NOON_UTC);
+    }
+    begin();
+}
+
+static void start_as(bool for_a_wake)
 {
     const card_writer_deps_t deps = {
         .clock = fake_clock_port(&g_clock),
@@ -434,8 +446,23 @@ static void start(void)
         .sd = &g_sd,
         .recorder = &g_recorder,
         .log_file = &g_log_file,
+        .for_a_wake = for_a_wake,
     };
     HAC_CHECK(card_writer_start(&deps, 6144u, 3, 0));
+}
+
+static void start(void)
+{
+    start_as(false);
+}
+
+// A deep sleep: the RAM gone, the clock and the card not, and what was in RTC memory.
+static void sleep_and_wake(bool for_a_wake)
+{
+    fake_rtos_stop();
+    g_clock.now_ms += 5u * MINUTE_MS;
+    begin();
+    start_as(for_a_wake);
 }
 
 static void after(uint64_t ms)
@@ -710,6 +737,194 @@ static void an_installed_update_leaves_its_lines_on_the_card_and_restarts(void)
     fake_rtos_stop();
 }
 
+// --- a battery's deep sleep (docs/adr/0053) ----------------------------------------------
+
+#define TODAYS_ROWS "data/2026-12-22_scd4x.csv"
+#define TODAYS_LOG "log/2026-12-22.log"
+
+static unsigned count_of(const char *text, const char *what)
+{
+    unsigned n = 0u;
+    for (const char *at = strstr(text, what); at != NULL; at = strstr(at + 1, what)) {
+        n++;
+    }
+    return n;
+}
+
+static void before_a_deep_sleep_the_card_has_everything_and_is_let_go(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    HAC_CHECK(!card_writer_busy());
+    post_reading(701.0f);
+    log_line("I (0) battery_rest: to deep sleep\n");
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK(strstr(on_card(TODAYS_ROWS), ",701,") != NULL);
+    HAC_CHECK(strstr(on_card(TODAYS_LOG), "to deep sleep") != NULL);
+    HAC_CHECK_EQ_U64(open_files(), 0u);
+    HAC_CHECK(!adp_sd_mounted(&g_sd));
+    after(5u * MINUTE_MS);  // should the sleep not come, the card stays let go
+    HAC_CHECK(!adp_sd_mounted(&g_sd));
+    fake_rtos_stop();
+}
+
+static void a_wake_touches_the_card_once_and_goes_on_in_its_files(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    post_reading(700.0f);
+    HAC_CHECK(card_writer_put_away());
+    for (unsigned i = 1u; i <= 3u; ++i) {
+        sleep_and_wake(true);
+        log_line("I (0) main: awake\n");
+        after(SECOND_MS);
+        post_reading(700.0f + (float)i);
+        after(5u * SECOND_MS);
+        HAC_CHECK_EQ_INT(g_sd.state, ADP_SD_NOT_TRIED);
+        HAC_CHECK(!card_writer_busy());
+        HAC_CHECK(card_writer_put_away());
+        HAC_CHECK_EQ_INT(g_sd.mount_attempts, 1);
+        HAC_CHECK(!adp_sd_mounted(&g_sd));
+    }
+    HAC_CHECK_EQ_U64(g_card.file_count, 2u);
+    HAC_CHECK(strstr(on_card(TODAYS_ROWS), ",700,") != NULL);
+    HAC_CHECK(strstr(on_card(TODAYS_ROWS), ",703,") != NULL);
+    HAC_CHECK_EQ_INT(count_of(on_card(TODAYS_ROWS), "t_offset_s"), 1);
+    HAC_CHECK_EQ_INT(count_of(on_card(TODAYS_LOG), "awake"), 3);
+
+    // The button's boot, or USB's: the card is there at once, the files the same.
+    sleep_and_wake(false);
+    after(SECOND_MS);
+    HAC_CHECK(adp_sd_mounted(&g_sd));
+    post_reading(704.0f);
+    after(RECORD_FLUSH_INTERVAL_MS + SECOND_MS);
+    HAC_CHECK(strstr(on_card(TODAYS_ROWS), ",704,") != NULL);
+    HAC_CHECK_EQ_U64(g_card.file_count, 2u);
+    fake_rtos_stop();
+}
+
+// A boot that never put the card away leaves nothing to go on with: its last row may be
+// cut short.
+static void after_a_reset_the_next_file_starts(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    post_reading(700.0f);
+    after(RECORD_FLUSH_INTERVAL_MS + SECOND_MS);
+    sleep_and_wake(false);
+    after(SECOND_MS);
+    post_reading(701.0f);
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK(strstr(on_card(TODAYS_ROWS), ",701,") == NULL);
+    HAC_CHECK(strstr(on_card("data/2026-12-22_scd4x_2.csv"), ",701,") != NULL);
+    fake_rtos_stop();
+}
+
+// An update being installed is the first mount's; its restart is not to be cut short.
+static void the_first_look_at_the_card_and_a_lent_one_keep_the_board_awake(void)
+{
+    boot(true, true);
+    g_card.mount_ms = SECOND_MS;
+    start();
+    HAC_CHECK(card_writer_busy());
+    after(SECOND_MS / 2u);
+    HAC_CHECK(card_writer_busy());
+    after(SECOND_MS);
+    HAC_CHECK(!card_writer_busy());
+
+    // A card put in later may bring one too.
+    g_card.mount_ms = 0u;
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_EJECT), HAL_OK);
+    g_update_ms = 10u * SECOND_MS;
+    HAC_CHECK_EQ_INT(card_writer_request(CARD_WRITER_MOUNT, &g_status, SECOND_MS), HAL_ERR_TIMEOUT);
+    HAC_CHECK(card_writer_busy());
+    after(10u * SECOND_MS);
+    HAC_CHECK(!card_writer_busy());
+    g_update_ms = 0u;
+
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_LEND), HAL_OK);
+    HAC_CHECK(card_writer_busy());
+    after(MINUTE_MS);
+    HAC_CHECK(card_writer_busy());
+    g_usb.verdict = USB_DISK_BACK_EJECTED;
+    after(SECOND_MS);
+    HAC_CHECK(!card_writer_busy());
+    g_card.in_slot = false;
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_LEND), HAL_OK);
+    HAC_CHECK_EQ_INT(g_status.result, HAL_ERR_NOT_FOUND);
+    HAC_CHECK(!card_writer_busy());
+    fake_rtos_stop();
+}
+
+// The number of the undated files is a boot's, and a deep sleep's boots are one.
+static void without_the_clock_a_wake_goes_on_in_the_undated_files(void)
+{
+    boot(false, true);
+    start();
+    after(SECOND_MS);
+    log_line("I (0) main: awake\n");
+    HAC_CHECK(card_writer_put_away());
+    for (unsigned i = 0u; i < 2u; ++i) {
+        sleep_and_wake(true);
+        log_line("I (0) main: awake\n");
+        HAC_CHECK(card_writer_put_away());
+    }
+    HAC_CHECK_EQ_INT(count_of(on_card("log/undated-0001.log"), "awake"), 3);
+
+    // Not after a boot that ended without a word.
+    sleep_and_wake(true);
+    sleep_and_wake(true);
+    log_line("I (0) main: awake\n");
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK_EQ_INT(count_of(on_card("log/undated-0001.log"), "awake"), 3);
+    HAC_CHECK_EQ_INT(count_of(on_card("log/undated-0002.log"), "awake"), 1);
+    fake_rtos_stop();
+}
+
+static void a_card_that_does_not_answer_holds_the_sleep_up_for_so_long(void)
+{
+    boot(true, true);
+    start_as(true);
+    after(SECOND_MS);
+    post_reading(700.0f);
+    g_card.mount_ms = MINUTE_MS;
+    const uint64_t asked_ms = g_clock.now_ms;
+    HAC_CHECK(!card_writer_put_away());
+    HAC_CHECK(g_clock.now_ms - asked_ms <= CARD_WRITER_PUT_AWAY_MS);
+    fake_rtos_stop();
+}
+
+// The last: what it leaves in RTC memory holds the next wakes off the slot for an hour.
+static void without_a_card_a_wake_looks_for_one_once_an_hour(void)
+{
+    // A whole boot looks every minute as it is, and not once more before it sleeps.
+    boot(true, false);
+    start();
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(g_sd.mount_attempts, 1);
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK_EQ_INT(g_sd.mount_attempts, 1);
+    uint32_t attempts = 0u;
+    for (unsigned i = 0u; i < 24u; ++i) {
+        sleep_and_wake(true);
+        post_reading(700.0f);
+        HAC_CHECK(card_writer_put_away());
+        attempts += g_sd.mount_attempts;
+    }
+    HAC_CHECK_EQ_INT(attempts, 2);
+    g_card.in_slot = true;
+    for (unsigned i = 0u; i < 12u; ++i) {
+        sleep_and_wake(true);
+        post_reading(710.0f + (float)i);
+        HAC_CHECK(card_writer_put_away());
+    }
+    HAC_CHECK(strstr(on_card(TODAYS_ROWS), ",721,") != NULL);
+    fake_rtos_stop();
+}
+
 int main(void)
 {
     HAC_RUN(readings_and_the_log_reach_the_card);
@@ -722,5 +937,12 @@ int main(void)
     HAC_RUN(a_card_lent_to_usb_comes_back);
     HAC_RUN(the_button_held_lends_the_card_and_a_press_ends_it);
     HAC_RUN(an_installed_update_leaves_its_lines_on_the_card_and_restarts);
+    HAC_RUN(before_a_deep_sleep_the_card_has_everything_and_is_let_go);
+    HAC_RUN(a_wake_touches_the_card_once_and_goes_on_in_its_files);
+    HAC_RUN(after_a_reset_the_next_file_starts);
+    HAC_RUN(the_first_look_at_the_card_and_a_lent_one_keep_the_board_awake);
+    HAC_RUN(without_the_clock_a_wake_goes_on_in_the_undated_files);
+    HAC_RUN(a_card_that_does_not_answer_holds_the_sleep_up_for_so_long);
+    HAC_RUN(without_a_card_a_wake_looks_for_one_once_an_hour);
     return hac_test_summary();
 }

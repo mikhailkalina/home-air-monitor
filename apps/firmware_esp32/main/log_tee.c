@@ -18,6 +18,7 @@
 
 static log_ring_t s_ring;
 static bool s_started;
+static uint64_t s_base_ms;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 // Where a line goes on to: what the hook replaced, which ESP-IDF names only
 // once the hook is in and lines are coming through it. Until then, ESP-IDF's
@@ -66,7 +67,7 @@ static int tee_vprintf(const char *fmt, va_list args)
         s_held++;
         portEXIT_CRITICAL_SAFE(&s_lock);
     } else if (level <= s_file_level) {
-        const uint64_t mono_ms = (uint64_t)(esp_timer_get_time() / US_PER_MS);
+        const uint64_t mono_ms = s_base_ms + (uint64_t)(esp_timer_get_time() / US_PER_MS);
         portENTER_CRITICAL_SAFE(&s_lock);
         log_ring_slot_t *slot = log_ring_reserve(&s_ring, mono_ms);
         portEXIT_CRITICAL_SAFE(&s_lock);
@@ -81,7 +82,7 @@ static int tee_vprintf(const char *fmt, va_list args)
     return (level <= s_console_level) ? s_console(fmt, args) : 0;
 }
 
-hal_status_t log_tee_start(esp_log_level_t file_level)
+hal_status_t log_tee_start(esp_log_level_t file_level, uint64_t base_ms)
 {
     if (s_started) {
         return HAL_OK;
@@ -92,6 +93,7 @@ hal_status_t log_tee_start(esp_log_level_t file_level)
         return HAL_ERR_NO_MEM;
     }
     log_ring_init(&s_ring, storage, LOG_TEE_SLOT_BYTES, LOG_TEE_SLOTS);
+    s_base_ms = base_ms;
 
     // The console filters nothing ESP-IDF passes, as before -- unless the
     // file wants more than the console's level: then the extra lines must

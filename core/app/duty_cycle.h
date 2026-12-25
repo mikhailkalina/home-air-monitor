@@ -8,7 +8,7 @@
 //   * On a battery the CO2 source is measured at the setting's interval
 //     (core/config/settings.h), any other no more often than every
 //     DUTY_CYCLE_OTHERS_MS; and the extra measurements and looks come in between.
-//   * A wake costs as much as a measurement, so what is due a few seconds apart is
+//   * A wake is a whole boot, so what is due a few seconds apart is
 //     done in one, and the CO2 source's times are moved, a little at a time, until
 //     they fall on the slowest source's, which has its own.
 //
@@ -69,6 +69,9 @@ typedef struct {
 // `sensors` set up, every source and priority added, and not yet taken up after a
 // sleep: its intervals are the composition's now.
 void duty_cycle_init(duty_cycle_t *d, sensor_manager_t *sensors, const settings_t *settings);
+
+// Other settings, in force from the next duty_cycle_supply().
+void duty_cycle_change_settings(duty_cycle_t *d, const settings_t *settings);
 
 // Before the poll: the supply as it is now, and each source's interval by the mode that
 // follows, which it returns.

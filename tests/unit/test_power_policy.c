@@ -115,7 +115,7 @@ static void still_air_asks_for_nothing(void)
     check_extra(&p, REGULAR_MS, POWER_EXTRA_NONE, POWER_POLICY_NO_DEADLINE);
     (void)on_cell(&p, 3900.0f, 0u);
     measured(&p, 600.0f, 0u);
-    measured(&p, 650.0f, REGULAR_MS);  // by exactly the delta: still
+    measured(&p, 700.0f, REGULAR_MS);  // by exactly the delta: still
     check_extra(&p, 2u * REGULAR_MS, POWER_EXTRA_NONE, POWER_POLICY_NO_DEADLINE);
 }
 
@@ -124,14 +124,14 @@ static void co2_that_moves_is_followed_until_two_readings_hold_still(void)
     power_policy_t p = fresh(false);
     (void)on_cell(&p, 3900.0f, 0u);
     measured(&p, 600.0f, 0u);
-    measured(&p, 651.0f, 1000u);
+    measured(&p, 701.0f, 1000u);
     check_extra(&p, REGULAR_MS, POWER_EXTRA_MEASUREMENT, 61000u);
-    measured(&p, 660.0f, 61000u);  // the first still one
+    measured(&p, 790.0f, 61000u);  // the first still one: a single shot's scatter
     check_extra(&p, REGULAR_MS, POWER_EXTRA_MEASUREMENT, 121000u);
-    measured(&p, 720.0f, 121000u);  // on again, and the count starts over
-    measured(&p, 725.0f, 181000u);
+    measured(&p, 900.0f, 121000u);  // on again, and the count starts over
+    measured(&p, 905.0f, 181000u);
     check_extra(&p, 2u * REGULAR_MS, POWER_EXTRA_MEASUREMENT, 241000u);
-    measured(&p, 700.0f, 241000u);
+    measured(&p, 830.0f, 241000u);
     check_extra(&p, 2u * REGULAR_MS, POWER_EXTRA_NONE, POWER_POLICY_NO_DEADLINE);
 }
 
@@ -152,7 +152,7 @@ static void nothing_comes_just_before_the_regular_measurement(void)
     power_policy_t p = fresh(false);
     (void)on_cell(&p, 3900.0f, 0u);
     measured(&p, 600.0f, 0u);
-    measured(&p, 700.0f, 0u);
+    measured(&p, 800.0f, 0u);
     check_extra(&p, 90000u, POWER_EXTRA_MEASUREMENT, 60000u);
     check_extra(&p, 89999u, POWER_EXTRA_NONE, POWER_POLICY_NO_DEADLINE);
 }
@@ -162,7 +162,7 @@ static void the_pace_is_a_batterys(void)
     power_policy_t p = fresh(true);
     (void)on_cell(&p, 3900.0f, 0u);
     measured(&p, 600.0f, 0u);
-    measured(&p, 700.0f, 0u);
+    measured(&p, 800.0f, 0u);
     (void)on_cell(&p, 3400.0f, 1u);
     check_extra(&p, REGULAR_MS, POWER_EXTRA_MEASUREMENT, 60000u);  // on a low one too
     const measurement_f32_t mv = measurement_ok(4220.0f, 0u, 3u);

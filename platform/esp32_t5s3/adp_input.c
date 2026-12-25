@@ -15,6 +15,7 @@
 
 #include "board_config.h"
 #include "board_gpio_isr.h"
+#include "board_sleep.h"
 
 #define TAG "adp_input"
 
@@ -208,15 +209,24 @@ static void first_init(adp_input_t *a)
     a->init_done = true;
 }
 
+static void wake_the_loop(const adp_input_t *a)
+{
+    if (a->waker != NULL) {
+        a->waker(a->waker_ctx);
+    }
+}
+
 static void touch_task(void *arg)
 {
     adp_input_t *a = (adp_input_t *)arg;
     a->stack_free_min_bytes = UINT32_MAX;
     first_init(a);
+    wake_the_loop(a);
     uint64_t deadline = gt911_input_service(&a->gt);
     for (;;) {
         const uint32_t notified = ulTaskNotifyTake(pdTRUE, ticks_until(a, deadline));
         (void)xSemaphoreTake((SemaphoreHandle_t)a->lock, portMAX_DELAY);
+        const bool was_ready = gt911_input_ready(&a->gt);
         if (notified > 0u) {
             gt911_input_signal(&a->gt);
         }
@@ -228,9 +238,10 @@ static void touch_task(void *arg)
         if (a->level_triggered && !a->gt.dev.asleep) {
             int_unmask(a);
         }
+        const bool news = moved > 0u || gt911_input_ready(&a->gt) != was_ready;
         (void)xSemaphoreGive((SemaphoreHandle_t)a->lock);
-        if (moved > 0u && a->waker != NULL) {
-            a->waker(a->waker_ctx);
+        if (news) {
+            wake_the_loop(a);
         }
         track_stack(a);
     }
@@ -264,6 +275,7 @@ hal_status_t adp_input_init(adp_input_t *a, const adp_input_config_t *cfg)
         return a->init_status;
     }
 
+    board_sleep_give_back_touch();
     // An input, no pull: the GT911 drives INT, and the board fits no
     // pull-up on it (docs/hardware/board_notes.md, "Connectors": N5 is NC).
     (void)gpio_reset_pin(BOARD_TOUCH_IRQ_GPIO);
@@ -343,11 +355,9 @@ hal_status_t adp_input_sleep(adp_input_t *a)
     }
     (void)xSemaphoreTake((SemaphoreHandle_t)a->lock, portMAX_DELAY);
     const hal_status_t st = gt911_input_sleep(&a->gt);
-    const size_t moved = hand_over(a);  // a finger down is lifted now
+    (void)hand_over(a);  // a finger down is lifted now
     (void)xSemaphoreGive((SemaphoreHandle_t)a->lock);
-    if (moved > 0u && a->waker != NULL) {
-        a->waker(a->waker_ctx);
-    }
+    wake_the_loop(a);
     return st;
 }
 
@@ -370,6 +380,7 @@ hal_status_t adp_input_wake(adp_input_t *a)
         a->init_status = st;
     }
     (void)xSemaphoreGive((SemaphoreHandle_t)a->lock);
+    wake_the_loop(a);
     return st;
 }
 

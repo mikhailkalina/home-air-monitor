@@ -4,6 +4,8 @@
 
 #include <string.h>
 
+#include "humid_air.h"
+
 // Command codes, execution times and the "during measurement" column are
 // Table 9 of the datasheet; argument and response word counts are the
 // command descriptions in 3.6-3.11.
@@ -179,6 +181,11 @@ static void produce(scd41_model_t *m, uint64_t at_ms, bool rht_only)
     scd41_model_reading_t r = m->default_reading;
     if (m->reading != NULL) {
         m->reading(m->reading_ctx, at_ms, &r);
+    }
+    if (m->single_shot_pending && m->shot_colder_c > 0.0f) {
+        const float colder_c = r.temperature_c - m->shot_colder_c;
+        r.humidity_rh = humid_air_rh_at(r.humidity_rh, r.temperature_c, colder_c);
+        r.temperature_c = colder_c;
     }
     // measure_single_shot_rht_only returns CO2 as 0 ppm (3.11.2).
     m->data[0] = rht_only ? 0u : to_ticks((double)r.co2_ppm);

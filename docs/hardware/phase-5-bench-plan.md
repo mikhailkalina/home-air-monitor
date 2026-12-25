@@ -161,6 +161,35 @@ wiring and the app's settings are the second's; nothing to do during the run:
 **Recorded 2026-12-22** (`board_log.md`, "The power probe on the board", third
 run): every step, no fault; 30 rises, not one reset.
 
+## The fourth recording (about 6 minutes)
+
+Built 2026-12-24 (ADR 0053): program 4, the wakes. What a wake from deep sleep costs once
+the boot is lean, before the battery mode is held to it. The wiring and the app's settings
+are the second's; nothing to do during the run:
+
+1. **Flash the image over USB, with its bootloader**: half of what is measured is a setting
+   of the bootloader's, which an update from the card does not carry. With no cell
+   connected, as always with USB. On USB it runs as the usual firmware.
+2. Unplug USB. In the app: Ampere meter, "Enable power output" off, "Sample for" 10
+   minutes, Start; then "Enable power output" on: the power-on starts the run.
+3. The panel names the two steps; between them, a minute each, it shows nothing new.
+   "Done" at the end.
+4. Pull `PY2`, 5 s, Stop, Save `.ppk2`. Cell off, USB, `log/` off the card.
+
+| # | Step | What it settles |
+|---|---|---|
+| 1 | 20 deep sleeps of 3 s, the rail down, pins low and held, CLKOUT off; each wake goes back to sleep as `app_main()` begins | The wake's own cost, against 44-47 mC with the boot of before; how much of it is ESP-IDF's |
+| 2 | The same, each wake starting the bus, reading the RTC and taking a look at the SCD41 (`measure_single_shot_rht_only`) | The dynamic mode's look: on by default only if it costs about 8 mC |
+
+**Recorded 2026-12-24** (`board_log.md`, "The power probe on the board", the fourth
+program): both steps, no fault. 4.7 mC a bare wake, 7.1 with a look, 0.39-0.42 mA between.
+
+The log has both in a line each, `probe: power probe: wakes`: the wakes, the time from the
+timer to `app_main()` (`boot_us`, its least and most), the part of it after the bootloader
+(`of_it_app_us`), and the looks answered. **Success**: `wakes=20` in both, `looks_ok=20` in
+the second, `boot_us` a small part of the 0.8 s the third recording showed. The charge is in
+the trace. With `boot_us` still near 0.8 s, the old bootloader is on the board.
+
 ## Other checks, and why
 
 1. **G1, USB sense** (two resistors, `board_notes.md`, "The battery path"):
@@ -218,7 +247,7 @@ hand-taken current reading (all in the recording).
 | 2 | How the board knows it is on a battery | -- | G1, **soldered and read** (`usb_sense` 0 on the cell, 1 on USB, 2026-12-19) |
 | 3 | Whether a wake that only measures raises `PWR_EN` | both recordings | **The rail costs 58-64 mA**; down, CKV, STH and CKH must be driven low or 32.5 mA back-feeds it (2026-12-21). A measurement with the sensors on it costs 464 mC, about 370 of it the rail. A rise after it had really been down reset the chip 11 times in 12 on the bench -- **none in 30, and none at three boots, since the owner's rework** (2026-12-22: 100 uF on `VDD3V3`, the sensors moved there). **Up for redraws alone**: a measurement with the rail down costs 93 mC against 464 with it. No pre-charge: it gained nothing |
 | 4 | "Charging" on the screen | -- | A plug mark from G1; the charger's LEDs stay unread |
-| 5 | Deep or light sleep between wakes | the three recordings | **Deep**: 0.81 mA with the sensors on `VDD3V3` and the SCD41 idle, 0.68 with it powered down (2026-12-22), against light sleep's 2.9-3.1. A lean wake path's cost is still to measure: the probe's boots all run EPDiy's init |
+| 5 | Deep or light sleep between wakes | the three recordings, and the fourth | **Deep**: 0.81 mA with the sensors on `VDD3V3` and the SCD41 idle, 0.68 with it powered down (2026-12-22), against light sleep's 2.9-3.1; 0.39-0.42 on 2026-12-24. A lean wake costs 4.7 mC in 0.11 s, against 44-47 |
 | 6 | The card on a battery | the second recording | A write costs 3 mC warm, 11 from cold: batch them. Idle, with CLKOUT, 0.19 mA in deep sleep; the two are not told apart (step 6 skipped by a reset). Leave it in |
 | 7 | The Wi-Fi window | steps 4, 5, 8 | **Join per report**: one costs 325 mC, what staying associated costs in 48 s. Every 5-15 minutes, sooner for a change past the deltas |
 | 8 | The autonomy to aim for | the energy model from the recording | -- |
@@ -240,8 +269,8 @@ network's credentials layered last as over every build:
     cd apps/firmware_esp32 && idf.py -B build-probe -D SDKCONFIG=build-probe/sdkconfig \
         -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec;sdkconfig.power_probe" build
 
-`CONFIG_HAC_POWER_PROBE_PROGRAM` picks the program: 3, the rises (the overlay's); 2,
-the floors the second recording made; or 1, the survey of the first.
+`CONFIG_HAC_POWER_PROBE_PROGRAM` picks the program: 4, the wakes (the overlay's); 3, the
+rises of the third recording; 2, the floors of the second; or 1, the survey of the first.
 
 The log's lines to look for: `probe: power probe: boot` at every boot (the program,
 the mode, the step, the reset, `usb` -- G1's level), `probe: window` and `probe: window done`

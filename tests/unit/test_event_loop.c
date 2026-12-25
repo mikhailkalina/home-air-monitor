@@ -14,7 +14,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "adp_storage_host.h"
 #include "app/app_core.h"
+#include "app/persisted_state.h"
+#include "config/settings.h"
 #include "domain/civil_time.h"
 #include "event_loop.h"
 #include "fake_clock.h"
@@ -40,6 +43,8 @@ static sensor_manager_t g_sensors;
 static app_core_t g_core;
 static uint8_t g_glass_pixels[FAKE_PANEL_BYTES];
 static time_zone_t g_zone;
+static adp_storage_host_t g_storage;
+static persisted_state_t g_sleep_room;
 
 // Lifted now; the loop is woken as the touch task wakes it.
 static void tap(void)
@@ -76,6 +81,25 @@ static void sign_of_life(void *ctx)
     g_life.signs++;
 }
 
+// The composition's rest: sleeps of its own, while it is let to.
+static struct {
+    bool sleeps;
+    uint32_t calls;
+    uint64_t slept_ms;
+} g_rest;
+
+static uint32_t rest(void *ctx, uint32_t wait_ms)
+{
+    (void)ctx;
+    g_rest.calls++;
+    if (!g_rest.sleeps) {
+        return wait_ms;
+    }
+    g_clock.now_ms += wait_ms;
+    g_rest.slept_ms += wait_ms;
+    return 0u;
+}
+
 static void start_with(bool a_sensor)
 {
     fake_clock_init(&g_clock);
@@ -84,6 +108,7 @@ static void start_with(bool a_sensor)
     fake_room_init(&g_room, &g_clock);
     fake_finger_init(&g_finger);
     memset(&g_life, 0, sizeof(g_life));
+    memset(&g_rest, 0, sizeof(g_rest));
     g_zone = time_zone_eu(120);
 
     const port_clock_t *clock = fake_clock_port(&g_clock);
@@ -92,6 +117,7 @@ static void start_with(bool a_sensor)
     if (a_sensor) {
         HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_room.port, CYCLE_MS), HAL_OK);
     }
+    HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
     const app_core_deps_t core = {
         .clock = clock,
         .display = &g_panel.port,
@@ -100,11 +126,14 @@ static void start_with(bool a_sensor)
         .sensors = &g_sensors,
         .glass_pixels = g_glass_pixels,
         .glass_pixels_size = sizeof(g_glass_pixels),
+        .storage = adp_storage_host_port(&g_storage),
+        .sleep_room = &g_sleep_room,
         .hooks = {.ctx = &g_panel, .around_redraw = fake_panel_supply},
     };
     app_core_config_t cfg = app_core_config_default();
     HAC_CHECK_EQ_INT(app_core_init(&g_core, &core, &cfg), HAL_OK);
-    const event_loop_deps_t deps = {.core = &g_core, .clock = clock, .alive = sign_of_life};
+    const event_loop_deps_t deps = {
+        .core = &g_core, .clock = clock, .alive = sign_of_life, .rest = rest};
     HAC_CHECK(event_loop_start(&deps, 8192u, 5, 1));
 }
 
@@ -281,6 +310,57 @@ static void a_failing_panel_does_not_keep_the_loop_awake(void)
     stop();
 }
 
+// The time between two steps is the composition's to sleep through, and the loop goes on
+// when it is over, not a wait later.
+static void a_wait_slept_through_is_not_waited_again(void)
+{
+    start();
+    fake_rtos_run_until(MINUTE_MS);
+    HAC_CHECK(g_rest.calls > 0u);
+    const uint32_t reads = g_room.reads;
+    g_rest.sleeps = true;
+    fake_rtos_run_until(MINUTE_MS + HOUR_MS);
+    // The tick every pass waits comes on top: 7 s of the hour's 720 readings.
+    HAC_CHECK(g_room.reads - reads >= HOUR_MS / CYCLE_MS - 2u);
+    HAC_CHECK(g_rest.slept_ms >= HOUR_MS * 9u / 10u);
+    stop();
+}
+
+// The console's task only leaves them: the flash is the loop's to write.
+static void settings_are_stored_by_the_loop(void)
+{
+    start();
+    fake_rtos_run_until(MINUTE_MS);
+    const settings_t first = {.interval_s = 60u, .dynamic = false};
+    const settings_t later = {.interval_s = 120u, .dynamic = true};
+    event_loop_change_settings(&first);
+    event_loop_change_settings(&later);
+    port_storage_t *storage = adp_storage_host_port(&g_storage);
+    HAC_CHECK_EQ_INT(settings_load(storage).interval_s, SETTINGS_INTERVAL_DEFAULT_S);
+    fake_rtos_run_until(g_clock.now_ms + TICK_MS);
+    HAC_CHECK_EQ_INT(settings_load(storage).interval_s, 120);
+    HAC_CHECK(settings_load(storage).dynamic);
+    HAC_CHECK(g_core.duty.settings.dynamic);
+    stop();
+}
+
+// What was posted during a step is looked at before anything sleeps.
+static void nothing_sleeps_while_something_is_posted(void)
+{
+    start();
+    fake_rtos_run_until(MINUTE_MS);
+    g_panel.in_flush = event_loop_post_network;
+    const uint32_t calls = g_rest.calls;
+    const uint32_t signs = g_life.signs;
+    tap();
+    fake_rtos_run_until(g_clock.now_ms + FAKE_PANEL_FULL_MS + TICK_MS);
+    HAC_CHECK_EQ_INT(g_panel.fulls, 2);
+    HAC_CHECK(g_life.signs - signs >= 2u);
+    // One pass, the one with the redraw, went on without it.
+    HAC_CHECK_EQ_INT((g_life.signs - signs) - (g_rest.calls - calls), 1);
+    stop();
+}
+
 int main(void)
 {
     HAC_RUN(an_update_waits_until_each_milestone_has_been_tried);
@@ -291,5 +371,8 @@ int main(void)
     HAC_RUN(a_tap_wakes_the_loop_at_once);
     HAC_RUN(with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone);
     HAC_RUN(a_failing_panel_does_not_keep_the_loop_awake);
+    HAC_RUN(a_wait_slept_through_is_not_waited_again);
+    HAC_RUN(settings_are_stored_by_the_loop);
+    HAC_RUN(nothing_sleeps_while_something_is_posted);
     return hac_test_summary();
 }

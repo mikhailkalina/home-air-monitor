@@ -3,7 +3,7 @@
 // Host runner for port_telemetry_contract.c, the shared body, against the
 // loopback client of the in-memory broker
 // (platform/host/adp_telemetry_loopback.h) -- its network taken away and
-// given back, the broker stalled and released. Then against six deliberately
+// given back, the broker stalled and released. Then against deliberately
 // broken wrappers over it, each of which the suite must catch. Then against
 // the libmosquitto client (platform/host/adp_telemetry_mqtt.h) and a real
 // broker: a private mosquitto this runner starts, or the one
@@ -128,7 +128,11 @@ typedef enum {
     MUTANT_NO_MEM_SWALLOWED,  // a full queue reported as success
     MUTANT_ALWAYS_SETTLED,    // also of messages that still wait
     MUTANT_NEVER_SETTLED,
+    MUTANT_IMPATIENT,  // sends again what was published right after an acknowledgement
 } mutant_kind_t;
+
+// How soon after one is right after it.
+#define IMPATIENT_WITHIN_MS 20u
 
 typedef struct {
     port_telemetry_t port;
@@ -142,6 +146,9 @@ typedef struct {
     size_t len;
     uint8_t qos;
     bool retain;
+    // MUTANT_IMPATIENT: when settled() last said that all was acknowledged.
+    bool acknowledged;
+    uint64_t acknowledged_ms;
 } mutant_t;
 
 static mutant_t *mutant_of(const port_telemetry_t *port)
@@ -194,6 +201,10 @@ static hal_status_t mutant_publish(port_telemetry_t *port, const char *topic,
         return HAL_OK;
     }
     const hal_status_t st = m->inner->publish(m->inner, topic, payload, len, qos, retain);
+    if (st == HAL_OK && m->kind == MUTANT_IMPATIENT && m->acknowledged &&
+        g_clock.now_ms - m->acknowledged_ms <= IMPATIENT_WITHIN_MS) {
+        (void)m->inner->publish(m->inner, topic, payload, len, qos, retain);
+    }
     if (st == HAL_ERR_NOT_READY && m->kind == MUTANT_OFFLINE_OK) {
         return HAL_OK;
     }
@@ -220,9 +231,13 @@ static bool mutant_is_connected(const port_telemetry_t *port)
 
 static bool mutant_settled(const port_telemetry_t *port)
 {
-    const mutant_t *m = mutant_of(port);
-    return m->kind == MUTANT_ALWAYS_SETTLED ||
-           (m->kind != MUTANT_NEVER_SETTLED && m->inner->settled(m->inner));
+    mutant_t *m = mutant_of(port);
+    const bool settled = m->inner->settled(m->inner);
+    if (settled) {
+        m->acknowledged = true;
+        m->acknowledged_ms = g_clock.now_ms;
+    }
+    return m->kind == MUTANT_ALWAYS_SETTLED || (m->kind != MUTANT_NEVER_SETTLED && settled);
 }
 
 static bool mutant_poll(port_telemetry_t *port, telemetry_message_t *out)
@@ -262,6 +277,7 @@ static void the_suite_catches_each_broken_wrapper(void)
         {MUTANT_ALWAYS_SETTLED, "always_settled", "a full queue: what waits is not settled"},
         {MUTANT_NEVER_SETTLED, "never_settled",
          "settled() once the broker has taken every message"},
+        {MUTANT_IMPATIENT, "impatient", "messages sent one at a time come once each"},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         fresh();

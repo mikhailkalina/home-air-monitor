@@ -39,6 +39,13 @@
 // power, 4.2.2 and 4.2.4).
 #define SCD4X_CALIBRATION_INTERVAL_MS 300000u
 
+// DATASHEET, 3.11: the self-calibration takes the lowest CO2 of a period for fresh air's,
+// its first period and those after it by the factory's setting; whole multiples of 4 h, 0
+// being a correction at once.
+#define SCD4X_CALIBRATION_INITIAL_H 44u
+#define SCD4X_CALIBRATION_STANDARD_H 156u
+#define SCD4X_CALIBRATION_STEP_H 4u
+
 // DATASHEET, Table 1: the CO2 output range is 0 - 40,000 ppm.
 #define SCD4X_CO2_MAX_PPM 40000u
 
@@ -65,24 +72,28 @@
 // How long after the first start() following init() a reading is VAL_WARMUP
 // rather than VAL_OK. The datasheet gives no warm-up for periodic measurement.
 // CO2 is good long before temperature and humidity, so each has its own. Both
-// start again with every init(): the driver cannot tell a sensor that was
-// without power from one that was not.
+// start again with every init() that starts the sensor over; one that goes on
+// measuring through a reset has behind it what it had its supply for
+// (scd4x_source.h, "Resets").
 
 // ESTIMATE: one CO2 response time (tau63, Table 1). In 16 recorded starts the
 // first CO2 shown after it went on without a step into the ones that followed.
 // To replace: a run with this at 0, from a cold start.
 #define SCD4X_CO2_WARMUP_MS 60000u
 
-// MEASURED, 14 starts of 2026-11-03 to 12-13 in periodic mode, against the
-// BME680 beside it (docs/hardware/board_log.md, "The SCD41's warm-up"): what
-// the sensor takes off for its own warmth is that of a settled one. After 12
-// minutes or more without power it reads 1.1 C low and 3 % RH high at first,
-// 0.5 C low at four minutes, and at eight is within 0.2 C, what redraws the
-// screen, in five starts of seven. After a mere reset it starts 1 C high and is
-// there in three. After a change of mode the sensor's own warmth changes too: taken
-// to be over as soon, an ESTIMATE until the battery mode has run on the board
-// (docs/phase-5-plan.md, 5e).
-#define SCD4X_RHT_WARMUP_MS 480000u
+// CHOICE, the owner's of 2026-12-24: over by the second reading of a source measured
+// every five minutes, a minute of margin off, since that is where the number on the
+// screen can begin to move with this sensor (docs/adr/0049, second amendment). What the
+// sensor takes off for its own warmth is that of a settled one. By 29 recorded starts in
+// periodic mode against the BME680 beside it (docs/hardware/board_log.md, "Ten minutes of
+// one temperature"), after 12 minutes or more without power it reads 1.1 C low and 3 % RH
+// high at first, 0.4-0.6 C low at four minutes, 0.3-0.4 at five, and at eight is within
+// 0.2 C; after a shorter cut it starts 1 C high and is there in three minutes. That is
+// within the datasheet's own accuracy, 0.8 C and 6 % RH (Tables 2 and 3). After a change of
+// mode the sensor's own warmth changes too, and with it what it reads, by 4 C: taken to be over
+// as soon, an ESTIMATE. The one change recorded was within 0.1 C at ten minutes, and has nothing
+// before that (docs/hardware/board_log.md, "The SCD41's single shots").
+#define SCD4X_RHT_WARMUP_MS 240000u
 
 // ESTIMATE: how long past a single shot's 5000 ms a refused address still
 // means "measuring", not "gone". The datasheet's 5000 ms is a maximum, so a

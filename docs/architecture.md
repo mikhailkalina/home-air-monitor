@@ -138,7 +138,8 @@ home-air-monitor/
 │   │                               #   *_pure.c         an adapter's decisions, without ESP-IDF
 │   │                               #                    and tested on the host
 │   │                               #   board_*.c        what no port covers: the button, the rail,
-│   │                               #                    the RTC's INT, the battery's divider
+│   │                               #                    the RTC's INT, the battery's divider,
+│   │                               #                    the deep sleep
 │   │                               #   usb_disk.c       the card lent to a PC (ADR 0036)
 │   │                               #   epd_white_path.c the partial refresh's waveform (ADR 0035)
 │   └── host/                       # the PC: a window or PNG frames, a virtual clock, files,
@@ -185,7 +186,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| The board's deep sleep, its clock across it, and the battery mode on it | 5e |
+| The battery's settings from Home Assistant | 5e, its rest |
 | A screen with graphs; a touch menu | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
@@ -256,6 +257,7 @@ typedef struct {               /* what the device knows now, for its screens */
     measurement_f32_t battery_mv;
     power_source_t    power_source;   /* USB, the battery, or unknown (ADR 0043) */
 
+    bool touch_works;          /* a touch of the screen would be answered (ADR 0025) */
     link_status_t link;        /* held a minute (ADR 0031) */
     uint64_t wall_time_ms;     /* real time, if synchronized */
 } air_reading_t;
@@ -337,7 +339,7 @@ struct port_clock_s {
 };
 ```
 
-`now_ms()` goes on through a deep sleep, by its length: what is kept through one is full of times (ADR 0051). The board's does not yet, and the board does not sleep yet; both come with phase 5e.
+`now_ms()` goes on through a deep sleep, by its length: what is kept through one is full of times (ADR 0051). The board's esp_timer restarts at every boot, so its clock goes on from the RTC timer, which does not (ADR 0053).
 
 The core **never** calls `esp_timer_get_time()`, `xTaskGetTickCount()` or `time()`. Consequences:
 
@@ -584,7 +586,7 @@ Implementing the wait is the platform's job:
 | Platform | Loop implementation |
 |---|---|
 | ESP32, USB power | a FreeRTOS task, `apps/firmware_esp32/main/event_loop.c`: a queue read with the time left to the deadline, 10 s at most (ADR 0045) |
-| ESP32, battery (phase 5e) | `app_core_prepare_sleep()` → deep sleep until the time it gives, and a boot |
+| ESP32, battery | the same task; between two steps `apps/firmware_esp32/main/battery_rest.c` asks `app_core_prepare_sleep()` → deep sleep until the time it gives, and a boot, a lean one by the timer; light sleep while a sensor measures (ADR 0053) |
 | Simulator, `--power battery` | the same, the chip's memory wiped and set up again on the virtual clock (7.3) |
 | Simulator | headless, the virtual clock jumps to the deadline; in the window or with a real broker it follows real time through `--time-scale` |
 | Tests | `while (t < end) { t = app_core_step(&core); }` — a full day in a second (`tests/scenario/`) |
@@ -649,7 +651,7 @@ sensor_manager_set_priority(&mgr, QUANTITY_PRESSURE,    only_bme68x,   1u);
 sensor_manager_set_priority(&mgr, QUANTITY_CO2,         only_scd4x,    1u); /* SCD41 only */
 ```
 
-The logic: drive each source through `init()`, `start()`, `ready_in_ms()` and `read()` on its own schedule; for each quantity take, among the sources its priority names, the best status — `VAL_OK`, then `VAL_STALE`, `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` — and of equals the one named first; record `source_id`. A failing source's fields become `VAL_ERROR` at once, a fallback takes over where there is one, and three failures in a row start the source over with `init()` after a doubling backoff. A source may be slow, as BSEC's is with a reading every 300 s: its reading stays good for two of its intervals, and between two of them a quantity moves with a quicker source its priority names -- the BME680's level, the SCD41's movement (ADR 0049). The poll never waits and returns its next deadline, which `app_core` combines with `update_policy`'s. The §15.1 requirement that "the device must not hang when a single sensor fails" is a unit test instead of a field trial involving a desoldered sensor (`tests/unit/test_sensor_manager.c`). ADR 0017 has the details and the reasoning.
+The logic: drive each source through `init()`, `start()`, `ready_in_ms()` and `read()` on its own schedule; for each quantity take, among the sources its priority names, the best status — `VAL_OK`, then `VAL_STALE`, `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` — and of equals the one named first; record `source_id`. A failing source's fields become `VAL_ERROR` at once, a fallback takes over where there is one, and three failures in a row start the source over with `init()` after a doubling backoff. A source may be slow, as BSEC's is with a reading every 300 s: its reading stays good for two of its intervals, and between two of them a quantity moves with the readings of the source its priority names next -- the BME680's level, the SCD41's movement (ADR 0049). The poll never waits and returns its next deadline, which `app_core` combines with `update_policy`'s. The §15.1 requirement that "the device must not hang when a single sensor fails" is a unit test instead of a field trial involving a desoldered sensor (`tests/unit/test_sensor_manager.c`). ADR 0017 has the details and the reasoning.
 
 ---
 

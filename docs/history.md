@@ -1014,7 +1014,7 @@ whole instance kept through a sleep, where its state would start it anew at ever
 Verified on the host: the tests failed before the change, and nine faults put into it on purpose were
 all noticed. On the board, at an update from the card, the first reading was 0.03 C from what the
 SCD41's movement since the last one gave. The run showed one thing more: each restart shifts IAQ's
-scale, there by 20 points, which by the host's library a day of ordinary air undoes.
+scale, there by 20 points, and fourteen hours later it had not come back.
 
 ## Phase 5d, first half: a deep sleep, in the simulator
 
@@ -1063,3 +1063,80 @@ messages too, and the day awake and asleep is still the same to the bit, now wit
 or lost the line. The firmware builds in all its variants and does nothing new: it gives the core no
 storage, so a battery there is used as USB is until phase 5e. The contract suites for the sensors and
 the telemetry have new cases for the board.
+
+## Phase 5e, the part without the board: the battery mode
+
+On branch `phase-5e-battery-on-the-board` (ADR 0053). What 5d has in the simulator, for the board: a
+deep sleep with its pads held and three things that end it, a clock that goes on through it, a boot
+that knows whether it is a wake and sets up only what that wake needs, light sleep while the SCD41
+measures, the card written once before each sleep in the file of the wake before, a join straight to
+the last access point, and the owner's two settings at the console. Two of ESP-IDF's checks no longer
+run at a wake, and the power probe has a fourth program to say what is left.
+
+Three things were found while it was written. The SCD41 counts single shots for its self-calibration's
+week, so another interval than five minutes needs other periods. The RTC's tick is stamped with
+esp_timer's time, which is `now_ms()` only until the first sleep. And a sleep in the middle of the
+RTC's hourly measurement would have left its alarm holding INT low.
+
+Verified on the host: on USB the simulator gives the same bytes as before the branch; some 90 faults
+put into the new code on purpose were noticed, or got a test. The firmware builds in all its variants.
+Little of what is new can be seen anywhere but on the board: the pads, the wake sources, light sleep, the
+late start of EPDiy and the times. The settings from Home Assistant are left for after that.
+
+On the board, 2026-12-24: the fourth recording has a wake at 0.11 s and 4.7 mC where it was 0.8 s and
+44-47, 7.1 with a look, and deep sleep at 0.39-0.42 mA where it had been 0.81. So the dynamic mode is on by
+default, and the owner's recorded days come to 60 on a cell by the model. The battery mode's own first run
+kept its state through four sleeps and stayed in none: the button's pad has a pull-down of the RTC's, on
+by default, which ended each at once. The fix has a test for the board, which passed there twice the same
+day, and so did the test app's contracts but for one check of the telemetry's in the second run, whose
+message came twice. esp-mqtt had sent it again of its own accord, which it no longer does; found and
+verified on a PC, with the board's adapter over esp-mqtt built for ESP-IDF's Linux target. The battery
+mode's third run then slept for an hour, 48 wakes and every one as designed, under the PPK2: 1.1 mA in
+quiet air, 4.6 with somebody near, whose air moves a single shot's CO2 by more than the policy takes for
+still. A redraw, a look and a report cost more than the energy model has.
+
+The same day, by the owner's wish: a battery's reports wait for IAQ to move by 10 and not 5, which takes
+the owner's recorded days from 108 reports to 85 and from 60 days on a cell to 64; and the home screen has
+a sign while touch works, taken off before a deep sleep. On the host, on USB, the home screen's frames
+differ from the ones before the branch in the sign's 48 by 48 pixels alone, the diagnostics screen's in its
+line on touch, which the simulator had left empty, and the MQTT messages not at all. Nine faults put into
+the sign on purpose were noticed. Both have run on the board since; there the sign was too loud, and is
+now an outline in the status bar, whose title gave it the room: "Home Air".
+
+After that hour the owner doubled what a battery takes for CO2 that has moved, 100 ppm for the extra
+measurements and for the reports; the screen and USB keep 50. The recorded days have 74 reports and come to
+67 days by the model, for CO2 that is off by over 100 ppm in Home Assistant 1.6 % of the time and not 0.7.
+On USB the simulator's output and frames are the same bytes as before. Not run on the board yet.
+
+The next image's first ten minutes, with a window open, showed one temperature for five of them and moved
+with the SCD41 only from the tenth. A reset no longer stops an SCD41 that is measuring, so after one the
+number moves from the first seconds; after a loss of power from the BME680's second reading, at five
+minutes, for an error of 0.3 C in still air. On USB the simulator's lines are the same but for the sensor's own; on a
+battery the looks begin five minutes sooner after a cold start. The faults put into the new code on
+purpose were noticed. Not run on the board yet.
+
+With it, by the owner's wish, the diagnostics screen and the log say what the shown temperature and
+humidity do between two of the BME680's readings: wait for the SCD41, stand as just measured, or
+follow it. The home screen, the MQTT messages and the recordings are the same bytes.
+
+On a battery the shown temperature and humidity stood for five minutes, though the SCD41 was measured in
+between whenever the room changed. They now move with each of its measurements, and none is added: on the
+recorded days the temperature's error halves while the room changes, for three reports and five redraws a
+day more, two thirds of a day of 67 by the model. Its single shots turned out to read four degrees less
+than its periodic measurement, so the two are never compared, and the simulator's SCD41 does the same now.
+A fault put into the new code led to an older one: a sensor whose interval was changed during a measurement,
+and whose next one was due at once, was never told, so that USB plugged in during a single shot would have
+left the SCD41 in single shots, back to back. On USB the simulator gives the same bytes. Not run on the board
+yet.
+
+The board, meanwhile, had shown what the change of the day before got wrong: 21.8 C for its first five minutes
+where the BME680 had 23.9. An SCD41 that goes on through a reset was taken to have been warm for as long as it
+had had its power, and this one had likely been started a minute before. What it owes now counts from the start
+of its measurement, which the firmware notes in RTC memory. On USB the board has shown it since: the BME680's
+number until the fifth minute, then a window opened followed minute by minute. On a battery it did so too, for
+half an hour: there the SCD41 proved slower than the BME680, so that a fast airing leaves the number a degree off
+either way for a few minutes. A night of six hours went the same way, 227 wakes without a reset, an error or a
+report that failed, at some 1.7 mA by the measured charges. USB plugged in after it left CO2 an error for 13 s,
+the bus most likely busy with the touch controller; that is left for a branch of its own. Mended before
+that night, and seen so in it: USB pulled out during an airing threw the number back to the BME680's reading
+from before it, 1.2 C in one step: it stands where it was now, until the next reading.

@@ -22,6 +22,34 @@ temperature and humidity. Since ADR 0049 those two move the number on the screen
 they were about 1.1 C and 3 % off when the 60 s were over (`board_log.md`, "The SCD41's
 warm-up").
 
+**Amended 2026-12-24** (`board_log.md`, "Ten minutes of one temperature"):
+
+- **A sensor that a reset left measuring goes on.** The first `init()` after the source is
+  set up no longer stops it, if a periodic measurement is what is wanted: the stop, `reinit`
+  and start are what made it read 0.4-0.7 C high for minutes after a restart that had never
+  taken its power. Its last reading is there at once. How much of a warm-up it still owes
+  follows from how long it has been measuring (the next amendment). A later `init()` starts
+  the sensor over as before, so one that fails is no worse off. What it costs: the settings a firmware
+  before gave the sensor stay until its power goes or it fails, where `reinit` restored the
+  EEPROM's at every boot. This firmware sets the pressure, handed over again at once, and the
+  self-calibration's periods, which a periodic measurement always has at the factory's. And
+  the serial number and the variant are not in the log of such a boot: a measuring sensor
+  does not tell them. They are read when it is next idle.
+- **Temperature and humidity are withheld for 240 s, not 480**, after any other start: over
+  by BSEC's second reading, five minutes in, from which the screen's number can move with
+  them (ADR 0049, second amendment).
+
+**Amended 2026-12-25** (`board_log.md`, "Ten minutes of one temperature"): what a sensor that
+goes on still owes counts from **the start of its measurement**. For a day it counted from when
+the sensor got its supply, which the chip's RTC timer tells by itself. But the start is what puts
+the readings out, and a sensor may have had its power for hours and have been started a minute
+ago: by a firmware that starts it over at every boot, by the change from a battery's single shots
+to USB, by a recovery after failures. So the driver says when it starts the periodic measurement
+(`periodic_begins`), the board's composition notes the moment in RTC memory
+(`apps/firmware_esp32/main/measuring_since.c`), and hands back after a reset how long ago that was
+(`measured_for_ms`). With nothing noted, as after the update from an earlier firmware, the sensor
+goes on all the same, and its warm-up counts from that boot, for the resets after it too.
+
 ## Context
 
 Phase 3a brings the first sensor, the SCD41 (true CO2, plus temperature and

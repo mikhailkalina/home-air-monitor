@@ -76,8 +76,9 @@ void sim_usage(const char *argv0)
         "                         the bar's \"Battery n/a\")\n"
         "  --interval <s>         on a battery, CO2 every so many seconds: 60 to 600, 300\n"
         "                         unless given\n"
-        "  --dynamic              ... and a look at temperature and humidity every 100 s in\n"
-        "                         between, and a measurement when they have moved\n"
+        "  --dynamic <on|off>     ... and a look at temperature and humidity every 100 s in\n"
+        "                         between, and a measurement when they have moved: on\n"
+        "                         unless given\n"
         "  --help\n"
         "\n"
         "Panel: %ux%u, 16 grey levels. E-paper timings and ghosting are measured on the\n"
@@ -180,8 +181,11 @@ static bool take_interval(sim_args_t *a, const char *text)
 
 static bool take_dynamic(sim_args_t *a, const char *text)
 {
-    (void)text;
-    a->settings.dynamic = true;
+    a->settings.dynamic = strcmp(text, "on") == 0;
+    if (!a->settings.dynamic && strcmp(text, "off") != 0) {
+        fprintf(stderr, "--dynamic must be on or off, not %s\n", text);
+        return false;
+    }
     a->settings_given = true;
     return true;
 }
@@ -240,7 +244,7 @@ static const option_t k_options[] = {
     {"--no-wall-time", false, take_no_wall_time, 0u},
     {"--headless", false, take_headless, 0u},
     {"--interval", true, take_interval, 0u},
-    {"--dynamic", false, take_dynamic, 0u},
+    {"--dynamic", true, take_dynamic, 0u},
 };
 
 static const option_t *find_option(const char *arg)

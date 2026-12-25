@@ -450,6 +450,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     vm->link_text = view_model_link_text(reading->link);
     vm->link_ink = link_ink(reading->link);
     vm->link_slot = reading->link != LINK_OFF;
+    vm->touch = reading->touch_works;
 
     // The "updated" line: when the freshest value carrying a number was
     // measured, on the wall clock the reading carries.

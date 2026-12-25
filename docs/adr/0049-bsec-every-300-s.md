@@ -7,8 +7,10 @@ Date: 2026-12-23
 Accepted; the mode is the owner's decision of 2026-12-22 (`docs/phase-5-plan.md`,
 "What the makers require"). Verified on the host, against Bosch's x86-64 library
 and on the owner's recordings; the board's first evening is in `board_log.md`
-("BSEC every 300 s, its state kept"). Amended 2026-12-24: the first reading after a
-start is made otherwise ("Amendment" below). Replaces ADR 0020's "BSEC sets the
+("BSEC every 300 s, its state kept"). Amended 2026-12-24, twice: the first reading after
+a start is made otherwise ("Amendment" below), and after a start the number moves
+with the SCD41 sooner ("Second amendment"). Amended 2026-12-25: it moves on a
+battery too ("Third amendment"). Replaces ADR 0020's "BSEC sets the
 schedule and the heater" where it names low-power mode, its configuration, and
 its "Timing".
 
@@ -74,7 +76,7 @@ The rule follows from the priorities and the intervals. No composition calls any
 new, and where two sources have one pace -- the simulator, a firmware without BSEC --
 nothing moves anything: their output is the same to the byte.
 
-If the SCD41 fails, the last number stands. If the BME680 fails, the SCD41's own
+If the SCD41 fails, the last number stands ("Third amendment" says which). If the BME680 fails, the SCD41's own
 number is shown, as before.
 
 ### What it is worth
@@ -145,10 +147,128 @@ burst like the board's: a fresh start's run-in takes four readings and not two, 
 fifteen minutes the board took; a restored accuracy is medium for a reading or two and
 then high again, as the board's was; and the scale shifts. On the board each of two
 restarts within five hours of a fresh start took some 20 points off the IAQ of the same
-gas resistance. How much, and which way, depends on what BSEC has seen: on the host it
-goes either way, and in a room whose air changes through the day it is gone within a day.
-Only air that never changes keeps it for longer. So it is left as it is.
+gas resistance, and the fourteen hours after the second did not give them back. How much,
+and which way, depends on what BSEC has seen: on the host it goes either way. How long it
+lasts is not known: there it was gone within a day in a made-up room whose air changes, and
+still there after five in the board's own recordings, repeated. It is left as it is for now;
+what to try is among the open items of `board_notes.md`.
 
 **On a battery BSEC must not be started at every wake**, or there would be no IAQ at all.
 On the host its whole instance, kept in memory and put back, goes on as if nothing had
 been: one measurement a wake, no burst, the right numbers (`docs/phase-5-plan.md`, 5e).
+
+## Second amendment, 2026-12-24: when the number begins to move
+
+The owner's finding (`board_log.md`, "Ten minutes of one temperature"): after a restart
+temperature and humidity stood still for ten minutes, shown as good, while the room was
+being aired. The rule above is as it was: what the number moves from is what the SCD41 reads
+at a reading of the BME680's. But the SCD41's eight minutes of warm-up were not over at the
+second of those, so the third was the first that counted.
+
+- **After a reset that left the SCD41 measuring the number moves from the BME680's first
+  reading**, five seconds in: the sensor goes on and has nothing to warm up from, if it had
+  been measuring for its four minutes by then; if not, from the second, as below (ADR 0015,
+  amended twice).
+- **After a loss of power it moves from the second**, five minutes in: the warm-up is taken to
+  be over at four. The number stands until then.
+
+What is left of the warm-up moves the number by itself. On 29 recorded starts, the worst error
+between minutes 1 and 15, in the median:
+
+| The SCD41 followed from | Long without power, 7 starts | A shorter cut, 22 starts |
+|---|---|---|
+| minute 1 | 0.80 C, 1.7 % | 1.24 C, 3.7 % |
+| minute 3 | 0.43 C, 1.7 % | 0.26 C, 1.1 % |
+| **minute 5, the BME680's second reading** | 0.30 C, 1.7 % | 0.28 C, 1.1 % |
+| minute 8 | 0.16 C, 1.0 % | 0.28 C, 0.7 % |
+| never | 0.15 C, 0.3 % | 0.28 C, 0.7 % |
+
+Those rooms were mostly still. In one that is aired the number that does not move is wrong by
+degrees, 2.6 C in the case that was found.
+
+**Which of these a number is, is told**, at the owner's wish: a number that stands was marked `ok`
+like one that moves, and only the source's own samples in the log let one tell them apart. The manager's merge
+says of every quantity how it goes on (`value_follow_t`), the diagnostics screen shows it where an
+accuracy would stand, and the log has a line `event_loop: shown`, each minute and at every change,
+with the two numbers on the screen, whose they are and that word:
+
+| Diagnostics screen | Log | |
+|---|---|---|
+| `waits for scd4x` | `waits` | it stands: the SCD41 has no good reading, or had none at the BME680's last |
+| `as measured` | `measured` | the BME680's reading of this moment, the SCD41's beside it |
+| `follows scd4x` | `moved` | that reading, moved by what the SCD41's has changed by since |
+| `-` | `none` | nothing for it to move with: every other quantity, the SCD41's own number as the fallback |
+
+It is not a status. `ok`, `warmup` and `error` say whether there is a number to use; they go to
+Home Assistant and into the recordings, and both are as they were.
+
+Considered and left:
+
+- **From the third minute**, two sooner, over the BME680's number of three minutes before. That
+  number may be off by then, and what the room did in those minutes stays missing until the next
+  one. Two minutes, after a loss of power only, are not worth it: the owner's decision.
+- **The SCD41's own numbers** until the two can be set against each other. They differ by up to a
+  degree in the first minutes, so the screen would jump there and back.
+
+## Third amendment, 2026-12-25: on a battery too
+
+On a battery both sensors have one interval, so by the rule above nothing moved: temperature and
+humidity stood for five minutes, though the SCD41 was measured in between whenever a look or CO2
+said that the room was changing (ADR 0052). By the owner's wish they now move with each of those
+measurements. None is added.
+
+The rule no longer asks which source is measured more often:
+
+- **A slow source's number moves with every reading of the source named after it**, whatever the two
+  intervals are. A source that is itself read every 15 seconds or more often moves with nothing, so
+  a firmware without BSEC is as it was.
+- **The two readings compared must be of one moment**, 15 s apart at most
+  (`SENSOR_MANAGER_BESIDE_MS`): the other source's last one before, as on USB, or else its first one
+  after. On a battery that is the same wake's: BSEC's measurement is read some 2 s before the
+  SCD41's shot is over. An SCD41 measured every ten minutes has none beside every second reading of
+  the BME680's, and the number then stands (`waits`) until the next that has.
+- **After another interval a source is compared afresh.** The SCD41 measures periodically on USB
+  and in single shots on a battery, and a shot reads 4.0-4.4 C less and some 9 % more
+  (`board_log.md`, "The SCD41's single shots"): the sensor takes off a warmth that one shot in
+  minutes does not bring about. Set against a reading of the other mode, the shown temperature would
+  fall by four degrees whenever USB is pulled out. So nothing that a source read before it heard of
+  another interval is set against what it reads after.
+
+**A number that has to wait stands where it is**, wherever it was moved to last, and not at the
+BME680's reading from before that. At first it went back there: USB pulled out
+while a window was open took the screen from 22.4 C to 23.6 for half a minute, when the room was at
+21.2 (`board_log.md`, "The SCD41's single shots"). The last moved number goes through a deep sleep with
+the rest, since the SCD41's first single shots come after some, and is dropped at the BME680's next
+reading. The same holds when the SCD41 fails.
+
+A look's own numbers are not used, though it has them for 50 ms of measuring: on the recorded days
+they added redraws and took nothing off the error.
+
+What it is worth, on 36 of the owner's recorded days, by the BME680's readings of every 3 s of that
+time as the truth:
+
+| Off by, in the mean | The number stands | It moves with the shots | ... with a shot every minute |
+|---|---|---|---|
+| Always | 0.03 C, 0.2 % | 0.03 C, 0.2 % | 0.03 C, 0.2 % |
+| While a number that stands is wrong by over 0.5 C or 3 % | 0.78 C, 4.1 % | 0.44 C, 3.5 % | 0.38 C, 3.3 % |
+
+And what it costs, on 32 of them in the simulator's battery mode: 77 reports a day and not 74, 119
+redraws and not 114, two thirds of a day off some 67 by the energy model.
+
+What it leaves:
+
+- **A shot soon after others reads the sensor's own warmth**, 0.1 C after one and up to 0.3 after
+  many a minute apart. The number shows it until the BME680's next reading.
+- **Humidity may move by a fifth too much**: a shot reads 57 % where the BME680 has 48, and its
+  changes are likely larger by as much. In the recordings, which are of the periodic measurement,
+  moving by the moisture itself made no difference worth having.
+- **After USB is pulled out the number waits for a reading of the BME680's with a shot beside it**, 4
+  minutes on at the soonest: the warm-up of a change of mode (`SCD4X_RHT_WARMUP_MS`), an ESTIMATE. The
+  first time it was the second one, nine minutes on: the two sensors' times came into one wake only then.
+- **The SCD41 is slower than the BME680**: aired within minutes, the number is up to a degree off either
+  way until the BME680's next reading.
+- **The SCD41's own number as the fallback**, when the BME680 fails on a battery, is those four
+  degrees low, as it was before. Its offset can be set for each mode; the owner's to decide.
+
+`-` on the diagnostics screen, `none` in the log, is therefore no longer what a battery shows: there
+it is `as measured` until the first extra measurement and `follows scd4x` after it.

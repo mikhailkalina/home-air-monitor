@@ -183,12 +183,33 @@ target_include_directories(test_event_loop PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
     ${HAC_ROOT}/apps/firmware_esp32/main
 )
-target_link_libraries(test_event_loop PRIVATE hac_test_support Threads::Threads)
+target_link_libraries(test_event_loop PRIVATE hac_test_support hac_platform_host Threads::Threads)
 hac_apply_warnings(test_event_loop)
 add_test(NAME test_event_loop COMMAND test_event_loop)
 # A loop that wakes at every tick instead of sleeping has hours of them to get
 # through: a failure here, not a wait for ctest's 25 minutes.
 set_tests_properties(test_event_loop PROPERTIES TIMEOUT 60)
+
+# What the board does with the time between that loop's steps on a battery
+# (docs/adr/0053-deep-sleep-on-the-board.md).
+add_executable(test_battery_rest
+    unit/test_battery_rest.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/battery_rest.c
+)
+target_include_directories(test_battery_rest PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_link_libraries(test_battery_rest PRIVATE hac_test_support)
+hac_apply_warnings(test_battery_rest)
+add_test(NAME test_battery_rest COMMAND test_battery_rest)
+
+# The console's `settings` command, read.
+add_executable(test_settings_command
+    unit/test_settings_command.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/settings_command.c
+)
+target_include_directories(test_settings_command PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_link_libraries(test_settings_command PRIVATE hac_test_support)
+hac_apply_warnings(test_settings_command)
+add_test(NAME test_settings_command COMMAND test_settings_command)
 
 # What that loop says in the log, through the board's port_log: the lines as the
 # card holds them (docs/adr/0047-app-core.md).
@@ -258,6 +279,16 @@ target_include_directories(test_hang_watch PRIVATE
     ${HAC_ROOT}/apps/firmware_esp32/main
 )
 
+# How long the SCD41 has been measuring, across the chip's resets.
+add_executable(test_measuring_since
+    unit/test_measuring_since.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/measuring_since.c
+)
+target_include_directories(test_measuring_since PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+)
+
 # An update from the card: real files in a directory, the flash in memory. Two
 # calls of libc's are the test's to fail: a card's read and its delete.
 add_executable(test_fw_update
@@ -305,8 +336,8 @@ target_include_directories(test_adp_storage PRIVATE
 )
 
 foreach(test IN ITEMS
-        test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch test_fw_update
-        test_net_time test_adp_storage)
+        test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch
+        test_measuring_since test_fw_update test_net_time test_adp_storage)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})
@@ -557,6 +588,19 @@ target_include_directories(test_adp_net_pure PRIVATE
 target_link_libraries(test_adp_net_pure PRIVATE hac_test_support)
 hac_apply_warnings(test_adp_net_pure)
 add_test(NAME test_adp_net_pure COMMAND test_adp_net_pure)
+
+# What the board's clock goes on from after a deep sleep
+# (docs/adr/0053-deep-sleep-on-the-board.md).
+add_executable(test_adp_clock_pure
+    unit/test_adp_clock_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_clock_pure.c
+)
+target_include_directories(test_adp_clock_pure PRIVATE
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+target_link_libraries(test_adp_clock_pure PRIVATE hac_test_support)
+hac_apply_warnings(test_adp_clock_pure)
+add_test(NAME test_adp_clock_pure COMMAND test_adp_clock_pure)
 
 # The partial refresh's mode "through white", built at boot from EPDiy's GL16
 # and WHITE_TO_GL16 -- compiled from where the firmware compiles it

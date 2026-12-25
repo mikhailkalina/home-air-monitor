@@ -3650,6 +3650,30 @@ rail down (`on_vdd3v3=true`). Every step ran, no fault, "Done".
 **Closed 2026-12-23.** The three programs have run. Their figures are in `board_notes.md`, "What it
 draws"; what they add up to, and the decisions taken on them, in `docs/phase-5-plan.md`.
 
+**The fourth program, built and run 2026-12-24** (ADR 0053; commit `d2930af`, ELF `0cacd1a6e...`,
+flashed over USB with its bootloader; a cell at 4.17 V, 170 s at 100 kHz, the card's `log/`, analysed
+locally, never committed): what a wake from deep sleep costs. Both series ran whole, no fault, "Done".
+
+| Twenty wakes of | Awake | Charge above the floor | The floor between them |
+|---|---|---|---|
+| nothing: back to sleep as `app_main()` begins | 111.5 ms | **4.68 mC**, all within 3 % | 0.388 mA |
+| the bus, the RTC's time and a look at the SCD41 | 177.4 ms | **7.06 mC**, all within 2 % | 0.419 mA |
+
+The charge is of the nineteen wakes of each series that go back to sleep.
+- **A wake costs a tenth of what it did**: 44-47 mC and 0.8 s before (third run). The log has
+  `boot_us=110369`, least 110,321 and most 110,443 of both series; 54 ms of it after the bootloader.
+- **A look comes to 2.4 mC over the wake**, all twenty answered (`looks_ok=20`).
+- **The floor is half of the third run's**, 0.39-0.42 against 0.81 mA, in what should be the same
+  state. Likely 0.33 of it was the RTC's INT held low through its 10 kOhm: before that run the board's
+  power went within seconds of an SNTP start, which is when the RTC's alarm is armed; the alarm goes off
+  on the backup cell, and no boot of a probe's program lets it go (`net_time_init()` does). The log
+  does not reach far enough to show it armed. This run had the same chance, and shows no step at the
+  minute. The other 0.06-0.09 is not explained.
+- **The chip's slow clock is 0.1 % fast** beside the PPK2's: 3.1074 s from wake to wake, where the chip
+  counted at least 3.1104. Of BSEC's 300 s that is 0.3 s.
+- The battery firmware's sleeps have the RTC's peripherals powered for the button (`ext0`), which this
+  program's do not: their floor is still to measure.
+
 ## The reliability fixes on the board
 
 Built 2026-12-22, branch
@@ -3982,6 +4006,9 @@ minutes in one boot, on USB; the SCD41 kept its power, so this is the second kin
 
 Still to see: a start from cold, after 12 minutes or more without power.
 
+**The 480 s are 240 since 2026-12-24**, and a sensor that kept its power owes none: "Ten minutes of
+one temperature".
+
 ## BSEC's first reading after a start (ADR 0049, amended)
 
 **What was wrong** is in "BSEC every 300 s, its state kept": after a start 0.5 C too low, 2.5 % too
@@ -4032,4 +4059,371 @@ some 19 too high before. In a made-up room whose gas changes through the day the
 within a day; in one that never changes it stays for three days, and after five restarts in a row for
 the two weeks looked at.
 
-**Still to see**: IAQ a day after a restart, back on its scale; and a start after a power cut.
+**The night after it**, to 2026-12-24 12:40 UTC (the same image and boot, on USB; the card's log and
+recordings): 14 h 26 min without a reset, a late call, or an error after the boot's; `high`
+throughout.
+- *BSEC*: every reading 300 s after the last, its state saved every hour.
+- *The two sensors* between 22:54 and 12:40: temperature -0.14 to 0.26 C apart, the BME680's humidity
+  0.4-2.2 % higher.
+- *The network and the clock*: one MQTT session, none lost. The RTC landed 486 ms behind at its first
+  write after the boot, by the default first tick, and within 8 ms at each of the fourteen after it.
+- *The glass*: from 22:44 to 12:39, 39 partial redraws and 4 full ones, each of those by the budget.
+
+**The scale did not come back in those hours.** At some 837 kOhm, 121.5 before the restart: 101.4
+twenty minutes after it, 108 at 02:44, when the room was cooler, 98.0 at 10:14 and 94.0 at 11:24.
+One function of the gas and the humidity fits the readings within 2.4 points after the first hour
+and a half, and within 4.2 before, but for the last one. The library, given the recorded day with
+its four restarts and a first measurement 20 % low at each -- a guess, as is the last one's second,
+10 % high, which the recording no longer has -- follows the board to 12:39 at 2.9 points below it,
+2.8 to 3.3 at every reading; with 10 % low it stays some 25 above. So the board does what the
+library does, and what is not logged, the first measurement of a start, decides how far the scale
+goes.
+
+- *How long it lasts is not known.* The same recordings played to the library over and over, with
+  the restarts and without, were still 50 points apart after five days, by either guess. That is a
+  day of 17 hours repeated and not a room, but the made-up room's one day is no better a promise.
+- *A way out to try, on the host first*: keep a start's two measurements, before the burst and just
+  after it, from what BSEC learns by.
+
+**An airing raises IAQ.** At 12:35 UTC the room was aired, by the look of it: CO2 from 1,213 to 690
+ppm and humidity from 55.5 to 44.9 % in five minutes, and IAQ from 99.6 to 121.8, though the gas
+resistance rose from 789 to 869 kOhm. The library does the same with those numbers, 96.7 to 118.5:
+by its correction for humidity, as it reads. One reading, the first after it.
+
+**Still to see**: when IAQ is back on its scale, over days without a restart; what it says a while
+after an airing; and a start after a power cut.
+
+## The battery mode on the board (phase 5e, ADR 0053)
+
+**First run, 2026-12-24, 12:50-12:58 UTC** (commit `d2930af`, ELF `894cd5fbf...`, flashed over USB with
+its bootloader; two minutes on USB, then five on a cell at 4.17 V; the card's log): **it did not stay
+asleep.** Four deep sleeps, each over 157 ms after it began, boot included, and each boot said
+`woken from deep sleep by=button`. So the board was awake for the button's minute, slept for an instant
+and was awake again; no wake by the timer, no lean one, came.
+
+- *Nobody pressed it.* `ext0` hands the pad to the RTC, whose pulls are its own: `gpio_config()` on an
+  S3 sets the digital ones alone (`SOC_GPIO_SUPPORT_RTC_INDEPENDENT`), and IO21's RTC pull-down is on by
+  default (`rtc_io_reg.h`, `RTC_IO_PAD21_RDE`, default 1). Its 45 kOhm (typical) against `R8`'s 100
+  leave some 1 V, which reads as pressed. ESP-IDF's guide leaves these pulls to the application, and its
+  example sets them. Of IO10, USB's, both are off by default.
+- *What fits*: a boot is 110 ms of the 157, the same each time, so the pad took some 40 to fall. *What
+  does not quite*: with `C13`'s 4.7 uF, as printed, it should take a few times that.
+- *Fixed* by `board_button_pull_up_asleep()`, before each such sleep. The test app has the pad in the
+  RTC's hands both ways, `test_board_button.c`, and prints how long it stays high (its run is below).
+
+**What worked**, seen in the same log:
+- *The state through a deep sleep*: `now_ms()` went on; the gauge, the readings and BSEC's instance were
+  kept, and IAQ came at its second reading, on time, after three sleeps; the reporter's second session
+  sent no discovery (`discovery=0`); the partial refresh at 12:58:19 was the third of its budget.
+- *The panel after its pads were held*, with everything set up: a partial refresh, `epd_draw_error=0`.
+- *A session per report*: 8.5 and 8.2 s from the radio's start to its stop, 2.4 of it the scan and 3.2
+  the lease; the straight join is a lean wake's, and none came.
+- *The card*: mounted again at each boot, its log going on in the same file.
+- *The RTC's sync kept the board awake*, as meant: 108 s from the power-on to the first sleep.
+
+**The test app, the same day, twice, 14:12-14:31 and 15:09-15:28 UTC** (ELF `71f11a6e1...`, the BSEC
+variant with the overlay, built from what became `641c6e8` and `3448bde`; the owner's YAT logs, the
+first without its first forty seconds): `15 Tests 0 Failures 0 Ignored`, then **`15 Tests 1 Failures`**,
+the telemetry's; 19 minutes each, 15 of them BSEC's three waits of 300 s.
+- *The button's pad*, both times: `high for, ms: 50 with the default pulls, 3000 pulled up, of 3000`. So
+  the chip's pull-down is what ended the sleeps, in about the time those took, and
+  `board_button_pull_up_asleep()` holds the pad for as long as the test looks. Why `C13` slows the fall
+  so little is still not known.
+- *The SCD41*: told another interval it went to its periodic measurement and back, took a look in some
+  60 ms, refused one while it measured, and measured after it; and it went on with the state it had been
+  suspended with. BSEC's source did too, its call 300 s after the one before.
+- *`port_storage`* over NVS and RTC memory: every check but the power cut, which it cannot make.
+- *`settled()`* over esp-mqtt, against the owner's broker: true once every message was taken, and some 80
+  and 280 ms after `disconnect()`, once the broker had been told.
+- *esp-mqtt's stack*: 3,512 bytes free at least of 6,144, when the network went from under its session.
+- *The failure*, in the second run alone: `a message published reaches a subscription, once`. It came more
+  than once: 29 messages received where the first run had 27, with 30 published and 30 acknowledged in
+  both. By the log's times this one was about a second on its way, where the first run's took some 0.7 s.
+- *Why*, found on a PC with the board's adapter over esp-mqtt itself: esp-mqtt sends a QoS 1 message again
+  a second after it was *queued*, and may keep it for nearly that second before it sends it at all. The
+  message's copy then came back before its acknowledgement, and esp-mqtt sent it again; the broker passes
+  on both. Not a slow link, and nothing lost: every message the firmware sends may come twice
+  (`core/reporting/topics.h`). *Fixed* by `ADP_MQTT_RETRANSMIT_TIMEOUT_MS` (ADR 0033, amended), and the
+  contract now sends messages at the pace that brings it about: on the PC a message came twice in eight
+  runs of eight without the fix, and in none of 32 with it. One of the 32 failed another check, that
+  `connect()` returns within 10 ms, with sixteen runs sharing the PC. Not run on the board yet.
+
+**It sleeps: 16:12-17:24 UTC, the same day** (ELF `24a25869b...`, built from what became `3f75546`, without
+the fix above; the card's log and two PPK2 recordings, 16:12:56-16:52:56 and 16:55:32-17:24:55). A cell,
+no USB, the default settings, the owner in the room and at the device twice. 48 wakes, 46 by the timer
+and 2 by the button, both of those pressed; no reset, nothing refused or not stored.
+- *The pace, and why*. Of 41 CO2 measurements 15 were the regular ones, every five minutes with BSEC's; 3
+  followed a look; **23 were the extra ones a minute apart**, after CO2 that had moved by more than 50 ppm.
+  The looks were 12: 9 found the room as it was. Only the last ten minutes, 17:12-17:22, went as the
+  policy means a quiet room to: measure, look, look, measure.
+
+| UTC | What it did | Why |
+|---|---|---|
+| 16:12-16:15 | awake, 122 s | a power-on: the RTC measured against SNTP and set |
+| 16:15-16:27 | every 5 min; a press at 16:23 | no looks until the SCD41's 8 minutes of warm-up were over |
+| 16:28-16:39 | every minute, twice over | 1,161 to 1,217 ppm, then up and down by 56-125 |
+| 16:42-16:48 | every minute | 1,222 to 1,313, and back |
+| 16:52-16:58 | every minute | aired: 1,071 to 592 ppm from 16:50 to 16:55, humidity 57.8 to 49.8 % |
+| 16:59-17:05 | every minute, a press at 17:02 | a look saw humidity 1.5 % higher; CO2 on its way back up |
+| 17:05-17:10 | every minute | 1,118 beside the person at the device, 953 after |
+| 17:10-17:23 | every 5 min, two looks between | CO2 943-966 |
+
+- *CO2 from shot to shot was not still while somebody was there*: from 16:23 to 16:50, before the
+  airing, it scattered by 43 ppm about its own course, and 10 of 18 steps passed the policy's 50. The five
+  readings from 17:09 on, by 13. In the periodic mode, on USB, a minute apart, 4 steps of 760 did in the
+  fourteen hours before. What it is, not proven: air that moves, a breath above all, since humidity rose with CO2
+  (correlation 0.5), which the periodic mode's stream smooths and a shot shows; the sensor's own
+  repeatability is 10 ppm by its datasheet. Sensirion says to take several shots in a row and average them
+  where noise matters (datasheet v1.7, "Single shot"). The owner's recorded days, all of the periodic
+  mode, have too little of it, so the simulation's 344 measurements a day are too few for a day with
+  people at the device.
+- *A look reads what a full shot does*: the three that were followed by one at once, within 0.013 C and
+  0.05 %. But two of those three were the sensor's own warmth: a shot 40 s after another reads some 0.1 C
+  high, and the look 100 s later finds the room "cooler" by the 0.1 C that calls for a measurement.
+- *The straight join* worked every time, 10 of 10: 4.2-4.4 s from the radio's start to an address, 3.2 of
+  it the lease. Ten reports; from 17:10 on none, since nothing had moved past the deltas.
+- *The clock*: BSEC's calls 300.17 s apart by `now_ms()`, 299.5 by the RTC and by the PPK2. So
+  `now_ms()` runs 0.2 % fast through sleeps, 0.65 s in five minutes, of the 18.75 that BSEC allows.
+- *EPDiy for a redraw*: 55 ms, 25 times, never without room.
+- *The files*: one for each sensor through all 46 wakes.
+
+What it drew, at the cell, a wake at a time, its boot in it. The model is `energy_model.h`, not changed yet:
+
+| Wake | Charge | The model's |
+|---|---|---|
+| a look | 19.6 mC in 0.39 s | 7.1 |
+| CO2 measured | 116 mC in 5.6 s | 109 |
+| CO2 and the BME680 | 160 mC in 5.8 s | 139 |
+| ... a partial redraw of the readings, on top | 114-130 mC, 0.9 s | 17 |
+| ... a full one | 253 mC, 2.0 s | 75 |
+| ... a report | 420-530 mC, 5.6-6.8 s | 325 |
+| deep sleep | 0.417-0.424 mA | 0.42 |
+
+- *On average*: **1.08 mA in the quiet ten minutes**, before any report; 4.6 mA from 16:28 to 16:49. Over
+  2,060 mAh the first alone would last 80 days, the second 19.
+- *A look's 0.39 s*: 0.12 before the firmware, 0.12 in it by its log, and 0.15 after "to deep sleep", at
+  40-90 mA: laying the board down. What of it takes the time is not logged.
+- *The chip while the SCD41 measures*: 5 mA in light sleep for 3.3 s, then the sensor's own burst, some
+  50 mA for 1.2 s; it ended on time at every one.
+- *The recorded days with these charges*, their 344 measurements, 534 looks, 115 redraws and 85 reports a
+  day: 1.7 mA, some 50 days by an ESTIMATE where the model had 64.
+- *What came of it*: the policy's 50 ppm is 100 since (ADR 0052). Of that hour's 38 steps from one
+  measurement to the next 20 pass 50 and 7 pass 100, most of the 7 at the airing and beside the person.
+  The hour's own recording, replayed in the simulator, takes 38 measurements by the one and 31 by the
+  other. Not run on the board yet.
+
+**A night of it, 2026-12-25** (03:30-09:33 local, 6 h 4 min; ELF `7a53cf520...`, the code of `6945c9f`,
+installed from the card; the card's log; the default settings, a cell at 4.19 V, a window open as it began):
+**227 wakes by the timer, no reset, no error line, nothing refused, no BSEC call late.**
+
+- *What the wakes were*: 135 looks, of which 3 called for a measurement, all by 04:02; 95
+  measurements of CO2, 73 of them with the BME680, 299-300 s apart by the RTC; 39 partial redraws and 3 full
+  ones; 13 reports, each at the first attempt, 5.6-5.8 s longer awake for it.
+- *A look* kept it awake 0.12 s by its log, a measurement 5.1, one with a redraw 6.0.
+- *CO2* 440 ppm with the window open and 870 at the most. 19 of the measurements came a minute after another.
+- *What it drew* was not measured. By the charges in the table above **some 1.7 mA, an ESTIMATE**: 0.65 the
+  measurements, 0.40 the deep sleep, 0.28 the reports, 0.25 the redraws, 0.12 the looks. From 04:40 to 08:55, in
+  still air, 1.4. The first is some 60 days on 2,500 mAh. The cell went from 4.188 to 4.168 V.
+- *The clock*: the RTC fell 490 ms behind SNTP in the 6 h 25 min between two boots on USB, 21 ppm, as ever.
+- *`self-calibration set`* came at the first wake that measured, with the default's 5 minutes.
+- *Each sleep* leaves `1 line lost ... held off PSRAM` in the card's log, though no rail came up.
+- *USB in the morning* woke it with its state kept, the network up in 7 s and a session at once, but the SCD41's
+  first start failed: "The SCD41's start that failed at a USB plug".
+
+**Still to see**: a day of it, with people about, and the list in `board_notes.md`, "Power".
+
+## Ten minutes of one temperature (ADR 0049 and 0015, amended)
+
+**The owner's finding, 2026-12-24**, on the first boot of the image with the battery's 100 ppm (ELF
+`90e93e329...`, the BSEC image, installed from the card; on USB; ten minutes of the terminal's log,
+20:16-20:26 UTC). The update itself went as it should: 35 s, confirmed at the first frame, 2.8 s
+after the restart; Wi-Fi at the first attempt, an MQTT session, the RTC written, no reset and nothing
+refused. But the room was being aired from the second minute, and the screen did not show it:
+
+| After the start | CO2, ppm | Temperature and humidity on the screen |
+|---|---|---|
+| 5 s | warming up | 24.29 C, 51.9 %: the BME680's first reading |
+| 2, 3, 4 min | 1,398, 1,116, 943 | the same, as good |
+| 5 min | 735 | 21.72 C, 40.6 %: its second reading, 2.6 C and 11 % lower |
+| 8 min | 560 | the same; the SCD41's warm-up is over |
+| 10 min | 520 | its third reading; from here on the number moves with the SCD41 |
+
+- *Why*: what the number moves from is taken down at a reading of the BME680's, every five minutes.
+  At the second the SCD41's warm-up of eight minutes was not over; it was ready two minutes before the
+  third.
+- *The SCD41 had never stopped* (`found_measuring=true`). The driver stopped it, reinitialised it and
+  started it, and then waited out the warm-up that this brings about.
+- *How often that is so*: the owner's kept logs have 63 boots, after `restart`, an update, a USB
+  host's reset, a watchdog's or a panic's, that found it measuring. At every one the chip's clock had
+  run on too (`kept_across_reset=true`), so how long both have had their power is known.
+- *What the warm-up is*, on all 29 recorded starts against the BME680, from the first minute on: long
+  without power 0.94-1.21 C low at one minute, 0.67-0.83 at three, 0.39-0.57 at four, 0.31-0.41 at
+  five, 0.11-0.21 at eight, much the same each time; after a shorter cut 0.8-1.4 C high at one minute and within
+  0.3-0.4 C from the third. ADR 0049 has what following it from each minute costs.
+- *BSEC's own way to a reading between two of its calls*, its measurement on demand, was tried on a PC
+  with Bosch's x86-64 library: refused at every moment from 24 to 294 s after a call, with one output
+  asked for or all of them, and the regular ones went on undisturbed. Not tried with a state restored.
+
+**The change**: after a reset that left the SCD41 measuring it goes on, and temperature and humidity
+move from the BME680's first reading; after a loss of power they move from its second, at five
+minutes. Its first run is below.
+
+**To see on the board**, by its log after an update or `restart`: `scd4x: sensor ready ...
+found_measuring=true goes_on=true`, all three numbers in the first `scd4x: sample`, and with a window
+opened a redraw with `reason=temperature` within the first five minutes. `event_loop: shown` says which
+number that is: `t_follow=measured` at each reading of the BME680's and `moved` from five seconds after
+it; after a loss of power `waits` until the second. The diagnostics screen has the same in the lines of
+temperature and humidity.
+
+**The first run of it, 2026-12-24** (ELF `87f13bc7a...`, on USB; the terminal's log from 235 s after the
+boot to 21 minutes): from the fifth minute as designed, and wrong before it.
+
+| After the start | The BME680's own | On the screen | The word |
+|---|---|---|---|
+| 4 min | 23.89 C, 44.5 %, its reading of the boot | **21.81 C, 49.5 %** | `moved` |
+| 5 min | the same | 21.81 C, 49.7 % | `moved` |
+| 5 min 6 s | 23.74 C, 45.4 % | the same | `measured` |
+| 10, 15, 20 min | 23.76, 23.83, 23.69 C | 23.71, 23.79, 23.92 C just before | `moved` |
+
+- *Two degrees low for five minutes*: the number was moved from an SCD41 that had read 25.45 C and 40.4 %
+  beside the BME680's first reading, by the arithmetic, and 23.36 C four minutes later.
+- *Why, most likely*: its measurement had been started again shortly before the reset, which an earlier
+  firmware did at every boot, and it was still warming up. The driver reckoned the warm-up from when the
+  sensor got its power, hours before, and took the reading for good. The log begins after the boot's
+  lines, so when that start was is not seen; the card's log of the evening has it.
+- *The change*: the warm-up counts from the start of the measurement, which the firmware notes across its
+  resets (ADR 0015, amended 2026-12-25). Its run is below.
+- *From the fifth minute on* the number and the BME680's next reading were within 0.05 C twice and 0.22 C
+  apart once, at the twentieth minute, over five in which humidity fell by 1.4 %.
+
+**The second run, 2026-12-25** (the terminal's log of 00:46-01:01 local, on USB, two boots):
+
+- *The same firmware again*, after a USB host's reset, its SCD41 measuring for longer than its warm-up:
+  `goes_on=true`, all three numbers in the first sample, and at six seconds `t_follow=moved` with 23.66 C,
+  0.1 C from the BME680's next reading. So going on works, and what was wrong was the reckoning.
+- *The next one*, with the warm-up from the measurement's start (ELF `95ebfb8fa...`), installed from the
+  card, confirmed at its first frame. No earlier firmware had noted a start, so it waited: the BME680's
+  23.78 C stood until its second reading at 5 min 6 s, `measured`, and `moved` a second later.
+- *A window opened* at some eleven and a half minutes: 23.65, 23.38, 22.83 and 22.44 C on the screen a minute
+  apart, CO2 from 795 to 534 ppm, redraws for humidity, CO2 and temperature, all before the BME680's next
+  reading.
+- *One fault left, found by reading*: a boot that goes on with a sensor and knows nothing of its start did
+  not note itself, so each reset after it would have waited five minutes again. It does since, with a test.
+  That, and everything on a battery, has not run on the board yet.
+
+**The third run, 2026-12-25** (01:04-01:31 local, on USB; ELF `95ebfb8fa...`, then `ff91220a1...` with that
+mended, installed from the card):
+
+- *The start noted across three resets*: USB plugged in after three minutes on a cell started the SCD41's
+  periodic measurement at 01:04:10-12, and the terminal's reset came right after. A second reset a minute later
+  still had CO2 at `warmup`; the restart into the new firmware, 97 s after the start, found CO2 good and
+  temperature and humidity `warmup`, which were good between 217 and 279 s after it. So the four minutes ran on
+  through all of them, and through the change of firmware.
+- *What the screen had meanwhile*: the BME680's 23.06 C until its second reading, never the SCD41's 22.87-23.04
+  of the end of its warm-up; then `measured` and `moved`. Just before each later reading of the BME680's the
+  number was within 0.10 C of it.
+- *A third boot found the SCD41 idle* (`found_measuring=false`): half a minute without a line, and none in the
+  card's log of a change to a battery, so the power had gone. It was started over, and the number moved from the
+  fifth minute, by 0.26 C at that reading.
+
+**`restart` of a sensor long warm, the same day** (02:17:55 local, thirteen minutes after its start, the same
+firmware; the terminal's and the card's logs): all three numbers in the first sample, the BME680's reading
+`measured` at 5.7 s and `moved` at 10.6, never `waits`. The minutes after it: 23.14 to 23.19 C.
+
+## The SCD41's single shots (phase 5e, ADR 0049, amended)
+
+Out of the card's recordings of the battery mode's first hour (2026-12-24, "The battery mode on the
+board"), what the plan had asked 5e to measure: how far the SCD41's temperature shifts where it
+measures in single shots. Each pair is of one moment, the SCD41's reading less the BME680's, by BSEC:
+
+| | Pairs | Temperature | Humidity |
+|---|---|---|---|
+| Periodic, every 5 s, on USB (13:17-14:07 UTC) | 11 | -0.33 to +0.02 C, -0.1 in the middle | -0.1 to -1.1 % |
+| Single shots, on a battery (16:23-17:22) | 13 | -4.04 to -4.39 C, -4.2 in the middle | +8.0 to +9.3 %, once +13.5 |
+
+- *Why*: the sensor takes 4 C off for its own warmth (`set_temperature_offset`'s default), which the
+  periodic measurement brings about and a shot in minutes does not. Its datasheet has the offset found in
+  the mode it is used in (3.7.1); the driver leaves it as the factory set it.
+- *Its warmth after shots a minute apart* is the rest of the spread: 4.36-4.39 less after five minutes of
+  rest, 4.04-4.20 where CO2 was being followed.
+- *The humidity that stands out*, +13.5 % at 16:52, is of an airing: the BME680 had fallen by 5.6 %
+  since its last reading and the SCD41, 2 s later, by 1.0; five minutes on by 5.3 more. Temperature
+  went together: from 16:47 to 16:57 the BME680 fell by 0.80 C and the SCD41 by 0.72.
+- *After the change of mode* the first shot recorded, ten minutes after, is within 0.1 C of the next ones;
+  the driver withheld those before it.
+
+**What follows from it**: temperature and humidity on a battery now move with every shot, the numbers of
+the two modes are never set against each other, and the simulator's SCD41 reads its shots 4.3 C colder
+(`SCD41_MODEL_SHOT_COLDER_C`). Not run on the board yet.
+
+**To see on the board**: in `event_loop: shown`, `t_follow=measured` after a wake of both sensors, `moved`
+after an extra shot; USB pulled out and plugged in with the shown temperature moving no more than the room;
+the first good shot after USB is pulled out against those from the tenth minute on.
+
+**On a battery, 2026-12-25** (ELF `ff91220a1...`, 01:32-02:04 local, the card's log; 20 wakes by the timer, one
+by USB; a window opened at some eight minutes for about five; no reset, no refusal, no BSEC call late):
+
+- *The number moves with the shots*, as built: `measured` at each wake of both sensors but the first, `moved`
+  after a shot between two. From 01:41 to 01:46 the screen had 21.32, 20.79, 20.79 and 21.04 C.
+- *The SCD41 is slower than the BME680*, and a fast airing shows it. The BME680 fell by 1.8 C in five minutes
+  and rose by 0.9 in the next five; the shots fell by 1.0 and then by 0.1. Between the two they read 2.9 C less
+  at the bottom, 4.2 from ten minutes later on. So the number was 1.2 C low just before the BME680's
+  reading of 01:46, where one that stood would have been 0.9 low; then 0.3, 0.1 and 0.1 against 0.5, 0.1 and 0.1.
+  On USB, with a window open at 01:01, it was some 1.1 C high where a standing one would have been 2.4.
+- *The first interval after USB is pulled out has nothing to move with*: the SCD41's shot was due 21 s after the
+  BME680's reading, further than what counts as one moment, and the two came into one wake only at the next.
+  So the number stood from 01:36 to 01:41, with the window open. The first shot, 4.5 minutes after the change of
+  mode, read 3.65 C less than the BME680, and those at rest 4.2: four minutes may be half a degree short.
+- *USB pulled out in the middle of an airing* (the firmware before, 01:01:15): the number fell back from 22.44 C,
+  moved, to 23.64, the BME680's own of four and a half minutes before, was drawn, and was 21.24 at the next reading
+  half a minute later. Since then a number that has to wait stands where it was (ADR 0049); its run is below.
+- *The extras*: five looks that found nothing, 0.2 s each; seven that called for a shot, five of them in
+  the airing and two for humidity that crept up by 0.6-0.7 % after it; two shots for CO2 on its way. Five reports, all at
+  the first attempt, and ten redraws, one of them full.
+- *CO2 outdoors*, or near it: 395 and 401 ppm with the window open.
+- *USB plugged in while it slept* woke it with everything it had kept: the number stood at 22.95 C, the network
+  and a session were up in 8 s beside the first redraws, a tap was answered in 2.5 s. The terminal's reset 28 s
+  later found the SCD41 measuring and waited out the rest of its four minutes. After them its own warmth went
+  on rising: from the fifth minute to the tenth it moved the number by 0.30 C, the BME680 by 0.18.
+
+**USB pulled out in an airing, and the night after it, 2026-12-25** (ELF `7a53cf520...`, the code of `6945c9f`; the
+card's log and recordings; the window opened at 03:27 local, USB pulled out at 03:30:01):
+
+- *The number stood where it was*, as mended: 21.41 C and 36.5 %, `waits`, through two wakes, where the BME680's
+  own of a minute and a half before was 22.16 C and 38.3 %.
+- *Then it was the BME680's*, 20.05 C at 03:33, and stood at that for five minutes in which the room came back,
+  the window closed by then: 1.9 C low just before the reading of 03:38. The shots had
+  begun at 03:34:28 with no reading of the BME680's beside them; the first pair was that of 03:38. By then they
+  had risen by 0.5 C and the BME680 by 1.9.
+- *From 03:43 on*, over 70 intervals and in a room that hardly changed, the number was 0.02 C from the
+  BME680's next reading on average and 0.16 at the most; one that stood would have been 0.01 and 0.09 off. In
+  humidity 0.08 % either way, 0.4 at the most against 0.7. So at night moving gains nothing and costs nothing
+  that can be seen; the most came where one shot followed another by a minute, and is the sensor's own warmth.
+
+## The SCD41's start that failed at a USB plug
+
+**2026-12-25, 09:33:43 local** (ELF `7a53cf520...`; the card's log). After the night on a cell USB was plugged in,
+which woke the board with its state kept. 0.3 s later: `sensor_manager: source failed source=scd4x id=1 step=start
+status=timeout`. The panel showed CO2 as an error, the next start 5 s later worked, and the error was off the
+glass 13 s after it had come. The owner thought of a short: the solder joints of the sensors' wires on the back
+of the board are not insulated yet.
+
+**Most likely it was the firmware**: the touch controller had the bus. Not proven.
+
+- *The touch's first init reads its whole configuration in one transfer*, 186 bytes and 4 more, 17 ms at 100 kHz, by
+  its own task on core 0, some 60 ms after it began. A sensor's transfer waits 20 ms for the bus and its own
+  millisecond together (`SCD4X_TRANSFER_TIMEOUT_MS`; the BME68x's and the RTC's drivers have the same 20).
+- *The two met here*. The touch began at 43.002 s, so its read at about 43.06; the SCD41's start came at 43.060. The
+  Wi-Fi driver's start took core 0 from 43.060 to 43.086, and at 43.086 the SCD41's start gave up.
+- *At the only other such boot in the card's logs*, 02:04:47 the same night with the firmware before, the
+  network's setup took 71 ms where it now took 32: the touch was ready 20 ms before the SCD41's start, which
+  worked.
+- *Against a short*: the touch controller is on the same two wires and was read without an error in the same tenth of a
+  second, where a failed probe ends its init with `not found`; the RTC answered 20 ms before; no reset, and nothing on
+  the supply. Wires pulled off give `not_found` (2026-10-16). A touch of the wires for less than the 50 ms that the
+  controller's transfers wait cannot be ruled out by the log.
+- *The word misleads*: `ports/port_i2c.h` promises `HAL_ERR_BUSY` where another caller held the bus past the deadline.
+  `adp_i2c.c` waits for its lock in whole ticks, up to 30 ms for these 20, and when it gets the lock too late says
+  `HAL_ERR_TIMEOUT`, which is the word for a line held low.
+
+Nothing is changed yet: it is not the battery mode's own, and gets a branch of its own.

@@ -6,7 +6,7 @@ Date: 2026-12-24
 
 Accepted, phase 5d, first half (`docs/phase-5-plan.md`). Verified on the host, against
 Bosch's library too, and in the simulator. No board has slept by it yet: the sleep itself,
-the clock across it and the wake's own path are phase 5e's.
+the clock across it and the wake's own path are phase 5e's (**since**: ADR 0053).
 
 **Amended 2026-12-24** by ADR 0052: a reporter keeps the device awake for a report alone, the
 block has the battery's pace and the reporter in it too, and the simulator sleeps on
@@ -77,8 +77,9 @@ nothing, as from a power-on. There is no attempt to save a part of it.
 meaningless otherwise. `port_clock.h` promises it now; the board's clock, which restarts,
 has to be taught it before the board sleeps (5e).
 
-**The shortest sleep is 20 s**, an ESTIMATE: a wake costs some 44 mC today, against 2.2 mA
-that light sleep draws more. A lean wake will move it.
+**The shortest sleep is 20 s**, an ESTIMATE, made when a wake cost some 44 mC against the 2.2 mA
+that light sleep draws more. A bare wake is 4.7 mC since (ADR 0053), which two seconds of deep sleep
+pay back; the 20 stay until the battery firmware's own wake is recorded, which does more than a bare one.
 
 ## How it is known that nothing is missing
 
@@ -108,4 +109,5 @@ The simulator does the same from its command line: `--power battery:<mv> --deep-
   screen up, so nobody is looking at the first.
 - **The card's recorder is not part of it.** Its files are never reopened after a boot (ADR
   0024), and 288 boots a day would be as many files. In the simulator the recorder lives
-  beside the chip; the board's has to take its file up again, which is phase 5e's.
+  beside the chip; the board's has to take its file up again, which is phase 5e's. (**Since ADR
+  0053** both do.)

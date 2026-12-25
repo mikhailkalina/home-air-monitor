@@ -268,6 +268,10 @@ static void every_accuracy_has_a_name(void)
     HAC_CHECK(strcmp(measurement_accuracy_name(ACC_LOW), "low") == 0);
     HAC_CHECK(strcmp(measurement_accuracy_name(ACC_MEDIUM), "medium") == 0);
     HAC_CHECK(strcmp(measurement_accuracy_name(ACC_HIGH), "high") == 0);
+    HAC_CHECK(strcmp(measurement_follow_name(FOLLOW_NONE), "none") == 0);
+    HAC_CHECK(strcmp(measurement_follow_name(FOLLOW_WAITS), "waits") == 0);
+    HAC_CHECK(strcmp(measurement_follow_name(FOLLOW_MEASURED), "measured") == 0);
+    HAC_CHECK(strcmp(measurement_follow_name(FOLLOW_MOVED), "moved") == 0);
 }
 
 // Every power source has a word for the logs, and one out of range a mark.

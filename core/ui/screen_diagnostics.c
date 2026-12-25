@@ -135,8 +135,10 @@ static void draw_fields(framebuffer_t *fb, const diag_view_t *v)
                             ink(fb, VM_INK_PRIMARY));
         (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_STATUS_X, y, font, f->status,
                             tone(fb, f->trouble));
-        (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_ACCURACY_X, y, font, f->accuracy,
-                            tone(fb, f->trouble));
+        char note[TEXT_MAX];
+        fit(note, sizeof(note), font, f->note,
+            SCREEN_DIAG_FIELD_SOURCE_X - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_FIELD_NOTE_X);
+        (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_NOTE_X, y, font, note, tone(fb, f->trouble));
 
         char from[TEXT_MAX];
         if (f->source[0] == '\0') {

@@ -98,7 +98,7 @@ static air_reading_t setup(void)
     const port_clock_t *clock = fake_clock_port(&g_clock);
     const sensor_manager_config_t cfg = sensor_manager_config_default();
     sensor_manager_init(&g_sensors, clock, NULL, &cfg);
-    HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_scd4x, 5000u), HAL_OK);
+    HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_scd4x, 300000u), HAL_OK);
     HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_bme68x, 3000u), HAL_OK);
     air_reading_t reading;
     air_reading_init(&reading);
@@ -126,7 +126,9 @@ static air_reading_t setup(void)
 #define A_MINUTES_SAMPLES                                                                 \
     "I scd4x: sample state=idle co2_ppm=1293.000 t_c=23.705 rh=52.189\n"                  \
     "I bme68x_bsec: sample state=idle t_c=24.882 rh=48.284 p_hpa=991.912 gas_ohm=warmup " \
-    "iaq=warmup\n"
+    "iaq=warmup\n"                                                                        \
+    "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=52.189 "            \
+    "rh_from=scd4x rh_follow=measured\n"
 
 static void once_a_minute_the_battery_and_each_source(void)
 {
@@ -142,6 +144,45 @@ static void once_a_minute_the_battery_and_each_source(void)
     fake_esp_log_expect(
         "I battery: sample source=usb state=cell percent=100.000 median_mv=4220.000 "
         "burst_mv=4214 refused=0 took_us=1267\n" A_MINUTES_SAMPLES);
+}
+
+// Temperature and humidity come from two sensors: whose number is shown, and whether it
+// moves with the other's, at once when that changes and not only at the minute.
+static void whose_number_is_shown_is_logged_when_it_changes(void)
+{
+    air_reading_t reading = setup();
+    loop_log_reading(&g_log, &reading, 900u);
+    fake_esp_log_keep();
+
+    g_sensors.follows[QUANTITY_TEMPERATURE].how = FOLLOW_MOVED;
+    loop_log_reading(&g_log, &reading, 1000u);
+    fake_esp_log_expect(
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=moved rh=52.189 rh_from=scd4x "
+        "rh_follow=measured\n");
+    loop_log_reading(&g_log, &reading, 2000u);
+    fake_esp_log_expect("");
+
+    // The fallback at work, and nothing to follow it.
+    reading.air.humidity_rh = measurement_ok(48.284f, 3000u, g_bme68x.id);
+    g_sensors.follows[QUANTITY_HUMIDITY] = (measurement_follow_t){.how = FOLLOW_NONE};
+    loop_log_reading(&g_log, &reading, 3000u);
+    fake_esp_log_expect("I event_loop: shown t_c=23.705 t_from=scd4x t_follow=moved rh=48.284 "
+                        "rh_from=bme68x_bsec rh_follow=none\n");
+
+    // Another's again, and still nothing to follow it.
+    reading.air.humidity_rh = measurement_ok(52.189f, 3500u, g_scd4x.id);
+    loop_log_reading(&g_log, &reading, 3500u);
+    fake_esp_log_expect(
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=moved rh=52.189 rh_from=scd4x "
+        "rh_follow=none\n");
+
+    // No number: its status, and nobody's.
+    reading.air.temperature_c = measurement_unavailable();
+    g_sensors.follows[QUANTITY_TEMPERATURE] = (measurement_follow_t){.how = FOLLOW_NONE};
+    loop_log_reading(&g_log, &reading, 4000u);
+    fake_esp_log_expect(
+        "I event_loop: shown t_c=n/a t_from=- t_follow=none rh=52.189 rh_from=scd4x "
+        "rh_follow=none\n");
 }
 
 static void a_change_of_the_supply_is_logged_when_it_comes(void)
@@ -298,12 +339,36 @@ static void the_link_on_the_screen(void)
     fake_esp_log_expect("I event_loop: link on the screen shown=online changes=2 now_ms=78552\n");
 }
 
+static void a_look_and_an_extra_measurement(void)
+{
+    (void)setup();
+    duty_cycle_note_t note;
+    memset(&note, 0, sizeof(note));
+    note.extra = POWER_EXTRA_LOOK;
+    note.seen.temperature_c = measurement_ok(22.5f, 100000u, 1u);
+    note.seen.humidity_rh = measurement_ok(45.0f, 100000u, 1u);
+    note.moved = true;
+    g_core_says.paced(g_core_says.ctx, &note, 100050u);
+    memset(&note, 0, sizeof(note));
+    note.extra = POWER_EXTRA_LOOK;
+    note.status = HAL_ERR_IO;
+    g_core_says.paced(g_core_says.ctx, &note, 200050u);
+    note.extra = POWER_EXTRA_MEASUREMENT;
+    note.status = HAL_OK;
+    g_core_says.paced(g_core_says.ctx, &note, 260050u);
+    fake_esp_log_expect(
+        "I event_loop: a look status=ok t_c=22.500 rh=45.000 moved=true now_ms=100050\n"
+        "I event_loop: a look status=io t_c=n/a rh=n/a moved=false now_ms=200050\n"
+        "I event_loop: CO2 on the move: measuring again now_ms=260050\n");
+}
+
 int main(void)
 {
     fake_clock_init(&g_clock);
     fake_rtos_start(&g_clock);
     adp_log_init(&g_adp_log);
     HAC_RUN(once_a_minute_the_battery_and_each_source);
+    HAC_RUN(whose_number_is_shown_is_logged_when_it_changes);
     HAC_RUN(a_change_of_the_supply_is_logged_when_it_comes);
     HAC_RUN(a_redraw_and_how_it_ended);
     HAC_RUN(a_change_of_screen_names_who_asked);
@@ -312,6 +377,7 @@ int main(void)
     HAC_RUN(what_the_reporter_published);
     HAC_RUN(the_hours_counts);
     HAC_RUN(the_link_on_the_screen);
+    HAC_RUN(a_look_and_an_extra_measurement);
     fake_rtos_stop();
     return hac_test_summary();
 }

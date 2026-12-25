@@ -152,32 +152,71 @@ static hal_status_t enforce_cap(recorder_t *r, const char *key)
     return status;
 }
 
-// The path of the source's next file of `key`, whose number no file there has.
-static hal_status_t next_path(const recorder_t *r, const recorder_source_t *src, const char *key,
-                              char path[PORT_FILES_PATH_MAX])
+static hal_status_t open_index(recorder_source_t *src, const char *key, uint32_t index, bool is_new)
 {
-    uint32_t index = 0u;
-    const hal_status_t status =
-        record_next_index(r->medium.files, RECORD_DATA_DIR, key, src->tag, RECORD_DATA_EXT, &index);
-    if (status != HAL_OK) {
-        return status;
+    char path[PORT_FILES_PATH_MAX];
+    if (!record_name_build(path, sizeof(path), RECORD_DATA_DIR, key, src->tag, index,
+                           RECORD_DATA_EXT)) {
+        return HAL_ERR_INVALID_ARG;
     }
-    return record_name_build(path, PORT_FILES_PATH_MAX, RECORD_DATA_DIR, key, src->tag, index,
-                             RECORD_DATA_EXT)
-               ? HAL_OK
-               : HAL_ERR_INVALID_ARG;
+    src->file_index = index;
+    return record_file_open(&src->out, path, key, is_new);
 }
 
-// Always a new file: one is a single monotonic clock, and never reopened.
+// A new file, whose number none there has: one is a single monotonic clock.
 static hal_status_t open_next(recorder_t *r, recorder_source_t *src, const char *key)
 {
     // A bound that cannot be kept stops nothing, unless there is no medium.
     if (enforce_cap(r, key) == HAL_ERR_NOT_READY) {
         return HAL_ERR_NOT_READY;
     }
-    char path[PORT_FILES_PATH_MAX];
-    const hal_status_t status = next_path(r, src, key, path);
-    return (status == HAL_OK) ? record_file_open(&src->out, path, key, true) : status;
+    uint32_t index = 0u;
+    const hal_status_t status =
+        record_next_index(r->medium.files, RECORD_DATA_DIR, key, src->tag, RECORD_DATA_EXT, &index);
+    return (status == HAL_OK) ? open_index(src, key, index, true) : status;
+}
+
+typedef struct {
+    const recorder_source_t *src;
+    uint32_t last_index;
+    uint64_t size_bytes;  // of that one
+} last_file_scan_t;
+
+static void visit_last_file(void *ctx, const char *name, uint64_t size_bytes)
+{
+    last_file_scan_t *scan = (last_file_scan_t *)ctx;
+    record_name_t n;
+    if (record_name_parse(name, &n) && strcmp(n.key, scan->src->before.key) == 0 &&
+        strcmp(n.tag, scan->src->tag) == 0 && strcmp(n.ext, RECORD_DATA_EXT) == 0 &&
+        n.index > scan->last_index) {
+        scan->last_index = n.index;
+        scan->size_bytes = size_bytes;
+    }
+}
+
+// The file from before a deep sleep, still the last of its day and as long as it was
+// left: another card, or a PC's changes, would hardly have both.
+static bool is_as_it_was_left(const recorder_t *r, const recorder_source_t *src)
+{
+    last_file_scan_t scan = {.src = src};
+    return r->medium.files->list(r->medium.files, RECORD_DATA_DIR, visit_last_file, &scan) ==
+               HAL_OK &&
+           scan.last_index == src->before.index && scan.size_bytes == src->before.size_bytes;
+}
+
+// False when the row starts the next file instead.
+static bool go_on_after_sleep(recorder_t *r, recorder_source_t *src, const char *key,
+                              sensor_caps_t caps)
+{
+    const recorder_kept_file_t *before = &src->before;
+    if (strcmp(key, before->key) != 0 || caps != before->caps || !is_as_it_was_left(r, src) ||
+        open_index(src, key, before->index, false) != HAL_OK) {
+        return false;
+    }
+    src->file_caps = caps;
+    src->first_row_ms = before->first_row_ms;
+    src->found_bytes = before->size_bytes;
+    return true;
 }
 
 static bool open_file(recorder_t *r, recorder_source_t *src, const char *key, sensor_caps_t caps,
@@ -186,12 +225,17 @@ static bool open_file(recorder_t *r, recorder_source_t *src, const char *key, se
     if (!record_medium_may_open(&r->medium, now_ms)) {
         return false;
     }
+    if (go_on_after_sleep(r, src, key, caps)) {
+        record_medium_opened(&r->medium);
+        return true;
+    }
     const hal_status_t status = open_next(r, src, key);
     if (status != HAL_OK) {
         note_status(r, status, now_ms);
         return false;
     }
     record_medium_opened(&r->medium);
+    src->found_bytes = 0u;
     src->file_caps = caps;
     src->first_row_ms = row_ms;
     src->files_opened++;
@@ -299,6 +343,42 @@ void recorder_close(recorder_t *r, uint64_t now_ms)
     }
     // Another medium may come next, and its undated files are its own.
     r->medium.undated_seq = 0u;
+}
+
+void recorder_suspend(recorder_t *r, uint64_t now_ms, recorder_kept_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->undated_seq = r->medium.undated_seq;
+    for (size_t i = 0u; i < r->count; ++i) {
+        recorder_source_t *src = &r->sources[i];
+        if (src->out.file == NULL) {
+            out->files[i] = src->before;  // no row since the last sleep
+            continue;
+        }
+        const hal_status_t status = record_file_close(&src->out);
+        note_status(r, status, now_ms);
+        if (status != HAL_OK) {
+            continue;
+        }
+        recorder_kept_file_t *file = &out->files[i];
+        file->source_id = src->id;
+        memcpy(file->key, src->out.key, sizeof(file->key));
+        file->index = src->file_index;
+        file->caps = src->file_caps;
+        file->first_row_ms = src->first_row_ms;
+        file->size_bytes = src->found_bytes + src->out.file_appended;
+    }
+}
+
+void recorder_resume(recorder_t *r, const recorder_kept_t *kept)
+{
+    r->medium.undated_seq = kept->undated_seq;
+    for (size_t i = 0u; i < RECORDER_MAX_SOURCES; ++i) {
+        recorder_source_t *src = source_by_id(r, kept->files[i].source_id);
+        if (src != NULL) {
+            src->before = kept->files[i];
+        }
+    }
 }
 
 uint32_t recorder_rows_written(const recorder_t *r)

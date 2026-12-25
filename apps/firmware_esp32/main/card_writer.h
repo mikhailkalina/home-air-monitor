@@ -24,6 +24,12 @@
 // USB-Serial-JTAG and the card is mounted again. Meanwhile the recorder's
 // rows are dropped and counted, as with no card, and the log stays in the
 // ring.
+//
+// Before a battery's deep sleep the task puts the card away
+// (card_writer_put_away(), docs/adr/0053): everything that waits for it written, the
+// files closed so that the next boot's rows go on in them, the card unmounted. The wake
+// that follows (deps.for_a_wake) leaves the card alone until then: a sample or two and
+// some lines of the log are written at once, in one mount, not beside the sensors.
 
 #ifndef HAC_APPS_FIRMWARE_ESP32_CARD_WRITER_H
 #define HAC_APPS_FIRMWARE_ESP32_CARD_WRITER_H
@@ -54,6 +60,15 @@ extern "C" {
 // minute finds a card inserted without sd_mount soon enough.
 #define CARD_WRITER_MOUNT_RETRY_MS 60000u
 
+// CHOICE: the same at a battery's wakes, where an attempt costs what a tenth of a
+// measurement does and there are 288 a day.
+#define CARD_WRITER_MOUNT_RETRY_ON_BATTERY_MS (60u * 60u * 1000u)
+
+// CHOICE: how long card_writer_put_away() waits for the card. A mount and a dozen lines
+// take well under a second, and the slowest flush in two months was 0.4 s; past this the
+// board sleeps without it, for awake it drains the cell.
+#define CARD_WRITER_PUT_AWAY_MS 5000u
+
 // CHOICE: how long the debug log waits for the wall clock before lines
 // without one go to an undated file. main.c sets the clock from the RTC
 // about a second after boot; waiting lets the boot's lines carry their real
@@ -80,6 +95,7 @@ typedef struct {
     log_file_t *log_file;  // log_file_init()-ed over adp_sd's port
     fw_update_progress_fn update_progress;
     void *update_progress_ctx;
+    bool for_a_wake;  // a battery's wake: nothing but card_writer_put_away()
 } card_writer_deps_t;
 
 // Starts the task. `deps` is copied; what it points to is borrowed for the
@@ -104,6 +120,7 @@ typedef enum {
     // STATUS and SPACE is refused HAL_ERR_BUSY -- not that the console, gone
     // with USB-Serial-JTAG, can ask.
     CARD_WRITER_LEND,
+    CARD_WRITER_PUT_AWAY,  // card_writer_put_away()'s; without an answer in `out`
 } card_writer_cmd_t;
 
 #define CARD_WRITER_DIRS 2u
@@ -161,6 +178,16 @@ typedef struct {
 // filled then, so it must stay valid -- static storage, as the console has.
 hal_status_t card_writer_request(card_writer_cmd_t cmd, card_writer_status_t *out,
                                  uint32_t timeout_ms);
+
+// From the event loop, before a deep sleep and nowhere else: the card put away, the task
+// done for this boot. Waits CARD_WRITER_PUT_AWAY_MS at most, and then the boot after the
+// sleep starts new files. False if it was not done by then, or there is no task. Not
+// beside a request of the console's, whom a battery has none.
+bool card_writer_put_away(void);
+
+// From any task: whether the card's task has something under way that a deep sleep would
+// spoil: its first look at the card, an update being installed, the card lent. Never waits.
+bool card_writer_busy(void);
 
 // From any task: the recorder's state as the card's task last saw it --
 // at most CARD_WRITER_TICK_MS old -- for the diagnostics screen

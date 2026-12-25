@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// port_clock over esp_timer_get_time(): microseconds since this boot,
-// truncated to milliseconds.
+// port_clock over esp_timer_get_time(): microseconds since this boot, truncated to
+// milliseconds, after what the clock had reached before it.
 //
-// Monotonicity across a deep sleep cycle is DOCUMENTED, not asserted: deep
-// sleep on the ESP32-S3 resets esp_timer, so now_ms() restarts from 0 after
-// waking, exactly like a power-on reset. The port contract already permits
-// this (ports/port_clock.h: "deep sleep is a cold start, so it may restart
-// from 0"), and core/app/update_policy.c already treats now_ms < the last
-// recorded time as "due now" rather than as a fault. Whether this board's
-// deep sleep genuinely behaves like esp_timer's own reset -- as opposed to,
-// say, an RTC-backed continuation -- is an open item in
-// docs/hardware/board_notes.md for the phase that actually exercises deep
-// sleep; nothing here assumes an answer either way.
+// esp_timer starts from 0 at every boot, a wake from deep sleep too; the RTC timer runs
+// through the sleep. adp_clock_prepare_sleep() keeps both, and the wake goes on from
+// there by what the RTC timer says has passed (adp_clock_pure.h, docs/adr/0053). At any
+// other boot now_ms() starts from 0.
+//
+// The RTC timer's own pace is the chip's RC oscillator, calibrated at each boot against
+// the crystal and off by what the temperature has moved it since: an error of the
+// intervals across a sleep, of a fraction of a percent, which nothing here corrects. The
+// wall time does not carry it: the RTC sets it at each wake (main/boot_clock.h).
 //
 // wall_ms() is ESP-IDF's system time -- gettimeofday() -- and
 // adp_clock_set_wall_ms() sets it with settimeofday(). The composition sets
@@ -36,6 +35,7 @@
 
 #include <stdint.h>
 
+#include "adp_clock_pure.h"
 #include "hal_status.h"
 #include "port_clock.h"
 #include "port_log.h"
@@ -63,6 +63,20 @@ typedef struct {
 void adp_clock_init(adp_clock_t *c, const port_log_t *log);
 
 const port_clock_t *adp_clock_port(const adp_clock_t *c);
+
+// Where this boot's now_ms() started, whichever adp_clock_t is asked, and before one is
+// set up: for what stamps the log's lines before (main/log_tee.h).
+const adp_clock_start_t *adp_clock_boot(void);
+
+// now_ms() at a moment stamped with esp_timer's time in this boot: an interrupt's.
+uint64_t adp_clock_ms_at(uint64_t timer_us);
+
+// How long the chip has had its power, by the RTC timer: through every reset and sleep
+// but a power-on, which it starts from 0 at.
+uint64_t adp_clock_powered_ms(void);
+
+// Just before a deep sleep, and nowhere else: what now_ms() is to go on from.
+void adp_clock_prepare_sleep(void);
 
 // Sets the system time -- what wall_ms() returns from then on -- to
 // `unix_ms`, milliseconds since the epoch, UTC. HAL_ERR_INVALID_ARG, with the

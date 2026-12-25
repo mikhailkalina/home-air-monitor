@@ -55,6 +55,20 @@ static void every_source_with_its_id_and_counts(void)
     HAC_CHECK_EQ_INT(g_f.sources[0].restarts, 0);
 }
 
+// The merge's word on each number goes over as it is; without a manager there is none.
+static void how_each_number_goes_on(void)
+{
+    setup();
+    g_mgr.follows[QUANTITY_TEMPERATURE] =
+        (measurement_follow_t){.how = FOLLOW_MOVED, .source_id = 1u};
+    diagnostics_facts_sources(&g_f, &g_mgr);
+    HAC_CHECK_EQ_INT(g_f.follows[QUANTITY_TEMPERATURE].how, FOLLOW_MOVED);
+    HAC_CHECK_EQ_INT(g_f.follows[QUANTITY_TEMPERATURE].source_id, 1);
+    HAC_CHECK_EQ_INT(g_f.follows[QUANTITY_CO2].how, FOLLOW_NONE);
+    diagnostics_facts_sources(&g_f, NULL);
+    HAC_CHECK_EQ_INT(g_f.follows[QUANTITY_TEMPERATURE].how, FOLLOW_NONE);
+}
+
 static diag_source_state_t state_of(sensor_slot_state_t state, bool ever_ready, bool failing)
 {
     g_mgr.slots[0].state = state;
@@ -177,6 +191,7 @@ static void without_telemetry_there_is_no_network(void)
 int main(void)
 {
     HAC_RUN(every_source_with_its_id_and_counts);
+    HAC_RUN(how_each_number_goes_on);
     HAC_RUN(the_slot_states_fold_what_changes_every_cycle);
     HAC_RUN(as_many_sources_as_the_manager_takes);
     HAC_RUN(every_recorder_state);

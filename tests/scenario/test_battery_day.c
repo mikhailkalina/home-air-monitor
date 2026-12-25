@@ -8,6 +8,7 @@
 // The charge is the energy model's (platform/host/energy_model.h), an ESTIMATE: held to
 // bounds, so that a change of the policy that costs days shows.
 
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -43,12 +44,11 @@ static void begin(battery_rig_room_fn room, settings_t settings)
 static double report(const char *what)
 {
     const energy_use_t *u = &g_day.meter.use;
-    const double ma = energy_model_average_ma(u, ENERGY_WAKE_LEAN_MC);
+    const double ma = energy_model_average_ma(u);
     printf("  %s: %u wakes, %u + %u measurements, %u looks, %u reports (%u failed), %zu "
-           "redraws; %.2f mA: %.0f days, %.0f with today's boot\n",
+           "redraws; %.2f mA: %.0f days\n",
            what, u->wakes, u->co2_measurements, u->air_measurements, u->looks, u->reports,
-           g_day.failed_reports, g_day.redraw_count, ma, energy_model_days(ma),
-           energy_model_days(energy_model_average_ma(u, ENERGY_WAKE_TODAY_MC)));
+           g_day.failed_reports, g_day.redraw_count, ma, energy_model_days(ma));
     return energy_model_days(ma);
 }
 
@@ -208,6 +208,66 @@ static void co2_that_rises_alone_waits_for_the_next_measurement(void)
     HAC_CHECK(g_day.extra_measurements <= 8u);
 }
 
+#define AIRED_MS (6u * HOUR_MS + 30u * SECOND_MS)
+#define AIRED_FOR_MS (4u * MINUTE_MS)
+
+// A window opened for four minutes and shut: three degrees and seven percent.
+static battery_rig_air_t a_window_is_opened(uint64_t at_ms)
+{
+    battery_rig_air_t air = still_air(at_ms);
+    if (at_ms > AIRED_MS) {
+        const uint64_t since_ms = at_ms - AIRED_MS;
+        const float share =
+            (since_ms < AIRED_FOR_MS) ? (float)since_ms / (float)AIRED_FOR_MS : 1.0f;
+        air.temperature_c -= share * 3.0f;
+        air.humidity_rh -= share * 7.0f;
+    }
+    return air;
+}
+
+// What a number that stands at the room's is off by: the BME680 model's humidity comes back
+// 0.8 % high through Bosch's compensation.
+#define SHOWN_RIGHT_C 0.1f
+#define SHOWN_RIGHT_RH 1.0f
+
+// How far the numbers shown were from the room, from `from_ms` to `to_ms`, at worst.
+static battery_rig_air_t worst_error(battery_rig_room_fn room, uint64_t from_ms, uint64_t to_ms)
+{
+    battery_rig_air_t worst = {0};
+    size_t i = 0u;
+    for (uint64_t at_ms = from_ms; at_ms <= to_ms; at_ms += SECOND_MS) {
+        while (i + 1u < g_day.reading_count && g_day.readings[i + 1u].at_ms <= at_ms) {
+            ++i;
+        }
+        const air_sample_t *shown = &g_day.readings[i].reading.air;
+        const battery_rig_air_t air = room(at_ms);
+        worst.temperature_c =
+            fmaxf(worst.temperature_c, fabsf(shown->temperature_c.value - air.temperature_c));
+        worst.humidity_rh =
+            fmaxf(worst.humidity_rh, fabsf(shown->humidity_rh.value - air.humidity_rh));
+    }
+    return worst;
+}
+
+// Temperature and humidity move with the SCD41's extra measurements, though a single shot
+// reads four degrees colder than the BME680 whose level they keep (docs/adr/0049).
+static void an_airing_is_shown_before_the_next_regular_measurement(void)
+{
+    begin(a_window_is_opened, WITH_LOOKS);
+    battery_rig_run_until(7u * HOUR_MS);
+    const battery_rig_air_t before = worst_error(a_window_is_opened, HOUR_MS, AIRED_MS);
+    const battery_rig_air_t during =
+        worst_error(a_window_is_opened, AIRED_MS, AIRED_MS + INTERVAL_MS);
+    const battery_rig_air_t after =
+        worst_error(a_window_is_opened, AIRED_MS + INTERVAL_MS + 2u * MINUTE_MS, 7u * HOUR_MS);
+    printf("  a window opened: off by %.2f C and %.1f %% at worst in its first five minutes\n",
+           (double)during.temperature_c, (double)during.humidity_rh);
+    HAC_CHECK(before.temperature_c < SHOWN_RIGHT_C && before.humidity_rh < SHOWN_RIGHT_RH);
+    HAC_CHECK(during.temperature_c < 2.0f);  // 3 when it stood until the next one
+    HAC_CHECK(after.temperature_c < SHOWN_RIGHT_C && after.humidity_rh < SHOWN_RIGHT_RH);
+    battery_rig_end();
+}
+
 // The scenario files' day: the quiet one, with CO2 that goes up and down every eight
 // minutes. What moves costs, and is bounded.
 static void a_day_of_meetings_is_bounded(void)
@@ -251,6 +311,12 @@ static void usb_wakes_it_and_a_battery_puts_it_back(void)
     HAC_CHECK(g_day.meter.use.reports > reports);
     HAC_CHECK_EQ_INT(g_day.wills, 0);
     HAC_CHECK_EQ_INT(g_day.failures, 0);
+
+    // The SCD41 went from its shots to its periodic measurement and back, four degrees each
+    // time, and the numbers shown did not go with it.
+    const battery_rig_air_t worst = worst_error(still_air, MINUTE_MS, battery_rig_now_ms());
+    HAC_CHECK(worst.temperature_c < SHOWN_RIGHT_C);
+    HAC_CHECK(worst.humidity_rh < SHOWN_RIGHT_RH);
     battery_rig_end();
 }
 
@@ -333,6 +399,7 @@ int main(void)
     HAC_RUN(a_longer_interval_is_the_scd41s_alone);
     HAC_RUN(a_look_finds_who_comes_in);
     HAC_RUN(co2_that_rises_alone_waits_for_the_next_measurement);
+    HAC_RUN(an_airing_is_shown_before_the_next_regular_measurement);
     HAC_RUN(a_day_of_meetings_is_bounded);
     HAC_RUN(usb_wakes_it_and_a_battery_puts_it_back);
     HAC_RUN(a_low_cell_reports_an_hour_and_looks_no_more);

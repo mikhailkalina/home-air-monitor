@@ -14,7 +14,7 @@ typedef struct {
 
 settings_t settings_default(void)
 {
-    const settings_t s = {.interval_s = SETTINGS_INTERVAL_DEFAULT_S, .dynamic = false};
+    const settings_t s = {.interval_s = SETTINGS_INTERVAL_DEFAULT_S, .dynamic = true};
     return s;
 }
 

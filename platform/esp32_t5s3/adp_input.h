@@ -61,7 +61,8 @@ extern "C" {
 // How often adp_input_wait_ready() looks.
 #define ADP_INPUT_WAIT_POLL_MS 10u
 
-// Called from the touch task when it has queued events.
+// Called from the touch task when it has queued events, and when the controller was found or
+// lost, or put to sleep or woken: the home screen says whether touch works.
 typedef void (*adp_input_waker_fn)(void *ctx);
 
 typedef struct {
@@ -118,7 +119,7 @@ hal_status_t adp_input_wait_ready(adp_input_t *a, uint32_t timeout_ms);
 
 port_input_t *adp_input_port(adp_input_t *a);
 
-// Who the touch task wakes when it has queued events. May be set at any time.
+// Who is woken (adp_input_waker_fn). May be set at any time.
 void adp_input_set_waker(adp_input_t *a, adp_input_waker_fn fn, void *ctx);
 
 // gt911_input_sleep() / gt911_input_wake(), under the lock: for the console and

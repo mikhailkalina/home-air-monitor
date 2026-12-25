@@ -11,6 +11,7 @@ get_filename_component(HAC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../../.. ABSOLUTE)
 idf_component_register(
     SRCS
         ${HAC_ROOT}/platform/esp32_t5s3/adp_clock.c
+        ${HAC_ROOT}/platform/esp32_t5s3/adp_clock_pure.c
         ${HAC_ROOT}/platform/esp32_t5s3/adp_log.c
         ${HAC_ROOT}/platform/esp32_t5s3/adp_display_null.c
         ${HAC_ROOT}/platform/esp32_t5s3/adp_display.c
@@ -32,6 +33,8 @@ idf_component_register(
         ${HAC_ROOT}/platform/esp32_t5s3/adp_mqtt.c
         ${HAC_ROOT}/platform/esp32_t5s3/adp_mqtt_pure.c
         ${HAC_ROOT}/platform/esp32_t5s3/board_power.c
+        # Deep sleep and its wakes (docs/adr/0053): linked into the firmware alone.
+        ${HAC_ROOT}/platform/esp32_t5s3/board_sleep.c
         # The RTC's INT on IO9, its falling edges stamped in an interrupt
         # (phase 4f, docs/adr/0023's amendment), and the GPIO ISR service it
         # shares with the touch adapter, installed once.

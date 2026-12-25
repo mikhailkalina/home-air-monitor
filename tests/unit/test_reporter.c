@@ -924,7 +924,7 @@ static void the_next_report_is_for_a_change_or_near_the_hour(void)
     HAC_CHECK_EQ_U64(step(&still, &note), sent_ms + HOUR_MS - REPORT_BATTERY_EARLY_MS);
 
     // A change waits for the least between two reports, and discovery is not said again.
-    const air_sample_t risen = reading(900.0f);
+    const air_sample_t risen = reading(950.0f);
     HAC_CHECK_EQ_U64(step(&risen, &note), sent_ms + REPORT_BATTERY_MIN_INTERVAL_MS);
     HAC_CHECK(!note.report_began);
     const unsigned configs = g.configs;
@@ -936,7 +936,7 @@ static void the_next_report_is_for_a_change_or_near_the_hour(void)
     (void)finish_the_report(&risen);
     HAC_CHECK_EQ_INT((int)g.states, 2);
     HAC_CHECK_EQ_INT((int)(g.configs - configs), 0);
-    HAC_CHECK_EQ_INT((int)co2_of(g.last_state), 900);
+    HAC_CHECK_EQ_INT((int)co2_of(g.last_state), 950);
     HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_CO2], 1);
 
     drive(now() + HOUR_MS, NULL, &risen);
@@ -951,11 +951,47 @@ static void what_a_report_began_for_goes_out_though_the_air_moved_back(void)
     (void)step(&still, NULL);
     (void)finish_the_report(&still);
     drive(now() + REPORT_BATTERY_MIN_INTERVAL_MS, NULL, &still);
-    const air_sample_t risen = reading(900.0f);
+    const air_sample_t risen = reading(950.0f);
     (void)step(&risen, NULL);
     (void)finish_the_report(&still);
     HAC_CHECK_EQ_INT((int)g.states, 2);
     HAC_CHECK_EQ_INT((int)co2_of(g.last_state), 800);
+}
+
+// On a battery each message is a session of its own, so CO2 and the index, which move the
+// most, have to move further for one. On USB the smaller step still counts.
+static void check_a_battery_waits_for_more(quantity_t q, publish_reason_t reason,
+                                           float battery_delta, float usb_delta)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    air_sample_t air = reading(800.0f);
+    air.iaq = measurement_ok(60.0f, TS, 2u);
+    float *value = &air.by_quantity[q].value;
+    (void)step(&air, NULL);
+    (void)finish_the_report(&air);
+    *value += battery_delta;
+    drive(now() + HOUR_MS / 2u, NULL, &air);
+    HAC_CHECK_EQ_INT((int)g.states, 1);
+    *value += 1.0f;
+    drive(now() + 60000u, NULL, &air);
+    HAC_CHECK_EQ_INT((int)g.states, 2);
+    HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[reason], 1);
+
+    reporter_set_pace(&g.rep, REPORTER_CONTINUOUS, now());
+    drive(now() + 2u * REPORT_CONNECT_TIMEOUT_MS, NULL, &air);
+    const unsigned states = g.states;
+    *value += usb_delta + 1.0f;
+    drive(now() + REPORT_MIN_INTERVAL_MS, NULL, &air);
+    HAC_CHECK_EQ_INT((int)(g.states - states), 1);
+    HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[reason], 2);
+}
+
+static void co2_and_iaq_have_to_move_further_for_a_batterys_report(void)
+{
+    check_a_battery_waits_for_more(QUANTITY_CO2, PUBLISH_REASON_CO2, REPORT_BATTERY_CO2_DELTA_PPM,
+                                   REPORT_CO2_DELTA_PPM);
+    check_a_battery_waits_for_more(QUANTITY_IAQ, PUBLISH_REASON_IAQ, REPORT_BATTERY_IAQ_DELTA,
+                                   REPORT_IAQ_DELTA);
 }
 
 static void a_low_battery_reports_statuses_and_the_hour_alone(void)
@@ -1336,6 +1372,7 @@ int main(void)
     HAC_RUN(discovery_expects_the_slower_heartbeat);
     HAC_RUN(the_next_report_is_for_a_change_or_near_the_hour);
     HAC_RUN(what_a_report_began_for_goes_out_though_the_air_moved_back);
+    HAC_RUN(co2_and_iaq_have_to_move_further_for_a_batterys_report);
     HAC_RUN(a_low_battery_reports_statuses_and_the_hour_alone);
     HAC_RUN(without_wifi_a_report_is_given_up_and_the_next_is_later_each_time);
     HAC_RUN(a_broker_that_refuses_or_says_nothing_fails_the_report);

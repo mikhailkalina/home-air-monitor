@@ -8,6 +8,9 @@
 // The step in which the runner lets time pass while it waits.
 #define STEP_MS 100u
 
+// ... and while the next message is to go right after the last one's acknowledgement.
+#define QUICK_STEP_MS 1u
+
 // Calls timed for the non-blocking checks.
 #define TIMED_CALLS 16u
 
@@ -174,6 +177,29 @@ static bool wait_settled(port_telemetry_t *t, const port_telemetry_contract_env_
     return t->settled(t);
 }
 
+// Messages published each as soon as the one before it is settled, and whether each came
+// once. It is the pace at which a client that counts its patience from when a message was
+// queued runs out of it: esp-mqtt may keep such a message a second before it sends it
+// (docs/adr/0033-mqtt-on-the-board.md).
+static bool one_at_a_time(port_telemetry_t *t, const port_telemetry_contract_env_t *env)
+{
+    static const char *const texts[] = {"a", "b", "c", "d", "e"};
+    const size_t sent = sizeof(texts) / sizeof(texts[0]);
+    bool as_sent = true;
+    for (size_t i = 0u; i < sent; ++i) {
+        as_sent = pub(t, s_topics.live, texts[i], false) == HAL_OK && as_sent;
+        for (uint64_t waited = 0u; waited < PORT_TELEMETRY_CONTRACT_DELIVERY_MS && !t->settled(t);
+             waited += QUICK_STEP_MS) {
+            env->advance(env->ctx, QUICK_STEP_MS);
+        }
+    }
+    const size_t n = collect(t, env, sent);
+    for (size_t i = 0u; i < sent; ++i) {
+        as_sent = i < n && is(&s_rx[i], s_topics.live, texts[i]) && as_sent;
+    }
+    return as_sent && n == sent;
+}
+
 static telemetry_session_t session_of(const port_telemetry_contract_env_t *env)
 {
     static const uint8_t gone[] = "gone";
@@ -283,6 +309,8 @@ static void delivery(port_telemetry_t *t, const port_telemetry_contract_env_t *e
 
     check(report, ctx, failures, "settled() once the broker has taken every message",
           wait_settled(t, env));
+    check(report, ctx, failures, "messages sent one at a time come once each",
+          one_at_a_time(t, env));
 
     const hal_status_t empty = t->publish(t, s_topics.live, NULL, 0u, 1u, false);
     n = collect(t, env, 1u);

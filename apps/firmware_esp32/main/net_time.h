@@ -98,6 +98,11 @@ uint64_t net_time_step(void *ctx, uint64_t now_ms);
 // initialised.
 void net_time_forget_rtc_mark(void);
 
+// Whether the RTC is being measured or written, for some two of its minutes after each answer.
+// A deep sleep in the middle would leave it unset, and its alarm to hold INT low, a third of a
+// milliampere through INT's pull-up. On the event loop, after its step.
+bool net_time_busy(void);
+
 // What the console's `time` prints, as the event loop last left it.
 typedef struct {
     bool started;       // net_time_init() succeeded

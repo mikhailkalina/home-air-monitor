@@ -273,8 +273,10 @@ so:
   `VDD3V3` is up whenever there is power, and nothing switches it.
 - **The user button `S4`** is IO21 (net `SENSOP_VN`), pulled up by `R8` (100
   kOhm) to `VDD3V3`, `C13` (4.7 uF) to ground, low while pressed: an RTC GPIO
-  pulled up on the always-on rail, so a deep-sleep wake source with no RTC
-  pull-up to configure. The 0.47 s time constant makes its release slow.
+  pulled up on the always-on rail, so a deep-sleep wake source. **But the pad's
+  RTC side has a pull-down that is on by default** and reads as pressed against
+  `R8`: `board_button_pull_up_asleep()` before a sleep, or it ends at once
+  (seen 2026-12-24). The 0.47 s time constant makes its release slow.
 
 ### The 74HCT4094 (`U3`)
 
@@ -523,19 +525,29 @@ read off the modules and the rise time seen on a scope.
 
 **After a start the SCD41's temperature and humidity are wrong for minutes**, its CO2
 is not: 1.1 C low and 3 % RH high after twelve minutes or more without power, 1 C
-high after a mere reset. The driver withholds the two for 8 minutes, CO2 for one.
-("The SCD41's warm-up" in the log)
+high after a shorter cut. The driver withholds the two for 4 minutes, CO2 for one, so
+the screen's number moves with them from the BME680's second reading, five minutes in; what is
+left then is 0.3-0.4 C. A sensor that a reset left measuring, as
+every reset but a loss of power does here, goes on and owes only what is left of the 4 minutes,
+which count from the start of its measurement and not from its power's. ("The SCD41's
+warm-up" and "Ten minutes of one temperature" in the log)
+
+**In single shots the SCD41 reads 4.0-4.4 C less and some 9 % RH more** than the BME680 beside it, where
+its periodic measurement is within 0.3 C and 1 %: its own offset of 4 C stands for a warmth that a shot in
+minutes does not bring about. So its readings of the two modes are never set against each other (ADR
+0049). ("The SCD41's single shots" in the log)
 
 **BSEC's first reading after a start would be wrong too**: 0.5 C low, 2.5 % RH high, IAQ far too
 good, by the burst that conditions the heater 3 s before it. The driver takes temperature and
 humidity from the measurement before the burst, and withholds gas resistance and IAQ until the
 second reading, five minutes later. ("BSEC's first reading after a start" in the log)
 
-**Each driver starts its part over at every `init()`**, whatever the reset was,
-and waits its power-up time before the first transfer. The SCD4x's (30 ms: its
-datasheet v1.7, Table 7, maximum) stops the periodic measurement and
-reinitialises; it logs the serial number, the variant and whether the sensor was
-still measuring (`found_measuring`). The BME68x's (2 ms: BME680 datasheet, Table
+**Each driver starts its part over at `init()`**, whatever the reset was, but for
+an SCD4x found measuring by the first one, and waits its power-up time before the
+first transfer. The SCD4x's (30 ms: its datasheet v1.7, Table 7, maximum) stops the
+periodic measurement and reinitialises; it logs the serial number, the variant,
+whether the sensor was still measuring (`found_measuring`) and whether it was left to
+(`goes_on`; then without the first two, which it does not tell). The BME68x's (2 ms: BME680 datasheet, Table
 1, `t_startup`) resets the sensor through Bosch's `bme68x_init()`; it logs the
 chip, the variant and the calibration (ADR 0015, 0016).
 
@@ -610,7 +622,7 @@ across the data transfer is inverted against this sequence.
 
 ## What it draws
 
-At the cell, by a Power Profiler Kit II on this unit, 2026-12-19 to 22 ("The
+At the cell, by a Power Profiler Kit II on this unit, 2026-12-19 to 24 ("The
 power probe on the board" in the log; `docs/phase-5-plan.md` has the energy
 model made of these).
 
@@ -625,15 +637,21 @@ model made of these).
 | The switched rail up, on top of anything | 58 awake, 64 asleep |
 | Automatic light sleep while awake | 35 less |
 | Light sleep, the rail down | 2.9-3.1 |
-| Deep sleep, the rail down, CLKOUT off | 0.81; 0.68 with the SCD41 sent `power_down` |
+| Deep sleep, the rail down, CLKOUT off | 0.39-0.42 (2026-12-24); 0.81 on 2026-12-22, likely with the RTC's INT held low, which is 0.33 |
+| ... the SCD41 sent `power_down` | 0.13 less |
 
 | Action | Charge |
 |---|---|
+| A wake from deep sleep, before the firmware does anything | 4.7 mC in 0.11 s |
+| ... with a look at the SCD41's temperature and humidity | 7.1 mC in 0.18 s |
 | A full refresh | 49-70 mC |
 | A partial refresh of a number | 12 mC |
 | A rise of the rail | 5 mC, 0.8 A at its peak |
 | Both sensors measured from a battery wake, the rail down | 93 mC in 5.7 s, some 57 of it the SCD41's single shot |
 | A report from cold: radio up, join, an MQTT session, a state, radio off | 325 mC in 7 s |
+| The battery firmware's wakes, boot and all (2026-12-24, "The battery mode on the board"): a look | 20 mC in 0.4 s |
+| ... CO2 measured; with the BME680 | 116 mC in 5.6 s; 160 in 5.8 |
+| ... on top, a partial redraw of the readings; a full one; a report | 114-130 mC; 253; 420-530 |
 | A write to the card | 3 mC, 11 from cold |
 
 ## Memory budget
@@ -690,14 +708,20 @@ its entry.
   the board")
 - **Whether 50 is the right boundary** between IAQ's "Excellent" and "Good" in a
   room that rests at 51-53. The owner's (ADR 0021). ("BSEC on the board")
-- **IAQ's scale a day after a restart**: each takes some 20 points off at first, and by the host's
-  library a day of ordinary air brings them back. ("BSEC's first reading after a start")
+- **IAQ's scale after a restart**: one moved it by some 20 points, and fourteen hours did not bring
+  it back; how long it takes is not known. To try on the host: a start's two measurements kept from
+  what BSEC learns by. ("BSEC's first reading after a start")
+- **IAQ after an airing**: its first reading was 22 points worse, in fresher and drier air. Whether
+  the next ones are is still to be seen. ("BSEC's first reading after a start")
 - **Days of BSEC every 300 s**: its accuracy kept through a power cut as it was through
   restarts and an update; no call late at a full redraw.
   ("BSEC every 300 s, its state kept")
 - **What the SCD41 refuses while it is busy**, its address or the command byte:
   `adp_i2c`'s log at DEBUG tells. ("What the SCD41 does where its datasheet is
   silent")
+- **An SCD41 that cannot start where USB is plugged in on a battery**: CO2 an error for 13 s, once in two
+  such boots. Most likely the touch controller's 17 ms read, against the 20 ms that a sensor's transfer waits
+  for the bus; to be mended in a branch of its own. ("The SCD41's start that failed at a USB plug")
 - **The bus's pull-ups as fitted, and its rise time.** 100 kHz until they are
   known. ("Whether the I2C bus has external pull-ups")
 - **The BME68x's other estimates**, which matter only to a build without BSEC.
@@ -714,15 +738,16 @@ its entry.
 - **A boot with nothing in the RTC**: `rtc_stop`, then all power off, and no
   `time_set` after. ("The RTC on the board", "Time from the network on the
   board")
-- **`now_ms()` across a deep sleep**: `port_clock` promises it since ADR 0051, the board does not
-  keep it yet; phase 5e takes it from the RTC timer.
-  ("`now_ms()` across a deep sleep", "`now_ms()` and `persisted_state_t`")
+- **`now_ms()` across a deep sleep** in a cold room and a warm one: at 24 C it runs 0.2 % fast, 0.6 s in
+  BSEC's 300, of the 18.75 that it allows (2026-12-24). ("The battery mode on the board")
+- **The RTC alone on a battery**, 1.8 s a day behind until SNTP is asked again.
 
 **The panel**
 
 - **Ordinary days with the budget of 10**, by eye: outlines, residue in greys,
   stripes in white. And how many full refreshes they take: 40 a day by an
-  ESTIMATE, against 21 under a budget of 20 partials. ("The vendor's full
+  ESTIMATE, against 21 under a budget of 20 partials; a quiet night and morning
+  had 4 in 14 hours. ("BSEC's first reading after a start", "The vendor's full
   refresh", "Residue that survives full refreshes", "Vertical stripes in white
   after a full refresh")
 - **The greys under ADR 0035's full refresh**, which darkens them from white
@@ -737,20 +762,43 @@ its entry.
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
-
-- **The deep sleep's parts, none of them run on the board** (ADR 0051): `port_storage`'s contract
-  over NVS and RTC memory and `port_sensor`'s with a source taken up again, both in the test app;
-  BSEC's record found after the update to this firmware, now read by `adp_storage.c` under the same
-  name; `assume_shown()` on the glass, a partial refresh over a frame drawn again.
-- **The battery's policy, none of it run on the board** (ADR 0052), which 5e brings there:
-  - `port_sensor`'s `set_interval()` and `look()` against both real sensors, in the test app;
-  - whether a look reads the temperature and humidity that a full single shot does a moment
-    later, which its thresholds of 0.1 C and 0.5 % take for granted;
-  - how far the SCD41's temperature shifts at a change between its two modes, and whether 8
-    minutes are enough (`SCD4X_RHT_WARMUP_MS`);
-  - `port_telemetry`'s `settled()` over esp-mqtt, in the test app and against the broker: every
-    message there before the goodbye, and no will published after the radio is off;
-  - the energy model's charges, each an ESTIMATE until a recording of the battery firmware.
+- **The extra CO2 measurements while somebody is near**, with 100 ppm for CO2 that has moved, the owner's
+  since that hour (ADR 0052): at 50 they were 23 of 41 in the first hour, a minute apart, and the device
+  drew 4.6 mA then, against 1.1 in quiet air. How many are left, and the draw.
+- **How far the shown temperature is off in an airing**: the SCD41 is slower than the BME680, and one airing on a
+  battery left it 1.2 C low before a reading where a standing one had been 0.9. The recorded days say that moving
+  is worth it; days on a battery are to say it too. A night in still air did not: within 0.16 C either way.
+  ("The SCD41's single shots")
+- **The SCD41's temperature offset in single shots**: 4 C too much there, so that with the BME680 failed a
+  battery's device shows its temperature four degrees low. Whether to set it for each mode is the owner's.
+  ("The SCD41's single shots")
+- **A look that takes the sensor's own warmth for a change**, 2 of the first hour's 3: a shot soon after
+  another reads 0.1 C high. What counts as moved there is the owner's. ("The battery mode on the board")
+- **The deep sleep's parts still to see in the firmware** (ADR 0051): BSEC's record found after the update
+  to it, now read by `adp_storage.c` under the same name; `assume_shown()` on the glass, a partial
+  refresh over a frame drawn again.
+- **The battery mode's own parts** (ADR 0053), after its first hour and a night, 275 wakes:
+  - a day of it, with people about; the panel driven as before after a crash in a wake; and by eye, the blue
+    LED dark but for the redraws;
+  - from which length light sleep pays (`BATTERY_REST_SHORTEST_LIGHT_MS`, an ESTIMATE);
+  - what a wake does in the 0.15 s after `to deep sleep`, a third of a look's length, and the card's
+    listing of `data/` with a year's files;
+  - what of a report's 420-530 mC is DHCP's 3.2 s;
+  - USB plugged in during a lean wake, which restarts;
+  - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
+    there at once after a press of the button and gone before the sleep; and by eye, whether it leaves
+    a trace in the white it goes from.
+- **The battery's policy** (ADR 0052):
+  - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
+    line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's
+    (ADR 0053). Whether its looks count as shots is Sensirion's to say;
+  - whether 4 minutes are enough after USB is pulled out (`SCD4X_RHT_WARMUP_MS`): the one first shot seen, at
+    4.5, was some 0.5 C warmer than those at rest, in a room about to be aired;
+  - a battery's session at the broker: every message there before the goodbye, and no will published
+    after the radio is off;
+  - the energy model's charges against the battery firmware's own, which are measured now: a redraw
+    costs seven times the model's, a look three, a report a third more. Until it has them its days are
+    too many: some 50 for the recorded ones, not 64.
 
 **The network**
 
@@ -762,6 +810,9 @@ its entry.
   ("Wi-Fi on the board", "MQTT on the board")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
+- **A message that came twice**, in one run of the test app of two: esp-mqtt's resending, off since
+  (`ADP_MQTT_RETRANSMIT_TIMEOUT_MS`). To see: the telemetry's contract in the test app, with its new
+  `messages sent one at a time come once each`. ("The battery mode on the board")
 - **The broker's ACL**, whose `pattern` lines bind every user and not the
   board's alone: whether the file on the Pi has been corrected is not recorded.
   ("MQTT on the board")

@@ -25,7 +25,9 @@
 #include "board_battery.h"
 #include "board_config.h"
 #include "card_writer.h"
+#include "config/settings.h"
 #include "domain/civil_time.h"
+#include "event_loop.h"
 #include "fw_update.h"
 #include "gt911_touch.h"
 #include "hang_watch.h"
@@ -34,6 +36,8 @@
 #include "pcf8563.h"
 #include "port_clock.h"
 #include "port_net.h"
+#include "scd4x_source.h"
+#include "settings_command.h"
 #include "usb_disk_limits.h"
 #include "wall_clock.h"
 
@@ -860,6 +864,37 @@ static int cmd_fw(int argc, char **argv)
     return 0;
 }
 
+// The settings, and what an interval shorter than the SCD41 is made for costs it.
+static void print_settings(const settings_t *s)
+{
+    printf("SETTINGS on a battery: interval=%u s, dynamic=%s\n", (unsigned)s->interval_s,
+           s->dynamic ? "on" : "off");
+    const uint32_t life = scd4x_self_calibration_life_percent(s->interval_s * MS_PER_S);
+    if (life < 100u) {
+        printf("SETTINGS at this interval the memory of the SCD41's self-calibration lasts %u %% "
+               "of the sensor's life\n",
+               (unsigned)life);
+    }
+}
+
+static int cmd_settings(int argc, char **argv)
+{
+    switch (settings_command(argc, argv, &s_deps.settings)) {
+        case SETTINGS_COMMAND_SHOW:
+            break;
+        case SETTINGS_COMMAND_REFUSED:
+            printf("SETTINGS usage: settings, settings interval %u..%u (seconds), or "
+                   "settings dynamic on|off\n",
+                   SETTINGS_INTERVAL_MIN_S, SETTINGS_INTERVAL_MAX_S);
+            return 1;
+        case SETTINGS_COMMAND_CHANGED:
+            event_loop_change_settings(&s_deps.settings);
+            break;
+    }
+    print_settings(&s_deps.settings);
+    return 0;
+}
+
 // A software reset on demand: what a panic or the watchdog would do, minus
 // the fault. The switched 3V3 stays up through it, unlike RST's (seen by its
 // blue LED, 2026-10-16), and the sensors keep their power either way since
@@ -990,6 +1025,12 @@ static const esp_console_cmd_t COMMANDS[] = {
         .command = "mqtt",
         .help = "MQTT: session, broker, published, refused, queued, the event loop's longest call",
         .func = cmd_mqtt,
+    },
+    {
+        .command = "settings",
+        .help = "On a battery: how often to measure (interval 60..600, in seconds) and the quick "
+                "looks between (dynamic on|off)",
+        .func = cmd_settings,
     },
     {
         .command = "hang",

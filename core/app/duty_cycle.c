@@ -20,6 +20,12 @@ void duty_cycle_init(duty_cycle_t *d, sensor_manager_t *sensors, const settings_
     }
 }
 
+void duty_cycle_change_settings(duty_cycle_t *d, const settings_t *settings)
+{
+    d->settings = *settings;
+    d->policy.dynamic = settings->dynamic;
+}
+
 // --- the intervals -----------------------------------------------------------------
 
 static uint32_t interval_of(const duty_cycle_t *d, size_t index, power_mode_t mode)

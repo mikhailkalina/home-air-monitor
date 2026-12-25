@@ -52,6 +52,23 @@ typedef enum {
     ACC_HIGH,              // calibrated
 } value_accuracy_t;
 
+// How a number merged from several sources goes on between two readings of the one whose
+// level it keeps (the sensor manager's merge, docs/adr/0049-bsec-every-300-s.md): it moves
+// with another source's readings, once the two have been read together. Not a status: the
+// number is as good as its status says, and this goes to the diagnostics screen and the log
+// alone.
+typedef enum {
+    FOLLOW_NONE = 0,  // there is no other source for it to move with, or no number
+    FOLLOW_WAITS,     // there is, and it has no reading to compare: the number stands
+    FOLLOW_MEASURED,  // as measured, the other source's reading beside it
+    FOLLOW_MOVED,     // moved by what the other source's has changed by since
+} value_follow_t;
+
+typedef struct {
+    value_follow_t how;
+    uint8_t source_id;  // the other source; 0 for FOLLOW_NONE
+} measurement_follow_t;
+
 // The link to the smart home, as the screen shows it
 // (docs/adr/0031-the-network-on-the-screen.md): not the link as it is this
 // instant, which may flap, but a state it has held for a while
@@ -128,6 +145,9 @@ typedef struct {
     // charger's voltage would fake (docs/adr/0043).
     power_source_t power_source;
 
+    // Drawn: a touch of the screen would be answered now (docs/adr/0025-touch-input-gt911.md).
+    bool touch_works;
+
     link_status_t link;     // held, so that a flapping one redraws nothing (core/app/link_hold.h)
     uint64_t wall_time_ms;  // real time, if synchronized; 0 otherwise
 } air_reading_t;
@@ -170,6 +190,9 @@ bool measurement_moved(const measurement_f32_t *now, const measurement_f32_t *th
 
 // "-", "unreliable", "low", "medium", "high"; never NULL.
 const char *measurement_accuracy_name(value_accuracy_t accuracy);
+
+// "none", "waits", "measured", "moved", for logs; never NULL.
+const char *measurement_follow_name(value_follow_t how);
 
 // "off", "unknown", "no-wifi", "no-broker", "online", for logs; never NULL.
 const char *link_status_name(link_status_t link);

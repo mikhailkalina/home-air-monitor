@@ -45,6 +45,17 @@ extern "C" {
 #define SCREEN_HOME_BANNER_Y 132
 #define SCREEN_HOME_BANNER_H 112
 
+// The status bar's title, short to leave room for the sign after it: "Battery 100 %"
+// beside "no broker" takes the rest of the bar.
+#define SCREEN_HOME_TITLE "Home Air"
+
+// The sign that touch works (view_model.h), after the title, its middle that of the bar's
+// capitals.
+#define SCREEN_HOME_TOUCH_X 220
+#define SCREEN_HOME_TOUCH_Y 11
+#define SCREEN_HOME_TOUCH_W 29
+#define SCREEN_HOME_TOUCH_H 36
+
 // The grid: SCREEN_HOME_GRID_COLUMNS equal columns across the width inside the
 // margins, a separator at each inner boundary from GRID_SEP_TOP to
 // GRID_SEP_BOTTOM. A cell's text starts SCREEN_HOME_CELL_PAD right of its

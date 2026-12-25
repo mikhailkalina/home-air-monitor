@@ -192,6 +192,16 @@ static void scd4x_source_satisfies_the_sensor_source_contract_in_periodic_mode(v
     HAC_CHECK_EQ_INT((int)rig.sensor.ambient_pressure_hpa, 1013);
 }
 
+static void scd4x_source_satisfies_it_going_on_with_a_sensor_a_reset_left_measuring(void)
+{
+    static scd4x_rig_t rig;
+    scd4x_rig_init(&rig, SCD4X_MODE_PERIODIC);
+    scd41_model_set_measuring(&rig.sensor, 0u);
+    adp_clock_virtual_advance(&rig.clock, 60000u);
+    run(scd4x_runner(&rig), "scd4x_source(goes on)+scd41_model");
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.nacked_while_busy, 0);
+}
+
 static void scd4x_set_ambient_reaches_the_sensor_as_whole_hectopascals(void)
 {
     static scd4x_rig_t rig;
@@ -634,6 +644,7 @@ int main(void)
     HAC_RUN(a_co2_only_replay_source_reports_nothing_outside_its_capability);
     HAC_RUN(scd4x_source_satisfies_the_sensor_source_contract_in_periodic_mode);
     HAC_RUN(scd4x_source_satisfies_the_sensor_source_contract_in_single_shot_mode);
+    HAC_RUN(scd4x_source_satisfies_it_going_on_with_a_sensor_a_reset_left_measuring);
     HAC_RUN(scd4x_set_ambient_reaches_the_sensor_as_whole_hectopascals);
     HAC_RUN(bme68x_source_satisfies_the_sensor_source_contract);
 #if HAC_BSEC

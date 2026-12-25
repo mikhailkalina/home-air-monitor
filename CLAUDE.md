@@ -141,11 +141,12 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
 
 # On a battery (ADR 0051, 0052): deep sleeps between the measurements, the chip's memory wiped
 # and set up again on the virtual clock; what each day did and costs in the summary. The owner's
-# settings: --interval <s>, 60 to 600, and --dynamic, the SCD41's looks. A supply that changes:
-# --power profile:scenarios/battery_drain.csv. With --telemetry loopback, a session per report
+# settings: --interval <s>, 60 to 600, and --dynamic <on|off>, the SCD41's looks, on by default. A
+# supply that changes: --power profile:scenarios/battery_drain.csv. With --telemetry loopback, a
+# session per report
 ./build/host-debug/apps/simulator/simulator --headless --duration 7200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --power battery:3900 --dynamic           # with --sensors fake-i2c: the real drivers
+    --power battery:3900                     # with --sensors fake-i2c: the real drivers
 
 # Record what the sources report, as the board records to its card (ADR 0024), and replay
 # a recording -- the board's, from its card's data/, or this one -- through the same merge
@@ -227,7 +228,8 @@ cd apps/firmware_esp32 && idf.py -B build-calibration -D SDKCONFIG=build-calibra
 
 # Power probe (ADR 0042): the bench image for a Power Profiler recording, installed from
 # the card; a power-on without USB runs the program once, then the usual firmware ever
-# after. CONFIG_HAC_POWER_PROBE_PROGRAM: 3 the rises (the overlay's), 2 the floors, 1 the survey
+# after. CONFIG_HAC_POWER_PROBE_PROGRAM: 4 the wakes (the overlay's; flash its bootloader too,
+# over USB), 3 the rises, 2 the floors, 1 the survey
 cd apps/firmware_esp32 && idf.py -B build-probe -D SDKCONFIG=build-probe/sdkconfig \
     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec;sdkconfig.power_probe" build
 ```
@@ -363,10 +365,12 @@ silent addition.
 Done: phases 0 to 4 -- the core and the simulator, the board, the sensors with BSEC, the
 clock, the card, touch, MQTT into Home Assistant -- and, of phase 5 (`docs/phase-5-plan.md`),
 5a, USB sensed and the rail down when idle, 5b, the loop in the core, 5c, BSEC every 300 s
-and what it has learnt kept across restarts, and 5d, the battery's cycle in the simulator: the deep
-sleep, the policy, the settings and the energy model.
+and what it has learnt kept across restarts, 5d, the battery's cycle in the simulator: the deep
+sleep, the policy, the settings and the energy model, and, of 5e, the battery mode on the board, what
+could be built without the board (ADR 0053), with what a wake costs measured there.
 
-Next: phase 5e, the battery mode on the board, its lean wake first. What the board still owes is in the open items of
+Next: 5e's runs on the board, a day and a night of the battery mode after its first hour, and what
+the plan leaves to build after them. What the board still owes is in the open items of
 `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over unattended
 days, which are the acceptance of requirements 16, "Phase 3", and the sensors' temperature
 against a reference beside the device.

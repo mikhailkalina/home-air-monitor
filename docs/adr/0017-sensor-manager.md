@@ -15,7 +15,7 @@ reboot (`docs/hardware/board_notes.md`, "Checks still to do on the board",
 item 6).
 
 **Amended 2026-12-23** by ADR 0049: a slow source keeps its reading for two of its
-intervals, is tried again 5 s after a failure, and moves with a quicker one between
+intervals, is tried again 5 s after a failure, and moves with another one between
 two readings.
 
 **Amended 2026-12-24** by ADR 0052: a source's interval may change while it runs; a

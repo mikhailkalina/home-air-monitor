@@ -686,6 +686,27 @@ static void pair_run_until(pair_t *p, uint64_t end_ms)
     (void)sensor_manager_poll(&p->mgr, &p->air);
 }
 
+// When the two sensors' readings of one wake come, on a battery: BSEC's, and the SCD41's
+// single shot.
+#define WAKE_SLOW_MS 3000u
+#define WAKE_QUICK_MS 5000u
+
+// Both every five minutes, as on a battery.
+static void pair_init_on_battery(pair_t *p)
+{
+    pair_init(p);
+    p->mgr.slots[0].interval_ms = SLOW_INTERVAL_MS;
+    p->slow.takes_ms = WAKE_SLOW_MS;
+    p->quick.takes_ms = WAKE_QUICK_MS;
+}
+
+// A measurement of the quick one besides the regular ones, and its reading.
+static void pair_measures_besides(pair_t *p)
+{
+    sensor_manager_measure_now(&p->mgr, CO2_ID);
+    pair_run_until(p, p->clock.now_ms + p->quick.takes_ms);
+}
+
 static void a_slow_source_is_read_at_its_own_pace_and_stays_fresh_between(void)
 {
     pair_t p;
@@ -796,6 +817,282 @@ static void a_quicker_source_moves_nothing_while_it_warms_up(void)
     HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.7f, VALUE_EPS);
 }
 
+// Whose number it is, for the diagnostics screen and the log.
+static void check_follow(const pair_t *p, quantity_t quantity, value_follow_t how, uint8_t other,
+                         int line)
+{
+    const measurement_follow_t *f = &p->mgr.follows[quantity];
+    hac_test_check(f->how == how && f->source_id == other, measurement_follow_name(how),
+                   measurement_follow_name(f->how), line);
+}
+
+static void a_merged_number_says_how_it_goes_on(void)
+{
+    // The quick one warms up: the number waits for it.
+    pair_t p;
+    pair_init(&p);
+    p.quick.says.temperature_c.status = VAL_WARMUP;
+    pair_run_until(&p, 0u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    check_follow(&p, QUANTITY_HUMIDITY, FOLLOW_MEASURED, CO2_ID, __LINE__);
+    // Nothing else measures the pressure, and nothing measures the gas.
+    check_follow(&p, QUANTITY_PRESSURE, FOLLOW_NONE, 0u, __LINE__);
+    check_follow(&p, QUANTITY_GAS_RESISTANCE, FOLLOW_NONE, 0u, __LINE__);
+
+    // Warm a while after the slow one's last reading: nothing to compare with yet.
+    pair_run_until(&p, SENSOR_MANAGER_BESIDE_MS);
+    told_says(&p.quick, 23.0f, 40.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS - 1u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    check_follow(&p, QUANTITY_HUMIDITY, FOLLOW_MOVED, CO2_ID, __LINE__);
+
+    // The two together, and from the quick one's next reading on it moves.
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MEASURED, CO2_ID, __LINE__);
+    pair_run_until(&p, SLOW_INTERVAL_MS + INTERVAL_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MOVED, CO2_ID, __LINE__);
+
+    // The quick one gone: the last number stands, and waits.
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, SLOW_INTERVAL_MS + 60000u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+}
+
+static void a_number_that_has_moved_stands_where_it_is_when_the_other_source_fails(void)
+{
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 0u);
+    told_says(&p.quick, 20.0f, 33.0f);
+    pair_run_until(&p, 60000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.5f, VALUE_EPS);
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, 120000u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.5f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 36.0f, VALUE_EPS);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, 60000u);  // when it was last known
+    HAC_CHECK_EQ_F32(p.air.pressure_hpa.value, ENV_SOURCE_HPA, VALUE_EPS);
+
+    // Back, it moves from the reading beside, not from where it stood.
+    p.quick.read_result = HAL_OK;
+    told_says(&p.quick, 21.0f, 38.0f);
+    pair_run_until(&p, 280000u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MOVED, CO2_ID, __LINE__);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 20.5f, VALUE_EPS);
+
+    // The preferred one's own next reading ends it, the other gone or not.
+    p.quick.read_result = HAL_ERR_IO;
+    told_says(&p.slow, 20.9f, 41.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS + 60000u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 20.9f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 41.0f, VALUE_EPS);
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, SLOW_INTERVAL_MS);
+}
+
+static void a_number_with_nothing_beside_it_follows_nothing(void)
+{
+    // The fallback's own number, while the slow one fails.
+    pair_t p;
+    pair_init(&p);
+    p.slow.read_result = HAL_ERR_IO;
+    pair_run_until(&p, 60000u);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.source_id, CO2_ID);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_NONE, 0u, __LINE__);
+
+    // No number at all.
+    p.quick.read_result = HAL_ERR_IO;
+    pair_run_until(&p, 120000u);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.status, VAL_ERROR);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_NONE, 0u, __LINE__);
+
+    // The fallback's at the battery's pace: nobody is named after it.
+    pair_t q;
+    pair_init_on_battery(&q);
+    q.slow.read_result = HAL_ERR_IO;
+    pair_run_until(&q, SLOW_INTERVAL_MS + 60000u);
+    HAC_CHECK_EQ_INT(q.air.temperature_c.source_id, CO2_ID);
+    check_follow(&q, QUANTITY_TEMPERATURE, FOLLOW_NONE, 0u, __LINE__);
+}
+
+// --- both sources at the battery's pace (docs/adr/0049, third amendment) --------
+
+static void a_measurement_besides_moves_the_number_of_the_other(void)
+{
+    pair_t p;
+    pair_init_on_battery(&p);
+    pair_run_until(&p, WAKE_SLOW_MS);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    pair_run_until(&p, WAKE_QUICK_MS);  // the same wake's, and it stands beside the other's
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, WAKE_SLOW_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MEASURED, CO2_ID, __LINE__);
+
+    // A window opened, and CO2 measured besides.
+    told_says(&p.quick, 20.0f, 33.0f);
+    pair_run_until(&p, 100000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    pair_measures_besides(&p);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.5f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 36.0f, VALUE_EPS);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.source_id, ENV_ID);
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, 100000u + WAKE_QUICK_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MOVED, CO2_ID, __LINE__);
+
+    // The next wake of both: from there on it moves by what changes after that, not by
+    // what has changed since the measurement of three minutes before.
+    told_says(&p.slow, 19.7f, 37.0f);
+    told_says(&p.quick, 19.0f, 35.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS + WAKE_QUICK_MS);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.7f, VALUE_EPS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MEASURED, CO2_ID, __LINE__);
+    told_says(&p.quick, 19.4f, 35.0f);
+    pair_measures_besides(&p);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 20.1f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 37.0f, VALUE_EPS);
+}
+
+// How `slow`'s number goes on, whose reading came `slow_ms` into a wake, when `quick`'s
+// came `quick_ms` into it and was followed by another.
+static value_follow_t follow_of_readings(uint32_t slow_ms, uint32_t quick_ms)
+{
+    pair_t p;
+    pair_init_on_battery(&p);
+    p.slow.takes_ms = slow_ms;
+    p.quick.takes_ms = quick_ms;
+    pair_run_until(&p, 100000u);
+    pair_measures_besides(&p);
+    HAC_CHECK_EQ_INT((int)p.quick.reads, 2);
+    return p.mgr.follows[QUANTITY_TEMPERATURE].how;
+}
+
+// The SCD41's first reading after a reset comes just after BSEC's.
+static void the_first_reading_after_the_others_stands_beside_it_too(void)
+{
+    pair_t p;
+    pair_init(&p);
+    p.quick.says.temperature_c.status = VAL_WARMUP;
+    pair_run_until(&p, 1000u);
+    told_says(&p.quick, 22.0f, 40.0f);
+    pair_run_until(&p, INTERVAL_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MEASURED, CO2_ID, __LINE__);
+    pair_run_until(&p, SENSOR_MANAGER_BESIDE_MS + 1000u);
+    told_says(&p.quick, 21.0f, 40.0f);
+    pair_run_until(&p, 60000u);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 20.5f, VALUE_EPS);
+}
+
+static void only_readings_of_one_moment_stand_beside_each_other(void)
+{
+    const uint32_t far_ms = SENSOR_MANAGER_BESIDE_MS + 1u;
+    HAC_CHECK_EQ_INT(follow_of_readings(0u, SENSOR_MANAGER_BESIDE_MS), FOLLOW_MOVED);
+    HAC_CHECK_EQ_INT(follow_of_readings(0u, far_ms), FOLLOW_WAITS);
+    HAC_CHECK_EQ_INT(follow_of_readings(SENSOR_MANAGER_BESIDE_MS, 0u), FOLLOW_MOVED);
+    HAC_CHECK_EQ_INT(follow_of_readings(far_ms, 0u), FOLLOW_WAITS);
+}
+
+static void after_a_change_of_its_interval_a_source_is_compared_afresh(void)
+{
+    // USB pulled out: from its periodic measurement the SCD41 goes to single shots, which
+    // read four degrees less.
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, 60000u);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MOVED, CO2_ID, __LINE__);
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, SLOW_INTERVAL_MS));
+    told_says(&p.quick, 18.0f, 49.0f);
+    pair_measures_besides(&p);
+    HAC_CHECK_EQ_INT(p.air.temperature_c.status, VAL_OK);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+
+    // The two together again, and it goes on.
+    sensor_manager_move_next(&p.mgr, CO2_ID, SLOW_INTERVAL_MS);
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MEASURED, CO2_ID, __LINE__);
+    told_says(&p.quick, 17.5f, 49.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS + 100000u);
+    pair_measures_besides(&p);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.0f, VALUE_EPS);
+}
+
+// A window opened on USB, the number 2 C down with it, and USB pulled out a minute later.
+static void pair_loses_usb_while_airing(pair_t *p)
+{
+    pair_init(p);
+    pair_run_until(p, 0u);
+    told_says(&p->quick, 20.0f, 33.0f);
+    pair_run_until(p, 60000u);
+    HAC_CHECK_EQ_F32(p->air.temperature_c.value, 19.5f, VALUE_EPS);
+    HAC_CHECK(sensor_manager_set_interval(&p->mgr, CO2_ID, SLOW_INTERVAL_MS));
+}
+
+static void a_change_of_supply_leaves_the_number_where_it_was(void)
+{
+    // As on the board on 2026-12-25: it fell back to the BME680's reading of before the
+    // window was opened.
+    pair_t p;
+    pair_loses_usb_while_airing(&p);
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.5f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 36.0f, VALUE_EPS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    told_says(&p.quick, 16.0f, 42.0f);  // a single shot's, four degrees low
+    pair_measures_besides(&p);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.5f, VALUE_EPS);
+
+    told_says(&p.slow, 19.2f, 37.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.2f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 37.0f, VALUE_EPS);
+}
+
+static void a_reading_from_before_the_change_stands_beside_none_after_it(void)
+{
+    // Pulled out two seconds before the other's reading: the last periodic one is near
+    // enough in time, and still of the other way of measuring.
+    pair_t p;
+    pair_init(&p);
+    pair_run_until(&p, SLOW_INTERVAL_MS - 2000u);
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, SLOW_INTERVAL_MS));
+    told_says(&p.quick, 18.0f, 49.0f);
+    pair_run_until(&p, SLOW_INTERVAL_MS + 100000u);
+    pair_measures_besides(&p);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+
+    // Nor is one that was under way at the change and is read after it, just before the
+    // other's.
+    pair_t q;
+    pair_init_on_battery(&q);
+    q.slow.takes_ms = WAKE_QUICK_MS + 1000u;
+    pair_run_until(&q, 1000u);
+    HAC_CHECK(sensor_manager_set_interval(&q.mgr, CO2_ID, INTERVAL_MS));
+    pair_run_until(&q, WAKE_QUICK_MS);
+    HAC_CHECK_EQ_INT((int)q.quick.reads, 1);
+    told_says(&q.quick, 26.0f, 31.0f);
+    pair_run_until(&q, 60000u);
+    HAC_CHECK_EQ_F32(q.air.temperature_c.value, 21.5f, VALUE_EPS);
+    check_follow(&q, QUANTITY_TEMPERATURE, FOLLOW_MOVED, CO2_ID, __LINE__);  // the next one is
+}
+
+static void a_source_that_measures_one_way_is_compared_through_a_change(void)
+{
+    pair_t p;
+    pair_init(&p);
+    p.quick.port.set_interval = NULL;
+    pair_run_until(&p, 60000u);
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, SLOW_INTERVAL_MS));
+    told_says(&p.quick, 21.0f, 40.0f);
+    pair_measures_besides(&p);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 20.5f, VALUE_EPS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MOVED, CO2_ID, __LINE__);
+}
+
 static void a_slow_source_that_fails_is_asked_again_within_seconds(void)
 {
     pair_t p;
@@ -882,7 +1179,7 @@ static void a_value_moves_with_one_quicker_source_not_from_one_to_another(void)
     HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
 }
 
-static void two_sources_at_one_pace_do_not_move_each_other(void)
+static void two_quick_sources_do_not_move_each_other(void)
 {
     // As without BSEC: the preferred one's number, whatever the other says
     // between two of its readings.
@@ -895,6 +1192,15 @@ static void two_sources_at_one_pace_do_not_move_each_other(void)
     pair_run_until(&p, INTERVAL_MS + 3000u);
     HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.5f, VALUE_EPS);
     HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, INTERVAL_MS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_NONE, 0u, __LINE__);
+
+    // Nor at any pace at which its own next reading is as near as the other's may be.
+    p.mgr.slots[1].interval_ms = SENSOR_MANAGER_BESIDE_MS;
+    pair_run_until(&p, p.clock.now_ms);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_NONE, 0u, __LINE__);
+    p.mgr.slots[1].interval_ms = SENSOR_MANAGER_BESIDE_MS + 1u;
+    pair_run_until(&p, p.clock.now_ms);
+    HAC_CHECK(p.mgr.follows[QUANTITY_TEMPERATURE].how != FOLLOW_NONE);
 }
 
 // --- another pace (docs/adr/0052) ------------------------------------------------
@@ -938,6 +1244,21 @@ static void a_measuring_source_hears_of_the_interval_afterwards(void)
     pair_run_until(&p, 2000u);
     HAC_CHECK_EQ_INT((int)p.quick.reads, 1);
     HAC_CHECK_EQ_INT(p.quick.told_ms, SLOW_INTERVAL_MS);  // in the step that read it
+}
+
+// USB plugged in during a single shot, which takes as long as the periodic measurement's
+// interval: the next one is due the moment it is read, and the sensor hears of the change
+// before that all the same.
+static void a_source_due_again_at_once_hears_of_the_interval_first(void)
+{
+    pair_t p;
+    pair_init_on_battery(&p);
+    pair_run_until(&p, 1000u);
+    HAC_CHECK(sensor_manager_set_interval(&p.mgr, CO2_ID, WAKE_QUICK_MS));
+    pair_run_until(&p, WAKE_QUICK_MS);
+    HAC_CHECK_EQ_INT((int)p.quick.reads, 1);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_MEASURING);  // the next one
+    HAC_CHECK_EQ_INT(p.quick.told_ms, WAKE_QUICK_MS);
 }
 
 static void a_source_that_fails_at_the_change_has_failed(void)
@@ -1156,6 +1477,37 @@ static void after_a_sleep_every_source_goes_on_where_it_was(void)
     HAC_CHECK_EQ_F32(p.air.temperature_c.value, 21.9f, VALUE_EPS);
     HAC_CHECK_EQ_INT(p.quick.inits + p.slow.inits, 0);
     HAC_CHECK_EQ_INT(p.mgr.slots[0].reads, quick_reads + 1u);
+}
+
+static void at_the_batterys_pace_the_number_moves_across_the_sleeps(void)
+{
+    pair_t p;
+    pair_init_on_battery(&p);
+    pair_run_until(&p, 6000u);
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    pair_boots(&p, 94000u);
+    p.quick.takes_ms = WAKE_QUICK_MS;
+    told_says(&p.quick, 21.4f, 42.0f);
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MEASURED, CO2_ID, __LINE__);
+    pair_measures_besides(&p);  // told of its interval again, which is the one it had
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 20.9f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 45.0f, VALUE_EPS);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_MOVED, CO2_ID, __LINE__);
+}
+
+static void a_number_that_stands_does_so_across_the_sleeps(void)
+{
+    pair_t p;
+    pair_loses_usb_while_airing(&p);
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    pair_boots(&p, 60000u);
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    check_follow(&p, QUANTITY_TEMPERATURE, FOLLOW_WAITS, CO2_ID, __LINE__);
+    HAC_CHECK_EQ_F32(p.air.temperature_c.value, 19.5f, VALUE_EPS);
+    HAC_CHECK_EQ_F32(p.air.humidity_rh.value, 36.0f, VALUE_EPS);
+    HAC_CHECK_EQ_U64(p.air.temperature_c.ts_ms, 60000u);
 }
 
 static void a_measuring_source_keeps_the_device_awake(void)
@@ -1648,15 +2000,26 @@ int main(void)
     HAC_RUN(a_sum_of_two_humidities_stays_on_the_scale);
     HAC_RUN(without_the_quicker_source_the_last_reading_stands);
     HAC_RUN(a_quicker_source_moves_nothing_while_it_warms_up);
+    HAC_RUN(a_merged_number_says_how_it_goes_on);
+    HAC_RUN(a_number_that_has_moved_stands_where_it_is_when_the_other_source_fails);
+    HAC_RUN(a_number_with_nothing_beside_it_follows_nothing);
+    HAC_RUN(a_measurement_besides_moves_the_number_of_the_other);
+    HAC_RUN(the_first_reading_after_the_others_stands_beside_it_too);
+    HAC_RUN(only_readings_of_one_moment_stand_beside_each_other);
+    HAC_RUN(after_a_change_of_its_interval_a_source_is_compared_afresh);
+    HAC_RUN(a_change_of_supply_leaves_the_number_where_it_was);
+    HAC_RUN(a_reading_from_before_the_change_stands_beside_none_after_it);
+    HAC_RUN(a_source_that_measures_one_way_is_compared_through_a_change);
     HAC_RUN(a_slow_source_that_fails_is_asked_again_within_seconds);
     HAC_RUN(a_slow_source_may_take_long_over_a_measurement);
     HAC_RUN(a_source_measured_seldom_stalls_as_soon_as_any);
     HAC_RUN(the_time_of_a_value_never_goes_back);
     HAC_RUN(a_value_moves_with_one_quicker_source_not_from_one_to_another);
-    HAC_RUN(two_sources_at_one_pace_do_not_move_each_other);
+    HAC_RUN(two_quick_sources_do_not_move_each_other);
 
     HAC_RUN(another_interval_counts_from_the_last_measurement);
     HAC_RUN(a_measuring_source_hears_of_the_interval_afterwards);
+    HAC_RUN(a_source_due_again_at_once_hears_of_the_interval_first);
     HAC_RUN(a_source_that_fails_at_the_change_has_failed);
     HAC_RUN(a_source_too_busy_to_listen_is_told_again);
     HAC_RUN(a_new_interval_does_not_put_off_a_retry);
@@ -1668,6 +2031,8 @@ int main(void)
     HAC_RUN(the_preferred_source_is_the_first_named_that_measures_it);
 
     HAC_RUN(after_a_sleep_every_source_goes_on_where_it_was);
+    HAC_RUN(at_the_batterys_pace_the_number_moves_across_the_sleeps);
+    HAC_RUN(a_number_that_stands_does_so_across_the_sleeps);
     HAC_RUN(a_measuring_source_keeps_the_device_awake);
     HAC_RUN(a_source_with_nothing_to_go_on_with_starts_over_when_it_is_due);
     HAC_RUN(a_source_that_refuses_its_state_starts_over);

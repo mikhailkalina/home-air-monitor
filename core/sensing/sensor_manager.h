@@ -26,7 +26,7 @@
 //     than a threshold.
 //   * a source may be slow. Its reading is good until the one after its next is
 //     due, however long that is, and between two of them a quantity moves with
-//     a quicker source, where the priority names one (docs/adr/0049).
+//     every reading of another source, where the priority names one (docs/adr/0049).
 //
 // Which source is which is not written here. The composition registers the
 // sources with their ids and says, per quantity, which ids to prefer
@@ -116,6 +116,14 @@ extern "C" {
 // datasheet, 3.7.5), so a smaller step changes nothing it computes.
 #define SENSOR_MANAGER_DEFAULT_PRESSURE_DELTA_HPA 1.0f
 
+// CHOICE: how far apart two sources' readings may lie and still be of one moment, from which
+// the one's number then moves with the other's (docs/adr/0049, third amendment). On a battery
+// both are read in one wake, the SCD41's single shot some 2 s after BSEC's measurement, and
+// 15 s after it at most: what a wake waits for, and a shot's length. On USB the SCD41's last
+// reading is 5 s old at most. A source that is itself read this often moves with no other: its
+// own next reading is as near.
+#define SENSOR_MANAGER_BESIDE_MS 15000u
+
 typedef struct {
     uint32_t max_age_ms;
     uint32_t stall_timeout_ms;
@@ -160,9 +168,13 @@ typedef struct {
     // VAL_ERROR after a failure.
     sensor_sample_t sample;
 
-    // As this sample was taken, what the quicker source read that each quantity
-    // moves with until the next one; VAL_UNAVAILABLE where there is none.
+    // What the source that each quantity moves with until this one's next sample read at
+    // the moment of this sample; VAL_UNAVAILABLE where there is no such reading.
     air_sample_t beside;
+
+    // Its readings before this moment are not set against later ones: it was told of
+    // another interval then, and may measure another way since (its set_interval()).
+    uint64_t alike_from_ms;
 
     // What set_ambient() was last handed since the last init().
     bool ambient_sent;
@@ -184,6 +196,13 @@ typedef struct {
 
     // Per quantity: source ids, most preferred first; 0 ends the list.
     uint8_t priority[QUANTITY_COUNT][SENSOR_MANAGER_MAX_SOURCES];
+
+    // How each number of the last merge goes on, for the diagnostics screen and the log.
+    measurement_follow_t follows[QUANTITY_COUNT];
+
+    // Each number as it was last moved with another source: where it stands when it can move
+    // no further. VAL_UNAVAILABLE for one that never was.
+    air_sample_t moved;
 } sensor_manager_t;
 
 // The defaults above.
@@ -227,13 +246,14 @@ hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantit
 // with max_age_ms, or two intervals of its source), then VAL_WARMUP, then VAL_ERROR, then
 // VAL_UNAVAILABLE -- and of equals the one named first.
 //
-// If that one is VAL_OK and another source named is good too and measured more
-// often, the value moves with the quicker one from its last reading to its next:
-// its own number, plus what the quicker source's has changed by since. The
+// If that one is VAL_OK and is not read every few seconds itself (SENSOR_MANAGER_BESIDE_MS),
+// the value moves from its last reading to its next with the source named after it: its own
+// number, plus what the other's has changed by since the two were read together. The
 // level stays the preferred sensor's, whose id the value keeps; the time is the
-// quicker one's. Two sensors that disagree by half a degree so never alternate
-// on the screen. While the quicker one has no good reading, the last number of
-// the preferred one stands.
+// other one's. Two sensors that disagree by half a degree so never alternate
+// on the screen. While the other one has no good reading, or had none beside the preferred
+// one's, or was told of another interval since, the number stands: where it was moved to last,
+// or as the preferred one read it. Which of these it was is in `follows`.
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged);
 
 // --- the pace, set by whoever knows the supply (core/app/duty_cycle.h) ------------
@@ -284,6 +304,7 @@ typedef struct {
         uint16_t state_bytes;        // of its state in `states`; 0: it starts over
         sensor_manager_slot_t slot;  // but its source, the new setup's
     } slots[SENSOR_MANAGER_MAX_SOURCES];
+    air_sample_t moved;
     uint8_t states[SENSOR_MANAGER_STATES_BYTES];  // one after another, in that order
 } sensor_manager_kept_t;
 

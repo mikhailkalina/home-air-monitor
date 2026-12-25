@@ -26,6 +26,7 @@ typedef enum {
     PUMP_EVENT_NETWORK,
     PUMP_EVENT_TIME,
     PUMP_EVENT_UPDATE,
+    PUMP_EVENT_SETTINGS,
 } pump_event_t;
 
 typedef struct {
@@ -33,7 +34,8 @@ typedef struct {
     QueueHandle_t queue;
     QueueHandle_t update_queue;  // one producer: the card's task
     SemaphoreHandle_t update_done;
-    bool update_unanswered;  // the card's task's: the last milestone was given up on
+    bool update_unanswered;        // the card's task's: the last milestone was given up on
+    QueueHandle_t settings_queue;  // one producer: the console's
 
     // The least free stack this task has had, in bytes, as last logged.
     uint32_t stack_free_min_bytes;
@@ -68,6 +70,22 @@ static void log_stack_low(event_loop_state_t *s)
     port_log_write(s->deps.log, LOG_LEVEL_INFO, EVENT_LOOP_TAG, "stack low-water mark", fields, 1u);
 }
 
+static void take_settings(event_loop_state_t *s)
+{
+    settings_t settings;
+    if (xQueueReceive(s->settings_queue, &settings, 0) != pdTRUE) {
+        return;
+    }
+    const hal_status_t status = app_core_change_settings(s->deps.core, &settings);
+    const log_field_t fields[] = {
+        log_str("stored", hal_status_name(status)),
+        log_u64("interval_s", settings.interval_s),
+        log_bool("dynamic", settings.dynamic),
+    };
+    port_log_write(s->deps.log, (status == HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR,
+                   EVENT_LOOP_TAG, "settings", fields, sizeof(fields) / sizeof(fields[0]));
+}
+
 // One pass, and how long to wait after it.
 static uint32_t pass(event_loop_state_t *s)
 {
@@ -75,6 +93,7 @@ static uint32_t pass(event_loop_state_t *s)
         s->deps.alive(s->deps.alive_ctx);
     }
 
+    take_settings(s);
     firmware_update_progress_t progress;
     const bool milestone = xQueueReceive(s->update_queue, &progress, 0) == pdTRUE;
     if (milestone) {
@@ -98,6 +117,16 @@ static uint32_t pass(event_loop_state_t *s)
     return wait_ms;
 }
 
+// `wait_ms` less what the composition slept of it. Not with something posted: it is looked
+// at first.
+static uint32_t rest(event_loop_state_t *s, uint32_t wait_ms)
+{
+    if (s->deps.rest == NULL || uxQueueMessagesWaiting(s->queue) > 0u) {
+        return wait_ms;
+    }
+    return s->deps.rest(s->deps.rest_ctx, wait_ms);
+}
+
 static void pump_task(void *arg)
 {
     event_loop_state_t *s = (event_loop_state_t *)arg;
@@ -107,7 +136,7 @@ static void pump_task(void *arg)
         // At least one tick is always waited: a deadline that is "due now" at
         // every pass would otherwise spin this task at 100% CPU and starve the
         // idle task.
-        const TickType_t ticks = pdMS_TO_TICKS(pass(s));
+        const TickType_t ticks = pdMS_TO_TICKS(rest(s, pass(s)));
         pump_event_t ignored;
         (void)xQueueReceive(s->queue, &ignored, (ticks > 0u) ? ticks : (TickType_t)1u);
     }
@@ -128,9 +157,11 @@ bool event_loop_start(const event_loop_deps_t *deps, uint32_t stack_bytes, int p
 
     s_state.update_queue = xQueueCreate(1u, sizeof(firmware_update_progress_t));
     s_state.update_done = xSemaphoreCreateBinary();
-    if (s_state.update_queue == NULL || s_state.update_done == NULL) {
+    s_state.settings_queue = xQueueCreate(1u, sizeof(settings_t));
+    if (s_state.update_queue == NULL || s_state.update_done == NULL ||
+        s_state.settings_queue == NULL) {
         port_log_write(deps->log, LOG_LEVEL_ERROR, EVENT_LOOP_TAG,
-                       "could not create update progress handshake", NULL, 0u);
+                       "could not create what the other tasks hand over in", NULL, 0u);
         return false;
     }
 
@@ -174,6 +205,12 @@ void event_loop_post_network(void)
 void event_loop_post_time(void)
 {
     post(PUMP_EVENT_TIME);
+}
+
+void event_loop_change_settings(const settings_t *settings)
+{
+    (void)xQueueOverwrite(s_state.settings_queue, settings);
+    post(PUMP_EVENT_SETTINGS);
 }
 
 // The card's task is the only caller. The queue holds one milestone, and a

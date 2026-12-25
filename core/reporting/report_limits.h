@@ -98,6 +98,13 @@
 // battery's day on the board.
 #define REPORT_BATTERY_MIN_INTERVAL_MS 240000u
 
+// CHOICE, the owner's of 2026-12-24: the deltas of CO2 and IAQ for a battery's reports,
+// twice USB's; the others are the same. Each message is a session here, and at USB's most
+// of the owner's days' reports were for these two (docs/adr/0052-the-battery-policy.md,
+// "Wider deltas for the reports").
+#define REPORT_BATTERY_CO2_DELTA_PPM 100.0f
+#define REPORT_BATTERY_IAQ_DELTA 10.0f
+
 // CHOICE: a report is given up after this long, whatever it waits for. One takes some
 // 7 s on the board; the radio costs 100 mA all that time.
 #define REPORT_BATTERY_TIMEOUT_MS 30000u

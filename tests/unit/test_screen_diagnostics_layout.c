@@ -130,7 +130,7 @@ static diag_view_t widest(const char *clock, const char *recorder)
     for (size_t i = 0u; i < DIAG_FIELD_COUNT; ++i) {
         v.fields[i].label = labels[i];
         v.fields[i].status = "warm";
-        v.fields[i].accuracy = "unreliable";
+        set(v.fields[i].note, sizeof(v.fields[i].note), "follows WWWWWWWWWWWWWWWWWWWWWWW");
         set(v.fields[i].source, sizeof(v.fields[i].source), "WWWWWWWWWWWWWWWWWWWWWWW");
         v.fields[i].trouble = true;
     }
@@ -223,7 +223,7 @@ static void check_layout(const char *what)
                                  SCREEN_DIAG_SLOT_FAILURES_X, SCREEN_DIAG_SLOT_RESTARTS_X};
     check_columns(slot_cols, 4u, slots_top, slots_bottom, what);
     const int32_t field_cols[] = {SCREEN_DIAG_FIELD_LABEL_X, SCREEN_DIAG_FIELD_STATUS_X,
-                                  SCREEN_DIAG_FIELD_ACCURACY_X, SCREEN_DIAG_FIELD_SOURCE_X};
+                                  SCREEN_DIAG_FIELD_NOTE_X, SCREEN_DIAG_FIELD_SOURCE_X};
     check_columns(field_cols, 4u, fields_top, fields_bottom, what);
 
     // The network's two lines and the clock's below the last rule.
@@ -327,6 +327,19 @@ static void a_long_name_is_shortened_to_its_column(void)
     HAC_CHECK(clear(PANEL_W - SCREEN_DIAG_MARGIN, 0, PANEL_W - 1, PANEL_H - 1));
 }
 
+// What the board's two sources have it say, whole.
+static void every_note_of_the_board_s_fits(void)
+{
+    static const char *const notes[] = {"unreliable", "waits for scd4x", "as measured",
+                                        "follows scd4x"};
+    const int32_t room =
+        SCREEN_DIAG_FIELD_SOURCE_X - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_FIELD_NOTE_X;
+    for (size_t i = 0u; i < sizeof(notes) / sizeof(notes[0]); ++i) {
+        hac_test_check(gfx_measure_text_ink(&font_dejavu_sans_32, notes[i]) <= room, notes[i],
+                       __FILE__, __LINE__);
+    }
+}
+
 static int source_section_lines(const diag_view_t *v)
 {
     screen_diagnostics_render(&g_fb, v);
@@ -421,6 +434,7 @@ int main(void)
     HAC_RUN(a_long_network_name_is_shortened_to_its_column);
     HAC_RUN(the_held_link_is_not_on_the_screen);
     HAC_RUN(a_long_name_is_shortened_to_its_column);
+    HAC_RUN(every_note_of_the_board_s_fits);
     HAC_RUN(no_sources_says_so);
     HAC_RUN(the_sources_come_first_and_the_devices_while_room_remains);
     HAC_RUN(every_battery_text_fits);

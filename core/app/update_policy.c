@@ -85,9 +85,9 @@ static bool wall_time_known(const air_reading_t *r)
 }
 
 // Every status the home screen renders with its accuracy mark, the link in its
-// status bar and whether the wall time is known. Any of them changing must
-// reach the glass even when no number moved: docs/requirements.md 15.1
-// requires a sensor error to be visible on screen.
+// status bar, the sign that touch works and whether the wall time is known. Any
+// of them changing must reach the glass even when no number moved:
+// docs/requirements.md 15.1 requires a sensor error to be visible on screen.
 //
 // The link is the held one (core/app/link_hold.h): by the time it changes
 // here it has stayed so for a minute, and a link that flaps never does
@@ -105,7 +105,7 @@ static bool statuses_differ(const air_reading_t *a, const air_reading_t *b)
         return true;
     }
     return a->power_source != b->power_source || a->link != b->link ||
-           wall_time_known(a) != wall_time_known(b);
+           a->touch_works != b->touch_works || wall_time_known(a) != wall_time_known(b);
 }
 
 // --- an offset that persists ------------------------------------------------

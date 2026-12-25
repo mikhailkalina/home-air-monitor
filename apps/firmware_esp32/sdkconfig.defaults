@@ -17,6 +17,11 @@ CONFIG_SPIRAM_SPEED_80M=y
 # only esp_himem or a raw PSRAM API could grant.
 CONFIG_SPIRAM_USE_MALLOC=y
 
+# ... and its 8 MB are not written and read back at every boot, which takes 0.44 s: a
+# wake cannot afford it (docs/adr/0053). A PSRAM that does not answer at all is still
+# found, by its initialisation.
+# CONFIG_SPIRAM_MEMTEST is not set
+
 # apps/firmware_esp32/partitions.csv: two OTA app slots on the 16 MB module, for
 # firmware from the card (below); no factory slot.
 CONFIG_PARTITION_TABLE_CUSTOM=y
@@ -29,6 +34,13 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # a new bootloader.bin, which the usual esptool command flashes at 0x0 -- and
 # the app's: main/fw_update.c refuses an sdkconfig without it.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# A wake from deep sleep is a boot, 288 a day on a battery, and two parts of a boot that
+# need not run at each took most of its 0.8 s (docs/adr/0053). This is the other one: the
+# image is not checksummed again at a wake. The bootloader did it at the last reset of any
+# other kind, and loads the same one. A bootloader's setting: it reaches the board only with
+# a new bootloader.bin. main/main.c refuses to build without either.
+CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP=y
 
 # The main task, which runs app_main(): 6 KB, not ESP-IDF's 3,584 bytes. The
 # boot left 72 bytes of those unused (app_main's own low-water mark, on the
