@@ -1140,3 +1140,19 @@ report that failed, at some 1.7 mA by the measured charges. USB plugged in after
 the bus most likely busy with the touch controller; that is left for a branch of its own. Mended before
 that night, and seen so in it: USB pulled out during an airing threw the number back to the BME680's reading
 from before it, 1.2 C in one step: it stands where it was now, until the next reading.
+
+## The I2C bus shared fairly (after phase 5e)
+
+A branch of its own, `i2c-bus-race`, for the error that the battery mode's night had left: USB plugged into a
+sleeping board, and CO2 an error for 13 s. The touch task had the bus, lost its core to the start of the radio in
+the middle of a transfer, and the SCD41's start gave up after 20 ms. Now a read goes in parts of 32 bytes, whoever
+waits gets the bus between two of them, all drivers wait 200 ms, and a bus that stays another caller's is `busy`,
+which is no sensor's failure (ADR 0011, amended; `board_log.md`, "The SCD41's start that failed at a USB plug").
+
+The plan had been the parts and the longer wait. The adapter's test, the first to run `adp_i2c.c` itself on the
+host, showed that parts alone change nothing: the reader takes the bus back before the other task has woken. The
+port's contract has gained another caller, on the host and on the board.
+
+The simulator's output on USB and on a battery and the MQTT messages are the same bytes as before. On the board the
+contract held with another task on the real bus, and USB plugged into the sleeping board three times left no sensor
+failed. Left to see: nothing of this; the stale mark that CO2 has for 5 s after such a plug is the owner's to decide.

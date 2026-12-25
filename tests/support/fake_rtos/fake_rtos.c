@@ -310,6 +310,18 @@ SemaphoreHandle_t xSemaphoreCreateBinary(void)
     return xQueueCreate(1u, 0u);
 }
 
+SemaphoreHandle_t xSemaphoreCreateMutex(void)
+{
+    SemaphoreHandle_t mutex = xSemaphoreCreateBinary();
+    (void)xSemaphoreGive(mutex);
+    return mutex;
+}
+
+void vSemaphoreDelete(SemaphoreHandle_t semaphore)
+{
+    heap_caps_free(semaphore);
+}
+
 BaseType_t xSemaphoreGive(SemaphoreHandle_t semaphore)
 {
     return xQueueSend(semaphore, NULL, 0u);

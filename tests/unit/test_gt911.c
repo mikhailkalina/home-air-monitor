@@ -56,6 +56,39 @@ static void init_wakes_finds_and_names_the_controller(void)
     the_configuration_was_never_written();
 }
 
+// 186 bytes of configuration in one transfer kept the others off the bus for 17 ms
+// (docs/hardware/board_log.md, "The SCD41's start that failed at a USB plug").
+static void no_transfer_keeps_the_others_off_the_bus_for_long(void)
+{
+    setup_at(GT911_RIG_ADDR);
+    HAC_CHECK_EQ_INT(gt911_init(&g_dev), HAL_OK);
+    HAC_CHECK(gt911_info(&g_dev)->config_checksum_ok);  // every byte was read all the same
+    HAC_CHECK(g_rig.bus.longest_transfer_bytes >= PORT_I2C_TRANSFER_MAX_BYTES);
+    HAC_CHECK(g_rig.bus.longest_transfer_bytes <=
+              PORT_I2C_TRANSFER_MAX_BYTES + 2u);  // the register
+
+    // Nor do five fingers, 40 bytes.
+    gt911_model_point_t five[GT911_MAX_POINTS];
+    for (uint8_t i = 0u; i < GT911_MAX_POINTS; ++i) {
+        five[i] = gt911_rig_point(i, (uint16_t)(100u + i), (uint16_t)(300u + i));
+    }
+    gt911_model_touch(&g_rig.model, five, GT911_MAX_POINTS);
+    gt911_frame_t frame;
+    HAC_CHECK_EQ_INT(gt911_read_frame(&g_dev, &frame), HAL_OK);
+    HAC_CHECK_EQ_INT(frame.count, (int)GT911_MAX_POINTS);
+    HAC_CHECK_EQ_INT(frame.points[4].track_id, 4);
+    HAC_CHECK_EQ_INT(frame.points[4].x, 104);
+    HAC_CHECK_EQ_INT(frame.points[4].y, 304);
+    HAC_CHECK(g_rig.bus.longest_transfer_bytes <= PORT_I2C_TRANSFER_MAX_BYTES + 2u);
+}
+
+static void the_controller_waits_out_another_callers_transfer(void)
+{
+    setup_at(GT911_RIG_ADDR);
+    adp_i2c_fake_hold_bus(&g_rig.bus, GT911_WAKE_SETTLE_MS + ADP_I2C_FAKE_LONGEST_HOLD_MS);
+    HAC_CHECK_EQ_INT(gt911_init(&g_dev), HAL_OK);
+}
+
 static void init_wakes_a_controller_a_previous_firmware_put_to_sleep(void)
 {
     setup_at(GT911_RIG_ADDR);
@@ -251,6 +284,8 @@ static void the_checksum_rule(void)
 int main(void)
 {
     HAC_RUN(init_wakes_finds_and_names_the_controller);
+    HAC_RUN(no_transfer_keeps_the_others_off_the_bus_for_long);
+    HAC_RUN(the_controller_waits_out_another_callers_transfer);
     HAC_RUN(init_wakes_a_controller_a_previous_firmware_put_to_sleep);
     HAC_RUN(a_controller_slow_to_answer_after_waking_is_asked_again);
     HAC_RUN(init_finds_the_other_address_without_a_refused_transfer);

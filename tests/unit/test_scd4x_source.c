@@ -686,8 +686,41 @@ static void a_stalled_bus_is_a_timeout(void)
     sensor_sample_t s;
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_TIMEOUT);
     HAC_CHECK(all_error(&s));
-    HAC_CHECK_EQ_U64(r->clock.now_ms - before, SCD4X_TRANSFER_TIMEOUT_MS);  // one deadline
+    HAC_CHECK_EQ_U64(r->clock.now_ms - before, PORT_I2C_TRANSFER_TIMEOUT_MS);  // one deadline
     adp_i2c_fake_hold_scl(&r->bus, false);
+    rig_done(r);
+}
+
+// --- a bus that is another caller's -------------------------------------------
+
+// As when USB is plugged in on a battery: the touch controller is being read while the
+// radio starts (docs/hardware/board_log.md, "The SCD41's start that failed at a USB plug").
+static void another_callers_transfer_is_waited_out(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    adp_i2c_fake_hold_bus(&r->bus, ADP_I2C_FAKE_LONGEST_HOLD_MS);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+
+    advance(r, SCD4X_PERIODIC_INTERVAL_MS);
+    adp_i2c_fake_hold_bus(&r->bus, ADP_I2C_FAKE_LONGEST_HOLD_MS);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_OK);
+    rig_done(r);
+}
+
+// Longer than any transfer waits: said as it is, and nothing begun.
+static void a_start_on_a_bus_that_stays_taken_is_not_now(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    adp_i2c_fake_hold_bus(&r->bus, 2u * PORT_I2C_TRANSFER_TIMEOUT_MS);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_ERR_BUSY);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+    advance(r, PORT_I2C_TRANSFER_TIMEOUT_MS);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
     rig_done(r);
 }
 
@@ -1007,6 +1040,32 @@ static void a_change_that_fails_is_kept_for_init(void)
     rig_done(r);
 }
 
+// HAL_ERR_BUSY promises that nothing has changed (ports/port_sensor.h): not the mode the
+// source goes on in, nor what it takes the sensor to be doing.
+static void a_change_that_finds_the_bus_taken_has_changed_nothing(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
+    start_and_warm_up(r);
+    adp_i2c_fake_hold_bus(&r->bus, 2u * PORT_I2C_TRANSFER_TIMEOUT_MS);
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_ERR_BUSY);
+    HAC_CHECK(r->source.mode == SCD4X_MODE_PERIODIC);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+    advance(r, PORT_I2C_TRANSFER_TIMEOUT_MS);
+
+    // Still measuring, and read as before.
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
+
+    // Asked again, it changes: the sensor is stopped first.
+    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.single_shot_pending);
+    HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 0);
+    rig_done(r);
+}
+
 // --- a look at temperature and humidity ---------------------------------------------
 
 static void a_look_reads_temperature_and_humidity_alone(void)
@@ -1272,6 +1331,8 @@ int main(void)
     HAC_RUN(a_byte_refused_mid_transfer_is_an_io_error);
     HAC_RUN(a_sensor_that_stops_answering_is_not_found_and_logged_once);
     HAC_RUN(a_stalled_bus_is_a_timeout);
+    HAC_RUN(another_callers_transfer_is_waited_out);
+    HAC_RUN(a_start_on_a_bus_that_stays_taken_is_not_now);
     HAC_RUN(a_single_shot_is_not_disturbed_while_it_measures);
     HAC_RUN(a_slow_single_shot_is_busy_within_the_grace);
     HAC_RUN(a_single_shot_refused_past_the_grace_is_not_found);
@@ -1287,6 +1348,7 @@ int main(void)
     HAC_RUN(a_shorter_interval_waits_for_the_shot_under_way);
     HAC_RUN(an_scd40_goes_on_as_it_can);
     HAC_RUN(a_change_that_fails_is_kept_for_init);
+    HAC_RUN(a_change_that_finds_the_bus_taken_has_changed_nothing);
     HAC_RUN(a_look_reads_temperature_and_humidity_alone);
     HAC_RUN(a_look_is_refused_when_the_sensor_cannot);
     HAC_RUN(measuring_more_often_wears_the_calibrations_memory);

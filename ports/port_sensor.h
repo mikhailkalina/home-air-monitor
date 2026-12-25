@@ -86,7 +86,8 @@ typedef struct sensor_source_s sensor_source_t;
 //                  its own schedule -- make sure it is measuring. Calling it
 //                  again before read() has collected the last one is
 //                  allowed: HAL_OK or HAL_ERR_BUSY, never a second
-//                  measurement on top of the first.
+//                  measurement on top of the first. HAL_ERR_BUSY also when the bus
+//                  was another caller's: not yet, and no failure of the sensor's.
 //   ready_in_ms()  how long until read() is worth calling; 0 means now.
 //   read()         HAL_OK with a sample, HAL_ERR_NOT_READY with `out`
 //                  untouched, or a failure.
@@ -101,8 +102,9 @@ typedef struct sensor_source_s sensor_source_t;
 //                  pace): how far apart the start()s will be from now on, for a
 //                  sensor that has a mode for each (the SCD4x's periodic one and
 //                  its single shots). Also before init(), and init() keeps it.
-//                  HAL_ERR_BUSY while a measurement is to be collected first, and
-//                  nothing has changed; HAL_ERR_UNSUPPORTED when this sensor cannot
+//                  HAL_ERR_BUSY while a measurement is to be collected first or the
+//                  bus is another caller's: the source has its old interval still,
+//                  and is to be told again. HAL_ERR_UNSUPPORTED when this sensor cannot
 //                  do otherwise than it does. After a failure of the sensor's the
 //                  source has it all the same, and init() brings the sensor to it.
 //   look()         optional (NULL when the sensor has nothing quicker than a

@@ -25,7 +25,8 @@
 //
 // Thread-safe: the event loop (the sensors, the RTC), the touch task and the
 // console all reach this bus, so every call holds a mutex for its duration --
-// waiting for it out of the same deadline.
+// waiting for it out of the same deadline, HAL_ERR_BUSY when that comes first. A
+// caller that waits gets the bus before one that has just had it does again.
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_ADP_I2C_H
 #define HAC_PLATFORM_ESP32_T5S3_ADP_I2C_H
@@ -58,7 +59,8 @@ typedef struct {
     const port_log_t *log;  // borrowed; may be NULL
 
     void *bus;   // i2c_master_bus_handle_t; NULL if the last rebuild failed
-    void *lock;  // SemaphoreHandle_t (a FreeRTOS mutex)
+    void *lock;  // SemaphoreHandle_t (a FreeRTOS mutex): who holds it has the bus
+    void *turn;  // another: who holds it is the next to have the bus
 
     adp_i2c_device_t devices[ADP_I2C_MAX_DEVICES];
     size_t device_count;
@@ -112,6 +114,10 @@ hal_status_t adp_i2c_inject_stuck_slave(adp_i2c_t *a, uint8_t addr);
 // the stall left the controller in, the next transfer meets it.
 hal_status_t adp_i2c_hold_scl_low(adp_i2c_t *a);
 hal_status_t adp_i2c_release_scl(adp_i2c_t *a);
+
+// Another caller at work: takes the bus, calls `held`, and keeps the bus for `ms`, a
+// tick or two longer at most. For a task of the test's own, which it blocks meanwhile.
+hal_status_t adp_i2c_hold_bus(adp_i2c_t *a, uint32_t ms, void (*held)(void *ctx), void *ctx);
 
 #ifdef __cplusplus
 }

@@ -29,7 +29,7 @@ BME68X_INTF_RET_TYPE bme68x_hal_read(uint8_t reg, uint8_t *data, uint32_t len, v
         return answer(HAL_ERR_INVALID_ARG);
     }
     return answer(hal->bus->write_read(hal->bus, hal->address, &reg, 1u, data, len,
-                                       HAC_BME68X_TRANSFER_TIMEOUT_MS));
+                                       PORT_I2C_TRANSFER_TIMEOUT_MS));
 }
 
 BME68X_INTF_RET_TYPE bme68x_hal_write(uint8_t reg, const uint8_t *data, uint32_t len,
@@ -46,7 +46,7 @@ BME68X_INTF_RET_TYPE bme68x_hal_write(uint8_t reg, const uint8_t *data, uint32_t
         memcpy(&buffer[1], data, len);
     }
     return answer(hal->bus->write(hal->bus, hal->address, buffer, (size_t)len + 1u,
-                                  HAC_BME68X_TRANSFER_TIMEOUT_MS));
+                                  PORT_I2C_TRANSFER_TIMEOUT_MS));
 }
 
 void bme68x_hal_delay_us(uint32_t period_us, void *intf_ptr)

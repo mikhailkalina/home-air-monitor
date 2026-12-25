@@ -9,6 +9,7 @@
 
 #include <string.h>
 
+#include "adp_clock_virtual.h"
 #include "adp_i2c_fake.h"
 #include "hac_test.h"
 #include "pcf8563.h"
@@ -184,6 +185,22 @@ static void an_absent_chip_is_not_answering(void)
     HAC_CHECK_EQ_INT(r.verdict, PCF8563_TIME_NOT_ANSWERING);
     HAC_CHECK_EQ_INT(r.bus, HAL_ERR_NOT_FOUND);
     HAC_CHECK(!r.decoded);
+}
+
+static void another_callers_transfer_is_waited_out(void)
+{
+    adp_clock_virtual_t clock;
+    adp_clock_virtual_init(&clock, 1.0);
+    adp_i2c_fake_t bus;
+    adp_i2c_fake_init(&bus, &clock);
+    adp_i2c_fake_device_t *chip = adp_i2c_fake_add_device(&bus, RTC_ADDR);
+    memcpy(chip->regs, k_valid, sizeof(k_valid));
+
+    adp_i2c_fake_hold_bus(&bus, ADP_I2C_FAKE_LONGEST_HOLD_MS);
+    pcf8563_reading_t r;
+    pcf8563_read(adp_i2c_fake_port(&bus), RTC_ADDR, &r);
+    HAC_CHECK_EQ_INT(r.bus, HAL_OK);
+    HAC_CHECK_EQ_INT(r.verdict, PCF8563_TIME_VALID);
 }
 
 static void a_read_takes_registers_zero_to_eight_in_one_transfer(void)
@@ -413,6 +430,7 @@ int main(void)
     HAC_RUN(a_stopped_clock_has_no_time);
     HAC_RUN(garbage_is_never_a_time);
     HAC_RUN(an_absent_chip_is_not_answering);
+    HAC_RUN(another_callers_transfer_is_waited_out);
     HAC_RUN(a_read_takes_registers_zero_to_eight_in_one_transfer);
     HAC_RUN(a_time_written_reads_back_and_clears_vl_and_stop);
     HAC_RUN(a_time_out_of_range_is_not_written);

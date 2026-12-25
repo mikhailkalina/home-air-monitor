@@ -35,6 +35,7 @@
 #include "net_time.h"
 #include "pcf8563.h"
 #include "port_clock.h"
+#include "port_i2c.h"
 #include "port_net.h"
 #include "scd4x_source.h"
 #include "settings_command.h"
@@ -110,7 +111,7 @@ void console_print_i2c_scan(adp_i2c_t *bus)
     // scan, which nothing in the driver's probe path explains (ADR 0011).
     i2c_scan_result_t result;
     const int64_t start_us = esp_timer_get_time();
-    i2c_scan(adp_i2c_port(bus), BOARD_I2C_PROBE_TIMEOUT_MS, &result);
+    i2c_scan(adp_i2c_port(bus), PORT_I2C_TRANSFER_TIMEOUT_MS, &result);
     const int64_t scan_us = esp_timer_get_time() - start_us;
     const size_t n = i2c_scan_report(&result, EXPECTED, EXPECTED_COUNT, s_rows, REPORT_ROWS);
 

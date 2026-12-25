@@ -12,6 +12,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "soc/i2c_periph.h"
 
 #include "adp_i2c_pure.h"
@@ -110,18 +111,37 @@ static uint32_t wait_ms_until(int64_t deadline_us)
     return adp_i2c_driver_wait_ms((uint64_t)remaining_us, (uint32_t)configTICK_RATE_HZ);
 }
 
-static bool lock_until(adp_i2c_t *a, int64_t deadline_us)
+static bool take_until(void *mutex, int64_t deadline_us)
 {
     const uint32_t wait_ms = wait_ms_until(deadline_us);
-    if (wait_ms == 0u) {
-        return false;
-    }
-    return xSemaphoreTake((SemaphoreHandle_t)a->lock, pdMS_TO_TICKS(wait_ms)) == pdTRUE;
+    return wait_ms > 0u &&
+           xSemaphoreTake((SemaphoreHandle_t)mutex, pdMS_TO_TICKS(wait_ms)) == pdTRUE;
 }
 
 static void unlock(adp_i2c_t *a)
 {
     xSemaphoreGive((SemaphoreHandle_t)a->lock);
+}
+
+// The bus, for whoever has waited for it: a FreeRTOS mutex given back goes to the task
+// that asks first, and one that reads in parts asks again before a waiting task on the
+// other core has woken. So a caller waits for the bus holding the turn, which the
+// reader then waits for.
+//
+// False when the deadline came first -- also when the bus came free, but later than
+// that: the waits are in whole ticks, and up to two of them longer than what was left.
+static bool lock_until(adp_i2c_t *a, int64_t deadline_us)
+{
+    if (!take_until(a->turn, deadline_us)) {
+        return false;
+    }
+    const bool locked = take_until(a->lock, deadline_us);
+    xSemaphoreGive((SemaphoreHandle_t)a->turn);
+    if (locked && wait_ms_until(deadline_us) == 0u) {
+        unlock(a);
+        return false;
+    }
+    return locked;
 }
 
 // --- the controller -------------------------------------------------------------
@@ -260,7 +280,7 @@ static hal_status_t transfer_locked(adp_i2c_t *a, uint8_t addr, const uint8_t *w
 
     const uint32_t wait_ms = wait_ms_until(deadline_us);
     if (wait_ms == 0u) {
-        return HAL_ERR_TIMEOUT;  // waiting for the lock took the whole deadline
+        return HAL_ERR_TIMEOUT;  // the reset took what was left
     }
 
     if (wn == 0u && rn == 0u) {
@@ -501,6 +521,10 @@ hal_status_t adp_i2c_init(adp_i2c_t *a, const port_log_t *log)
     a->port.recover = i2c_recover;
     a->port.impl = a;
 
+    a->turn = xSemaphoreCreateMutex();
+    if (a->turn == NULL) {
+        return HAL_ERR_NO_MEM;
+    }
     a->lock = xSemaphoreCreateMutex();
     if (a->lock == NULL) {
         return HAL_ERR_NO_MEM;
@@ -536,7 +560,9 @@ void adp_i2c_deinit(adp_i2c_t *a)
     bus_destroy(a);
     unlock(a);
     vSemaphoreDelete((SemaphoreHandle_t)a->lock);
+    vSemaphoreDelete((SemaphoreHandle_t)a->turn);
     a->lock = NULL;
+    a->turn = NULL;
 }
 
 void adp_i2c_lines(adp_i2c_t *a, bool *sda_high, bool *scl_high)
@@ -570,7 +596,7 @@ hal_status_t adp_i2c_inject_stuck_slave(adp_i2c_t *a, uint8_t addr)
         pull_low(SCL);
         half_period();
 
-        const uint8_t byte = (uint8_t)((addr << 1) | 1u);  // read
+        const uint8_t byte = (uint8_t)(((unsigned)addr << 1) | 1u);  // read
         for (int bit = 7; bit >= 0; bit--) {
             if ((byte >> bit) & 1u) {
                 (void)release(SDA);
@@ -649,4 +675,16 @@ hal_status_t adp_i2c_release_scl(adp_i2c_t *a)
     const bool high = release(SCL);
     unlock(a);
     return high ? HAL_OK : HAL_ERR_IO;
+}
+
+hal_status_t adp_i2c_hold_bus(adp_i2c_t *a, uint32_t ms, void (*held)(void *ctx), void *ctx)
+{
+    if (a->lock == NULL) {
+        return HAL_ERR_NOT_READY;
+    }
+    (void)xSemaphoreTake((SemaphoreHandle_t)a->lock, ADP_I2C_RECOVER_LOCK_WAIT);
+    held(ctx);
+    vTaskDelay(pdMS_TO_TICKS(ms) + 1u);  // never less than `ms` (docs/adr/0006)
+    unlock(a);
+    return HAL_OK;
 }

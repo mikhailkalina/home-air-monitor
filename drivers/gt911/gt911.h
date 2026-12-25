@@ -130,10 +130,6 @@ extern "C" {
 #define GT911_ANSWER_TIMEOUT_MS 1000u
 #define GT911_ANSWER_RETRY_MS 20u
 
-// CHOICE: one transfer's deadline. The longest, the configuration area, is
-// 188 bytes -- about 17 ms at the board's 100 kHz.
-#define GT911_TRANSFER_TIMEOUT_MS 50u
-
 // --- the INT line -----------------------------------------------------------------
 
 // What the driver asks of the INT line. Every function is required.

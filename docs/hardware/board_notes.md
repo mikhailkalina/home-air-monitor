@@ -719,9 +719,6 @@ its entry.
 - **What the SCD41 refuses while it is busy**, its address or the command byte:
   `adp_i2c`'s log at DEBUG tells. ("What the SCD41 does where its datasheet is
   silent")
-- **An SCD41 that cannot start where USB is plugged in on a battery**: CO2 an error for 13 s, once in two
-  such boots. Most likely the touch controller's 17 ms read, against the 20 ms that a sensor's transfer waits
-  for the bus; to be mended in a branch of its own. ("The SCD41's start that failed at a USB plug")
 - **The bus's pull-ups as fitted, and its rise time.** 100 kHz until they are
   known. ("Whether the I2C bus has external pull-ups")
 - **The BME68x's other estimates**, which matter only to a build without BSEC.
@@ -785,6 +782,8 @@ its entry.
     listing of `data/` with a year's files;
   - what of a report's 420-530 mC is DHCP's 3.2 s;
   - USB plugged in during a lean wake, which restarts;
+  - the owner's: CO2 with the stale mark for the first 5 s after USB is plugged in, its last reading judged by
+    USB's 30 s and not by the battery's pace it was taken at. ("The SCD41's start that failed at a USB plug")
   - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
     there at once after a press of the button and gone before the sleep; and by eye, whether it leaves
     a trace in the white it goes from.
@@ -810,9 +809,6 @@ its entry.
   ("Wi-Fi on the board", "MQTT on the board")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
-- **A message that came twice**, in one run of the test app of two: esp-mqtt's resending, off since
-  (`ADP_MQTT_RETRANSMIT_TIMEOUT_MS`). To see: the telemetry's contract in the test app, with its new
-  `messages sent one at a time come once each`. ("The battery mode on the board")
 - **The broker's ACL**, whose `pattern` lines bind every user and not the
   board's alone: whether the file on the Pi has been corrected is not recorded.
   ("MQTT on the board")

@@ -557,16 +557,23 @@ static scd4x_mode_t mode_for(uint32_t interval_ms)
 }
 
 // The sensor idle, and known for who it is, before it measures in another mode.
+// HAL_ERR_BUSY: the bus is another caller's, and the change is still to be made.
 static hal_status_t leave_periodic(scd4x_source_t *s)
 {
     hal_status_t status = HAL_OK;
     if (s->measuring || s->goes_on) {
         status = vendor_status(scd4x_stop_periodic_measurement());
+        if (status == HAL_ERR_BUSY) {
+            return status;  // the sensor has heard nothing, and measures on
+        }
     }
     s->measuring = false;
     s->goes_on = false;
     if (status == HAL_OK && s->kept.serial == 0u) {
         status = read_identity(s);
+        if (status == HAL_ERR_BUSY) {
+            return status;  // idle, and asked again who it is at the next try
+        }
     }
     s->initialized = s->kept.serial != 0u;  // still a stranger: init() starts it over
     return status;
@@ -590,6 +597,9 @@ static hal_status_t src_set_interval(sensor_source_t *self, uint32_t interval_ms
     hal_status_t status = HAL_OK;
     if (mode == SCD4X_MODE_SINGLE_SHOT) {
         status = leave_periodic(s);
+        if (status == HAL_ERR_BUSY) {
+            return status;
+        }
         if (status == HAL_OK && !has_single_shots(s)) {
             return HAL_ERR_UNSUPPORTED;  // only now known: the next start() is periodic again
         }

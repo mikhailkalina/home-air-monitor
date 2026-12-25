@@ -690,8 +690,20 @@ static void a_stalled_bus_is_a_timeout(void)
     sensor_sample_t s;
     HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_ERR_TIMEOUT);
     HAC_CHECK(all_four_error(&s));
-    HAC_CHECK_EQ_U64(r->clock.now_ms - before, HAC_BME68X_TRANSFER_TIMEOUT_MS);  // one deadline
+    HAC_CHECK_EQ_U64(r->clock.now_ms - before, PORT_I2C_TRANSFER_TIMEOUT_MS);  // one deadline
     adp_i2c_fake_hold_scl(&r->bus, false);
+}
+
+static void another_callers_transfer_is_waited_out(void)
+{
+    rig_t *r = rig_make(true);
+    init_and_burn_in(r);
+    adp_i2c_fake_hold_bus(&r->bus, ADP_I2C_FAKE_LONGEST_HOLD_MS);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    advance(r, MEASUREMENT_MS);
+    adp_i2c_fake_hold_bus(&r->bus, ADP_I2C_FAKE_LONGEST_HOLD_MS);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(r->src->read(r->src, &s), HAL_OK);
 }
 
 // --- a measurement that takes longer than Bosch says --------------------------
@@ -874,6 +886,7 @@ int main(void)
     HAC_RUN(a_byte_refused_mid_read_is_an_io_error);
     HAC_RUN(a_sensor_that_stops_answering_is_not_found_and_logged_once);
     HAC_RUN(a_stalled_bus_is_a_timeout);
+    HAC_RUN(another_callers_transfer_is_waited_out);
     HAC_RUN(a_little_slow_is_absorbed_by_bosch_polling);
     HAC_RUN(a_late_measurement_is_not_yet_within_the_grace);
     HAC_RUN(a_measurement_that_never_ends_is_a_timeout_not_a_hang);

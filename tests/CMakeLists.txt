@@ -335,8 +335,23 @@ target_include_directories(test_adp_storage PRIVATE
     ${HAC_ROOT}/platform/esp32_t5s3
 )
 
+# The board's I2C bus under two callers: who waits for it, how long, and what one is
+# told who waited in vain (docs/adr/0011-i2c-bus-adapter.md). The rest of adp_i2c.c is
+# the port_i2c contract's, on the device.
+add_executable(test_adp_i2c
+    unit/test_adp_i2c.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_i2c.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_i2c_pure.c
+)
+target_include_directories(test_adp_i2c PRIVATE
+    ${HAC_ROOT}/ports
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+
 foreach(test IN ITEMS
-        test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch
+        test_adp_i2c test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch
         test_measuring_since test_fw_update test_net_time test_adp_storage)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
@@ -562,8 +577,8 @@ add_test(NAME test_scenario_world COMMAND test_scenario_world)
 
 # The pure half of the ESP32 I2C adapter -- deadline-to-driver-wait
 # arithmetic and failure classification -- compiled from where the firmware
-# compiles it, like duration_stats.c above. adp_i2c.c itself needs ESP-IDF
-# and is exercised on the device by the port_i2c contract.
+# compiles it, like duration_stats.c above. adp_i2c.c itself is test_adp_i2c's,
+# above, and on the device the port_i2c contract's.
 add_executable(test_adp_i2c_pure
     unit/test_adp_i2c_pure.c
     ${HAC_ROOT}/platform/esp32_t5s3/adp_i2c_pure.c

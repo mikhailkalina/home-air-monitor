@@ -59,7 +59,8 @@
 // HAL_ERR_IO, depending on where in the transfer the controller notices --
 // never as HAL_ERR_NOT_FOUND, which would blame the device for the bus. After
 // either, recover() is the remedy to try.
-//   HAL_ERR_BUSY        another caller held the bus past the deadline.
+//   HAL_ERR_BUSY        another caller held the bus past the deadline; nothing
+//                       was put on it, and nothing is known to be wrong with it.
 //   HAL_ERR_INVALID_ARG see above; nothing was put on the bus.
 //
 // After a read from an address nothing answers, the result is
@@ -81,6 +82,23 @@ extern "C" {
 // The highest 7-bit address. Addresses are not range-checked against the
 // reserved blocks (0x00-0x07, 0x78-0x7F): general call is a legitimate write.
 #define PORT_I2C_ADDR_MAX 0x7Fu
+
+// Several drivers share a bus, each from a task of its own, and a transfer keeps
+// the others off it. So a driver gives them a turn, and waits for its own:
+
+// CHOICE: the most data one transfer carries; a longer read goes in parts of it.
+// 3.3 ms at 100 kHz with its addresses, and above the 23 bytes that Bosch's
+// driver reads at once.
+#define PORT_I2C_TRANSFER_MAX_BYTES 32u
+
+// CHOICE: the deadline of a driver's transfer. The others make it long, not the
+// transfer: a task that loses its core in the middle of one keeps the bus until
+// it runs again. MEASURED on the board: starting the radio takes 4 to 66 ms of the
+// core that the touch controller is read on (168 starts, 2026-10-21 to 12-25;
+// docs/hardware/board_log.md, "The SCD41's start that failed at a USB plug").
+// Three times that, for what else comes on top. It is also what a bus that does
+// not complete costs its caller, once per transfer.
+#define PORT_I2C_TRANSFER_TIMEOUT_MS 200u
 
 typedef struct port_i2c_s port_i2c_t;
 

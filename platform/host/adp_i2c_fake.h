@@ -29,6 +29,9 @@
 //   * a stall -- SCL held low. Every transfer advances the clock by its
 //     whole deadline, as a real timeout would, and fails with
 //     HAL_ERR_TIMEOUT. recover() cannot clock through a held SCL either.
+//
+// And the bus can be another caller's for a while, which is no fault: a transfer
+// waits for it, by the clock, and is HAL_ERR_BUSY past its deadline.
 
 #ifndef HAC_PLATFORM_HOST_ADP_I2C_FAKE_H
 #define HAC_PLATFORM_HOST_ADP_I2C_FAKE_H
@@ -52,6 +55,11 @@ extern "C" {
 // The bus-clear procedure's limit (UM10204 3.1.16): a slave that has not let
 // go of SDA after nine clocks is not going to.
 #define ADP_I2C_FAKE_RECOVERY_MAX_PULSES 9u
+
+// MEASURED: how long the board's bus has been another caller's at the most, for
+// tests that a driver waits it out: the radio's longest start (port_i2c.h,
+// PORT_I2C_TRANSFER_TIMEOUT_MS) and the transfer it interrupts.
+#define ADP_I2C_FAKE_LONGEST_HOLD_MS 70u
 
 // What adp_i2c_fake_add_device() attaches.
 typedef regfile_model_t adp_i2c_fake_device_t;
@@ -81,6 +89,8 @@ typedef struct {
     unsigned pulses_to_release;  // clocks the stuck slave needs before it lets go
     bool scl_held;
 
+    uint64_t others_until_ms;  // another caller's until then
+
     // Observability: what the code under test asked of the bus.
     uint32_t transfers;  // every write/read/write_read that reached the bus
     // Transfers carrying data whose address was refused. On the board each
@@ -88,6 +98,7 @@ typedef struct {
     // caller's stack; an address-only probe that is refused costs none
     // (docs/adr/0025-touch-input-gt911.md).
     uint32_t refused_data_transfers;
+    size_t longest_transfer_bytes;  // its data, without the addresses
     uint32_t recoveries;
     unsigned last_recover_pulses;
 } adp_i2c_fake_t;
@@ -113,6 +124,9 @@ void adp_i2c_fake_hang(adp_i2c_fake_t *f, unsigned pulses_to_release);
 
 // Holds SCL low (true) or lets it go (false).
 void adp_i2c_fake_hold_scl(adp_i2c_fake_t *f, bool held);
+
+// The bus is another caller's for the next `ms` of the clock, which must be there.
+void adp_i2c_fake_hold_bus(adp_i2c_fake_t *f, uint32_t ms);
 
 bool adp_i2c_fake_sda_held_low(const adp_i2c_fake_t *f);
 

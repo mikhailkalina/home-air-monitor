@@ -83,8 +83,8 @@ datasheet to the one that ships.
 
 Its HAL template (`sensirion_i2c_hal.c`, all TODOs) is replaced by
 `drivers/scd4x/scd4x_hal.c` over `port_i2c` and `port_clock`. Sleeps become
-`delay_ms()`, rounded up; transfers get a 20 ms deadline
-(`SCD4X_TRANSFER_TIMEOUT_MS`). Sensirion passes the HAL's return value
+`delay_ms()`, rounded up; transfers get the deadline that all drivers
+on the bus share (`PORT_I2C_TRANSFER_TIMEOUT_MS`, ADR 0011). Sensirion passes the HAL's return value
 through as an `int16_t`, so the HAL returns Sensirion's own codes and records
 the port's real `hal_status_t`, and whether the transfer was a read, for the
 wrapper to consult.

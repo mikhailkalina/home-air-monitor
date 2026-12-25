@@ -46,12 +46,6 @@
 #define AT_MONTHS 7u
 #define AT_YEARS 8u
 
-// CHOICE: how long one transfer may take. A nine-byte read is about 1 ms at
-// the board's 100 kHz; 20 ms is the sensor drivers' figure
-// (SCD4X_TRANSFER_TIMEOUT_MS, HAC_BME68X_TRANSFER_TIMEOUT_MS), two 10 ms
-// scheduler ticks of margin.
-#define PCF8563_TRANSFER_TIMEOUT_MS 20u
-
 #define LAST_SECOND 59u
 #define LAST_MINUTE 59u
 #define LAST_HOUR 23u
@@ -142,7 +136,7 @@ void pcf8563_read(port_i2c_t *bus, uint8_t address, pcf8563_reading_t *out)
     uint8_t regs[PCF8563_READ_LEN];
 
     const hal_status_t status = bus->write_read(bus, address, &pointer, 1u, regs, sizeof(regs),
-                                                PCF8563_TRANSFER_TIMEOUT_MS);
+                                                PORT_I2C_TRANSFER_TIMEOUT_MS);
     if (status != HAL_OK) {
         memset(out, 0, sizeof(*out));
         out->verdict = PCF8563_TIME_NOT_ANSWERING;
@@ -174,7 +168,7 @@ static hal_status_t write_control_1(port_i2c_t *bus, uint8_t address, uint8_t va
 {
     const uint8_t control_write[2] = {REG_CONTROL_STATUS_1, value};
     return bus->write(bus, address, control_write, sizeof(control_write),
-                      PCF8563_TRANSFER_TIMEOUT_MS);
+                      PORT_I2C_TRANSFER_TIMEOUT_MS);
 }
 
 hal_status_t pcf8563_stop(port_i2c_t *bus, uint8_t address)
@@ -194,7 +188,7 @@ hal_status_t pcf8563_write_time(port_i2c_t *bus, uint8_t address, const pcf8563_
     if (!pcf8563_encode(utc, &time_write[1])) {
         return HAL_ERR_INVALID_ARG;
     }
-    return bus->write(bus, address, time_write, sizeof(time_write), PCF8563_TRANSFER_TIMEOUT_MS);
+    return bus->write(bus, address, time_write, sizeof(time_write), PORT_I2C_TRANSFER_TIMEOUT_MS);
 }
 
 hal_status_t pcf8563_alarm_at_minute(port_i2c_t *bus, uint8_t address, uint8_t minute)
@@ -205,30 +199,30 @@ hal_status_t pcf8563_alarm_at_minute(port_i2c_t *bus, uint8_t address, uint8_t m
     const uint8_t alarms[1u + ALARMS] = {REG_MINUTE_ALARM, to_bcd(minute), ALARM_OFF, ALARM_OFF,
                                          ALARM_OFF};
     const hal_status_t status =
-        bus->write(bus, address, alarms, sizeof(alarms), PCF8563_TRANSFER_TIMEOUT_MS);
+        bus->write(bus, address, alarms, sizeof(alarms), PORT_I2C_TRANSFER_TIMEOUT_MS);
     if (status != HAL_OK) {
         return status;
     }
     const uint8_t control[2] = {REG_CONTROL_STATUS_2, CONTROL_STATUS_2_AIE};
-    return bus->write(bus, address, control, sizeof(control), PCF8563_TRANSFER_TIMEOUT_MS);
+    return bus->write(bus, address, control, sizeof(control), PORT_I2C_TRANSFER_TIMEOUT_MS);
 }
 
 hal_status_t pcf8563_alarm_off(port_i2c_t *bus, uint8_t address)
 {
     const uint8_t control[2] = {REG_CONTROL_STATUS_2, CONTROL_STATUS_2_OFF};
     const hal_status_t status =
-        bus->write(bus, address, control, sizeof(control), PCF8563_TRANSFER_TIMEOUT_MS);
+        bus->write(bus, address, control, sizeof(control), PORT_I2C_TRANSFER_TIMEOUT_MS);
     if (status != HAL_OK) {
         return status;
     }
     const uint8_t alarm[2] = {REG_MINUTE_ALARM, ALARM_OFF};
-    return bus->write(bus, address, alarm, sizeof(alarm), PCF8563_TRANSFER_TIMEOUT_MS);
+    return bus->write(bus, address, alarm, sizeof(alarm), PORT_I2C_TRANSFER_TIMEOUT_MS);
 }
 
 hal_status_t pcf8563_clkout(port_i2c_t *bus, uint8_t address, bool on)
 {
     const uint8_t control[2] = {REG_CLKOUT_CONTROL, on ? CLKOUT_32768_HZ : CLKOUT_OFF};
-    return bus->write(bus, address, control, sizeof(control), PCF8563_TRANSFER_TIMEOUT_MS);
+    return bus->write(bus, address, control, sizeof(control), PORT_I2C_TRANSFER_TIMEOUT_MS);
 }
 
 hal_status_t pcf8563_set(port_i2c_t *bus, uint8_t address, const pcf8563_time_t *utc)
