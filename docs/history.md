@@ -1156,3 +1156,40 @@ port's contract has gained another caller, on the host and on the board.
 The simulator's output on USB and on a battery and the MQTT messages are the same bytes as before. On the board the
 contract held with another task on the real bus, and USB plugged into the sleeping board three times left no sensor
 failed. Left to see: nothing of this; the stale mark that CO2 has for 5 s after such a plug is the owner's to decide.
+
+## Phase 5f, the part without a cell run down: the cut-off
+
+Begun on the 5e branch while its nights ran on the board. The mode for an empty cell was there since 5d,
+and the device slept in it; but it went to sleep with the home screen on the glass, whose last readings would
+have stood there for weeks like fresh ones, after a measurement and a report taken from the cell it had just
+found empty. Now what is under way ends, nothing begins, one last frame says "Battery empty" and since when
+there are no measurements, and only USB brings the device back; the button costs it a boot (ADR 0054).
+
+The state message has the battery's percentage, its millivolts and the power source, with an entity each:
+twelve configs a session where there were nine. They publish nothing by themselves. The log names each change
+of the mode, and a change of screen says when it was the supply that asked for it, for which the simulator's
+"(the diagnostics screen's timeout)" became "(timeout)".
+
+On the host the empty cell is a scenario over the board's own drivers, a run from the command line and two
+golden frames; of the faults put in on purpose the one that left the sign of touch on the last frame went
+unnoticed, and has a check now. The frames of the other screens are the same bytes.
+
+Two things about what comes after were the owner's. The SCD41 is sent to sleep with the board, a third of what
+it draws then, and `init()` wakes a sensor that says nothing, whatever the last boot was. The other, a worn cell
+that browns out and forgets that it was empty, waits for the run on a cell.
+
+The test app's first run with it failed, and rightly: by its datasheet the sensor hears only a `wake_up`, but the
+board's refuses any command, wakes by it, and answers the next. The driver took that answer for a sensor that
+measures by itself, and waited for readings that nobody was taking, as it would have at the USB plug after a
+cut-off. It asks twice now, and the host's model wakes as the board's sensor does. The second run passed, and
+showed that the other devices' traffic and a scan of the bus leave the sensor asleep, so that a press of the
+button does too.
+
+Home Assistant shows the three entities rightly: on USB the battery unknown, 4,230 mV and `usb`, and with USB
+pulled out 98 %, 4,182 mV and `battery`.
+
+From a bench supply at 3.25 V the cut-off came when the simulator has it, and the button changed nothing on the
+glass. But the board drew 1.6 mA in it, and not 0.27: under about 3.3 V its regulator, most likely, takes the rest
+itself, which empties what is left of a cell in days. So the cell is empty at 3.5 V now, and low at 3.6, where it
+had been 3.3 and 3.5. A second run had the cut-off at the new limit, at 0.27 mA, and a multimeter beside it: the
+gauge was right within 4 mV, and the bench supply gave some 50 less than its setting. Not seen yet: a cell run down.

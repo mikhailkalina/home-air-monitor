@@ -20,7 +20,7 @@
 //
 // Waiting. A command's execution time -- 1 ms for most, 500 ms for
 // stop_periodic_measurement -- is waited inside Sensirion's call, through
-// port_clock's delay_ms(): short, bounded, and only in init(), suspend(),
+// port_clock's delay_ms(): short, bounded, and only in init(), suspend(), power_down(),
 // set_interval(), look() and scd4x_source_set_ambient_pressure(). A measurement
 // of CO2 is never waited for.
 // ready_in_ms() says when to call read(), and read() before then returns
@@ -74,6 +74,17 @@
 // 0.56 s: an idle one, one that a battery's pace wants for single shots, and
 // whatever a later init() finds, since that one is there to start a failing
 // sensor over.
+//
+// Asleep (SCD41 and SCD43 only). power_down() leaves the sensor so for as long as it has its
+// supply and nobody sends it a command, whatever happens to the ESP32. By its datasheet a
+// wake_up ends that, which it never acknowledges. The board's sensor needs none: it refuses
+// any command and wakes by it, while an empty probe, as a scan of the bus sends, leaves it
+// asleep (docs/hardware/board_log.md, "What the SCD41 does where its datasheet is silent").
+// init() wakes either, and logs that it did (woken). Two things come with it, by
+// Sensirion's operation guide for the sensor (version 1, Table 1 and 4.3): the first
+// measurement after a wake-up is to be discarded, which its warm-up does, and there is no
+// self-calibration for a sensor put to sleep between its measurements, which this one never
+// is: only when there are to be no more.
 //
 // The self-calibration (SCD41 only). The sensor takes the lowest CO2 of a period for
 // that of fresh air, and in single shots tells the time by counting them, five minutes
@@ -163,7 +174,7 @@ typedef struct {
 
 // Wires `s->port` up as a sensor_source_t named "scd4x", with CO2,
 // temperature and humidity capabilities, set_ambient() for the pressure,
-// set_interval() and look().
+// set_interval(), look() and power_down().
 // Touches no bus: init() does that.
 // `s` and everything `cfg` points to must outlive the source.
 // HAL_ERR_INVALID_ARG on a NULL bus or clock.

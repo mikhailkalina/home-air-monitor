@@ -873,6 +873,31 @@ third was not exercised. To settle the first two: raise the
 `adp_i2c` tag to `DEBUG` (its `transfer failed ... status=` line names
 `NOT_FOUND` for the address, `IO` for a data byte), or a scope.
 
+**Asleep, it is woken by any command, without a `wake_up`** (2026-12-25, the test app). Its datasheet
+(3.11.4) knows no way back but `wake_up`, and the driver took it at its word: a sensor that refuses its serial
+number is asleep unless it answers `get_data_ready_status`, which one that measures does.
+
+- *The first run* (ELF `ca442830a...`), the sensor's contract with the new `power_down()`: it refused the serial
+  number, as one asleep should, and answered the next command within the same millisecond of the log, in both
+  modes: `found_measuring=true woken=false`. In single shots the driver started it over all the same, and the
+  measurement after it was good. In the periodic mode it left it "to go on", and no reading came:
+  `sensor.read_after_power_down_ok FAIL`, 13 cases of 14 passed. In the firmware that would have been a USB
+  plug after a cut-off, without CO2 until three stalls of 30 s had started the sensor over (by the code).
+- *Fixed*: the driver asks for the serial number twice, 30 ms apart, and takes for measuring only what refuses
+  both. The host's model wakes the same way, and showed the same fault before the fix, in the scenario of an
+  empty cell too.
+- *The second run* (ELF `5058244325...`): 15 cases of 15, `woken=true` in both modes, the second question
+  answered each time, so no `wake_up` was sent. And a case of its own for what the button's boot does on an
+  empty cell, `scd41 asleep slept_through_the_others=1 answers_after_us=1923 probe_refused=0
+  awake_after_probe=0`: it sleeps through 100 reads of the RTC and the BME680; woken by a command it
+  refused one more and answered 1.9 ms later; and it *acknowledges* an address-only probe asleep, and 100 ms
+  after it is still asleep. So the boot's scan of the bus neither wakes it nor finds it missing.
+- *Twice more* the same day, the second time with those answers as checks (ELF `07d0189aa...`): 15 cases of 15
+  each time, the same three answers, 1.92 and 1.98 ms.
+- That `power_down` does put it to sleep is known from the power probe, 0.13 mA less through a deep sleep of the
+  board. Whether it refuses a command at the address or at the first byte is open here as well; the
+  acknowledged probe speaks for the byte.
+
 ## Whether the RTC (PCF8563) is wired to survive deep sleep for real-time timestamps, or is only used for scheduling
 
 **Answered by the
@@ -4090,6 +4115,16 @@ ppm and humidity from 55.5 to 44.9 % in five minutes, and IAQ from 99.6 to 121.8
 resistance rose from 789 to 869 kOhm. The library does the same with those numbers, 96.7 to 118.5:
 by its correction for humidity, as it reads. One reading, the first after it.
 
+**Two starts within seconds, and the first temperature is 2.6 C too high** (2026-12-25, ELF `290826b1f...` and
+`ae87fd795...`). Both images were flashed with `scripts/board.sh`, which resets the board, and it was reset
+again for its log, the second one 2 s later. Their first readings were 26.05 and 25.94 C, and stood on the screen
+and in Home Assistant for five minutes; the second one's next was 23.3, with the SCD41 at 22.8. One reset by
+itself, a minute after the last burst, gave 23.32 at once, where it had been 23.32 before.
+- *Why*, by the order of it and not measured: the first of the two starts had begun its burst when the second
+  came, whose measurement "before the burst" was then one just after it.
+- *Left as it is*: a restart has to fall into the seconds after a burst, one of which comes every 300 s. At the
+  bench, wait a minute after a flash before the next reset, or open the port with `--no-reset`.
+
 **Still to see**: when IAQ is back on its scale, over days without a restart; what it says a while
 after an airing; and a start after a power cut.
 
@@ -4459,3 +4494,101 @@ a battery the simulator gives the same bytes as before.
   reading is good for ten minutes, two of its intervals, and on USB for 30 s, so the plug makes the last one stale at
   once, until the first periodic measurement 5 s later. The simulator draws the same, by a rule of the sensor manager
   that this branch has not touched, and it costs a partial refresh of its own.
+
+## The board from WSL (`scripts/board.sh`)
+
+**2026-12-25**, on USB, with esptool 5.2.0 and esp-idf-monitor 1.10.0 on Windows' Python, started from WSL:
+- *Flashed twice*, the test app (ELF `5058244325...`) and the firmware with BSEC (ELF `290826b1f5...`): the
+  first in 14 s, every part's hash verified.
+- *A reset by the monitor*: `rst:0x15 (USB_UART_CHIP_RESET)`, and the log from the ROM's first line, which a
+  terminal misses. The test app: 15 cases of 15, as in the run before it.
+- *Opened without a reset*, `--no-reset`, twice, 27 and 104 s after the firmware's boot: no boot after either,
+  and `rec` and `time` counted on from the same one. The monitor opens the port with DTR and RTS both set and
+  takes RTS back first, by its source. YAT, whose settings are DTR on and RTS off, resets the board at the
+  same port; that the difference is why is how it reads, not proven.
+- *The first command sent was lost* where nothing was waited for before it: the monitor sends it before it has
+  the port. The script waits a second first.
+
+Still to see: the port of a board that comes back from its own sleep or from the USB disk, with the monitor
+left running.
+
+## Addresses that a scan of the bus finds and nobody has
+
+**2026-12-25**, the firmware with BSEC on USB (ELF `ae87fd795...`), 89 scans, all but the boot's by `i2c_scan` at
+the console: four of them found one device too many, each time another, `UNEXPECTED` at 0x67, 0x1C, 0x3A and
+0x5B. The four real ones answered in every scan. So about one empty probe in 2,500 says that a device
+answered where there is none.
+
+- What follows from it: a scan's single `UNEXPECTED` is worth a second scan. `adp_i2c` asks the same probe after
+  a failed transfer, to tell `HAL_ERR_NOT_FOUND` from `HAL_ERR_IO`, and the touch's driver looks for its
+  controller at both its addresses by it; neither has been seen to go wrong by this.
+- Likely, by ESP-IDF's source and not proven: `i2c_master_probe()` takes its answer from the last event of the
+  transfer, and an interrupt served late has the refusal and the end of the transfer at once.
+
+## The cut-off on a bench supply, and the sleep near 3.3 V (phase 5f, ADR 0054)
+
+**2026-12-25**, the firmware with BSEC (ELF `ae87fd795...`), no cell and no USB: a Power Profiler Kit II as the
+source at the battery's connector, 3.25 V from a cold start, 1,019 s at 10 kHz, and the card's log of the same
+run; both analysed locally, never committed.
+
+| From the recording's start | What | At the source |
+|---|---|---|
+| 2.8 s | power on, the first screen and a report, to 97 s | 6.5 C, 786 mA at its peak; no reset in the current's shape |
+| 97-305 s | deep sleep, the SCD41 idle | **1.685 mA** |
+| 305-319 s | a wake: both sensors, a report | 735 mC |
+| 319-604 s | deep sleep | 1.685 mA |
+| 604.6 s | the last frame, 602 s after the power came | 250 mC in 2.3 s |
+| 607-750 s | the cut-off's sleep, the SCD41 sent `power_down` | **1.556 mA** |
+| 750.8 s | the button | 92 mC in 1.6 s, then 1.557 mA again |
+
+- *On the glass*, by the owner: "Battery empty", and the same after the button.
+- *In the card's log*, in this order: `power mode mode=low` in the first second; at the wake at 604 s `power mode
+  mode=critical median_mv=3176.000`, no measurement and no report, the full refresh, `screen changed
+  screen=battery_empty by=supply`, `source powered down source=scd4x status=ok`, `to deep sleep timer=false`,
+  1.9 s from the wake to there. The button: `woken from deep sleep by=button slept_ms=144560`, a whole boot,
+  and `to deep sleep timer=false` again after 1.3 s, nothing measured or drawn. No reset and no error in it.
+- *It came when the simulator has it*: 600 s after a cold start on an empty cell, and not the 25 minutes that
+  ADR 0054 had said of a reset.
+- *The SCD41 slept*: 0.129 mA less, what its idling had measured.
+- *But the sleep drew four times the 0.42 mA of the night on a cell.* So the source was changed under the
+  sleeping board, from 800 s on, in the order 3.40, 3.60, 3.90, 3.35, 3.40, 3.30, 3.25, 3.35, 3.40 V:
+
+| The source's setting, more than the board had (the second run) | The cut-off's sleep |
+|---|---|
+| 3.90 V | 0.270 mA |
+| 3.60 V | 0.267 |
+| 3.40 V, three times | 0.267 |
+| 3.35 V, twice | 0.95-0.96 on average, never still |
+| 3.30 V | 1.594 |
+| 3.25 V, twice | 1.557, 1.569 |
+
+- *At 3.35 V it is no transient*: 101 times a second, for all of the 18 s and the 20 s, the same both times. For
+  2.4 ms it draws up to 3.8 mA, falling to 2.5; for 7.5 ms 0.06 mA, rising to 0.49.
+- *What it is, not proven*: the LDO `U13` out of the headroom that it needs over its 3.3 V, and drawing 1.3 mA
+  itself then; at 3.35 V going in and out of that as its output's capacitors charge and fall, by some 8 mV.
+  The firmware is not it: the same sleep, never woken, went from the one current to the other with the supply.
+  No other part's supply has been looked at, nor the LDO's output.
+- *A sleep between two wakes pays it too*: 1.685 mA at 3.25 V where a cell at 3.9 V or more had 0.42.
+- At each change of its voltage the source showed no current for 0.2-0.4 s. The board slept through all nine.
+- *The gauge read less than the source was set to*: 3,134 mV in the first second and 3,162-3,176 later, for
+  3,250. The second run says why.
+- *What came of it*: the cut-off at 3.5 V and "low" at 3.6, where they had been 3.3 and 3.5 (the owner's, the same
+  day; ADR 0054).
+
+**The second run, the same day**, with the new limits (ELF `7dd3dab81...`): the source set to 3.45 V, a multimeter at
+the board's own battery connector, 705 s at 10 kHz, and the card's log.
+
+| When | The source's setting | The meter | The gauge, by the log | Current |
+|---|---|---|---|---|
+| awake, 68 s after the power | 3,450 mV | **3,408** | **3,404-3,406** | 47 mA |
+| asleep between two wakes | 3,450 | 3,384 | | 0.410 mA |
+| asleep after the cut-off | 3,450 | 3,399 | | 0.267 mA |
+
+- *The gauge is right*, within 4 mV at 3.41 V, as within 10 at 4.23.
+- *The source gives less than its setting*, 42-66 mV here, and 75 in the first run by the gauge. More at 0.41 mA
+  than at 0.27 fits some 100 Ohm in its range for such currents (an inference). So **the step of the sleep's
+  current is at about 3.3 V at the board**: quiet at some 3.35, set to 3.40, and unsteady under it, set to 3.35.
+- *The new limit works*: `mode=critical median_mv=3402.000`, 601 s after the power, over the old one. Then the last
+  frame, the SCD41 powered down, no timer, 0.267 mA.
+- *Under load* the meter fell to 3.37 V for a moment, by the owner; which moment is not noted. The gauge has 3,376 mV
+  too, in the first second after the power.

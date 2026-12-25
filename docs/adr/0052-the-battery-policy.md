@@ -32,10 +32,11 @@ wake.
 |---|---|---|---|
 | USB | USB is sensed, or the supply is unknown | the composition's intervals | one session, kept |
 | battery | no USB | CO2 at the setting's interval, the BME680 every 300 s, the extras below | one session each: for a change, or the hour |
-| low | 3.5 V or less, until 0.1 V more | the same without looks | for a status, or the hour |
-| critical | 3.3 V or less for ten minutes | none | none: it sleeps until USB comes |
+| low | 3.6 V or less, until 0.1 V more | the same without looks | for a status, or the hour |
+| critical | 3.5 V or less for ten minutes | none | none: a last frame, and it sleeps until USB comes (ADR 0054) |
 
-3.3 V is P7's. 3.5 V is an ESTIMATE until a cell has been run down (5g). The ten minutes keep
+3.5 V is P7's, 3.3 until 2026-12-25 (ADR 0054). 3.6 V, 3.5 until then, is an ESTIMATE until a cell has been run
+down (5g). The ten minutes keep
 a report's current, which sags a cell for seconds, from ending its life early; the gauge's
 median of five comes before them, so at a wake in five minutes an empty cell is left alone
 some 25 minutes after, about 1 mAh later.

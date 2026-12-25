@@ -60,6 +60,32 @@ static void put_iaq_accuracy(json_writer_t *w, value_accuracy_t accuracy)
     }
 }
 
+// A whole number, null for anything but VAL_OK.
+static void put_whole(json_writer_t *w, const char *key, const measurement_f32_t *m)
+{
+    if (m->status == VAL_OK && text_fixed_representable((double)m->value, 0u)) {
+        json_member_fixed(w, key, (double)m->value, 0u);
+    } else {
+        json_member_null(w, key);
+    }
+}
+
+static void put_supply(json_writer_t *w, const mqtt_state_t *state)
+{
+    if (state->power_source == POWER_SOURCE_USB) {
+        json_member_null(w, MQTT_PAYLOAD_BATTERY_KEY);
+    } else {
+        put_whole(w, MQTT_PAYLOAD_BATTERY_KEY, &state->battery_percent);
+    }
+    put_whole(w, MQTT_PAYLOAD_BATTERY_MV_KEY, &state->battery_mv);
+    if (state->power_source == POWER_SOURCE_UNKNOWN) {
+        json_member_null(w, MQTT_PAYLOAD_POWER_SOURCE_KEY);
+    } else {
+        json_member_string(w, MQTT_PAYLOAD_POWER_SOURCE_KEY,
+                           power_source_name(state->power_source));
+    }
+}
+
 size_t mqtt_payload_state(char *dst, size_t cap, const mqtt_state_t *state)
 {
     json_writer_t w;
@@ -74,6 +100,7 @@ size_t mqtt_payload_state(char *dst, size_t cap, const mqtt_state_t *state)
             put_iaq_accuracy(&w, state->air.iaq.accuracy);
         }
     }
+    put_supply(&w, state);
     if (state->has_rssi) {
         json_member_i64(&w, MQTT_PAYLOAD_RSSI_KEY, state->rssi_dbm);
     } else {

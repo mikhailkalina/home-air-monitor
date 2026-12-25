@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 #include "app/app_core.h"
+#include "app/power_policy.h"
 #include "port_clock.h"
 #include "port_log.h"
 
@@ -28,7 +29,8 @@ extern "C" {
 #endif
 
 // CHOICE, the owner's of 2026-12-22 (docs/phase-5-plan.md): how long the board stays awake
-// after a press of its button, the screen answering taps.
+// after a press of its button, the screen answering taps. Not on an empty cell, whose screen
+// answers none (docs/adr/0054-the-cut-off.md).
 #define BATTERY_REST_BUTTON_MS 60000u
 
 // ESTIMATE: a wait shorter than this is waited awake: going into light sleep and back takes
@@ -67,6 +69,10 @@ typedef struct {
     battery_rest_deps_t deps;
     bool not_stored_told;
 } battery_rest_t;
+
+// battery_rest_deps_t's awake_until_ms for a boot at `now_ms`, `by_button` or not, with the
+// core in `mode`.
+uint64_t battery_rest_awake_until(bool by_button, power_mode_t mode, uint64_t now_ms);
 
 // `deps` is copied; what it points at must outlive this.
 void battery_rest_init(battery_rest_t *r, const battery_rest_deps_t *deps);

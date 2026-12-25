@@ -83,11 +83,11 @@ since USB would change what is being measured.
 ## Not done
 
 - **MQTT.** ADR 0029 left `battery` to phase 5; the state message still has no such
-  key. The card's log is what this run needs.
+  key. The card's log is what this run needs. **Since**: ADR 0054.
 - **A cut-off.** The board has no over-discharge protection (`board_notes.md`, "The
   battery path"), and this does nothing about it: at 0 %, about 3.27 V, the firmware
   goes on running. A firmware cut-off means a deep sleep nothing here has tried; it
-  is the owner's to ask for.
+  is the owner's to ask for. **Since**: ADR 0052 and 0054.
 - **`charging`**, which stays false, and the open item on it stays open.
 - **The diagnostics screen** shows no battery line; the log and `vbat` have the
   millivolts.

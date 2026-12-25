@@ -45,6 +45,7 @@ typedef struct {
 typedef struct {
     sim_telemetry_mode_t mode;
     sensor_caps_t caps;  // what the sources can measure
+    bool has_power;      // --power: there is a supply to tell of
     loopback_broker_t broker;
     adp_telemetry_loopback_t client;
 #ifdef HAC_SIM_MQTT

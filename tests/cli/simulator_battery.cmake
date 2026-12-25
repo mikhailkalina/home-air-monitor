@@ -87,13 +87,20 @@ expect_count("${text}" "online, [1-9][0-9]* discovery configs" 1 "sessions with 
 expect("${text}" "homeair/simulator/state: 2 messages" "the first report and the hour's")
 expect("${text}" "\\[broker\\] 0 wills published, 2 sessions" "sessions")
 
-# An empty cell: the last sleep has no end but USB, which wakes the device at once.
+# An empty cell: one last frame that says so, and a sleep with no end but USB, which wakes the
+# device at once and brings the home screen back (docs/adr/0054-the-cut-off.md).
 file(WRITE ${WORK_DIR}/empty_cell.csv
      "t_offset_s,battery_percent,battery_mv,charging,status\n"
-     "0,5,3400,0,ok\n600,0,3200,0,ok\n9000,0,3200,0,ok\n9001,5,3900,1,ok\n")
-simulate(text --duration 9100 --power profile:${WORK_DIR}/empty_cell.csv)
-expect("${text}" "\\[power\\] low, .*\\[power\\] critical, .* until USB comes" "the cell's modes")
-expect("${text}" "until USB comes.*\\[power\\] usb, 3900 mV now_ms=900[01]000" "USB's wake")
+     "0,5,3550,0,ok\n600,0,3400,0,ok\n9000,0,3400,0,ok\n9001,5,3900,1,ok\n")
+simulate(text --duration 9100 --power profile:${WORK_DIR}/empty_cell.csv --telemetry loopback)
+expect("${text}" "\\[power\\] low, .*\\[power\\] critical, 3400 mV" "the cell's modes")
+expect("${text}" "critical, .*\\[policy\\] full .*\\[screen\\] battery_empty \\(supply\\)"
+       "the last frame")
+expect("${text}" "battery_empty \\(supply\\)\n\\[sleep\\] deep sleep now_ms=[0-9]+ until USB comes"
+       "nothing after it")
+expect("${text}" "until USB comes\n\\[power\\] usb, 3900 mV now_ms=900[01]000" "USB's wake")
+expect("${text}" "usb, 3900 mV.*\\[screen\\] home \\(supply\\)" "the home screen after it")
+expect_count("${text}" "\\[screen\\]" 2 "changes of screen")
 
 # On USB nothing sleeps and nothing is counted.
 simulate(text --duration 1200 --power usb)

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "app/battery_gauge.h"
+#include "app/power_policy.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
 #include "port_input.h"
@@ -150,6 +151,19 @@ static void reported(void *ctx, const reporter_t *r, const reporter_note_t *note
     log_hour(l, r, now_ms);
 }
 
+// What the supply asks of the device, decided by the gauge's median.
+static void mode_changed(void *ctx, power_mode_t mode, const measurement_f32_t *battery_mv,
+                         uint64_t now_ms)
+{
+    const loop_log_t *l = ctx;
+    const log_field_t fields[] = {
+        log_str("mode", power_mode_name(mode)),
+        value_field("median_mv", battery_mv),
+        log_u64("now_ms", now_ms),
+    };
+    port_log_write(l->log, LOG_LEVEL_INFO, BATTERY_TAG, "power mode", fields, COUNT_OF(fields));
+}
+
 // A battery's extra measurement, or a look at the SCD41's temperature and humidity and
 // what came of it: `moved` calls for a measurement (core/app/duty_cycle.h).
 static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
@@ -211,10 +225,8 @@ static void log_screen(const loop_log_t *l, const app_redraw_t *r)
     }
     const log_field_t fields[] = {
         log_str("screen", screen_controller_screen_name(n->screen)),
-        log_str("by", n->screen == SCREEN_FIRMWARE_UPDATE ? "firmware"
-                      : n->by_tap                         ? "tap"
-                                                          : "timeout"),
-        log_u64("latency_ms", n->by_tap ? n->latency_ms : 0u),
+        log_str("by", screen_controller_cause_name(n->by)),
+        log_u64("latency_ms", (n->by == SCREEN_BY_TAP) ? n->latency_ms : 0u),
         log_str("action", update_policy_action_name(r->decision->action)),
         log_u64("partials", r->partials),
     };
@@ -267,6 +279,7 @@ app_observer_t loop_log_observer(loop_log_t *l)
         .ctx = l,
         .tapped = tapped,
         .reported = reported,
+        .mode_changed = mode_changed,
         .paced = paced,
         .link_changed = link_changed,
         .redraw_begins = redraw_begins,

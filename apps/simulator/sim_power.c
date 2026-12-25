@@ -50,7 +50,6 @@ bool sim_power_start(sim_power_t *p, const sim_args_t *args, uint8_t co2_id)
     const size_t prefix = strlen(PROFILE_PREFIX);
     adp_power_sim_init(&p->port, POWER_SOURCE_UNKNOWN, 0u);
     energy_meter_init(&p->meter, co2_id);
-    p->mode_shown = POWER_MODE_USB;
     if (strncmp(args->power, PROFILE_PREFIX, prefix) == 0) {
         if (!read_profile(p, args->power + prefix)) {
             return false;
@@ -93,15 +92,6 @@ void sim_power_at(sim_power_t *p, uint64_t now_ms, uint64_t passed_ms)
 uint64_t sim_power_next_usb_ms(const sim_power_t *p, uint64_t now_ms)
 {
     return p->follows_a_file ? power_profile_next_usb_ms(&p->profile, now_ms) : POWER_PROFILE_NEVER;
-}
-
-void sim_power_show_mode(sim_power_t *p, power_mode_t mode, uint64_t now_ms)
-{
-    if (mode != p->mode_shown) {
-        printf("[power] %s, %u mV now_ms=%llu\n", power_mode_name(mode),
-               (unsigned)p->port.battery_mv, (unsigned long long)now_ms);
-        p->mode_shown = mode;
-    }
 }
 
 void sim_power_summary(const sim_power_t *p)

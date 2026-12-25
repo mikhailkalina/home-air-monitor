@@ -57,6 +57,9 @@ static struct {
     unsigned configs;
     unsigned statuses;
     char last_state[MQTT_PAYLOAD_STATE_MAX];
+    measurement_f32_t battery_percent;  // the supply, none unless a test has one
+    measurement_f32_t battery_mv;
+    power_source_t power_source;
     bool woken;
     unsigned subscriptions;  // counted_subscribe()'s
 } g;
@@ -145,6 +148,8 @@ static reporter_deps_t deps_for(bool with_net)
     d.discovery.device.name = "Test Monitor";
     d.discovery.caps = (sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS);
     d.discovery.has_rssi = with_net;
+    d.discovery.has_battery = true;
+    d.discovery.has_power_source = true;
     return d;
 }
 
@@ -174,9 +179,21 @@ static uint64_t now(void)
     return g.clock.now_ms;
 }
 
+// `r` with the rig's supply, to any reporter.
+static uint64_t step_one(reporter_t *rep, const air_sample_t *r, reporter_note_t *note)
+{
+    air_reading_t all;
+    air_reading_init(&all);
+    all.air = *r;
+    all.battery_percent = g.battery_percent;
+    all.battery_mv = g.battery_mv;
+    all.power_source = g.power_source;
+    return reporter_step(rep, &all, now(), note);
+}
+
 static uint64_t step(const air_sample_t *r, reporter_note_t *note)
 {
-    return reporter_step(&g.rep, r, now(), note);
+    return step_one(&g.rep, r, note);
 }
 
 static uint64_t min_u64(uint64_t a, uint64_t b)
@@ -247,7 +264,7 @@ static void the_first_session_sends_online_every_config_and_the_state(void)
     HAC_CHECK_EQ_INT(note.reason, PUBLISH_REASON_SESSION);
     HAC_CHECK_EQ_U64(due, ADP_NET_SIM_CONNECT_MS + REPORT_HEARTBEAT_MS);
 
-    // On the wire: connected, online, the nine configs in order, the state.
+    // On the wire: connected, online, the configs in order, the state.
     HAC_CHECK_EQ_INT((int)g.n_seen, 2 + HA_ENTITY_COUNT + 1);
     HAC_CHECK_EQ_INT(g.seen[0].event, LOOPBACK_EVENT_CONNECTED);
     HAC_CHECK(strcmp(g.seen[1].topic, "homeair/test-device/status") == 0 &&
@@ -467,7 +484,7 @@ static void two_clients_with_one_id_do_not_storm(void)
     connect_now(&r);
     const uint64_t end = now() + 3600000u;
     while (now() < end) {
-        const uint64_t due = min_u64(step(&r, NULL), reporter_step(&other_rep, &r, now(), NULL));
+        const uint64_t due = min_u64(step(&r, NULL), step_one(&other_rep, &r, NULL));
         const uint64_t next = min_u64(due, now() + CYCLE_MS);
         fake_clock_advance(&g.clock, (next > now()) ? next - now() : 1u);
     }
@@ -1340,7 +1357,7 @@ static void init_refuses_what_could_never_be_published(void)
 
     // A reporter that refused to start does nothing at all.
     const air_sample_t reading_ = reading(800.0f);
-    HAC_CHECK_EQ_U64(reporter_step(&r, &reading_, 0u, NULL), REPORTER_NO_DEADLINE);
+    HAC_CHECK_EQ_U64(step_one(&r, &reading_, NULL), REPORTER_NO_DEADLINE);
 
     // The heartbeat discovery announces is the policy's.
     cfg = reporter_config_default();
@@ -1349,9 +1366,31 @@ static void init_refuses_what_could_never_be_published(void)
     HAC_CHECK_EQ_U64(r.discovery.heartbeat_s, REPORT_HEARTBEAT_MS / 1000u);
 }
 
+// The supply goes with every state, and its level brings none about: a battery's percent
+// is no news worth a session.
+static void the_supply_rides_along(void)
+{
+    rig_up(true);
+    g.power_source = POWER_SOURCE_BATTERY;
+    g.battery_percent = measurement_ok(87.0f, TS, 3u);
+    g.battery_mv = measurement_ok(3985.0f, TS, 3u);
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    HAC_CHECK(strstr(g.last_state, "\"battery\":87,\"battery_mv\":3985,"
+                                   "\"power_source\":\"battery\",") != NULL);
+    const uint32_t states = g.states;
+    g.battery_percent = measurement_ok(12.0f, TS, 3u);
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT(g.states, states);
+    drive(now() + REPORT_HEARTBEAT_MS + 1000u, NULL, &r);
+    HAC_CHECK(g.states > states);
+    HAC_CHECK(strstr(g.last_state, "\"battery\":12,") != NULL);
+}
+
 int main(void)
 {
     HAC_RUN(the_first_session_sends_online_every_config_and_the_state);
+    HAC_RUN(the_supply_rides_along);
     HAC_RUN(the_heartbeat_sends_the_state_every_minute);
     HAC_RUN(an_outage_publishes_nothing_and_the_next_session_everything);
     HAC_RUN(a_session_that_worked_comes_back_at_once_when_dropped);

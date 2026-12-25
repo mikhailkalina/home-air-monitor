@@ -251,7 +251,7 @@ hand-taken current reading (all in the recording).
 | 6 | The card on a battery | the second recording | A write costs 3 mC warm, 11 from cold: batch them. Idle, with CLKOUT, 0.19 mA in deep sleep; the two are not told apart (step 6 skipped by a reset). Leave it in |
 | 7 | The Wi-Fi window | steps 4, 5, 8 | **Join per report**: one costs 325 mC, what staying associated costs in 48 s. Every 5-15 minutes, sooner for a change past the deltas |
 | 8 | The autonomy to aim for | the energy model from the recording | -- |
-| 9 | A cut-off below 0 % | the cells (no protection) | **Required**: at about 3.3 V a last frame, then deep sleep with no timer |
+| 9 | A cut-off below 0 % | the cells (no protection) | **Required**: at about 3.3 V (3.5 since 2026-12-25, ADR 0054) a last frame, then deep sleep with no timer |
 | 10 | The RTC's time after a cold boot, before the network | the logs, as cuts come | Shown as unsure until SNTP if a cut loses time again |
 | 11 | Automatic light sleep while awake | step 3, 4 | **In every mode**: 35 mA off the awake board, 39 off an associated link |
 | 12 | The RTC's CLKOUT off | both recordings | Off at every boot: one register; with the card, at most 0.19 mA on a 1.2 mA floor |

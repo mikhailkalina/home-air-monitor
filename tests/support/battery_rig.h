@@ -97,7 +97,12 @@ void battery_rig_set_supply(power_source_t source, uint16_t cell_mv);
 void battery_rig_set_network(bool present);
 void battery_rig_hold_bus(bool held);
 
+// The button, which wakes a sleeping device now, whatever it waits for; nothing of an awake
+// one.
+void battery_rig_press_button(void);
+
 bool battery_rig_asleep(void);
+bool battery_rig_scd41_asleep(void);  // the sensor itself, by its own command
 uint64_t battery_rig_now_ms(void);
 
 // The core as it is, or was before the sleep under way.

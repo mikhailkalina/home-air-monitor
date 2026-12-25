@@ -315,6 +315,12 @@ typedef struct {
 // left, is started over after it.
 hal_status_t sensor_manager_suspend(sensor_manager_t *m, sensor_manager_kept_t *out);
 
+// For a sleep that no measurement is to end, once sensor_manager_suspend() has returned
+// HAL_OK with `kept`: every sensor that has less to draw than idle is put to that. Its source
+// starts over when it is polled next, at once, after the sleep or without it. A sensor that
+// refuses is left idle, and is in the way of nothing; one that was failing is not asked.
+void sensor_manager_power_down(sensor_manager_t *m, sensor_manager_kept_t *kept);
+
 // The sleep did not come after all.
 void sensor_manager_stay_awake(sensor_manager_t *m);
 

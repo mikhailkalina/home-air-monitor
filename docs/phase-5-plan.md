@@ -186,14 +186,15 @@ the column on the right says what is still to do.
 | BSEC called on time, within 6.25 % of the period | the same | `bme68x_bsec_source.c`, the event loop's pace | Kept since 5c: the tolerance is 18.75 s, a full refresh takes 1.9. `test_bme68x_bsec_source.c` holds a loop held by refreshes to it |
 | Only BSEC configures the BME680 it reads | the same | `bme68x_bsec_source.c` | Kept: no other code measures it. The looks use the SCD41 |
 | BSEC's state saved and given back | the same | `bme68x_bsec_source.c`, over NVS on the board | Kept since 5c: every hour, and at the first start after a restart (ADR 0050) |
-| The SCD41 powered and idle between single shots: self-calibration is not supported if its power is cut or it is sent `power_down` | Sensirion, operation guide 4.3, datasheet 3.11 | `scd4x_source.c`, the board's wiring | Its supply stays on in deep sleep on this unit, by the rework. 5e never sends `power_down` (P5) |
+| The SCD41 powered and idle between single shots: self-calibration is not supported if its power is cut or it is sent `power_down` | Sensirion, operation guide 4.3, datasheet 3.11 | `scd4x_source.c`, the board's wiring | Its supply stays on in deep sleep on this unit, by the rework. `power_down` is sent only after the cut-off, when no shot is to follow (P5, ADR 0054) |
+| The first measurement after a `wake_up` discarded | Sensirion, operation guide, Table 1 | `scd4x_source.c`, `scd4x_limits.h` | Kept since 5f, the only one to send it: the warm-up withholds it, a minute for CO2 |
 | Single shots every 5 minutes, or the self-calibration's periods scaled | Sensirion, operation guide 4.2.2 | `scd4x_source.c` | Kept: written for the setting's interval before the first shot at it (ADR 0053). In periodic mode they need no scaling |
 | The self-calibration sees fresh air (400 ppm by default) once in its period, for 3 minutes or more, and for longer than the interval between shots | Sensirion, operation guide 2.2.1, 4.2.2 | the room | On these recordings the lowest CO2 in 31 hours is 559 ppm in the median, in 156 hours 428: long enough at the standard period, not at a shortened one |
 | The self-calibration's memory lasts the sensor's life at a shot every 5 minutes, and proportionally less at more | Sensirion, operation guide 4.2.4 | the interval's setting | At 341 shots a day it lasts 0.84 of that; at one a minute, a fifth. The setting's text says so (5d) |
 | The temperature offset is found in the mode it is used in | Sensirion, datasheet 3.7.1 | `scd4x_source.c` | The sensor's own 4 C, in both modes. **Not met in single shot**: there it reads 4.0-4.4 C less than the BME680 (measured 2026-12-24), which the screen shows only while the BME680 fails |
 | Single shots at least 5 s apart; the commands' own times | Sensirion | `scd4x_limits.h`, the vendor's code | Kept, held by the host model |
 | Partial refreshes not for long without a full one | LILYGO | `update_policy`, ADR 0019 | Kept: 10, 20 at most |
-| A cell not discharged below its limit | the cell's maker | `power_policy` | **Nothing protects the cell yet.** 5f |
+| A cell not discharged below its limit | the cell's maker | `power_policy`, `app_core.c` | Since 5f the device sleeps at 3.5 V until USB comes, drawing 0.27 mA, and 1.6 once the cell is under about 3.3 V (ADR 0054). Not seen on a cell yet, and nothing disconnects one |
 
 Two consequences worth stating:
 
@@ -245,9 +246,9 @@ then the default of a setting ("The interval and the dynamic mode").
 | P2 | The report interval on a battery | **At once for a change past the deltas or a status change; otherwise a heartbeat every hour** (the owner's idea and choice, 2026-12-22). Stable air then costs one join an hour. `expire_after` follows the heartbeat, about three hours. CO2's and IAQ's deltas are twice USB's (the owner's, 2026-12-24) |
 | P3 | The rail on USB | **Down between redraws**: less heat by the sensors, about 0.2 W, and the rises at a USB pace prove it daily |
 | P4 | The touch controller on a battery | **Asleep**; the button wakes the screen for a minute of taps |
-| P5 | The SCD41 between shots | **Idle, always powered** (settled 2026-12-23; `power_down` before that, unless its datasheet asked to discard the first reading after `wake_up`). It does, and self-calibration is not supported with it ("The SCD41 between two shots") |
+| P5 | The SCD41 between shots | **Idle, always powered** (settled 2026-12-23; `power_down` before that, unless its datasheet asked to discard the first reading after `wake_up`). It does, and self-calibration is not supported with it ("The SCD41 between two shots"). After the cut-off, with no shot to follow, it is sent `power_down` (the owner's, 2026-12-25) |
 | P6 | Redraw deltas on a battery | **Those of USB**: at most one redraw a wake, about 0.15 mA even at every wake |
-| P7 | The cut-off | **About 3.3 V**, the cell's own limit: a last frame ("charge me"), then deep sleep with only USB and the button to wake it |
+| P7 | The cut-off | **3.5 V** (the owner's, 2026-12-25; about 3.3, the cell's own limit, until the board was seen to draw six times as much asleep under that): a last frame ("charge me"), then deep sleep with only USB and the button to wake it |
 | P8 | The autonomy to aim for (the bench plan's decision 8) | **6 weeks or more** at P1 and P2, measured, not modelled |
 | P9 | Addresses | **DHCP first**, the lease's time measured in 5e; a static address for the board is the owner's option if joins stay long |
 | P10 | A board without the rework | **Refused by configuration**: `BOARD_SENSORS_ON_VDD3V3` in `board_config.h`, the rail kept up without it, as today |
@@ -414,12 +415,21 @@ can:
 
 ### 5f: low battery and the cut-off
 
-- **Thresholds on the gauge:** low (reports hourly), and critical at P7 (a last frame,
-  then deep sleep without a timer).
-- **Home Assistant gains `battery`, `battery_mv` and `power_source`** in the state and
-  their discovery (ADR 0029 has none yet).
-- **On the board:** the cut-off seen on a cell run down, and its behaviour on the next
-  USB plug.
+**The part that needs no cell run down**, built 2026-12-25 (ADR 0054), tested on the host:
+
+- **Thresholds on the gauge:** low (reports hourly) and critical at P7, which 5d had, and now what
+  critical does: what is under way ends, a last frame of its own, then deep sleep without a timer. The
+  button changes nothing in it, and USB brings everything back.
+- **The SCD41 is sent `power_down` in it** (the owner's, 2026-12-25), and woken by the next start.
+- **Home Assistant has `battery`, `battery_mv` and `power_source`** in the state and their
+  discovery (ADR 0029, amended).
+
+**Waits for the run on a cell** (the owner's, 2026-12-25): a brownout's boot on a low battery taken for an
+empty cell at once.
+
+**On the board:** the three entities in Home Assistant, right on USB and on a cell, 2026-12-25; the
+cut-off from a bench supply the same day, whose sleep draws six times as much under about 3.3 V as above, for
+which P7 went up to 3.5, seen there too. Left: the cut-off seen on a cell run down, and its behaviour on the next USB plug.
 
 ### 5g: acceptance
 

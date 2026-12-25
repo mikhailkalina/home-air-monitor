@@ -142,14 +142,15 @@ static hal_status_t room_init(sensor_source_t *self)
     fake_room_t *r = self->impl;
     r->inits++;
     r->measuring = false;
+    r->asleep = false;
     return r->failing ? HAL_ERR_NOT_FOUND : HAL_OK;
 }
 
 static hal_status_t room_start(sensor_source_t *self)
 {
     fake_room_t *r = self->impl;
-    r->measuring = !r->failing;
-    return r->failing ? HAL_ERR_NOT_FOUND : HAL_OK;
+    r->measuring = !r->failing && !r->asleep;
+    return r->measuring ? HAL_OK : HAL_ERR_NOT_FOUND;
 }
 
 static uint32_t room_ready_in_ms(const sensor_source_t *self)
@@ -199,6 +200,13 @@ static hal_status_t room_resume(sensor_source_t *self, const void *state, size_t
     return sensor_state_read(state, size, &r->reads, sizeof(r->reads));
 }
 
+static hal_status_t room_power_down(sensor_source_t *self)
+{
+    fake_room_t *r = self->impl;
+    r->asleep = true;
+    return HAL_OK;
+}
+
 void fake_room_init(fake_room_t *r, fake_clock_t *clock)
 {
     memset(r, 0, sizeof(*r));
@@ -213,6 +221,7 @@ void fake_room_init(fake_room_t *r, fake_clock_t *clock)
     r->port.read = room_read;
     r->port.suspend = room_suspend;
     r->port.resume = room_resume;
+    r->port.power_down = room_power_down;
     r->port.impl = r;
     r->co2_ppm = 620.0f;
     r->temperature_c = 22.0f;

@@ -266,6 +266,8 @@ static void set_up_reporter(void)
     deps.discovery.caps =
         (sensor_caps_t)((unsigned)g_ram.scd4x.port.caps | (unsigned)g_ram.bme68x.port.caps);
     deps.discovery.has_rssi = true;
+    deps.discovery.has_battery = true;
+    deps.discovery.has_power_source = true;
     const reporter_config_t cfg = reporter_config_default();
     HAC_CHECK_EQ_INT(reporter_init(&g_ram.reporter, &deps, &cfg), HAL_OK);
 }
@@ -475,9 +477,19 @@ void battery_rig_hold_bus(bool held)
     adp_i2c_fake_hold_scl(&g_bus, held);
 }
 
+void battery_rig_press_button(void)
+{
+    g_wake_ms = battery_rig_now_ms();
+}
+
 bool battery_rig_asleep(void)
 {
     return g_asleep;
+}
+
+bool battery_rig_scd41_asleep(void)
+{
+    return g_scd41_model.state == SCD41_MODEL_SLEEP;
 }
 
 power_mode_t battery_rig_mode(void)

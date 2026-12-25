@@ -234,6 +234,10 @@ const char *view_model_link_text(link_status_t link);
 void view_model_local_time_text(char *dst, size_t cap, uint64_t at_wall_ms, uint64_t now_wall_ms,
                                 const time_zone_t *zone);
 
+// "DD.MM HH:MM" whatever the day is, for what may be read days later. As above.
+void view_model_local_date_time_text(char *dst, size_t cap, uint64_t at_wall_ms,
+                                     const time_zone_t *zone);
+
 #ifdef __cplusplus
 }
 #endif

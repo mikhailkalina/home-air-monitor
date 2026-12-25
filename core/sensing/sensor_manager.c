@@ -773,6 +773,28 @@ hal_status_t sensor_manager_suspend(sensor_manager_t *m, sensor_manager_kept_t *
     return HAL_OK;
 }
 
+void sensor_manager_power_down(sensor_manager_t *m, sensor_manager_kept_t *kept)
+{
+    for (size_t i = 0u; i < m->count; ++i) {
+        sensor_manager_slot_t *slot = &m->slots[i];
+        sensor_source_t *src = slot->source;
+        if (src->power_down == NULL || !initialised(slot)) {
+            continue;
+        }
+        const hal_status_t status = src->power_down(src);
+        if (status == HAL_OK) {
+            slot->state = SENSOR_SLOT_UNINIT;
+            slot->due_ms = now_of(m);
+            slot->in_cycle = false;
+            kept->slots[i].slot = *slot;
+            kept->slots[i].slot.source = NULL;
+        }
+        const log_field_t extra[] = {log_str("status", hal_status_name(status))};
+        log_slot(m, (status == HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, "source powered down",
+                 slot, extra, 1u);
+    }
+}
+
 // `slot` as it was before the sleep, and its source with it if it can be.
 static void resume_slot(sensor_manager_t *m, sensor_manager_slot_t *slot,
                         const sensor_manager_slot_t *was, const void *state, size_t size)

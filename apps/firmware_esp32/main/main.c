@@ -197,6 +197,11 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 #define MQTT_TASK_PRIORITY 4
 #define MQTT_TASK_CORE 0
 
+// The reporter hands a session's start over in one step: a subscription, "online", a config
+// for each entity, and the state.
+_Static_assert((unsigned)HA_ENTITY_COUNT + 3u <= ADP_MQTT_OUT_SLOTS,
+               "a session's start does not fit the MQTT adapter's slots");
+
 // The sources' ids, which every measurement carries as its source_id and the
 // priorities below are written in -- the same two the simulator gives the
 // same two sensors (apps/simulator/sim_sensors.h).
@@ -736,6 +741,8 @@ static reporter_t *start_telemetry(board_t *b)
     deps.discovery.origin.support_url = HA_SUPPORT_URL;
     deps.discovery.caps = (sensor_caps_t)(b->scd4x.port.caps | b->bme68x.port.caps);
     deps.discovery.has_rssi = true;
+    deps.discovery.has_battery = true;
+    deps.discovery.has_power_source = BOARD_USB_SENSE_FITTED != 0;
     const reporter_config_t rcfg = reporter_config_default();
     if (reporter_init(&s_reporter, &deps, &rcfg) != HAL_OK) {
         port_log_write(b->log, LOG_LEVEL_ERROR, "main",
@@ -1036,7 +1043,8 @@ static void set_up_rest(board_t *b)
         .deep_sleep = deep_sleep,
         .light_sleep = b->lean ? light_sleep : NULL,
         .usb_came = b->lean ? usb_came : NULL,
-        .awake_until_ms = (b->wake == BOARD_WAKE_BUTTON) ? now_ms + BATTERY_REST_BUTTON_MS : 0u,
+        .awake_until_ms = battery_rest_awake_until(b->wake == BOARD_WAKE_BUTTON,
+                                                   b->core.duty.policy.kept.mode, now_ms),
     };
     battery_rest_init(&b->rest, &deps);
 }

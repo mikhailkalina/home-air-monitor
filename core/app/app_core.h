@@ -18,7 +18,9 @@
 // owner's settings, reports once in a while, and lets the composition put the device to
 // sleep in between: app_core_prepare_sleep(). It does so only where the composition gave
 // it somewhere to keep its state, `storage` and `sleep_room`; without them a battery is
-// run down as USB is used, awake.
+// run down as USB is used, awake. A cell that is empty is left alone
+// (docs/adr/0054-the-cut-off.md): what was under way ends, nothing new begins, one last
+// frame says so, and the sleep after it has no end but USB.
 //
 // It logs nothing. The board writes log lines for a card and the simulator
 // prints its own, so each is told what happened (app_observer_t) and says it
@@ -37,6 +39,7 @@
 #include "app/duty_cycle.h"
 #include "app/link_hold.h"
 #include "app/persisted_state.h"
+#include "app/power_policy.h"
 #include "app/power_status.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
@@ -84,6 +87,10 @@ typedef struct {
     // The reporter's step, every one: `note` says what it published, if anything.
     void (*reported)(void *ctx, const reporter_t *reporter, const reporter_note_t *note,
                      uint64_t now_ms);
+    // The supply asks something else of the device: another mode, decided by a cell that
+    // reads `battery_mv`, if it can be read.
+    void (*mode_changed)(void *ctx, power_mode_t mode, const measurement_f32_t *battery_mv,
+                         uint64_t now_ms);
     // On a battery, between two regular measurements: an extra one asked for, or a look
     // taken.
     void (*paced)(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms);
@@ -181,6 +188,12 @@ typedef struct {
 // comes on top. To replace: the battery firmware's own recording, phase 5e.
 #define APP_CORE_DEFAULT_SHORTEST_SLEEP_MS 20000u
 
+// CHOICE: how often an empty cell's last frame is tried before the device sleeps without
+// it. The panel's failures that clear themselves are over by then, 3 s after the first,
+// and one that does not must not hold up the sleep that protects the cell. The next wake,
+// by the button, tries again.
+#define APP_CORE_LAST_FRAME_TRIES 3u
+
 typedef struct {
     update_policy_config_t policy;
     screen_controller_config_t screens;
@@ -256,7 +269,8 @@ uint64_t app_core_step(app_core_t *c);
 // made of but the clock, the sensors, the glass and `storage` without power?
 // APP_SLEEP_READY: yes, until `*wake_ms`, which is when its sensors are worth waking for
 // -- a report that falls due meanwhile rides along -- or APP_CORE_NO_DEADLINE with a
-// cell that is not to be drained any further: then only USB wakes it. The core is not to
+// cell that is not to be drained any further: then only USB wakes it, and the sensors that
+// can draw less than idle have been put to that. The core is not to
 // be stepped again but by the boot that follows. Anything else: no, step it when it
 // said -- after APP_SLEEP_TOUCH_SHOWN at once -- and `*wake_ms` is left alone. Whoever calls it
 // does the sleeping: it is one platform's, and does not return

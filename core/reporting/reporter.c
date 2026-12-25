@@ -681,7 +681,7 @@ void reporter_resume(reporter_t *r, const reporter_kept_t *kept)
     r->last_published_ms = kept->last_published_ms;
 }
 
-uint64_t reporter_step(reporter_t *r, const air_sample_t *air, uint64_t now_ms,
+uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now_ms,
                        reporter_note_t *note)
 {
     reporter_note_t scratch;
@@ -695,7 +695,10 @@ uint64_t reporter_step(reporter_t *r, const air_sample_t *air, uint64_t now_ms,
         return REPORTER_NO_DEADLINE;  // never initialised
     }
 
-    r->latest.air = *air;
+    r->latest.air = reading->air;
+    r->latest.battery_percent = reading->battery_percent;
+    r->latest.battery_mv = reading->battery_mv;
+    r->latest.power_source = reading->power_source;
     r->latest.has_rssi = r->net != NULL && r->net->state(r->net) == NET_UP;
     r->latest.rssi_dbm = r->latest.has_rssi ? r->net->rssi_dbm(r->net) : (int8_t)PORT_NET_RSSI_NONE;
     r->latest.uptime_s = (uint32_t)(now_ms / MS_PER_S);

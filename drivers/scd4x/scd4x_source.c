@@ -278,12 +278,39 @@ static hal_status_t start_over(scd4x_source_t *s)
     return status;
 }
 
-// Whether a sensor that refused its serial number does so because it measures by itself:
+static bool says_who_it_is(void)
+{
+    uint16_t words[SERIAL_WORDS];
+    return scd4x_get_serial_number(words, SERIAL_WORDS) == NO_ERROR;
+}
+
+// Whether a sensor that refuses its serial number does so because it measures by itself:
 // then it answers this, and one that is not there, or busy with a command, does not.
 static bool measures_by_itself(void)
 {
     bool ready = false;
     return vendor_status(scd4x_get_data_ready_status(&ready)) == HAL_OK;
+}
+
+// Whether the sensor measures by itself; and wakes one that has been asleep since a
+// power_down(), this boot's or an earlier one's. Both refuse to say who they are, but one
+// asleep is woken by the question (scd4x_source.h, "Asleep"), so it is asked twice, and
+// only then sent the wake_up that its datasheet has for that. Returns whether it was asleep:
+// one that is not there says as little, and start_over() then finds it missing.
+static bool find_and_wake(scd4x_source_t *s)
+{
+    if (says_who_it_is()) {
+        return false;
+    }
+    s->cfg.clock->delay_ms(s->cfg.clock, SCD4X_WAKE_UP_MS);
+    if (says_who_it_is()) {
+        return true;
+    }
+    s->found_measuring = measures_by_itself();
+    if (!s->found_measuring) {
+        (void)scd4x_wake_up();  // never acknowledged (its datasheet, 3.11.4)
+    }
+    return !s->found_measuring;
 }
 
 static hal_status_t src_init(sensor_source_t *self)
@@ -309,9 +336,7 @@ static hal_status_t src_init(sensor_source_t *self)
     // The supply may have risen only just now (scd4x_limits.h).
     s->cfg.clock->delay_ms(s->cfg.clock, SCD4X_POWER_UP_MS);
 
-    uint16_t words[SERIAL_WORDS];
-    s->found_measuring =
-        scd4x_get_serial_number(words, SERIAL_WORDS) != NO_ERROR && measures_by_itself();
+    const bool woken = find_and_wake(s);
     if (s->found_measuring && first && s->mode == SCD4X_MODE_PERIODIC) {
         s->goes_on = true;
         begin_warm_up(s, s->cfg.measured_for_ms);
@@ -329,6 +354,7 @@ static hal_status_t src_init(sensor_source_t *self)
         log_str("mode", mode_name(s->mode)),
         log_bool("found_measuring", s->found_measuring),
         log_bool("goes_on", s->goes_on),
+        log_bool("woken", woken),
     };
     port_log_write(s->cfg.log, LOG_LEVEL_INFO, LOG_TAG, "sensor ready", fields,
                    sizeof fields / sizeof fields[0]);
@@ -548,6 +574,26 @@ static hal_status_t src_resume(sensor_source_t *self, const void *state, size_t 
     return HAL_OK;
 }
 
+// From idle alone (its datasheet, 3.11.3), and by the sensors that have single shots.
+static hal_status_t src_power_down(sensor_source_t *self)
+{
+    scd4x_source_t *s = self_of(self);
+    if (!s->initialized) {
+        return HAL_ERR_NOT_READY;
+    }
+    if (s->measuring || s->goes_on) {
+        return HAL_ERR_BUSY;
+    }
+    if (!has_single_shots(s)) {
+        return HAL_ERR_UNSUPPORTED;
+    }
+    const hal_status_t status = vendor_status(scd4x_power_down());
+    if (status == HAL_OK) {
+        s->initialized = false;  // not a word to it now but init()'s: any would wake it
+    }
+    return status;
+}
+
 // Two readings apart by more than the sensor's own interval are two single shots:
 // the periodic measurement between them would cost ten times as much.
 static scd4x_mode_t mode_for(uint32_t interval_ms)
@@ -689,6 +735,7 @@ hal_status_t scd4x_source_setup(scd4x_source_t *s, const scd4x_source_config_t *
     s->port.set_ambient = src_set_ambient;
     s->port.set_interval = src_set_interval;
     s->port.look = src_look;
+    s->port.power_down = src_power_down;
     s->port.impl = s;
     return HAL_OK;
 }

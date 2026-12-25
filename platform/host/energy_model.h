@@ -20,7 +20,8 @@ extern "C" {
 
 // Deep sleep, the switched rail down, CLKOUT off and the SCD41 idle on its supply
 // (2026-12-24, between the looks; 0.39 before the first). The recording of 2026-12-22 had
-// 0.81, 0.33 of it likely the RTC's INT held low, which this firmware lets go.
+// 0.81, 0.33 of it likely the RTC's INT held low, which this firmware lets go. After the
+// cut-off the SCD41 is asleep as well, 0.13 less (docs/adr/0054), which is not counted.
 #define ENERGY_ASLEEP_MA 0.42
 
 // A single shot of the SCD41 with the chip waiting for it in light sleep, 5.7 s, some 57

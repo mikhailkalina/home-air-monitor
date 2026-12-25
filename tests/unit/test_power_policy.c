@@ -65,23 +65,23 @@ static void only_a_battery_is_a_battery(void)
 static void a_low_cell_is_low_until_it_is_clearly_not(void)
 {
     power_policy_t p = fresh(false);
-    HAC_CHECK_EQ_INT(on_cell(&p, 3501.0f, 0u), POWER_MODE_BATTERY);
-    HAC_CHECK_EQ_INT(on_cell(&p, 3500.0f, 1u), POWER_MODE_LOW);
-    HAC_CHECK_EQ_INT(on_cell(&p, 3600.0f, 2u), POWER_MODE_LOW);
-    HAC_CHECK_EQ_INT(on_cell(&p, 3601.0f, 3u), POWER_MODE_BATTERY);
-    HAC_CHECK_EQ_INT(on_cell(&p, 3600.0f, 4u), POWER_MODE_BATTERY);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3601.0f, 0u), POWER_MODE_BATTERY);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3600.0f, 1u), POWER_MODE_LOW);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3700.0f, 2u), POWER_MODE_LOW);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3701.0f, 3u), POWER_MODE_BATTERY);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3700.0f, 4u), POWER_MODE_BATTERY);
 }
 
 static void an_empty_cell_must_read_so_for_ten_minutes(void)
 {
     power_policy_t p = fresh(false);
-    HAC_CHECK_EQ_INT(on_cell(&p, 3300.0f, 1000u), POWER_MODE_LOW);
-    HAC_CHECK_EQ_INT(on_cell(&p, 3300.0f, 1000u + 10u * MINUTE_MS - 1u), POWER_MODE_LOW);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3500.0f, 1000u), POWER_MODE_LOW);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3500.0f, 1000u + 10u * MINUTE_MS - 1u), POWER_MODE_LOW);
     // A sag that is over starts the ten minutes again.
-    HAC_CHECK_EQ_INT(on_cell(&p, 3301.0f, 1000u + 10u * MINUTE_MS), POWER_MODE_LOW);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3501.0f, 1000u + 10u * MINUTE_MS), POWER_MODE_LOW);
     const uint64_t again_ms = 2000u + 10u * MINUTE_MS;
-    HAC_CHECK_EQ_INT(on_cell(&p, 3250.0f, again_ms), POWER_MODE_LOW);
-    HAC_CHECK_EQ_INT(on_cell(&p, 3250.0f, again_ms + 10u * MINUTE_MS), POWER_MODE_CRITICAL);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3450.0f, again_ms), POWER_MODE_LOW);
+    HAC_CHECK_EQ_INT(on_cell(&p, 3450.0f, again_ms + 10u * MINUTE_MS), POWER_MODE_CRITICAL);
 }
 
 static void only_usb_ends_an_empty_cell(void)
@@ -103,7 +103,7 @@ static void a_voltage_nobody_knows_changes_nothing(void)
     power_policy_t p = fresh(false);
     const measurement_f32_t none = measurement_unavailable();
     HAC_CHECK_EQ_INT(power_policy_supply(&p, POWER_SOURCE_BATTERY, &none, 0u), POWER_MODE_BATTERY);
-    (void)on_cell(&p, 3400.0f, 1u);
+    (void)on_cell(&p, 3550.0f, 1u);
     HAC_CHECK_EQ_INT(power_policy_supply(&p, POWER_SOURCE_BATTERY, &none, 2u), POWER_MODE_LOW);
 }
 
@@ -163,7 +163,7 @@ static void the_pace_is_a_batterys(void)
     (void)on_cell(&p, 3900.0f, 0u);
     measured(&p, 600.0f, 0u);
     measured(&p, 800.0f, 0u);
-    (void)on_cell(&p, 3400.0f, 1u);
+    (void)on_cell(&p, 3550.0f, 1u);
     check_extra(&p, REGULAR_MS, POWER_EXTRA_MEASUREMENT, 60000u);  // on a low one too
     const measurement_f32_t mv = measurement_ok(4220.0f, 0u, 3u);
     (void)power_policy_supply(&p, POWER_SOURCE_USB, &mv, 2u);
@@ -213,7 +213,7 @@ static void no_looks_without_the_setting_the_charge_or_the_warmth(void)
     check_extra(&p, REGULAR_MS, POWER_EXTRA_NONE, POWER_POLICY_NO_DEADLINE);
 
     p = fresh(true);
-    (void)on_cell(&p, 3400.0f, 0u);
+    (void)on_cell(&p, 3550.0f, 0u);
     measured(&p, 600.0f, 0u);
     check_extra(&p, REGULAR_MS, POWER_EXTRA_NONE, POWER_POLICY_NO_DEADLINE);
 

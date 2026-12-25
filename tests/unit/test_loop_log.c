@@ -14,6 +14,7 @@
 #include "adp_log.h"
 #include "adp_power_sim.h"
 #include "app/battery_gauge.h"
+#include "app/power_policy.h"
 #include "app/power_status.h"
 #include "domain/measurement.h"
 #include "esp_log.h"
@@ -197,6 +198,17 @@ static void a_change_of_the_supply_is_logged_when_it_comes(void)
     fake_esp_log_expect("");
 }
 
+static void what_the_supply_asks_is_logged_with_what_decided_it(void)
+{
+    (void)setup();
+    measurement_f32_t mv = measurement_ok(3298.0f, 5000u, 3u);
+    g_core_says.mode_changed(g_core_says.ctx, POWER_MODE_CRITICAL, &mv, 5000u);
+    fake_esp_log_expect("I battery: power mode mode=critical median_mv=3298.000 now_ms=5000\n");
+    mv = measurement_status(VAL_WARMUP, 6000u, 3u);
+    g_core_says.mode_changed(g_core_says.ctx, POWER_MODE_USB, &mv, 6000u);
+    fake_esp_log_expect("I battery: power mode mode=usb median_mv=warmup now_ms=6000\n");
+}
+
 // --- the redraws ---------------------------------------------------------------------
 
 static void a_redraw_and_how_it_ended(void)
@@ -237,7 +249,7 @@ static void a_change_of_screen_names_who_asked(void)
         .result = APP_REDRAW_SHOWN,
         .decision = &d,
         .screen = {.screen_changed = true,
-                   .by_tap = true,
+                   .by = SCREEN_BY_TAP,
                    .screen = SCREEN_DIAGNOSTICS,
                    .latency_ms = 1952u},
     };
@@ -245,16 +257,24 @@ static void a_change_of_screen_names_who_asked(void)
     fake_esp_log_expect(
         "I event_loop: screen changed screen=diagnostics by=tap latency_ms=1952 action=full "
         "partials=0\n");
-    r.screen = (screen_redraw_note_t){.screen_changed = true, .screen = SCREEN_HOME};
+    r.screen = (screen_redraw_note_t){
+        .screen_changed = true, .by = SCREEN_BY_TIMEOUT, .screen = SCREEN_HOME, .latency_ms = 12u};
     g_core_says.redraw_ended(g_core_says.ctx, &r);
     fake_esp_log_expect(
         "I event_loop: screen changed screen=home by=timeout latency_ms=0 action=full "
         "partials=0\n");
     r.screen.screen = SCREEN_FIRMWARE_UPDATE;
+    r.screen.by = SCREEN_BY_FIRMWARE;
     g_core_says.redraw_ended(g_core_says.ctx, &r);
     fake_esp_log_expect(
         "I event_loop: screen changed screen=firmware_update by=firmware latency_ms=0 "
         "action=full partials=0\n");
+    r.screen.screen = SCREEN_BATTERY_EMPTY;
+    r.screen.by = SCREEN_BY_SUPPLY;
+    g_core_says.redraw_ended(g_core_says.ctx, &r);
+    fake_esp_log_expect(
+        "I event_loop: screen changed screen=battery_empty by=supply latency_ms=0 action=full "
+        "partials=0\n");
 }
 
 static void a_deferral_says_until_when(void)
@@ -370,6 +390,7 @@ int main(void)
     HAC_RUN(once_a_minute_the_battery_and_each_source);
     HAC_RUN(whose_number_is_shown_is_logged_when_it_changes);
     HAC_RUN(a_change_of_the_supply_is_logged_when_it_comes);
+    HAC_RUN(what_the_supply_asks_is_logged_with_what_decided_it);
     HAC_RUN(a_redraw_and_how_it_ended);
     HAC_RUN(a_change_of_screen_names_who_asked);
     HAC_RUN(a_deferral_says_until_when);

@@ -510,7 +510,6 @@ static bool is_news(app_sleep_t sleep)
 static uint64_t sleep_or_wait(sim_t *s, uint64_t next_step_ms)
 {
     const uint64_t now_ms = s->clock->now_ms(s->clock);
-    sim_power_show_mode(&s->power, s->ram.core.duty.policy.kept.mode, now_ms);
     uint64_t wake_ms = 0u;
     const app_sleep_t sleep = app_core_prepare_sleep(&s->ram.core, &wake_ms);
     if (sleep != APP_SLEEP_READY && is_news(sleep) && sleep != s->sleep.last) {

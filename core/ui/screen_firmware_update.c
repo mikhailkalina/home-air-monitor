@@ -66,25 +66,19 @@ const char *firmware_update_stage_name(firmware_update_stage_t stage)
     return "Update failed";
 }
 
-static void centred(framebuffer_t *fb, int32_t y, const font_t *font, const char *text, uint8_t ink)
-{
-    const int32_t x = ((int32_t)fb->width - gfx_measure_text_ink(font, text)) / 2;
-    (void)gfx_draw_text(fb, x, y, font, text, ink);
-}
-
 void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_progress_t *progress)
 {
     const uint8_t background = fb->format == PIXFMT_MONO1 ? 0u : VM_INK_BACKGROUND;
     const uint8_t primary = fb->format == PIXFMT_MONO1 ? 1u : VM_INK_PRIMARY;
     framebuffer_clear(fb, background);
-    centred(fb, UPDATE_TITLE_Y, &font_dejavu_sans_48, "Firmware update", primary);
-    centred(fb, UPDATE_STAGE_Y, &font_dejavu_sans_32, firmware_update_stage_name(progress->stage),
-            primary);
+    gfx_draw_text_centred(fb, UPDATE_TITLE_Y, &font_dejavu_sans_48, "Firmware update", primary);
+    gfx_draw_text_centred(fb, UPDATE_STAGE_Y, &font_dejavu_sans_32,
+                          firmware_update_stage_name(progress->stage), primary);
 
     char text[UPDATE_TEXT_BYTES];
     size_t len = text_append_u64(text, sizeof(text), 0u, firmware_update_percent(progress), 0u);
     (void)text_append_str(text, sizeof(text), len, "% written");
-    centred(fb, UPDATE_PERCENT_Y, &font_dejavu_sans_48, text, primary);
+    gfx_draw_text_centred(fb, UPDATE_PERCENT_Y, &font_dejavu_sans_48, text, primary);
 
     const int32_t width = (int32_t)fb->width - 2 * UPDATE_MARGIN;
     gfx_rect(fb, UPDATE_MARGIN, UPDATE_BAR_Y, width, UPDATE_BAR_HEIGHT, primary);
@@ -97,9 +91,10 @@ void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_prog
         len = text_append_str(text, sizeof(text), len, " / ");
         len = text_append_u64(text, sizeof(text), len, progress->total_bytes / BYTES_PER_KIB, 0u);
         (void)text_append_str(text, sizeof(text), len, " KiB");
-        centred(fb, UPDATE_BYTES_Y, &font_dejavu_sans_32, text, primary);
+        gfx_draw_text_centred(fb, UPDATE_BYTES_Y, &font_dejavu_sans_32, text, primary);
     }
-    centred(fb, UPDATE_HINT_Y, &font_dejavu_sans_32,
-            firmware_update_active(progress) ? "Keep power on. Touch is locked." : "Tap to return",
-            primary);
+    gfx_draw_text_centred(fb, UPDATE_HINT_Y, &font_dejavu_sans_32,
+                          firmware_update_active(progress) ? "Keep power on. Touch is locked."
+                                                           : "Tap to return",
+                          primary);
 }

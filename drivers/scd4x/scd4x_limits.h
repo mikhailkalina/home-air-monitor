@@ -28,6 +28,10 @@
 // init() waits this out first.
 #define SCD4X_POWER_UP_MS 30u
 
+// DATASHEET, Table 9: wake_up takes at most 30 ms. The one sensor seen waking took 2 at
+// most (docs/hardware/board_log.md, "What the SCD41 does where its datasheet is silent").
+#define SCD4X_WAKE_UP_MS 30u
+
 // DATASHEET, 3.6.1: the periodic measurement's signal update interval.
 #define SCD4X_PERIODIC_INTERVAL_MS 5000u
 
@@ -78,7 +82,9 @@
 
 // ESTIMATE: one CO2 response time (tau63, Table 1). In 16 recorded starts the
 // first CO2 shown after it went on without a step into the ones that followed.
-// To replace: a run with this at 0, from a cold start.
+// To replace: a run with this at 0, from a cold start -- but not by less than a single
+// shot takes: the first one after a wake_up must be discarded (Sensirion's operation
+// guide, Table 1), and this is what does it.
 #define SCD4X_CO2_WARMUP_MS 60000u
 
 // CHOICE, the owner's of 2026-12-24: over by the second reading of a source measured

@@ -188,7 +188,7 @@ typedef struct {
     scd4x_source_t scd4x;           // single shot: idle between shots
     scd4x_source_t scd4x_periodic;  // the floors' step 2: the same sensor, periodic
     bme68x_source_t bme68x;         // forced mode: asleep between measurements
-    air_sample_t air;               // step 2's last, for the reports
+    air_reading_t reading;          // the air of step 2's last, for the reports
     uint32_t frame;
 } probe_t;
 
@@ -783,7 +783,7 @@ static void report_step(probe_t *p)
 {
     if (p->d.reporter != NULL) {
         reporter_note_t note;
-        (void)reporter_step(p->d.reporter, &p->air, now_ms(p), &note);
+        (void)reporter_step(p->d.reporter, &p->reading, now_ms(p), &note);
     }
 }
 
@@ -1060,7 +1060,7 @@ static void step_sensors(probe_t *p, probe_step_t step)
     const int64_t t0 = esp_timer_get_time();
     const uint64_t until = now_ms(p) + state_ms();
     while (now_ms(p) < until) {
-        const uint64_t due = sensor_manager_poll(p->d.sensors, &p->air);
+        const uint64_t due = sensor_manager_poll(p->d.sensors, &p->reading.air);
         const uint64_t now = now_ms(p);
         const uint64_t wake = (due < until) ? due : until;
         wait_ms((wake > now) ? (uint32_t)(wake - now) : 1u);
