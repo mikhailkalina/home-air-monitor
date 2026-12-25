@@ -477,7 +477,9 @@ card to a PC as a disk (ADR 0036), never both.
 - **A PC's terminal resets the board when it opens the port**, also when it
   reopens it by itself after the USB disk, or after the cable was out: `previous
   reset reason=usb`. The S3 has no bit to refuse this. Close the terminal before
-  lending the card or pulling the cable.
+  lending the card or pulling the cable. `scripts/board.sh monitor --no-reset`
+  opens the port of a running board and leaves it running ("The board from WSL"
+  in the log).
 - **USB-Serial-JTAG does not run in light sleep**: a firmware that sleeps must
   stay awake while a host holds the console.
 

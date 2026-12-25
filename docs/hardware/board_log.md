@@ -4459,3 +4459,20 @@ a battery the simulator gives the same bytes as before.
   reading is good for ten minutes, two of its intervals, and on USB for 30 s, so the plug makes the last one stale at
   once, until the first periodic measurement 5 s later. The simulator draws the same, by a rule of the sensor manager
   that this branch has not touched, and it costs a partial refresh of its own.
+
+## The board from WSL (`scripts/board.sh`)
+
+**2026-12-25**, on USB, with esptool 5.2.0 and esp-idf-monitor 1.10.0 on Windows' Python, started from WSL:
+- *Flashed twice*, the test app (ELF `5058244325...`) and the firmware with BSEC (ELF `290826b1f5...`): the
+  first in 14 s, every part's hash verified.
+- *A reset by the monitor*: `rst:0x15 (USB_UART_CHIP_RESET)`, and the log from the ROM's first line, which a
+  terminal misses. The test app: 15 cases of 15, as in the run before it.
+- *Opened without a reset*, `--no-reset`, twice, 27 and 104 s after the firmware's boot: no boot after either,
+  and `rec` and `time` counted on from the same one. The monitor opens the port with DTR and RTS both set and
+  takes RTS back first, by its source. YAT, whose settings are DTR on and RTS off, resets the board at the
+  same port; that the difference is why is how it reads, not proven.
+- *The first command sent was lost* where nothing was waited for before it: the monitor sends it before it has
+  the port. The script waits a second first.
+
+Still to see: the port of a board that comes back from its own sleep or from the USB disk, with the monitor
+left running.

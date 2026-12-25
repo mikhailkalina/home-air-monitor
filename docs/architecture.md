@@ -176,7 +176,8 @@ home-air-monitor/
 │   └── support/                    # the harness and the fakes
 │
 ├── scenarios/                      # ★ data for the simulator
-├── scripts/                        # check_sources.sh, the layers' guard, and its own tests
+├── scripts/                        # check_sources.sh, the layers' guard; board.sh, the board
+│                                   #   flashed and talked to from WSL; their tests
 └── docs/                           # this document; adr/, the decisions; hardware/board_notes.md,
                                     #   the board as it is, and board_log.md, its runs; history.md,
                                     #   what each branch did

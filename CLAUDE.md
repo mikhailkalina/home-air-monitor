@@ -30,10 +30,22 @@ to change. A new run goes at the end of its entry, and what it settles into `boa
 Development happens in WSL (Ubuntu). ESP-IDF 5.5 lives at `~/esp/esp-idf` and must be
 activated per shell with `. $HOME/esp/esp-idf/export.sh` before `idf.py` is on PATH.
 
-USB passthrough to WSL does not work here, so flashing happens from Windows with
-`esptool` against COM17. Build in WSL, then tell me exactly what to flash and what
-output would mean success; I flash and paste the log back. Never run `idf.py monitor` —
-it does not exit on its own.
+USB passthrough to WSL does not work here, so `scripts/board.sh` runs Espressif's tools on
+Windows' Python. Flash the board, reset it, collect its log and use its console yourself:
+
+```bash
+scripts/board.sh flash <build dir>       # what its flash_args names; also C:\hac-flash's folders
+printf '%s\n' 'expect --timeout 40 console ready' 'send fw' 'expect --timeout 5 FW running' |
+    scripts/board.sh monitor --log fw    # resets first; out/board/<UTC>_fw.log; 110: not seen in time
+echo 'sleep 30' | scripts/board.sh monitor --no-reset --log look    # the run goes on
+bash scripts/tests/test_board.sh         # the script itself, without the board; only in WSL
+```
+
+A run may be under way on the board: look with `--no-reset` before a reset or a flash, and ask
+before ending one. Exit code 3 means that another program has the port, as a rule my terminal,
+YAT: ask me to close it. Mine are the USB cable, the button, the battery and what is seen on the
+glass: say what to do and what would mean success. Never run `idf.py monitor` — it does not exit
+on its own.
 
 ## Layering rules (a violation is a build failure)
 
