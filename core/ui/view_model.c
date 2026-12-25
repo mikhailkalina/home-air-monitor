@@ -303,6 +303,23 @@ static size_t str_append_2d(char *dst, size_t cap, size_t len, uint8_t value)
     return str_append(dst, cap, len, digits);
 }
 
+// "DD.MM ".
+static size_t append_date(char *dst, size_t cap, size_t len, const civil_time_t *t)
+{
+    len = str_append_2d(dst, cap, len, t->day);
+    len = str_append(dst, cap, len, ".");
+    len = str_append_2d(dst, cap, len, t->month);
+    return str_append(dst, cap, len, " ");
+}
+
+// "HH:MM".
+static void append_time(char *dst, size_t cap, size_t len, const civil_time_t *t)
+{
+    len = str_append_2d(dst, cap, len, t->hour);
+    len = str_append(dst, cap, len, ":");
+    (void)str_append_2d(dst, cap, len, t->minute);
+}
+
 // "HH:MM", or "DD.MM HH:MM" when `measured` is on an earlier day than `now`;
 // both local.
 static void format_updated(char *dst, size_t cap, const civil_time_t *measured,
@@ -316,14 +333,9 @@ static void format_updated(char *dst, size_t cap, const civil_time_t *measured,
         civil_days_from_date(measured->year, measured->month, measured->day);
     const int64_t today = civil_days_from_date(now->year, now->month, now->day);
     if (measured_day < today) {
-        len = str_append_2d(dst, cap, len, measured->day);
-        len = str_append(dst, cap, len, ".");
-        len = str_append_2d(dst, cap, len, measured->month);
-        len = str_append(dst, cap, len, " ");
+        len = append_date(dst, cap, len, measured);
     }
-    len = str_append_2d(dst, cap, len, measured->hour);
-    len = str_append(dst, cap, len, ":");
-    (void)str_append_2d(dst, cap, len, measured->minute);
+    append_time(dst, cap, len, measured);
 }
 
 void view_model_local_time_text(char *dst, size_t cap, uint64_t at_wall_ms, uint64_t now_wall_ms,
@@ -332,6 +344,13 @@ void view_model_local_time_text(char *dst, size_t cap, uint64_t at_wall_ms, uint
     const civil_time_t at = civil_time_local(at_wall_ms, zone);
     const civil_time_t now = civil_time_local(now_wall_ms, zone);
     format_updated(dst, cap, &at, &now);
+}
+
+void view_model_local_date_time_text(char *dst, size_t cap, uint64_t at_wall_ms,
+                                     const time_zone_t *zone)
+{
+    const civil_time_t at = civil_time_local(at_wall_ms, zone);
+    append_time(dst, cap, append_date(dst, cap, 0u, &at), &at);
 }
 
 // --- assembly --------------------------------------------------------------

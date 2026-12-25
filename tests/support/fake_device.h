@@ -87,6 +87,7 @@ typedef struct {
     uint32_t read_takes_ms;  // the clock moves on while it is read
     bool measuring;
     bool periodic;  // suspend() ends its measuring, and leaves nothing to go on with
+    bool asleep;    // since power_down(): only init() brings it back
     uint32_t inits;
     uint32_t reads;  // goes on through a deep sleep: it is what the source keeps
     uint64_t last_read_ms;

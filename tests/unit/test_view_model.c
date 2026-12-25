@@ -713,6 +713,11 @@ static void the_local_time_text_is_the_minute_and_a_date_from_another_day(void)
     HAC_CHECK(strcmp(text, "14:07") == 0);
     view_model_local_time_text(text, 4u, now, now, &vilnius);  // cut short, terminated
     HAC_CHECK(strcmp(text, "14:") == 0);
+    // For what is read days later the date is always there.
+    view_model_local_date_time_text(text, sizeof(text), now, &vilnius);
+    HAC_CHECK(strcmp(text, "16.10 14:07") == 0);
+    view_model_local_date_time_text(text, sizeof(text), now + 10u * 3600000u, &vilnius);
+    HAC_CHECK(strcmp(text, "17.10 00:07") == 0);
 }
 
 // On USB the bar says "USB" and nothing of the cell: its node reads the

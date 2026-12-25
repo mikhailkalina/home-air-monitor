@@ -312,12 +312,34 @@ static void a_sleeping_sensor_wakes_without_acknowledging(void)
 {
     rig_t r;
     rig_init(&r);
+    r.sensor.only_wake_up_wakes = true;              // the datasheet's
     HAC_CHECK_EQ_INT(command(&r, 0x36E0u), HAL_OK);  // power_down
     wait_ms(&r, 1u);
     HAC_CHECK_EQ_INT(command(&r, 0x3682u), HAL_ERR_NOT_FOUND);
+    HAC_CHECK_EQ_INT(command(&r, 0x3682u), HAL_ERR_NOT_FOUND);
+    r.sensor.wakes_in_ms = 30u;
     HAC_CHECK_EQ_INT(command(&r, 0x36F6u), HAL_ERR_NOT_FOUND);  // wake_up: never acknowledged
-    wait_ms(&r, 30u);
+    wait_ms(&r, 29u);
+    HAC_CHECK_EQ_INT(command(&r, 0x3682u), HAL_ERR_NOT_FOUND);
+    wait_ms(&r, 1u);
     HAC_CHECK_EQ_INT(command(&r, 0x3682u), HAL_OK);
+}
+
+// As the board's does: by whatever command, but not by a scan's empty probe.
+static void a_sleeping_sensor_is_woken_by_any_command(void)
+{
+    rig_t r;
+    rig_init(&r);
+    HAC_CHECK_EQ_INT(command(&r, 0x36E0u), HAL_OK);
+    wait_ms(&r, 1u);
+    HAC_CHECK_EQ_INT(command(&r, 0xE4B8u), HAL_ERR_NOT_FOUND);  // get_data_ready_status
+    HAC_CHECK_EQ_INT(command(&r, 0xE4B8u), HAL_OK);
+    wait_ms(&r, 1u);
+
+    HAC_CHECK_EQ_INT(command(&r, 0x36E0u), HAL_OK);
+    wait_ms(&r, 1u);
+    HAC_CHECK_EQ_INT(r.port->write(r.port, ADDR, NULL, 0u, TO_MS), HAL_OK);
+    HAC_CHECK(r.sensor.state == SCD41_MODEL_SLEEP);
 }
 
 static void reinit_reloads_settings_and_a_power_cycle_stops_everything(void)
@@ -381,6 +403,7 @@ int main(void)
     HAC_RUN(single_shot_is_an_scd41_feature);
     HAC_RUN(a_single_shot_reads_the_same_air_colder);
     HAC_RUN(a_sleeping_sensor_wakes_without_acknowledging);
+    HAC_RUN(a_sleeping_sensor_is_woken_by_any_command);
     HAC_RUN(reinit_reloads_settings_and_a_power_cycle_stops_everything);
     HAC_RUN(the_fault_knobs_do_what_they_say);
     return hac_test_summary();

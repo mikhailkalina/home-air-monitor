@@ -214,3 +214,10 @@ int32_t gfx_measure_text_ink(const font_t *font, const char *text)
     }
     return right;
 }
+
+void gfx_draw_text_centred(framebuffer_t *fb, int32_t y, const font_t *font, const char *text,
+                           uint8_t value)
+{
+    const int32_t x = ((int32_t)fb->width - gfx_measure_text_ink(font, text)) / 2;
+    (void)gfx_draw_text(fb, x, y, font, text, value);
+}

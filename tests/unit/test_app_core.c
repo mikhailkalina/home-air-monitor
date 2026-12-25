@@ -93,6 +93,9 @@ static struct {
     uint32_t states;
     float state_co2_ppm;  // what the last one carried
     uint64_t online_at_ms;
+    uint32_t modes;  // how often it changed, to which, and what the cell read then
+    power_mode_t mode;
+    float mode_mv;
     uint32_t paced[POWER_EXTRA_LOOK + 1];
     uint64_t paced_at_ms;
     uint64_t work_due_ms;
@@ -123,6 +126,16 @@ static void reported(void *ctx, const reporter_t *r, const reporter_note_t *note
         g_told.states++;
         g_told.state_co2_ppm = g_core.reading.air.co2_ppm.value;
     }
+}
+
+static void mode_changed(void *ctx, power_mode_t mode, const measurement_f32_t *battery_mv,
+                         uint64_t now_ms)
+{
+    (void)ctx;
+    HAC_CHECK_EQ_U64(now_ms, g_clock.now_ms);
+    g_told.modes++;
+    g_told.mode = mode;
+    g_told.mode_mv = battery_mv->value;
 }
 
 static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
@@ -168,6 +181,7 @@ static void redraw_deferred(void *ctx, const update_decision_t *d, uint64_t now_
 static const app_observer_t OBSERVER = {
     .tapped = tapped,
     .reported = reported,
+    .mode_changed = mode_changed,
     .paced = paced,
     .link_changed = link_changed,
     .redraw_begins = redraw_begins,
@@ -431,7 +445,8 @@ static void a_tap_after_such_a_redraw_is_answered_at_once(void)
     HAC_CHECK_EQ_INT(g_told.taps, 1);
     HAC_CHECK_EQ_INT(g_told.tapped_to, SCREEN_DIAGNOSTICS);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_DIAGNOSTICS);
-    HAC_CHECK(g_told.last.screen.screen_changed && g_told.last.screen.by_tap);
+    HAC_CHECK(g_told.last.screen.screen_changed);
+    HAC_CHECK_EQ_INT(g_told.last.screen.by, SCREEN_BY_TAP);
     HAC_CHECK_EQ_U64(g_told.last.screen.latency_ms, FAKE_PANEL_FULL_MS);
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
 }
@@ -589,7 +604,8 @@ static void the_diagnostics_screen_is_looked_at_and_goes_home_by_itself(void)
                   SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS);
     run_until(MINUTE_MS + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS + SECOND_MS);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_HOME);
-    HAC_CHECK(g_told.last.screen.screen_changed && !g_told.last.screen.by_tap);
+    HAC_CHECK(g_told.last.screen.screen_changed);
+    HAC_CHECK_EQ_INT(g_told.last.screen.by, SCREEN_BY_TIMEOUT);
 }
 
 static void the_compositions_work_runs_at_the_times_it_names(void)
@@ -865,6 +881,7 @@ static void start_on_battery(void)
 static void boot_with(const app_core_deps_t *deps, uint64_t wake_ms)
 {
     const float co2_ppm = g_room.co2_ppm;
+    const bool asleep = g_room.asleep;  // the sensor's own, whatever the chip forgets
     fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
     memset(&g_core, 0xA5, sizeof(g_core));
     memset(&g_sensors, 0xA5, sizeof(g_sensors));
@@ -874,6 +891,7 @@ static void boot_with(const app_core_deps_t *deps, uint64_t wake_ms)
     fake_panel_restart(&g_panel);
     fake_room_init(&g_room, &g_clock);
     g_room.co2_ppm = co2_ppm;
+    g_room.asleep = asleep;
     set_up_sensors();
     set_up_power();
     init_core(deps);
@@ -1371,23 +1389,6 @@ static void co2_on_the_move_is_measured_again_and_told(void)
     HAC_CHECK_EQ_INT(g_room.reads, 3);
 }
 
-// The cell is not to be drained any further: no time to wake at. The gauge's median
-// comes first, and then the ten minutes it must have read so.
-static void an_empty_cell_is_left_alone(void)
-{
-    start_on_battery();
-    uint64_t wake_ms = 0u;
-    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
-    adp_power_sim_set(&g_power_port, POWER_SOURCE_BATTERY, POWER_POLICY_CRITICAL_MV - 100u);
-    for (unsigned i = 0u; i < 10u && wake_ms != APP_CORE_NO_DEADLINE; ++i) {
-        boot_at(wake_ms);
-        HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
-    }
-    HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
-    HAC_CHECK(g_clock.now_ms >= POWER_POLICY_CRITICAL_HOLD_MS);
-    HAC_CHECK(g_clock.now_ms <= 30u * MINUTE_MS);
-}
-
 // Nothing else would wake a device whose sensors are all gone.
 static void without_a_sensor_it_still_wakes_to_report(void)
 {
@@ -1597,6 +1598,195 @@ static void a_sign_that_does_not_go_keeps_nobody_awake(void)
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
 }
 
+// --- the cut-off (docs/adr/0054-the-cut-off.md) ---------------------------------------
+
+static screen_id_t screen(void)
+{
+    return screen_controller_screen(&g_core.screens);
+}
+
+// A cell run down in a room where nothing moves, a wake in five minutes, to the last step
+// before the wake that finds it empty.
+static uint64_t run_the_cell_down(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_BATTERY, POWER_POLICY_CRITICAL_MV - 100u);
+    for (unsigned i = 0u; i < 10u; ++i) {
+        boot_at(wake_ms);
+        const power_policy_kept_t *k = &g_core.duty.policy.kept;
+        if (k->cell_empty &&
+            g_clock.now_ms - k->cell_empty_since_ms >= POWER_POLICY_CRITICAL_HOLD_MS) {
+            return wake_ms;
+        }
+        HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+        HAC_CHECK(wake_ms != APP_CORE_NO_DEADLINE);
+    }
+    HAC_CHECK(!"the cell never read empty for long enough");
+    return wake_ms;
+}
+
+// One frame that says so, no measurement, and no time to wake at. The gauge's median
+// comes first, and then the ten minutes it must have read so.
+static void an_empty_cell_is_left_alone(void)
+{
+    uint64_t wake_ms = run_the_cell_down();
+    HAC_CHECK(g_clock.now_ms >= POWER_POLICY_CRITICAL_HOLD_MS);
+    HAC_CHECK(g_clock.now_ms <= 30u * MINUTE_MS);
+    const uint32_t reads = g_room.reads;
+    HAC_CHECK_EQ_INT(g_panel.fulls, 1);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
+    HAC_CHECK_EQ_INT(g_told.mode, POWER_MODE_LOW);
+    const uint32_t modes = g_told.modes;
+
+    HAC_CHECK(!g_room.asleep);  // no sleep before this one put the sensor to it
+
+    g_touch = DIAG_DEVICE_RUNNING;  // the button's wake, say: no sign of it to take off
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
+    HAC_CHECK(g_room.asleep);
+    HAC_CHECK_EQ_INT(g_panel.fulls, 2);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    HAC_CHECK_EQ_INT(g_told.last.screen.screen, SCREEN_BATTERY_EMPTY);
+    HAC_CHECK(g_told.last.screen.screen_changed);
+    HAC_CHECK_EQ_INT(g_told.last.screen.by, SCREEN_BY_SUPPLY);
+    HAC_CHECK_EQ_INT(g_room.reads, reads);
+    HAC_CHECK_EQ_INT(g_told.modes, modes + 1u);  // said once, with what decided it
+    HAC_CHECK_EQ_INT(g_told.mode, POWER_MODE_CRITICAL);
+    HAC_CHECK(g_told.mode_mv <= (float)POWER_POLICY_CRITICAL_MV);
+}
+
+// Whoever presses the button finds the frame there: it costs a boot and nothing else,
+// touch included, whose sign would say that it works.
+static void the_button_starts_nothing_on_an_empty_cell(void)
+{
+    uint64_t wake_ms = run_the_cell_down();
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    const uint32_t frames = g_panel.frames;
+    const uint32_t modes = g_told.modes;
+    for (uint32_t i = 1u; i <= 3u; ++i) {
+        boot_at(g_clock.now_ms + i * HOUR_MS);
+        HAC_CHECK_EQ_INT(screen(), SCREEN_BATTERY_EMPTY);
+        g_touch = DIAG_DEVICE_RUNNING;
+        fake_finger_tap(&g_finger, g_clock.now_ms);
+        HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+        HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
+    }
+    HAC_CHECK_EQ_INT(g_told.taps, 0);
+    HAC_CHECK_EQ_INT(g_told.modes, modes);  // the same mode after a sleep is no change
+    HAC_CHECK_EQ_INT(g_room.reads, 0);      // since the boots: a sensor asleep keeps no count
+    HAC_CHECK(g_room.asleep);
+    HAC_CHECK_EQ_INT(g_panel.frames, frames);
+}
+
+static void usb_brings_the_home_screen_and_the_measurements_back(void)
+{
+    uint64_t wake_ms = run_the_cell_down();
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 4220u);
+    boot_at(g_clock.now_ms + 24u * HOUR_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_ON_USB);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
+    HAC_CHECK_EQ_INT(g_panel.fulls, 3);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    HAC_CHECK_EQ_INT(g_room.inits, 1);
+    HAC_CHECK_EQ_INT(g_room.reads, 1);  // the first since it woke
+}
+
+// The state that could not be stored: the device stays awake, its sensor asleep already.
+// USB gets it back there too.
+static void a_sensor_put_to_sleep_for_a_sleep_that_did_not_come_comes_back(void)
+{
+    uint64_t wake_ms = run_the_cell_down();
+    g_storage.port.retained_set = broken_retained_set;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NOT_STORED);
+    HAC_CHECK(g_room.asleep);
+    const uint32_t reads = g_room.reads;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NOT_STORED);
+    HAC_CHECK_EQ_INT(g_room.reads, reads);
+
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 4220u);
+    run_until(g_clock.now_ms + MINUTE_MS);
+    HAC_CHECK(!g_room.asleep);
+    HAC_CHECK(g_room.reads > reads);
+}
+
+// A panel that fails is no reason to drain the cell: a few tries, seconds apart, and the
+// sleep. The button's next wake tries again.
+static void a_last_frame_that_fails_does_not_hold_the_sleep_up(void)
+{
+    uint64_t wake_ms = run_the_cell_down();
+    const uint64_t from_ms = g_clock.now_ms;
+    g_panel.failures_left = APP_CORE_LAST_FRAME_TRIES;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
+    (void)until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
+    HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_FAILED], APP_CORE_LAST_FRAME_TRIES);
+    // The backoff's first two waits, and three flushes.
+    HAC_CHECK(g_clock.now_ms - from_ms <= 3u * SECOND_MS + 3u * FAKE_PANEL_FULL_MS);
+
+    const uint32_t shown = g_told.ended[APP_REDRAW_SHOWN];
+    boot_at(g_clock.now_ms + HOUR_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_SHOWN], shown + 1u);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+// The mode as the policy leaves it, without the half hour that leads there.
+static void the_cell_is_empty_now(void)
+{
+    g_core.duty.policy.kept.mode = POWER_MODE_CRITICAL;
+}
+
+// Nothing is cut short: the measurement is collected, the session closed with its goodbye,
+// and only then is the panel driven.
+static void what_was_under_way_ends_before_the_last_frame(void)
+{
+    start_reporting_on_battery();
+    g_room.ready_in_ms = 5u * SECOND_MS;
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    // What the next wake measures is news enough for a report.
+    fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
+    g_room.co2_ppm += 400.0f;
+    (void)app_core_step(&g_core);
+    fake_clock_advance(&g_clock, 5u * SECOND_MS);
+    (void)app_core_step(&g_core);
+    HAC_CHECK(reporter_busy(&g_reporter));
+    const uint32_t reads = g_room.reads;
+    sensor_manager_measure_now(&g_sensors, g_room.port.id);
+    (void)app_core_step(&g_core);
+    const uint32_t flushes = g_panel.flushes;
+
+    the_cell_is_empty_now();
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NETWORK);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
+    HAC_CHECK(awake_until_it_may_sleep(&wake_ms) < 30u * SECOND_MS);
+    HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
+    HAC_CHECK_EQ_INT(g_room.reads, reads + 1u);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+    HAC_CHECK_EQ_INT(g_broker.wills_published, 0);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_BATTERY_EMPTY);
+}
+
+// A report that is owed is not begun: the radio's current is what empties a cell fastest.
+static void no_report_begins_on_an_empty_cell(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    the_cell_is_empty_now();
+    fake_clock_advance(&g_clock, 3u * HOUR_MS);  // hours after the next was due
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+}
+
 static void every_reason_has_a_name(void)
 {
     for (int i = (int)APP_SLEEP_READY; i <= (int)APP_SLEEP_NOT_STORED; ++i) {
@@ -1655,6 +1845,12 @@ int main(void)
     HAC_RUN(changed_settings_are_stored_and_in_force_at_once);
     HAC_RUN(co2_on_the_move_is_measured_again_and_told);
     HAC_RUN(an_empty_cell_is_left_alone);
+    HAC_RUN(the_button_starts_nothing_on_an_empty_cell);
+    HAC_RUN(usb_brings_the_home_screen_and_the_measurements_back);
+    HAC_RUN(a_last_frame_that_fails_does_not_hold_the_sleep_up);
+    HAC_RUN(what_was_under_way_ends_before_the_last_frame);
+    HAC_RUN(no_report_begins_on_an_empty_cell);
+    HAC_RUN(a_sensor_put_to_sleep_for_a_sleep_that_did_not_come_comes_back);
     HAC_RUN(without_a_sensor_it_still_wakes_to_report);
     HAC_RUN(with_nowhere_to_sleep_a_battery_is_used_as_usb_is);
     HAC_RUN(the_glass_says_whether_touch_works);

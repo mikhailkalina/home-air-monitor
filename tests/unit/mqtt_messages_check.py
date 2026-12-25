@@ -8,7 +8,8 @@ it checks what a parser that is not ours can see and the C tests cannot:
   - strict JSON: no NaN or Infinity, no duplicate key, no raw control
     character inside a string;
   - every state message has the same keys in the same order, a value only
-    beside "ok", and only the status and accuracy words the ADR lists;
+    beside "ok", a battery's charge never on USB, and only the status, accuracy
+    and power source words the ADRs list;
   - every config's "~" expands to the topics its device publishes, each
     template names only keys the state message has, its topic and unique id
     agree with its object id, and it stays under 1024 bytes;
@@ -25,11 +26,13 @@ import sys
 
 STATUS_WORDS = {"ok", "warmup", "stale", "error", "unavailable"}
 ACCURACY_WORDS = ["unreliable", "low", "medium", "high"]
+SOURCE_WORDS = ["usb", "battery"]
+OPTIONS = {"iaq_accuracy": ACCURACY_WORDS, "power_source": SOURCE_WORDS}
 CONFIG_MAX = 1024
 # mqtt_messages_dump.c's ESCAPING_NAME.
 ESCAPING_NAME = 'Air "monitor" \\ tab\t nl\n bell\x07 é'
 LABELS = {"bsec", "plain", "statuses", "escaping", "longest"}
-ENTITIES = 9
+ENTITIES = 12
 
 failures = []
 
@@ -91,6 +94,14 @@ def check_state(label, topic, payload, state_keys):
     accuracy = data.get("iaq_accuracy", "missing")
     if accuracy is not None and accuracy not in ACCURACY_WORDS:
         fail(f"{where}: iaq_accuracy is {accuracy!r}")
+    source = data.get("power_source", "missing")
+    if source is not None and source not in SOURCE_WORDS:
+        fail(f"{where}: power_source is {source!r}")
+    for key in ("battery", "battery_mv"):
+        if not (data.get(key, "missing") is None or isinstance(data[key], int)):
+            fail(f"{where}: {key} is {data.get(key, 'missing')!r}")
+    if source == "usb" and data.get("battery") is not None:
+        fail(f"{where}: battery is {data['battery']!r} on USB")
     if not (data.get("rssi") is None or isinstance(data["rssi"], int)):
         fail(f"{where}: rssi is {data.get('rssi')!r}")
     if not (isinstance(data.get("uptime"), int) and data["uptime"] >= 0):
@@ -138,7 +149,9 @@ def check_config(label, topic, payload, state_topic, state_key_set, unique_ids):
         fail(f"{where}: expire_after {config.get('expire_after')!r}")
     if "object_id" in config or "default_entity_id" in config:
         fail(f"{where}: sets the entity id")
-    if config.get("device_class") == "enum" and config.get("options") != ACCURACY_WORDS:
+    if config.get("options") != OPTIONS.get(object_id) or (
+        (config.get("device_class") == "enum") != (object_id in OPTIONS)
+    ):
         fail(f"{where}: options {config.get('options')!r}")
     mentions_co2 = "co2" in payload.lower() or "carbon" in payload.lower()
     if object_id == "co2":

@@ -269,9 +269,28 @@ static void remember(scd41_model_t *m, uint16_t code)
     m->stats.history[m->stats.history_len++] = code;
 }
 
+// What a sensor asleep makes of a write (see the header): it refuses a command, and wakes by
+// it, and acknowledges an empty probe.
+static hal_status_t hear_asleep(scd41_model_t *m, const uint8_t *d, size_t n, uint64_t now)
+{
+    if (n == 0u) {
+        return HAL_OK;
+    }
+    const bool wake_up = n >= COMMAND_BYTES && be16(d) == CMD_WAKE_UP;
+    if (wake_up) {
+        remember(m, CMD_WAKE_UP);
+    }
+    if (wake_up || !m->only_wake_up_wakes) {
+        m->state = SCD41_MODEL_IDLE;
+        m->busy_until_ms = now + m->wakes_in_ms;
+    }
+    m->stats.address_nacks++;
+    return HAL_ERR_NOT_FOUND;
+}
+
 static bool supports_single_shot(const scd41_model_t *m)
 {
-    // SCD41 and SCD43 only (3.11); the SCD40 does not have the mode.
+    // SCD41 and SCD43 only (3.11); the SCD40 has neither the mode nor its power_down.
     return (m->variant_word & VARIANT_MASK) != (SCD41_MODEL_VARIANT_SCD40 & VARIANT_MASK);
 }
 
@@ -385,14 +404,8 @@ static hal_status_t model_write(i2c_model_t *self, const uint8_t *d, size_t n, u
     scd41_model_t *m = (scd41_model_t *)self->impl;
     advance(m, now);
 
-    // A sleeping sensor hears wake_up but never acknowledges it (3.11.4).
-    if (m->state == SCD41_MODEL_SLEEP && now >= m->busy_until_ms && m->faults.nack_address == 0u &&
-        n >= COMMAND_BYTES && be16(d) == CMD_WAKE_UP) {
-        m->state = SCD41_MODEL_IDLE;
-        m->busy_until_ms = now + find_command(CMD_WAKE_UP, COMMAND_BYTES)->exec_ms;
-        remember(m, CMD_WAKE_UP);
-        m->stats.address_nacks++;
-        return HAL_ERR_NOT_FOUND;
+    if (m->state == SCD41_MODEL_SLEEP && now >= m->busy_until_ms && m->faults.nack_address == 0u) {
+        return hear_asleep(m, d, n, now);
     }
     if (address_refused(m, now)) {
         return HAL_ERR_NOT_FOUND;
@@ -428,7 +441,8 @@ static hal_status_t model_write(i2c_model_t *self, const uint8_t *d, size_t n, u
     if (is_measuring(m) && !c->during_measurement) {
         return reject(m);
     }
-    if ((c->code == CMD_MEASURE_SINGLE_SHOT || c->code == CMD_MEASURE_SINGLE_SHOT_RHT_ONLY) &&
+    if ((c->code == CMD_MEASURE_SINGLE_SHOT || c->code == CMD_MEASURE_SINGLE_SHOT_RHT_ONLY ||
+         c->code == CMD_POWER_DOWN) &&
         !supports_single_shot(m)) {
         return reject(m);
     }

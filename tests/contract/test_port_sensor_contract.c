@@ -179,11 +179,11 @@ static void scd4x_source_satisfies_the_sensor_source_contract_in_periodic_mode(v
     scd4x_rig_init(&rig, SCD4X_MODE_PERIODIC);
     run(scd4x_runner(&rig), "scd4x_source(periodic)+scd41_model");
 
-    // Over the real protocol, one refusal and no more: the suite's second
+    // Over the real protocol, two refusals and no more: the suite's second
     // init() met the sensor still measuring, and the serial-number request
-    // init() sends before its stop -- to find out exactly that -- was
+    // init() sends before its stop -- to find out exactly that, twice -- was
     // refused, as a measuring SCD4x refuses it (scd4x_source.h, "Resets").
-    HAC_CHECK_EQ_INT((int)rig.sensor.stats.rejected, 1);
+    HAC_CHECK_EQ_INT((int)rig.sensor.stats.rejected, 2);
     HAC_CHECK(!rig.source.found_measuring);  // after the sleep: suspend() had stopped it
     HAC_CHECK_EQ_INT((int)rig.sensor.stats.nacked_while_busy, 0);
     // The second init()'s reinit put the pressure back to its default
@@ -352,6 +352,9 @@ typedef enum {
     MUTANT_LOOKS_WHILE_MEASURING,  // look() never is busy
     MUTANT_LOOK_HARMS_START,       // start() fails after a look()
     MUTANT_LOOK_HARMS_READ,        // read() fails once after a look() was busy
+    MUTANT_POWER_DOWN_FAILS,       // power_down() reports a failure
+    MUTANT_POWER_DOWN_FOR_SHOW,    // start() works after it
+    MUTANT_POWER_DOWN_FOR_GOOD,    // init() does not bring the sensor back
 } mutant_kind_t;
 
 typedef struct {
@@ -364,6 +367,7 @@ typedef struct {
     bool told;    // another pace
     bool looked;  // since the last start()
     bool refused_a_look;
+    bool powered_down;  // also after it is set up again: it is the sensor's
 } mutant_t;
 
 static hal_status_t mutant_init(sensor_source_t *self)
@@ -373,6 +377,9 @@ static hal_status_t mutant_init(sensor_source_t *self)
     m->inits++;
     if (m->kind == MUTANT_INIT_ONLY_ONCE && m->inits > 1u) {
         return HAL_ERR_IO;  // the inner source did start over; only the answer lies
+    }
+    if (m->kind == MUTANT_POWER_DOWN_FOR_GOOD && m->powered_down) {
+        return HAL_ERR_NOT_FOUND;  // the same
     }
     return status;
 }
@@ -403,6 +410,9 @@ static hal_status_t mutant_start(sensor_source_t *self)
                       (m->kind == MUTANT_LOOK_HARMS_START && m->looked);
     m->looked = false;
     m->suspended = false;
+    if (m->kind == MUTANT_POWER_DOWN_FOR_SHOW && m->powered_down) {
+        return HAL_OK;
+    }
     return lies ? HAL_ERR_NOT_READY : status;  // the inner source did start
 }
 
@@ -483,6 +493,14 @@ static hal_status_t mutant_resume(sensor_source_t *self, const void *state, size
     return (m->kind == MUTANT_RESUME_TAKES_ANYTHING) ? HAL_OK : status;
 }
 
+static hal_status_t mutant_power_down(sensor_source_t *self)
+{
+    mutant_t *m = (mutant_t *)self->impl;
+    const hal_status_t status = m->inner->power_down(m->inner);
+    m->powered_down = true;
+    return (m->kind == MUTANT_POWER_DOWN_FAILS) ? HAL_ERR_IO : status;
+}
+
 static void mutant_deinit(sensor_source_t *self)
 {
     mutant_t *m = (mutant_t *)self->impl;
@@ -524,7 +542,8 @@ static sensor_source_t *mutant_set_up(void *ctx)
 {
     mutant_rig_t *r = (mutant_rig_t *)ctx;
     sensor_source_t *inner = scd4x_set_up(&r->scd4x);
-    r->mutant = (mutant_t){.port = *inner, .inner = inner, .kind = r->kind};
+    r->mutant = (mutant_t){
+        .port = *inner, .inner = inner, .kind = r->kind, .powered_down = r->mutant.powered_down};
     r->mutant.port.name = "mutant";
     r->mutant.port.init = mutant_init;
     r->mutant.port.start = mutant_start;
@@ -536,6 +555,7 @@ static sensor_source_t *mutant_set_up(void *ctx)
     r->mutant.port.set_ambient = mutant_set_ambient;
     r->mutant.port.set_interval = mutant_set_interval;
     r->mutant.port.look = mutant_look;
+    r->mutant.port.power_down = mutant_power_down;
     r->mutant.port.impl = &r->mutant;
     return &r->mutant.port;
 }
@@ -546,6 +566,7 @@ static failure_log_t run_against_mutant(mutant_kind_t kind)
     static mutant_rig_t rig;
     scd4x_rig_init(&rig.scd4x, SCD4X_MODE_SINGLE_SHOT);
     rig.kind = kind;
+    rig.mutant.powered_down = false;
     runner_t runner = {.clock = &rig.scd4x.clock, .set_up = mutant_set_up, .rig = &rig};
     const port_sensor_contract_env_t env = {
         .advance = advance_virtual_clock, .set_up_again = set_up_again, .ctx = &runner};
@@ -607,6 +628,9 @@ static void the_contract_catches_a_source_that_suspends_or_resumes_wrongly(void)
         {MUTANT_RESUME_FAILS, "sensor.resume_ok", 1},
         {MUTANT_RESUME_TAKES_ANYTHING, "sensor.resume_refuses_part_of_the_state", 1},
         {MUTANT_RESUME_MEASURES, "sensor.read_after_a_sleep_not_ready", 1},
+        {MUTANT_POWER_DOWN_FAILS, "sensor.power_down_ok", 1},
+        {MUTANT_POWER_DOWN_FOR_SHOW, "sensor.start_when_powered_down_refused", 1},
+        {MUTANT_POWER_DOWN_FOR_GOOD, "sensor.init_after_power_down_ok", 1},
     };
     for (unsigned i = 0u; i < sizeof CASES / sizeof CASES[0]; ++i) {
         const failure_log_t log = run_against_mutant(CASES[i].kind);

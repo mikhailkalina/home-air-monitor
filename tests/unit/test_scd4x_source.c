@@ -238,9 +238,9 @@ static void init_goes_on_with_a_sensor_a_reset_left_measuring(void)
     HAC_CHECK(s.humidity_rh.status == VAL_OK);
     HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);  // and the next, 5 s later
 
-    // Nothing stopped it or started it over: the one refusal is the serial number's.
+    // Nothing stopped it or started it over: the refusals are the serial number's, asked twice.
     HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
-    HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 1);
+    HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 2);
     HAC_CHECK_EQ_INT((int)r->sensor.ambient_pressure_hpa, 987);
     for (size_t i = 0u; i < r->sensor.stats.history_len; i++) {
         const uint16_t command = r->sensor.stats.history[i];
@@ -921,6 +921,131 @@ static void after_a_deep_sleep_the_single_shots_go_on(void)
     rig_done(r);
 }
 
+// --- asleep (docs/adr/0054) ------------------------------------------------------
+
+// A sensor put to sleep, and the ESP32 reset: nothing is known of it.
+static rig_t *rig_asleep(scd4x_mode_t next_mode)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(log_count(&r->log, "woken=false"), 1);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->power_down(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_SLEEP);
+    source_make(r, next_mode);
+    return r;
+}
+
+static void a_sensor_asleep_hears_only_init(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(r->src->power_down(r->src), HAL_ERR_NOT_READY);  // before init()
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->power_down(r->src), HAL_OK);
+
+    const uint32_t transfers = r->bus.transfers;
+    HAC_CHECK(r->src->start(r->src) != HAL_OK);
+    HAC_CHECK(r->src->read(r->src, &s) != HAL_OK);
+    HAC_CHECK(r->src->look(r->src, &s) != HAL_OK);
+    HAC_CHECK(r->src->power_down(r->src) != HAL_OK);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
+    HAC_CHECK_EQ_U64(s_state_size, 0u);  // nothing to go on with
+    HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_SLEEP);
+
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_IDLE);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    rig_done(r);
+}
+
+// Whatever reset the chip meanwhile: nothing but the sensor's silence says that it is asleep,
+// and it is not to be taken for one that measures. `wake_up_alone`: the datasheet's sensor,
+// and not the board's, which any command wakes.
+static void init_wakes_a_sensor(bool wake_up_alone, uint32_t in_ms)
+{
+    rig_t *r = rig_asleep(SCD4X_MODE_PERIODIC);
+    r->sensor.only_wake_up_wakes = wake_up_alone;
+    r->sensor.wakes_in_ms = in_ms;
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(log_count(&r->log, "woken=true"), 1);
+    HAC_CHECK(!r->source.found_measuring);
+    HAC_CHECK(r->source.kept.variant == SCD4X_VARIANT_SCD41);     // it says who it is again
+    HAC_CHECK_EQ_INT((int)r->sensor.stats.nacked_while_busy, 0);  // its 30 ms waited out
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_PERIODIC);
+    rig_done(r);
+}
+
+static void init_wakes_a_sensor_that_an_earlier_boot_put_to_sleep(void)
+{
+    init_wakes_a_sensor(false, 0u);
+    init_wakes_a_sensor(false, SCD4X_WAKE_UP_MS);
+    init_wakes_a_sensor(true, 0u);
+    init_wakes_a_sensor(true, SCD4X_WAKE_UP_MS);
+}
+
+// Sensirion's operation guide for the sensor, Table 1: "First measurement after wake-up must
+// be discarded". On a battery the next one is minutes later, and good.
+static void the_first_measurement_after_a_wake_up_is_discarded(void)
+{
+    rig_t *r = rig_asleep(SCD4X_MODE_SINGLE_SHOT);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_WARMUP);
+    HAC_CHECK(s.temperature_c.status == VAL_WARMUP);
+    HAC_CHECK(s.humidity_rh.status == VAL_WARMUP);
+
+    advance(r, BATTERY_INTERVAL_MS);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
+    HAC_CHECK(s.co2_ppm.status == VAL_OK);
+    HAC_CHECK(s.temperature_c.status == VAL_OK);
+    rig_done(r);
+}
+
+static void a_sensor_is_put_to_sleep_only_from_idle(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->power_down(r->src), HAL_ERR_BUSY);
+    sensor_sample_t s;
+    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);  // the shot is none the worse
+    rig_done(r);
+
+    // One that a reset left measuring, too, until suspend() has stopped it.
+    r = rig_after_a_reset(SCD4X_MODE_PERIODIC, SCD4X_RHT_WARMUP_MS);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->power_down(r->src), HAL_ERR_BUSY);
+    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
+    HAC_CHECK_EQ_INT(r->src->power_down(r->src), HAL_OK);
+    HAC_CHECK(r->sensor.state == SCD41_MODEL_SLEEP);
+    rig_done(r);
+}
+
+static void a_sensor_that_could_not_be_put_to_sleep_goes_on(void)
+{
+    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    r->sensor.faults.nack_data = 1u;
+    HAC_CHECK_EQ_INT(r->src->power_down(r->src), HAL_ERR_IO);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    rig_done(r);
+
+    r = rig_make(SCD4X_MODE_PERIODIC, true);
+    r->sensor.variant_word = SCD41_MODEL_VARIANT_SCD40;  // it has no such command
+    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
+    const uint32_t transfers = r->bus.transfers;
+    HAC_CHECK_EQ_INT(r->src->power_down(r->src), HAL_ERR_UNSUPPORTED);
+    HAC_CHECK_EQ_INT((int)(r->bus.transfers - transfers), 0);
+    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
+    rig_done(r);
+}
+
 static void resume_takes_only_its_own_state(void)
 {
     rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
@@ -1341,6 +1466,11 @@ int main(void)
     HAC_RUN(ambient_pressure_reaches_the_sensor_within_its_range);
     HAC_RUN(suspend_stops_periodic_measurement_and_start_resumes_it);
     HAC_RUN(after_a_deep_sleep_the_single_shots_go_on);
+    HAC_RUN(a_sensor_asleep_hears_only_init);
+    HAC_RUN(init_wakes_a_sensor_that_an_earlier_boot_put_to_sleep);
+    HAC_RUN(the_first_measurement_after_a_wake_up_is_discarded);
+    HAC_RUN(a_sensor_is_put_to_sleep_only_from_idle);
+    HAC_RUN(a_sensor_that_could_not_be_put_to_sleep_goes_on);
     HAC_RUN(resume_takes_only_its_own_state);
     HAC_RUN(what_goes_on_after_a_sleep_goes_on_in_single_shots);
     HAC_RUN(the_interval_chooses_the_mode_before_init);

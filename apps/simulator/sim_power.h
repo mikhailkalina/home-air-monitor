@@ -31,7 +31,6 @@ typedef struct {
     bool follows_a_file;
     power_profile_t profile;
     energy_meter_t meter;
-    power_mode_t mode_shown;  // the last printed
 } sim_power_t;
 
 // Reads `args`; false, having said why, when it cannot. `co2_id`: the SCD41's.
@@ -45,9 +44,6 @@ void sim_power_at(sim_power_t *p, uint64_t now_ms, uint64_t passed_ms);
 
 // When USB comes and wakes a device that sleeps; UINT64_MAX for never.
 uint64_t sim_power_next_usb_ms(const sim_power_t *p, uint64_t now_ms);
-
-// A [power] line when the core has gone into another mode.
-void sim_power_show_mode(sim_power_t *p, power_mode_t mode, uint64_t now_ms);
 
 // What was done on the battery, what it cost, and for how long a cell would last so.
 void sim_power_summary(const sim_power_t *p);

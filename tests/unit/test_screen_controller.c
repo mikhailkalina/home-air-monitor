@@ -113,7 +113,7 @@ static void a_tap_switches_the_screen_at_once_as_a_full_refresh(void)
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&g_policy), 0);
     HAC_CHECK(note.screen_changed);
-    HAC_CHECK(note.by_tap);
+    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TAP);
     HAC_CHECK_EQ_INT(note.screen, SCREEN_DIAGNOSTICS);
     HAC_CHECK_EQ_U64(note.latency_ms, 3300u);  // the lift to the end of the flush
     HAC_CHECK_EQ_U64(g_clock.now_ms - lifted, 3300u);
@@ -134,7 +134,7 @@ static void a_tap_switches_the_screen_at_once_as_a_full_refresh(void)
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&g_policy), 0);
     HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
-    HAC_CHECK(note.by_tap);
+    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TAP);
     free(home);
 }
 
@@ -219,7 +219,7 @@ static void the_diagnostics_screen_goes_home_untouched_and_touches_keep_it(void)
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);  // the timeout's change is full too
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     HAC_CHECK(note.screen_changed);
-    HAC_CHECK(!note.by_tap);  // the timeout's, not a person's
+    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TIMEOUT);
     HAC_CHECK_EQ_INT((int)g_sc.timeouts, 1);
 }
 
@@ -385,6 +385,101 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     HAC_CHECK(strcmp(g_sc.pending_diag.recorder_text, "Recording: off") == 0);
 }
 
+// An empty cell's screen is drawn once, full, takes home's place for whatever goes home,
+// and answers no touch.
+static void on_an_empty_cell_its_screen_takes_homes_place(void)
+{
+    setup();
+    screen_redraw_note_t note;
+    (void)pass(3300u, &note);
+    screen_controller_cell_empty(&g_sc, &g_policy, false, g_clock.now_ms);
+    HAC_CHECK(screen_controller_at_rest(&g_sc));  // it was not: nothing changes
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+
+    tap_at(480u, 270u);
+    (void)pass(3300u, &note);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
+    screen_controller_cell_empty(&g_sc, &g_policy, true, g_clock.now_ms);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_BATTERY_EMPTY);
+    HAC_CHECK(!screen_controller_at_rest(&g_sc));
+    const update_decision_t d = pass(3300u, &note);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
+    HAC_CHECK(note.screen_changed);
+    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_SUPPLY);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_BATTERY_EMPTY);
+    HAC_CHECK(screen_controller_at_rest(&g_sc));
+
+    // It stays: whatever the reading does, however long, and whoever touches it.
+    screen_controller_cell_empty(&g_sc, &g_policy, true, g_clock.now_ms);
+    fake_clock_advance(&g_clock, 3600000u);
+    g_reading.air.co2_ppm = measurement_ok(2000.0f, g_clock.now_ms, 1u);
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
+                     SCREEN_CONTROLLER_NO_DEADLINE);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+    const uint32_t taps = g_sc.taps;
+    tap_at(480u, 270u);
+    HAC_CHECK_EQ_INT(g_sc.taps, taps);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+
+    screen_controller_cell_empty(&g_sc, &g_policy, false, g_clock.now_ms);
+    HAC_CHECK_EQ_INT(pass(3300u, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
+}
+
+// An update that is up is not taken off the glass: what follows it is.
+static void an_update_is_over_before_the_empty_cells_screen(void)
+{
+    setup();
+    screen_redraw_note_t note;
+    const firmware_update_progress_t refused = {.stage = FIRMWARE_UPDATE_REFUSED};
+    for (unsigned by_tap = 0u; by_tap < 2u; ++by_tap) {
+        screen_controller_firmware_update(&g_sc, &g_policy, &refused, g_clock.now_ms);
+        (void)pass(3300u, &note);
+        HAC_CHECK_EQ_INT(note.by, SCREEN_BY_FIRMWARE);
+        screen_controller_cell_empty(&g_sc, &g_policy, true, g_clock.now_ms);
+        HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_FIRMWARE_UPDATE);
+        HAC_CHECK(!screen_controller_at_rest(&g_sc));
+        if (by_tap != 0u) {
+            tap_at(480u, 270u);
+        } else {
+            fake_clock_advance(&g_clock, SCREEN_CONTROLLER_UPDATE_ERROR_TIMEOUT_MS);
+            (void)screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms);
+        }
+        HAC_CHECK_EQ_INT(pass(3300u, &note).action, UPDATE_FULL);
+        HAC_CHECK_EQ_INT(note.screen, SCREEN_BATTERY_EMPTY);
+        HAC_CHECK_EQ_INT(note.by, (by_tap != 0u) ? SCREEN_BY_TAP : SCREEN_BY_TIMEOUT);
+        screen_controller_cell_empty(&g_sc, &g_policy, false, g_clock.now_ms);
+        (void)pass(3300u, &note);
+    }
+}
+
+// After a deep sleep the glass has the screen already; only a redraw that never got there
+// is still asked for.
+static void after_a_sleep_the_screen_is_the_one_on_the_glass(void)
+{
+    setup();
+    screen_redraw_note_t note;
+    (void)pass(3300u, &note);
+    screen_controller_resume(&g_sc, true);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_BATTERY_EMPTY);
+    HAC_CHECK(screen_controller_at_rest(&g_sc));
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+    update_policy_request(&g_policy);
+    HAC_CHECK_EQ_INT(pass(3300u, &note).action, UPDATE_FULL);
+    screen_controller_resume(&g_sc, false);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_HOME);
+}
+
+static void every_screen_has_a_name(void)
+{
+    for (int i = (int)SCREEN_HOME; i <= (int)SCREEN_BATTERY_EMPTY; ++i) {
+        HAC_CHECK(screen_controller_screen_name((screen_id_t)i)[0] != '?');
+    }
+    HAC_CHECK_EQ_INT(strcmp(screen_controller_screen_name(SCREEN_BATTERY_EMPTY), "battery_empty"),
+                     0);
+}
+
 int main(void)
 {
     HAC_RUN(firmware_update_locks_touch_and_shows_each_stage_without_waiting_for_a_cycle);
@@ -395,5 +490,9 @@ int main(void)
     HAC_RUN(the_diagnostics_screen_goes_home_untouched_and_touches_keep_it);
     HAC_RUN(taps_before_the_first_frame_are_part_of_it);
     HAC_RUN(the_diagnostics_screen_gets_all_it_is_given);
+    HAC_RUN(on_an_empty_cell_its_screen_takes_homes_place);
+    HAC_RUN(an_update_is_over_before_the_empty_cells_screen);
+    HAC_RUN(after_a_sleep_the_screen_is_the_one_on_the_glass);
+    HAC_RUN(every_screen_has_a_name);
     return hac_test_summary();
 }

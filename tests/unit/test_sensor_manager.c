@@ -527,6 +527,8 @@ typedef struct {
     hal_status_t resume_result;
     uint32_t suspends;
     uint32_t resumes;
+    hal_status_t power_down_result;
+    uint32_t power_downs;
 
     // The pace: what it was last told, how often, and what it answers; and the looks.
     uint32_t told_ms;
@@ -604,6 +606,13 @@ static hal_status_t told_resume(sensor_source_t *self, const void *state, size_t
     HAC_CHECK_EQ_U64(size, s->state_bytes);
     s->token = ((const uint8_t *)state)[size - 1u];
     return s->resume_result;
+}
+
+static hal_status_t told_power_down(sensor_source_t *self)
+{
+    told_source_t *s = told(self);
+    s->power_downs++;
+    return s->power_down_result;
 }
 
 static hal_status_t told_set_interval(sensor_source_t *self, uint32_t interval_ms)
@@ -1652,6 +1661,59 @@ static void a_sleep_that_did_not_come_changes_nothing(void)
     HAC_CHECK_EQ_INT(p.mgr.slots[0].failures, 0);
 }
 
+// The quick source has a sleep of its own, as the SCD41 has, and the slow one has none.
+static void pair_powers_down(pair_t *p, hal_status_t result)
+{
+    p->quick.port.power_down = told_power_down;
+    p->quick.power_down_result = result;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p->mgr, &g_kept), HAL_OK);
+    HAC_CHECK_EQ_INT(p->quick.power_downs, 0);  // not before every source has let it sleep
+    sensor_manager_power_down(&p->mgr, &g_kept);
+    HAC_CHECK_EQ_INT(p->quick.power_downs, 1);
+}
+
+// Not when its interval says, which on a battery is minutes away: a sensor that sleeps has
+// no reading that is still good.
+static void a_source_powered_down_starts_over_at_once_after_the_sleep(void)
+{
+    pair_t p;
+    pair_init_on_battery(&p);
+    pair_run_until(&p, 6000u);
+    pair_powers_down(&p, HAL_OK);
+    pair_boots(&p, 1000u);
+    HAC_CHECK_EQ_INT(p.quick.resumes, 0);
+    HAC_CHECK_EQ_INT(p.slow.resumes, 1);  // from its own bytes, behind those that are void
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_UNINIT);
+    HAC_CHECK(p.mgr.slots[0].source == &p.quick.port);
+    (void)sensor_manager_poll(&p.mgr, &p.air);
+    HAC_CHECK_EQ_INT(p.quick.inits, 1);
+    HAC_CHECK_EQ_INT(p.slow.inits, 0);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].failures, 0);
+}
+
+static void a_source_that_cannot_be_powered_down_goes_on(void)
+{
+    pair_t p;
+    pair_init_on_battery(&p);
+    pair_run_until(&p, 6000u);
+    const uint64_t due = p.mgr.slots[0].due_ms;
+    pair_powers_down(&p, HAL_ERR_IO);
+    pair_boots(&p, 1000u);
+    HAC_CHECK_EQ_INT(p.quick.resumes, 1);
+    HAC_CHECK_EQ_INT(p.mgr.slots[0].state, SENSOR_SLOT_IDLE);
+    HAC_CHECK_EQ_U64(p.mgr.slots[0].due_ms, due);
+}
+
+static void a_source_that_is_not_there_is_not_powered_down(void)
+{
+    pair_t p;
+    pair_init(&p);
+    p.quick.port.power_down = told_power_down;
+    HAC_CHECK_EQ_INT(sensor_manager_suspend(&p.mgr, &g_kept), HAL_OK);
+    sensor_manager_power_down(&p.mgr, &g_kept);
+    HAC_CHECK_EQ_INT(p.quick.power_downs, 0);
+}
+
 // --- the merge's order of statuses -------------------------------------------
 
 static void a_warming_primary_loses_to_a_working_fallback(void)
@@ -2040,6 +2102,9 @@ int main(void)
     HAC_RUN(a_failing_source_keeps_its_backoff_through_a_sleep);
     HAC_RUN(states_find_their_sources_by_id);
     HAC_RUN(a_sleep_that_did_not_come_changes_nothing);
+    HAC_RUN(a_source_powered_down_starts_over_at_once_after_the_sleep);
+    HAC_RUN(a_source_that_cannot_be_powered_down_goes_on);
+    HAC_RUN(a_source_that_is_not_there_is_not_powered_down);
 
     HAC_RUN(a_warming_primary_loses_to_a_working_fallback);
     HAC_RUN(a_warming_primary_beats_a_failed_fallback);

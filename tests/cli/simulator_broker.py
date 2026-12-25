@@ -11,7 +11,7 @@ headless at --time-scale 60:
     -- what Home Assistant reads to make the device and its entities;
   * the state keeps coming: the heartbeat and the deltas, live;
   * Home Assistant restarting -- its birth, "online" on homeassistant/status,
-    live -- brings all nine configs again;
+    live -- brings every config again;
   * the broker restarting, with nothing kept: the session drops, the
     simulator connects again on its own and announces itself again;
   * the simulator killed (SIGKILL): the broker publishes its will, "offline",
@@ -48,10 +48,11 @@ STATUS = f"homeair/{DEVICE}/status"
 STATE = f"homeair/{DEVICE}/state"
 CONFIGS = f"homeassistant/sensor/{DEVICE}/+/config"
 HA_STATUS = "homeassistant/status"
-# Every entity ha_discovery.c announces; the two the scenarios cannot provide
-# (no iaq column) are announced empty, which removes them.
+# Every entity ha_discovery.c announces; those a run cannot provide -- the
+# scenarios have no iaq column, and without --power there is no supply -- are
+# announced empty, which removes them.
 ENTITIES = ["temperature", "humidity", "pressure", "co2", "iaq", "gas_resistance",
-            "iaq_accuracy", "rssi", "uptime"]
+            "iaq_accuracy", "rssi", "uptime", "battery", "battery_mv", "power_source"]
 PROVIDED = ["temperature", "humidity", "pressure", "co2", "gas_resistance", "rssi", "uptime"]
 PASSWORD = "not-this-one-7f3c"  # what HAC_MQTT_PASSWORD carries in the login check
 
@@ -337,8 +338,8 @@ def home_assistant_restarts(port):
     c.close()
     expected = {f"homeassistant/sensor/{DEVICE}/{e}/config" for e in ENTITIES}
     if live != expected:
-        fail(f"Home Assistant's birth brought {sorted(live)}, not all nine configs")
-    note("Home Assistant's birth brought all nine configs again")
+        fail(f"Home Assistant's birth brought {sorted(live)}, not all {len(ENTITIES)} configs")
+    note("Home Assistant's birth brought every config again")
 
 
 def main():
@@ -377,7 +378,7 @@ def main():
         sim = Sim(args, port, "sim-first", ["--duration", "0"])
         sims.append(sim)
         appears(port)
-        note("it appears: online, seven configs and the state, retained; two configs empty")
+        note("it appears: online, seven configs and the state, retained; the others empty")
         the_state_keeps_coming(port)
         home_assistant_restarts(port)
 
@@ -392,7 +393,7 @@ def main():
                  within=5)
         out = sim.output()
         for line in ("session up session=1", "session up session=2",
-                     "[publish] online, 9 discovery configs session=2"):
+                     f"[publish] online, {len(ENTITIES)} discovery configs session=2"):
             if line not in out:
                 fail(f"the first run's output has no \"{line}\":\n{out}")
         note("killed: the broker published the will, offline, retained")

@@ -132,6 +132,14 @@ typedef struct sensor_source_s sensor_source_t;
 //                  suspend(), from the bytes that wrote, with nothing said to the
 //                  sensor. HAL_ERR_INVALID_ARG for bytes that are not such;
 //                  init() then does as after a reset.
+//   power_down()   optional (NULL when the sensor draws no less than it does idle):
+//                  before a sleep that no measurement is to end, once suspend() has
+//                  left it idle. The least it can draw. What suspend() wrote is worth
+//                  nothing after it: only init() brings the sensor back, also after a
+//                  reset, and until then every other call is refused.
+//                  HAL_ERR_BUSY while it measures, HAL_ERR_NOT_READY before init(),
+//                  HAL_ERR_UNSUPPORTED when this sensor cannot, or what its failure was:
+//                  after these it is as suspend() left it.
 struct sensor_source_s {
     const char *name;
     uint8_t id;          // becomes measurement_f32_t::source_id on every reading
@@ -147,6 +155,7 @@ struct sensor_source_s {
     hal_status_t (*set_ambient)(sensor_source_t *self, const sensor_ambient_t *ambient);
     hal_status_t (*set_interval)(sensor_source_t *self, uint32_t interval_ms);
     hal_status_t (*look)(sensor_source_t *self, sensor_sample_t *out);
+    hal_status_t (*power_down)(sensor_source_t *self);
 
     void *impl;
 };

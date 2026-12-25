@@ -46,6 +46,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/diagnostics_view.c
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/view_model.c
+    ${HAC_ROOT}/core/ui/screen_battery_empty.c
     ${HAC_ROOT}/core/ui/screen_diagnostics.c
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c

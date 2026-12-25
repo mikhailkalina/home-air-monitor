@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "app/diagnostics_facts.h"
+#include "ui/screen_battery_empty.h"
 #include "ui/screen_diagnostics.h"
 #include "ui/screen_home.h"
 #include "ui/view_model.h"
@@ -26,13 +27,37 @@ void screen_controller_init(screen_controller_t *sc, const screen_controller_con
 }
 
 static void switch_to(screen_controller_t *sc, update_policy_t *policy, screen_id_t screen,
-                      bool by_tap, uint64_t asked_ms)
+                      screen_cause_t by, uint64_t asked_ms)
 {
     sc->screen = screen;
     sc->change_pending = true;
-    sc->change_by_tap = by_tap;
+    sc->change_by = by;
     sc->change_asked_ms = asked_ms;
     update_policy_request(policy);
+}
+
+// The one that is up when nothing else is.
+static screen_id_t rest_screen(const screen_controller_t *sc)
+{
+    return sc->cell_empty ? SCREEN_BATTERY_EMPTY : SCREEN_HOME;
+}
+
+void screen_controller_cell_empty(screen_controller_t *sc, update_policy_t *policy, bool empty,
+                                  uint64_t now_ms)
+{
+    if (empty == sc->cell_empty) {
+        return;
+    }
+    sc->cell_empty = empty;
+    if (sc->screen != SCREEN_FIRMWARE_UPDATE) {
+        switch_to(sc, policy, rest_screen(sc), SCREEN_BY_SUPPLY, now_ms);
+    }
+}
+
+void screen_controller_resume(screen_controller_t *sc, bool cell_empty)
+{
+    sc->cell_empty = cell_empty;
+    sc->screen = rest_screen(sc);
 }
 
 void screen_controller_firmware_update(screen_controller_t *sc, update_policy_t *policy,
@@ -41,7 +66,7 @@ void screen_controller_firmware_update(screen_controller_t *sc, update_policy_t 
     tap_init(&sc->tap, &sc->cfg.tap);
     sc->input_after_ms = now_ms;
     if (sc->screen != SCREEN_FIRMWARE_UPDATE) {
-        switch_to(sc, policy, SCREEN_FIRMWARE_UPDATE, false, now_ms);
+        switch_to(sc, policy, SCREEN_FIRMWARE_UPDATE, SCREEN_BY_FIRMWARE, now_ms);
     }
     sc->update_changed = sc->update_changed || sc->update.stage != progress->stage ||
                          sc->update.written_bytes != progress->written_bytes ||
@@ -54,6 +79,7 @@ bool screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
                              const input_event_t *ev)
 {
     if ((sc->input_after_ms > 0u && ev->ts_ms <= sc->input_after_ms) ||
+        sc->screen == SCREEN_BATTERY_EMPTY ||
         (sc->screen == SCREEN_FIRMWARE_UPDATE && firmware_update_active(&sc->update))) {
         return false;
     }
@@ -63,9 +89,9 @@ bool screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
         return false;
     }
     sc->taps++;
-    const screen_id_t next = (sc->screen == SCREEN_HOME) ? SCREEN_DIAGNOSTICS : SCREEN_HOME;
+    const screen_id_t next = (sc->screen == SCREEN_HOME) ? SCREEN_DIAGNOSTICS : rest_screen(sc);
     // Timed from the finger's lift, which is when the tap became one.
-    switch_to(sc, policy, next, true, tap.up_ms);
+    switch_to(sc, policy, next, SCREEN_BY_TAP, tap.up_ms);
     return true;
 }
 
@@ -80,7 +106,7 @@ uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy
         if (now_ms < home_at) {
             return home_at;
         }
-        switch_to(sc, policy, SCREEN_HOME, false, now_ms);
+        switch_to(sc, policy, rest_screen(sc), SCREEN_BY_TIMEOUT, now_ms);
         return SCREEN_CONTROLLER_NO_DEADLINE;
     }
     if (sc->screen != SCREEN_DIAGNOSTICS) {
@@ -89,7 +115,7 @@ uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy
     // From the last touch, or from the tap that brought it if it is later --
     // the same one, unless the clocks disagree.
     uint64_t since = sc->last_touch_ms;
-    if (sc->change_by_tap && sc->change_asked_ms > since) {
+    if (sc->change_by == SCREEN_BY_TAP && sc->change_asked_ms > since) {
         since = sc->change_asked_ms;
     }
     const uint64_t home_at = since + sc->cfg.diagnostics_timeout_ms;
@@ -98,7 +124,7 @@ uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy
         return (look_at < home_at) ? look_at : home_at;
     }
     sc->timeouts++;
-    switch_to(sc, policy, SCREEN_HOME, false, now_ms);
+    switch_to(sc, policy, SCREEN_HOME, SCREEN_BY_TIMEOUT, now_ms);
     return SCREEN_CONTROLLER_NO_DEADLINE;
 }
 
@@ -132,6 +158,11 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
         update_policy_evaluate(policy, in->reading, out);
         return;
     }
+    if (sc->screen == SCREEN_BATTERY_EMPTY) {
+        // Nothing on it changes: it is drawn when it is asked for.
+        update_policy_evaluate_partial_content(policy, false, out);
+        return;
+    }
     build_diagnostics(sc, in);
     const bool changed =
         !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
@@ -150,6 +181,10 @@ void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const 
         view_model_t vm;
         view_model_build(&vm, in->reading, in->now_ms, in->zone);
         screen_home_render(fb, &vm);
+        return;
+    }
+    if (sc->screen == SCREEN_BATTERY_EMPTY) {
+        screen_battery_empty_render(fb, in->reading->wall_time_ms, in->zone);
         return;
     }
     build_diagnostics(sc, in);
@@ -173,7 +208,7 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
     }
     sc->change_pending = false;
     note->screen_changed = true;
-    note->by_tap = sc->change_by_tap;
+    note->by = sc->change_by;
     note->latency_ms = (now_ms >= sc->change_asked_ms) ? now_ms - sc->change_asked_ms : 0u;
 }
 
@@ -184,7 +219,7 @@ screen_id_t screen_controller_screen(const screen_controller_t *sc)
 
 bool screen_controller_at_rest(const screen_controller_t *sc)
 {
-    return sc->screen == SCREEN_HOME && !sc->change_pending;
+    return sc->screen == rest_screen(sc) && !sc->change_pending;
 }
 
 const char *screen_controller_screen_name(screen_id_t screen)
@@ -196,6 +231,23 @@ const char *screen_controller_screen_name(screen_id_t screen)
             return "diagnostics";
         case SCREEN_FIRMWARE_UPDATE:
             return "firmware_update";
+        case SCREEN_BATTERY_EMPTY:
+            return "battery_empty";
+    }
+    return "?";
+}
+
+const char *screen_controller_cause_name(screen_cause_t by)
+{
+    switch (by) {
+        case SCREEN_BY_TAP:
+            return "tap";
+        case SCREEN_BY_TIMEOUT:
+            return "timeout";
+        case SCREEN_BY_FIRMWARE:
+            return "firmware";
+        case SCREEN_BY_SUPPLY:
+            return "supply";
     }
     return "?";
 }

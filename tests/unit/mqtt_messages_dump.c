@@ -49,6 +49,9 @@ static mqtt_state_t full_state(void)
     s.air.iaq = measurement_ok(51.37f, TS, 2u);
     s.air.iaq.accuracy = ACC_HIGH;
     s.air.gas_resistance_ohm = measurement_ok(153204.0f, TS, 2u);
+    s.battery_percent = measurement_ok(87.0f, TS, 3u);
+    s.battery_mv = measurement_ok(3985.0f, TS, 3u);
+    s.power_source = POWER_SOURCE_BATTERY;
     s.has_rssi = true;
     s.rssi_dbm = -61;
     s.uptime_s = 3600u;
@@ -96,6 +99,8 @@ static ha_discovery_t discovery_for(const mqtt_topics_t *t, sensor_caps_t caps)
                    .support_url = "https://github.com/mikhailkalina/home-air-monitor"},
         .caps = caps,
         .has_rssi = true,
+        .has_battery = true,
+        .has_power_source = true,
         .heartbeat_s = HEARTBEAT_S,
     };
 }
@@ -117,10 +122,12 @@ static void dump_plain_build(void)
     (void)mqtt_topics_init(&t, "home/air", "plain_1", "homeassistant");
     mqtt_state_t s = full_state();
     s.air.iaq = measurement_unavailable();
+    s.power_source = POWER_SOURCE_USB;
     s.has_rssi = false;
     state("plain", &t, &s);
     ha_discovery_t d = discovery_for(&t, (sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS));
     d.has_rssi = false;
+    d.has_power_source = false;
     d.origin = (ha_origin_t){0};
     configs("plain", &d);
 }
@@ -137,6 +144,8 @@ static void dump_statuses(void)
         for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
             s.air.by_quantity[q].status = statuses[i];
         }
+        s.battery_percent.status = statuses[i];
+        s.battery_mv.status = statuses[i];
         s.air.iaq.accuracy = (value_accuracy_t)i;  // ACC_NOT_REPORTED .. ACC_HIGH
         state("statuses", &t, &s);
     }
@@ -146,6 +155,8 @@ static void dump_statuses(void)
         s.air.temperature_c.value = bad[i];
         s.air.co2_ppm.value = bad[i];
         s.air.gas_resistance_ohm.value = bad[i];
+        s.battery_percent.value = bad[i];
+        s.battery_mv.value = bad[i];
         state("statuses", &t, &s);
     }
     mqtt_state_t nothing;

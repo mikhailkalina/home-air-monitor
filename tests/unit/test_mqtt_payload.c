@@ -17,6 +17,7 @@
 #define TS 1000u
 #define SCD4X 1u
 #define BME68X 2u
+#define BATTERY 3u
 
 static mqtt_state_t full_state(void)
 {
@@ -29,6 +30,9 @@ static mqtt_state_t full_state(void)
     state.air.iaq = measurement_ok(51.37f, TS, BME68X);
     state.air.iaq.accuracy = ACC_LOW;
     state.air.gas_resistance_ohm = measurement_ok(153204.0f, TS, BME68X);
+    state.battery_percent = measurement_ok(87.0f, TS, BATTERY);
+    state.battery_mv = measurement_ok(3985.0f, TS, BATTERY);
+    state.power_source = POWER_SOURCE_BATTERY;
     state.has_rssi = true;
     state.rssi_dbm = -61;
     state.uptime_s = 3600u;
@@ -50,6 +54,7 @@ static void a_full_reading_is_every_key_in_order(void)
                            "\"co2\":812,\"co2_status\":\"ok\","
                            "\"iaq\":51.37,\"iaq_status\":\"ok\",\"iaq_accuracy\":\"low\","
                            "\"gas_resistance\":153204,\"gas_resistance_status\":\"ok\","
+                           "\"battery\":87,\"battery_mv\":3985,\"power_source\":\"battery\","
                            "\"rssi\":-61,\"uptime\":3600}";
     HAC_CHECK_EQ_U64(mqtt_payload_state(buf, sizeof(buf), &state), strlen(expected));
     HAC_CHECK(strcmp(buf, expected) == 0);
@@ -66,6 +71,7 @@ static void nothing_known_yet_is_every_key_null_and_unavailable(void)
                            "\"co2\":null,\"co2_status\":\"unavailable\","
                            "\"iaq\":null,\"iaq_status\":\"unavailable\",\"iaq_accuracy\":null,"
                            "\"gas_resistance\":null,\"gas_resistance_status\":\"unavailable\","
+                           "\"battery\":null,\"battery_mv\":null,\"power_source\":null,"
                            "\"rssi\":null,\"uptime\":0}";
     HAC_CHECK_EQ_U64(mqtt_payload_state(buf, sizeof(buf), &state), strlen(expected));
     HAC_CHECK(strcmp(buf, expected) == 0);
@@ -208,6 +214,42 @@ static void rssi_is_published_only_while_the_network_is_up(void)
     HAC_CHECK(contains(buf, "\"uptime\":4294967295}"));
 }
 
+// The supply as the screen has it: a percentage only of a cell.
+static void the_supply(void)
+{
+    static const struct {
+        power_source_t source;
+        value_status_t status;  // the gauge's
+        const char *text;
+    } CASES[] = {
+        {POWER_SOURCE_BATTERY, VAL_OK,
+         "\"battery\":87,\"battery_mv\":3985,\"power_source\":\"battery\","},
+        {POWER_SOURCE_BATTERY, VAL_ERROR,
+         "\"battery\":null,\"battery_mv\":null,\"power_source\":\"battery\","},
+        {POWER_SOURCE_BATTERY, VAL_STALE,
+         "\"battery\":null,\"battery_mv\":null,\"power_source\":\"battery\","},
+        // The charger's voltage, which is no cell's.
+        {POWER_SOURCE_USB, VAL_OK,
+         "\"battery\":null,\"battery_mv\":3985,\"power_source\":\"usb\","},
+        {POWER_SOURCE_UNKNOWN, VAL_OK, "\"battery\":87,\"battery_mv\":3985,\"power_source\":null,"},
+    };
+    char buf[MQTT_PAYLOAD_STATE_MAX];
+    for (size_t i = 0u; i < sizeof(CASES) / sizeof(CASES[0]); ++i) {
+        mqtt_state_t state = full_state();
+        state.power_source = CASES[i].source;
+        state.battery_percent.status = CASES[i].status;
+        state.battery_mv.status = CASES[i].status;
+        HAC_CHECK(mqtt_payload_state(buf, sizeof(buf), &state) != 0u);
+        HAC_CHECK(contains(buf, CASES[i].text));
+    }
+    // Whole numbers, and none that JSON cannot hold.
+    mqtt_state_t state = full_state();
+    state.battery_percent.value = 86.6f;
+    state.battery_mv.value = NAN;
+    HAC_CHECK(mqtt_payload_state(buf, sizeof(buf), &state) != 0u);
+    HAC_CHECK(contains(buf, "\"battery\":87,\"battery_mv\":null,"));
+}
+
 static void a_buffer_exactly_large_enough_and_one_byte_short(void)
 {
     const mqtt_state_t state = full_state();
@@ -241,18 +283,20 @@ static void the_longest_message_fits(void)
     state.air.iaq.value = -9.9e12f;
     state.air.iaq.accuracy = ACC_UNRELIABLE;
     state.air.gas_resistance_ohm.value = -9.9e14f;
+    state.battery_percent.value = -9.9e14f;
+    state.battery_mv.value = -9.9e14f;
     state.rssi_dbm = INT8_MIN;
     state.uptime_s = UINT32_MAX;
     char buf[MQTT_PAYLOAD_STATE_MAX];
     const size_t numbers = mqtt_payload_state(buf, sizeof(buf), &state);
-    HAC_CHECK(numbers > 0u && numbers < 400u);
+    HAC_CHECK(numbers > 0u && numbers < 470u);
     HAC_CHECK(!contains(buf, "null,\"temperature_status\""));  // all written as numbers
 
     for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
         state.air.by_quantity[q].status = VAL_UNAVAILABLE;
     }
     const size_t words = mqtt_payload_state(buf, sizeof(buf), &state);
-    HAC_CHECK(words > 0u && words < 400u);
+    HAC_CHECK(words > 0u && words < 470u);
 }
 
 // Every quantity but the VOC index, which no source provides: one added to
@@ -279,6 +323,7 @@ int main(void)
     HAC_RUN(nan_infinity_and_overflow_are_errors_not_numbers);
     HAC_RUN(negative_temperatures_and_negative_zero);
     HAC_RUN(rssi_is_published_only_while_the_network_is_up);
+    HAC_RUN(the_supply);
     HAC_RUN(a_buffer_exactly_large_enough_and_one_byte_short);
     HAC_RUN(the_longest_message_fits);
     HAC_RUN(the_quantities_in_the_message);

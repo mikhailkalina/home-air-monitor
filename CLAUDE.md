@@ -322,6 +322,11 @@ silent addition.
   in, its timing, its calibration. Read it before designing around the part, say where the code
   meets it, and list what does not meet it yet (`docs/phase-5-plan.md`, "What the makers
   require"). The owner's decision, 2026-12-22.
+- Datasheets and makers' guides are kept on the owner's PC in `C:\Projects\Home\home-air-monitor\docs\`
+  (`/mnt/c/Projects/Home/home-air-monitor/docs/` from WSL), a folder for each part, as `SCD41`. Look
+  there first. One that is not there is downloaded from its maker and saved into its part's folder, its
+  version and date in the file's name. Never into this repository: they are their makers'. The owner's
+  decision, 2026-12-25.
 - Values that are estimates rather than measurements must say so at their definition, naming
   what will replace them. Keep them together in one place, never scattered as literals. The change
   that records the measurement also replaces the estimate, and the comment with it.
@@ -379,13 +384,14 @@ clock, the card, touch, MQTT into Home Assistant -- and, of phase 5 (`docs/phase
 5a, USB sensed and the rail down when idle, 5b, the loop in the core, 5c, BSEC every 300 s
 and what it has learnt kept across restarts, 5d, the battery's cycle in the simulator: the deep
 sleep, the policy, the settings and the energy model, and, of 5e, the battery mode on the board, what
-could be built without the board (ADR 0053), with what a wake costs measured there.
+could be built without the board (ADR 0053), with what a wake costs measured there, and, of 5f, the
+cut-off at an empty cell and the battery in Home Assistant, but for a cell run down (ADR 0054).
 
 Next: 5e's runs on the board, a day and a night of the battery mode after its first hour, and what
-the plan leaves to build after them. What the board still owes is in the open items of
-`docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over unattended
-days, which are the acceptance of requirements 16, "Phase 3", and the sensors' temperature
-against a reference beside the device.
+the plan leaves to build after them; then 5f's, an empty cell and the next USB plug. What the board
+still owes is in the open items of `docs/hardware/board_notes.md`: above all Home Assistant's
+long-term statistics over unattended days, which are the acceptance of requirements 16, "Phase 3",
+and the sensors' temperature against a reference beside the device.
 
 `docs/history.md` has what each branch did, what it measured and what it left to see, a heading
 for each. It is not loaded with this file: read the entry of whatever you are about to change. A

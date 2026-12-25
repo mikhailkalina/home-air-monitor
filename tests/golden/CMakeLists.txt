@@ -13,6 +13,7 @@ set(HAC_GOLDEN_TESTS
     test_golden_screen_home
     test_golden_screen_diagnostics
     test_golden_screen_firmware_update
+    test_golden_screen_battery_empty
 )
 
 foreach(test IN LISTS HAC_GOLDEN_TESTS)

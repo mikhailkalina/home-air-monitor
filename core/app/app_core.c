@@ -44,6 +44,7 @@ static void go_on_after_a_sleep(app_core_t *c)
         reporter_resume(c->deps.reporter, &was->reporter);
     }
     duty_cycle_resume(&c->duty, &was->duty);
+    screen_controller_resume(&c->screens, was->duty.policy.mode == POWER_MODE_CRITICAL);
     link_hold_resume(&c->link, was->link_shown);
     c->reading.link = was->link_shown;
     c->policy.kept = was->policy;
@@ -328,6 +329,12 @@ static bool on_battery(const app_core_t *c)
     return c->duty.policy.kept.mode != POWER_MODE_USB;
 }
 
+// Whether the cell is not to be drained any further.
+static bool on_an_empty_cell(const app_core_t *c)
+{
+    return c->duty.policy.kept.mode == POWER_MODE_CRITICAL;
+}
+
 static reporter_pace_t reports_at(power_mode_t mode)
 {
     switch (mode) {
@@ -354,16 +361,34 @@ static void step_supply(app_core_t *c)
     if (c->deps.storage == NULL) {
         return;
     }
+    const app_observer_t *o = &c->deps.observer;
+    const power_mode_t was = c->duty.policy.kept.mode;
     const power_mode_t mode =
         duty_cycle_supply(&c->duty, c->reading.power_source, &c->reading.battery_mv, now_ms);
+    if (mode != was && o->mode_changed != NULL) {
+        o->mode_changed(o->ctx, mode, &c->reading.battery_mv, now_ms);
+    }
     if (c->deps.reporter != NULL) {
         reporter_set_pace(c->deps.reporter, reports_at(mode), now_ms);
     }
+    screen_controller_cell_empty(&c->screens, &c->policy, on_an_empty_cell(c), now_ms);
     duty_cycle_note_t note;
     duty_cycle_extras(&c->duty, now_ms, &note);
-    if (note.extra != POWER_EXTRA_NONE && c->deps.observer.paced != NULL) {
-        c->deps.observer.paced(c->deps.observer.ctx, &note, now_ms);
+    if (note.extra != POWER_EXTRA_NONE && o->paced != NULL) {
+        o->paced(o->ctx, &note, now_ms);
     }
+}
+
+// The poll. An empty cell starts no measurement, but one under way is collected: the
+// sleep waits for it.
+static uint64_t step_sensors(app_core_t *c)
+{
+    sensor_manager_t *m = c->deps.sensors;
+    if (on_an_empty_cell(c) &&
+        !sensor_manager_measuring(m, c->deps.clock->now_ms(c->deps.clock), UINT32_MAX)) {
+        return APP_CORE_NO_DEADLINE;
+    }
+    return sensor_manager_poll(m, &c->reading.air);
 }
 
 // The link as it is now, or how far a battery's last report got, to the screen.
@@ -393,7 +418,7 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
     c->report_due_ms = APP_CORE_NO_DEADLINE;
     if (c->deps.reporter != NULL) {
         reporter_note_t note;
-        c->report_due_ms = reporter_step(c->deps.reporter, &c->reading.air, now_ms, &note);
+        c->report_due_ms = reporter_step(c->deps.reporter, &c->reading, now_ms, &note);
         if (o->reported != NULL) {
             o->reported(o->ctx, c->deps.reporter, &note, now_ms);
         }
@@ -404,12 +429,14 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
 
 // Whether the glass is to say that touch works: while the controller answers, but not on
 // into a deep sleep, in which the device hears nothing and the glass goes on showing it.
+// An empty cell answers none.
 static bool touch_to_show(app_core_t *c, uint64_t now_ms)
 {
     if (!on_battery(c)) {
         c->about_to_sleep = false;
     }
-    return screen_inputs(c, now_ms).touch.state == DIAG_DEVICE_RUNNING && !c->about_to_sleep;
+    return screen_inputs(c, now_ms).touch.state == DIAG_DEVICE_RUNNING && !c->about_to_sleep &&
+           !on_an_empty_cell(c);
 }
 
 // The rest of the reading after the poll, and the composition's look at it.
@@ -460,12 +487,37 @@ static uint64_t step_outputs_on_battery(app_core_t *c, uint64_t sensors_due_ms, 
     return due;
 }
 
+// On an empty cell: a report under way ends, none begins, and then the last frame, so that
+// the panel and the radio do not draw from it at once.
+static uint64_t step_outputs_on_an_empty_cell(app_core_t *c, uint64_t now_ms)
+{
+    uint64_t due = APP_CORE_NO_DEADLINE;
+    if (reporter_busy(c->deps.reporter)) {
+        due = step_network(c, now_ms);
+    }
+    if (reporter_busy(c->deps.reporter)) {
+        return due;
+    }
+    c->report_due_ms = APP_CORE_NO_DEADLINE;
+    return step_redraw(c, now_ms);
+}
+
+// Everything that goes out of the device, in the order that its supply asks for.
+static uint64_t step_outputs(app_core_t *c, uint64_t sensors_due_ms, uint64_t now_ms)
+{
+    if (on_an_empty_cell(c)) {
+        return step_outputs_on_an_empty_cell(c, now_ms);
+    }
+    return on_battery(c) ? step_outputs_on_battery(c, sensors_due_ms, now_ms)
+                         : step_redraw(c, now_ms);
+}
+
 uint64_t app_core_step(app_core_t *c)
 {
     (void)app_core_take_input(c);
 
     step_supply(c);
-    uint64_t sensors_due = sensor_manager_poll(c->deps.sensors, &c->reading.air);
+    uint64_t sensors_due = step_sensors(c);
     // The time after the poll, not before it: the drivers wait out their
     // sensors' command times inside it, and a reading stamped later than the
     // time it is held against is of unknown age (sensor_manager_poll()).
@@ -478,8 +530,7 @@ uint64_t app_core_step(app_core_t *c)
         due = earlier(due, c->deps.hooks.work(c->deps.hooks.ctx, now_ms));
     }
     due = earlier(due, screen_controller_tick(&c->screens, &c->policy, now_ms));
-    c->others_due_ms = earlier(due, on_battery(c) ? step_outputs_on_battery(c, sensors_due, now_ms)
-                                                  : step_redraw(c, now_ms));
+    c->others_due_ms = earlier(due, step_outputs(c, sensors_due, now_ms));
     return earlier(earlier(sensors_due, c->others_due_ms), c->report_due_ms);
 }
 
@@ -489,13 +540,20 @@ uint64_t app_core_step(app_core_t *c)
 // but no longer than an interval: a device whose sensors all failed still reports.
 static uint64_t wake_for(const app_core_t *c, uint64_t now_ms)
 {
-    if (c->duty.policy.kept.mode == POWER_MODE_CRITICAL) {
+    if (on_an_empty_cell(c)) {
         return APP_CORE_NO_DEADLINE;
     }
     const uint64_t report_ms = (c->report_due_ms == APP_CORE_NO_DEADLINE)
                                    ? APP_CORE_NO_DEADLINE
                                    : c->report_due_ms + DUTY_CYCLE_OTHERS_MS;
     return earlier(earlier(duty_cycle_wake_ms(&c->duty, now_ms), report_ms), c->others_due_ms);
+}
+
+// Whether the last frame has been tried often enough: the cell matters more.
+static bool last_frame_given_up(const app_core_t *c)
+{
+    return screen_controller_screen(&c->screens) == SCREEN_BATTERY_EMPTY &&
+           c->failures >= APP_CORE_LAST_FRAME_TRIES;
 }
 
 // Whether anything but the sensors and the storage is in the way.
@@ -510,7 +568,7 @@ static app_sleep_t may_sleep(const app_core_t *c, uint64_t now_ms, uint64_t wake
     if (reporter_busy(c->deps.reporter)) {
         return APP_SLEEP_NETWORK;
     }
-    if (!screen_controller_at_rest(&c->screens)) {
+    if (!screen_controller_at_rest(&c->screens) && !last_frame_given_up(c)) {
         return APP_SLEEP_SCREEN;
     }
     if (wake_ms < now_ms + c->shortest_sleep_ms) {
@@ -556,6 +614,9 @@ app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms)
     memset(s, 0, sizeof(*s));
     if (sensor_manager_suspend(c->deps.sensors, &s->sensors) != HAL_OK) {
         return APP_SLEEP_MEASURING;
+    }
+    if (on_an_empty_cell(c)) {
+        sensor_manager_power_down(c->deps.sensors, &s->sensors);
     }
     keep(c, s);
     persisted_state_seal(s, c->deps.clock->now_ms(c->deps.clock));

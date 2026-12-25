@@ -144,7 +144,7 @@ What the table does not say:
   the system has booted.
 - **There is no battery gauge IC.** GPIO14 reads a plain divider, `R29`/`R32`,
   100 kOhm 1 % each, from the battery to ground with 10 nF on the tap: twice the
-  pin's voltage, within a meter's 10 mV at 4.23 V (2026-11-22). Nothing switches
+  pin's voltage, within a meter's 10 mV at 4.23 V (2026-11-22) and 4 at 3.41 (2026-12-25). Nothing switches
   it, whatever the vendor's demo says of an earlier board
   (`examples/demo/demo.ino:327-330`): it reads with `PWR_EN` low too, and draws
   about 20 uA from the battery all the time.
@@ -223,6 +223,10 @@ So firmware that lowers the rail must know which board it runs on:
 the rail rises fast; its gate net is also `Q3`'s. Which LDO is fitted (RT9080:
 600 mA; ME6217: 800 mA) is not read.
 
+**Under about 3.3 V at the battery the board draws 1.3 mA more, asleep too** (2026-12-25): none of it at 3.35 V,
+0.7 on average some 50 mV lower, then all of it. Most likely the LDO, whose input is no longer above its
+3.3 V output. ("The cut-off on a bench supply" in the log)
+
 ### The battery path
 
 **Read from the v2.4 schematic**, rendered at 900 dpi; measured where it says
@@ -256,7 +260,9 @@ so:
   about 2.44 V on `VDD3V3`) resets it and it boots again, and nothing ever
   disconnects the cell. The only limit is a protection circuit in the cell's own
   pack, and **the owner's cells have none**: bare 18650s, SINC ISR18650, about
-  2,500 mAh each. Only the firmware's cut-off and the owner remain.
+  2,500 mAh each. Only the firmware's cut-off and the owner remain: at 3.5 V the board
+  sleeps until USB comes, the SCD41 with it (ADR 0054), and goes on drawing 0.27 mA of the cell, 6.4 mAh a
+  day, and under about 3.3 V 1.6 mA, 38 mAh a day ("Capacitance on the 3.3 V rails", at its end).
 - **The charger, by its datasheet** (LCSC C296208; read in extracted text, the
   original is Chinese): charge current 1200 V / `R19`, so 2.4 kOhm is **0.5 A**,
   which wants a cell of 500 mAh or more for 1 C; float 4.22 V with `VPROG` open,
@@ -514,6 +520,11 @@ Every boot scans the bus and logs what answers beside what `board_config.h`
 expects (`I2C_SCAN` lines, `i2c_scan` at the console). An address does not name
 a part: the drivers read the parts' own identities back.
 
+**An SCD41 sent `power_down` is woken by any command**: it refuses that one and
+answers within 2 ms, with no `wake_up`, which its datasheet does not say. The other
+devices' traffic leaves it asleep, and so does a scan, whose probe it acknowledges.
+("What the SCD41 does where its datasheet is silent" in the log)
+
 **The bus runs at 100 kHz.** Nothing needs more: the SCD4x moves about a dozen
 bytes every 5 s. And nothing shows that it could take fast mode's 300 ns rise
 time. The board's pull-ups, `N6` and `N7`, are 10 kOhm each from SCL and SDA to
@@ -543,6 +554,9 @@ minutes does not bring about. So its readings of the two modes are never set aga
 good, by the burst that conditions the heater 3 s before it. The driver takes temperature and
 humidity from the measurement before the burst, and withholds gas resistance and IAQ until the
 second reading, five minutes later. ("BSEC's first reading after a start" in the log)
+**Two starts within seconds defeat that**: the second measures a sensor the first one's burst has
+just heated, and shows some 2.6 C too much for five minutes. So after a flash, which resets the
+board, no reset at once for the log's sake.
 
 **Each driver starts its part over at `init()`**, whatever the reset was, but for
 an SCD4x found measuring by the first one, and waits its power-up time before the
@@ -640,7 +654,8 @@ model made of these).
 | Automatic light sleep while awake | 35 less |
 | Light sleep, the rail down | 2.9-3.1 |
 | Deep sleep, the rail down, CLKOUT off | 0.39-0.42 (2026-12-24); 0.81 on 2026-12-22, likely with the RTC's INT held low, which is 0.33 |
-| ... the SCD41 sent `power_down` | 0.13 less |
+| ... the SCD41 sent `power_down` | 0.13 less: 0.267-0.270 (2026-12-25, 3.35 to 3.9 V) |
+| ... the battery under about 3.3 V | 1.3 more |
 
 | Action | Charge |
 |---|---|
@@ -723,6 +738,8 @@ its entry.
   silent")
 - **The bus's pull-ups as fitted, and its rise time.** 100 kHz until they are
   known. ("Whether the I2C bus has external pull-ups")
+- **An address-only probe that one time in 2,500 finds a device where there is none.** ("Addresses that a scan
+  of the bus finds and nobody has")
 - **The BME68x's other estimates**, which matter only to a build without BSEC.
   ("The BME68x's estimates")
 
@@ -757,7 +774,7 @@ its entry.
 **Power**
 
 - **The gauge's table**, an ESTIMATE until a cell is run down with the finished
-  firmware: phase 5g. ("The battery gauge on the board")
+  firmware: phase 5g. Its 0 % belongs at the cut-off, where today's has 3. ("The battery gauge on the board")
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
@@ -789,6 +806,15 @@ its entry.
   - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
     there at once after a press of the button and gone before the sleep; and by eye, whether it leaves
     a trace in the white it goes from.
+- **The cut-off on a cell run down** (ADR 0054): the last frame at 3.5 V for ten minutes, `power mode
+  mode=critical`, `source powered down source=scd4x status=ok` and `to deep sleep timer=false` in the card's
+  log, how far the last reports and redraws sag the cell, and what the board draws then; the button, which
+  must change nothing; and the next USB plug: the home screen and the network back, `sensor ready ...
+  woken=true`, and CO2 a minute later. 5g's discharge can be the run. From a bench supply
+  all of it came as it should, with the new limit too, but for the USB plug and the sag, which take a cell. ("The
+  cut-off on a bench supply")
+- **A boot after a brownout on a battery that reads low**, taken for an empty cell at once, against a worn
+  cell's reboots (ADR 0054): the owner waits for the run on a cell, which shows how far it sags.
 - **The battery's policy** (ADR 0052):
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
     line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's

@@ -6,6 +6,11 @@
 
 #define TAG "battery_rest"
 
+uint64_t battery_rest_awake_until(bool by_button, power_mode_t mode, uint64_t now_ms)
+{
+    return (by_button && mode != POWER_MODE_CRITICAL) ? now_ms + BATTERY_REST_BUTTON_MS : 0u;
+}
+
 void battery_rest_init(battery_rest_t *r, const battery_rest_deps_t *deps)
 {
     memset(r, 0, sizeof(*r));

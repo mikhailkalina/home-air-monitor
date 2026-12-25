@@ -11,6 +11,10 @@ message parsed by Python's own `json` module with cross-checks of its own
 Nothing sends yet (phase 4b), so nothing here has been seen in a Home
 Assistant.
 
+Amended 2026-12-25 (phase 5f, ADR 0054): the state message has `battery`,
+`battery_mv` and `power_source`, with an entity each. The keys and the table
+below have them; there are twelve configs, not nine.
+
 ## Context
 
 Phase 4 (`docs/architecture.md` section 10) puts the device into Home
@@ -84,7 +88,7 @@ One JSON object, every key always present, always in this order, no
 whitespace (`core/reporting/mqtt_payload.h` has the example):
 `temperature`, `humidity`, `pressure`, `co2`, `iaq` and `gas_resistance`,
 each followed by `<key>_status`; `iaq_accuracy` after IAQ's status; then
-`rssi` and `uptime`.
+`battery`, `battery_mv`, `power_source`, `rssi` and `uptime`.
 
 - **A value that is not `VAL_OK` is `null`** -- `VAL_STALE` included. Home
   Assistant stamps a state with the time it arrives, so an old number would
@@ -105,13 +109,15 @@ each followed by `<key>_status`; `iaq_accuracy` after IAQ's status; then
   mark (ADR 0021), as data. The accuracy is published whatever the status:
   BSEC's accuracy 0 is `"iaq":null,"iaq_status":"warmup",
   "iaq_accuracy":"unreliable"`.
+- **`battery`** is whole percent, `null` on USB; **`battery_mv`** the
+  battery's node on either supply; **`power_source`** `usb`, `battery` or
+  `null` (ADR 0054). They have no `_status`: `null` says all there is.
 - **`rssi`** is the Wi-Fi signal in dBm while the network is up, `null`
   otherwise; **`uptime`** whole seconds.
 - **Every build sends every key.** A plain build's IAQ is `null` and
   `unavailable`: the schema does not depend on the build, and which entities
   exist is discovery's business. Not in it yet: the VOC index, which no
-  source provides, and the battery (phase 5). A key added later breaks no
-  reader.
+  source provides. A key added later breaks no reader.
 
 **Decimals: the recordings'** (`record_decimals()`, used directly):
 temperature and humidity to 0.01, pressure to 0.001 hPa, CO2 in whole ppm,
@@ -141,6 +147,9 @@ One retained config per entity on
 | `iaq_accuracy` | enum: unreliable, low, medium, high | | | | diagnostic | `SENS_CAP_IAQ` |
 | `rssi` | signal_strength | dBm | measurement | 0 | diagnostic | the network reports one |
 | `uptime` | duration | s | | 0 | diagnostic | always |
+| `battery` | battery | % | measurement | 0 | diagnostic | the device has a gauge |
+| `battery_mv` | voltage | mV | measurement | 0 | diagnostic | the device has a gauge |
+| `power_source` | enum: usb, battery | | | | diagnostic | the device senses USB |
 
 The capabilities are the OR of every sensor source's caps in the build,
 passed in by the composition. The measured entities carry their

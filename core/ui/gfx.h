@@ -69,6 +69,10 @@ int32_t gfx_measure_text(const font_t *font, const char *text);
 // ink, not its advance, ends at the edge.
 int32_t gfx_measure_text_ink(const font_t *font, const char *text);
 
+// Draws `text` on the baseline `y` with its ink in the middle of the buffer's width.
+void gfx_draw_text_centred(framebuffer_t *fb, int32_t y, const font_t *font, const char *text,
+                           uint8_t value);
+
 #ifdef __cplusplus
 }
 #endif

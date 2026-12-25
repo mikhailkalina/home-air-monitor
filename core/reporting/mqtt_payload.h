@@ -9,6 +9,7 @@
 //    "co2":812,"co2_status":"ok",
 //    "iaq":null,"iaq_status":"warmup","iaq_accuracy":"unreliable",
 //    "gas_resistance":153204,"gas_resistance_status":"ok",
+//    "battery":87,"battery_mv":3985,"power_source":"battery",
 //    "rssi":-61,"uptime":3600}
 //
 // (one line on the wire, no whitespace). For each quantity it carries:
@@ -30,11 +31,18 @@
 // "high", or null when the source gives none. "rssi" is the Wi-Fi signal in
 // dBm while the network is up, null otherwise; "uptime" whole seconds.
 //
+// The supply (docs/adr/0054-the-cut-off.md): "power_source" is "usb" or "battery", null
+// where the device cannot tell. "battery" is the cell's charge in whole percent, null on
+// USB, where what is read is the charger's voltage and no cell's -- the screen shows none
+// either -- and while the gauge has no good reading. "battery_mv" is that voltage on
+// either supply. They have no status: a null "battery" beside "battery" as the source
+// says that the gauge has failed.
+//
 // A quantity this build does not measure is still in the message, null and
 // "unavailable": the schema is the same for every build, and Home Assistant
 // is told which entities exist by discovery (ha_discovery.h), not by the
-// state. The VOC index, which no source provides, and the battery (phase 5)
-// are not in it yet; adding a key later breaks no reader.
+// state. The VOC index, which no source provides, is not in it yet; adding a
+// key later breaks no reader.
 
 #ifndef HAC_CORE_REPORTING_MQTT_PAYLOAD_H
 #define HAC_CORE_REPORTING_MQTT_PAYLOAD_H
@@ -51,13 +59,16 @@ extern "C" {
 
 // Room for any state message mqtt_payload_state() writes, terminator
 // included: the longest, every number at the largest text_append_fixed()
-// writes, is under 400 bytes (tests/unit/test_mqtt_payload.c holds it).
+// writes, is under 470 bytes (tests/unit/test_mqtt_payload.c holds it).
 #define MQTT_PAYLOAD_STATE_MAX 512u
 
 // What the message says: the air, and of the device itself what Home
 // Assistant files under diagnostics.
 typedef struct {
     air_sample_t air;
+    measurement_f32_t battery_percent;
+    measurement_f32_t battery_mv;
+    power_source_t power_source;
     bool has_rssi;  // the network is up, and rssi_dbm is its signal
     int8_t rssi_dbm;
     uint32_t uptime_s;  // since the device started
@@ -65,6 +76,9 @@ typedef struct {
 
 // The keys that are not a quantity's.
 #define MQTT_PAYLOAD_IAQ_ACCURACY_KEY "iaq_accuracy"
+#define MQTT_PAYLOAD_BATTERY_KEY "battery"
+#define MQTT_PAYLOAD_BATTERY_MV_KEY "battery_mv"
+#define MQTT_PAYLOAD_POWER_SOURCE_KEY "power_source"
 #define MQTT_PAYLOAD_RSSI_KEY "rssi"
 #define MQTT_PAYLOAD_UPTIME_KEY "uptime"
 

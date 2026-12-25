@@ -36,9 +36,10 @@
 // follows the heartbeat. Nobody listens between two reports, so Home Assistant's birth
 // is not subscribed to: the broker keeps the discovery for it.
 //
-// The state message carries the air the screen shows, and what the reporter
-// adds of the device: the network's signal strength, from port_net, and the
-// uptime (mqtt_payload.h's mqtt_state_t). What the screen says about the link
+// The state message carries the air the screen shows and the supply, and what the
+// reporter adds of the device: the network's signal strength, from port_net, and the
+// uptime (mqtt_payload.h's mqtt_state_t). The supply rides along: a battery's level
+// brings no message about by itself. What the screen says about the link
 // is its own: reporter_link() is the link as it is now, which the
 // composition holds (core/app/link_hold.h) before the screen shows it, and
 // reporter_status() is what the diagnostics screen shows
@@ -115,7 +116,7 @@ typedef struct {
     port_net_t *net;              // may be NULL: no network to watch, the link is taken as up
     const port_log_t *log;        // may be NULL
     const mqtt_topics_t *topics;  // required, from mqtt_topics_init()
-    // The discovery's device, origin, capabilities and has_rssi. Its topics
+    // The discovery's device, origin, capabilities and what it has. Its topics
     // and its heartbeat are set by reporter_init() -- the topics above, the
     // policy's heartbeat -- so the configs and the messages agree. The
     // strings it points to must outlive the reporter.
@@ -255,12 +256,12 @@ bool reporter_busy(const reporter_t *r);
 void reporter_keep(const reporter_t *r, reporter_kept_t *out);
 void reporter_resume(reporter_t *r, const reporter_kept_t *kept);
 
-// One step at `now_ms` (port_clock's, after the poll) with the merged air:
+// One step at `now_ms` (port_clock's, after the poll) with the reading as it is:
 // what arrived, the session, whatever is owed. Returns when it next
 // wants to be called without anything arriving -- an attempt, a give-up, a
 // retry, the heartbeat, the end of a hold -- or REPORTER_NO_DEADLINE while
 // it waits for the network, whose adapter wakes the loop. `note` may be NULL.
-uint64_t reporter_step(reporter_t *r, const air_sample_t *air, uint64_t now_ms,
+uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now_ms,
                        reporter_note_t *note);
 
 // The link as it is now: LINK_NO_WIFI while the network is not up,

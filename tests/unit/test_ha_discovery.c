@@ -45,6 +45,8 @@ static ha_discovery_t discovery(sensor_caps_t caps)
                    .support_url = "https://example.org/hac"},
         .caps = caps,
         .has_rssi = true,
+        .has_battery = true,
+        .has_power_source = true,
         .heartbeat_s = HEARTBEAT_S,
     };
 }
@@ -137,29 +139,73 @@ static void the_diagnostics(void)
     HAC_CHECK(!contains(buf, "state_class"));
 }
 
+static void the_supply(void)
+{
+    const ha_discovery_t d = discovery(BSEC_CAPS);
+    char buf[HA_DISCOVERY_CONFIG_MAX];
+    size_t len = 0u;
+    HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, HA_ENTITY_BATTERY, &len));
+    HAC_CHECK(contains(buf, "\"name\":\"Battery\","));
+    HAC_CHECK(contains(buf, "\"value_template\":\"{{ value_json.battery }}\","));
+    HAC_CHECK(contains(buf, "\"device_class\":\"battery\",\"unit_of_measurement\":\"%\","
+                            "\"state_class\":\"measurement\",\"suggested_display_precision\":0,"
+                            "\"entity_category\":\"diagnostic\""));
+    HAC_CHECK(!contains(buf, "json_attributes"));
+
+    HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, HA_ENTITY_BATTERY_MV, &len));
+    HAC_CHECK(contains(buf, "\"name\":\"Battery voltage\","));
+    HAC_CHECK(contains(buf, "\"device_class\":\"voltage\",\"unit_of_measurement\":\"mV\","
+                            "\"state_class\":\"measurement\",\"suggested_display_precision\":0,"
+                            "\"entity_category\":\"diagnostic\""));
+
+    HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, HA_ENTITY_POWER_SOURCE, &len));
+    HAC_CHECK(contains(buf, "\"name\":\"Power source\","));
+    HAC_CHECK(contains(buf, "\"expire_after\":180,\"device_class\":\"enum\","
+                            "\"options\":[\"usb\",\"battery\"],"
+                            "\"entity_category\":\"diagnostic\",\"device\""));
+}
+
+// A battery that is read and a source that is not told, as on a board without the sense
+// line; and neither.
+static void what_the_device_cannot_tell_is_not_there(void)
+{
+    ha_discovery_t d = discovery(BSEC_CAPS);
+    d.has_power_source = false;
+    HAC_CHECK(ha_discovery_provides(&d, HA_ENTITY_BATTERY));
+    HAC_CHECK(ha_discovery_provides(&d, HA_ENTITY_BATTERY_MV));
+    HAC_CHECK(!ha_discovery_provides(&d, HA_ENTITY_POWER_SOURCE));
+    d.has_battery = false;
+    HAC_CHECK(!ha_discovery_provides(&d, HA_ENTITY_BATTERY));
+    HAC_CHECK(!ha_discovery_provides(&d, HA_ENTITY_BATTERY_MV));
+    HAC_CHECK(ha_discovery_provides(&d, HA_ENTITY_RSSI));
+}
+
 // Which entities each build provides; the rest get an empty message, which
 // removes them -- and success, so that the caller publishes it.
 static void a_build_provides_what_its_sources_measure(void)
 {
     static const struct {
         sensor_caps_t caps;
-        bool has_rssi;
+        bool on_wifi_with_a_battery;
         bool provided[HA_ENTITY_COUNT];
     } BUILDS[] = {
-        // SCD41 and BSEC, on Wi-Fi: everything.
-        {(sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS), true, {1, 1, 1, 1, 1, 1, 1, 1, 1}},
+        // SCD41 and BSEC, on Wi-Fi, with a battery: everything.
+        {(sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS), true, {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
         // SCD41 and the plain BME68x source: no IAQ, no IAQ accuracy.
-        {(sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS), true, {1, 1, 1, 1, 0, 1, 0, 1, 1}},
+        {(sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS), true, {1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1}},
         // BSEC without the SCD41: no CO2 -- BSEC's own estimate is never one.
-        {BSEC_CAPS, true, {1, 1, 1, 0, 1, 1, 1, 1, 1}},
-        // The SCD41 alone, no network signal: CO2, temperature, humidity, uptime.
-        {SCD4X_CAPS, false, {1, 1, 0, 1, 0, 0, 0, 0, 1}},
+        {BSEC_CAPS, true, {1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1}},
+        // The SCD41 alone, no network signal and no battery: CO2, temperature,
+        // humidity, uptime.
+        {SCD4X_CAPS, false, {1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0}},
         // Nothing at all: uptime still.
-        {(sensor_caps_t)0, false, {0, 0, 0, 0, 0, 0, 0, 0, 1}},
+        {(sensor_caps_t)0, false, {0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
     };
     for (size_t b = 0u; b < sizeof(BUILDS) / sizeof(BUILDS[0]); ++b) {
         ha_discovery_t d = discovery(BUILDS[b].caps);
-        d.has_rssi = BUILDS[b].has_rssi;
+        d.has_rssi = BUILDS[b].on_wifi_with_a_battery;
+        d.has_battery = BUILDS[b].on_wifi_with_a_battery;
+        d.has_power_source = BUILDS[b].on_wifi_with_a_battery;
         for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
             char buf[HA_DISCOVERY_CONFIG_MAX];
             size_t len = 99u;
@@ -179,8 +225,8 @@ static void every_entity_has_its_topic_and_a_distinct_unique_id(void)
 {
     const ha_discovery_t d = discovery((sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS));
     static const char *const OBJECT_IDS[] = {
-        "temperature",    "humidity",     "pressure", "co2",    "iaq",
-        "gas_resistance", "iaq_accuracy", "rssi",     "uptime",
+        "temperature",  "humidity", "pressure", "co2",     "iaq",        "gas_resistance",
+        "iaq_accuracy", "rssi",     "uptime",   "battery", "battery_mv", "power_source",
     };
     _Static_assert(sizeof(OBJECT_IDS) / sizeof(OBJECT_IDS[0]) == (size_t)HA_ENTITY_COUNT,
                    "an entity whose object id is not written down here");
@@ -364,6 +410,8 @@ static void the_longest_messages_fit(void)
                    .support_url = "https://github.com/mikhailkalina/home-air-monitor"},
         .caps = (sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS),
         .has_rssi = true,
+        .has_battery = true,
+        .has_power_source = true,
         .heartbeat_s = HA_DISCOVERY_HEARTBEAT_MAX_S,
     };
     size_t longest = 0u;
@@ -432,6 +480,8 @@ int main(void)
     HAC_RUN(the_temperature_config_byte_for_byte);
     HAC_RUN(the_iaq_and_its_accuracy);
     HAC_RUN(the_diagnostics);
+    HAC_RUN(the_supply);
+    HAC_RUN(what_the_device_cannot_tell_is_not_there);
     HAC_RUN(a_build_provides_what_its_sources_measure);
     HAC_RUN(every_entity_has_its_topic_and_a_distinct_unique_id);
     HAC_RUN(every_quantity_in_the_message_has_an_entity);

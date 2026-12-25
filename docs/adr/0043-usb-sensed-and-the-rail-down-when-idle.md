@@ -186,7 +186,7 @@ item "USB sensed and the rail down").
 ## Not decided here
 
 The battery mode itself, deep sleep and the port's sleeps (5e); battery and
-power source in Home Assistant (5f).
+power source in Home Assistant (5f). **Since**: ADR 0051 to 0054.
 
 A full refresh still makes BSEC's call late when one falls inside its 1.9 s.
 Waiting the same half second would not clear it. The flush off the event

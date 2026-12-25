@@ -341,20 +341,50 @@ static void an_empty_cell_is_left_alone_until_usb_comes(void)
     // Not at once: a report sags a cell. By the gauge's median, and for ten minutes.
     battery_rig_run_until(HOUR_MS + 12u * MINUTE_MS);
     HAC_CHECK_EQ_INT(battery_rig_mode(), POWER_MODE_LOW);
+    HAC_CHECK(!battery_rig_scd41_asleep());
     battery_rig_run_until(HOUR_MS + 32u * MINUTE_MS);
     HAC_CHECK_EQ_INT(battery_rig_mode(), POWER_MODE_CRITICAL);
     HAC_CHECK(battery_rig_asleep());
-    const uint32_t wakes = g_day.meter.use.wakes;
+    HAC_CHECK(battery_rig_scd41_asleep());
+    // The last thing it did is a frame of its own, which says so.
+    const battery_rig_redraw_t last_frame = g_day.redraws[g_day.redraw_count - 1u];
+    HAC_CHECK_EQ_INT(last_frame.action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(last_frame.result, APP_REDRAW_SHOWN);
+    HAC_CHECK(last_frame.at_ms >= HOUR_MS + 12u * MINUTE_MS);
+    HAC_CHECK(strstr(battery_rig_kept_state(), "\"power_source\":\"battery\"") != NULL);
+    const energy_use_t used = g_day.meter.use;
+    const size_t redraws = g_day.redraw_count;
+
     // It recovers at rest, as a cell does, and that ends nothing.
     battery_rig_set_supply(POWER_SOURCE_BATTERY, BATTERY_RIG_CELL_MV);
+    battery_rig_run_until(DAY_MS / 2u);
+    HAC_CHECK_EQ_INT(g_day.meter.use.wakes, used.wakes);
+    // Nor does the button, which finds the frame there.
+    battery_rig_press_button();
     battery_rig_run_until(DAY_MS);
-    HAC_CHECK_EQ_INT(g_day.meter.use.wakes, wakes);
+    HAC_CHECK_EQ_INT(g_day.meter.use.wakes, used.wakes + 1u);
+    HAC_CHECK(battery_rig_asleep());
+    HAC_CHECK(battery_rig_scd41_asleep());
+    HAC_CHECK_EQ_U64(g_day.redraw_count, redraws);
+    HAC_CHECK_EQ_INT(g_day.meter.use.co2_measurements, used.co2_measurements);
+    HAC_CHECK_EQ_INT(g_day.meter.use.air_measurements, used.air_measurements);
+    HAC_CHECK_EQ_INT(g_day.meter.use.reports, used.reports);
+    HAC_CHECK_EQ_INT(g_day.failures, 0);
 
     battery_rig_set_supply(POWER_SOURCE_USB, 4220u);
+    // CO2 is back once the sensor has warmed up, and none before: the first measurement
+    // after a wake-up is worth nothing.
+    battery_rig_run_until(DAY_MS + 30u * SECOND_MS);
+    HAC_CHECK(!battery_rig_scd41_asleep());
+    HAC_CHECK_EQ_INT(g_day.readings[g_day.reading_count - 1u].reading.air.co2_ppm.status,
+                     VAL_WARMUP);
+    battery_rig_run_until(DAY_MS + 90u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_day.readings[g_day.reading_count - 1u].reading.air.co2_ppm.status, VAL_OK);
     battery_rig_run_until(DAY_MS + HOUR_MS);
     HAC_CHECK_EQ_INT(battery_rig_mode(), POWER_MODE_USB);
-    const air_reading_t *last = &g_day.readings[g_day.reading_count - 1u].reading;
-    HAC_CHECK_EQ_INT(last->air.co2_ppm.status, VAL_OK);
+    HAC_CHECK(g_day.redraws[redraws].glass != last_frame.glass);
+    HAC_CHECK_EQ_INT(g_day.failures, 0);
+    HAC_CHECK(strstr(battery_rig_kept_state(), "\"power_source\":\"usb\"") != NULL);
     battery_rig_end();
 }
 

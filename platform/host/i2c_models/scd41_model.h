@@ -32,6 +32,11 @@
 // read_measurement with nothing in the buffer refuses the read header
 // (HAL_ERR_NOT_FOUND on the read, datasheet 3.6.2); wake_up is never
 // acknowledged (3.11.4).
+//
+// And two the datasheet does not mention, seen on the board (2026-12-25,
+// docs/hardware/board_log.md, "What the SCD41 does where its datasheet is silent"):
+// asleep, the sensor refuses a command, whichever it is, and wakes by it; an
+// address-only probe it acknowledges, and sleeps on.
 
 #ifndef HAC_PLATFORM_HOST_I2C_MODELS_SCD41_MODEL_H
 #define HAC_PLATFORM_HOST_I2C_MODELS_SCD41_MODEL_H
@@ -74,7 +79,7 @@ typedef enum {
     SCD41_MODEL_IDLE = 0,
     SCD41_MODEL_PERIODIC,
     SCD41_MODEL_LOW_POWER_PERIODIC,
-    SCD41_MODEL_SLEEP,  // after power_down; only wake_up gets through
+    SCD41_MODEL_SLEEP,  // after power_down
 } scd41_model_state_t;
 
 // One measurement, in physical units. The model converts it to the sensor's
@@ -136,6 +141,12 @@ typedef struct {
     // How much colder than that a single shot reads, its humidity to match. 0 unless a
     // composition sets it: a test that names a reading gets it.
     float shot_colder_c;
+
+    // What ends its sleep. As set up, MEASURED: any command, at once; the board's sensor took
+    // 2 ms at most. For a test to set, the datasheet's: wake_up alone does; or how long waking
+    // takes it, up to the 30 ms of Table 9.
+    bool only_wake_up_wakes;
+    uint32_t wakes_in_ms;
 
     scd41_model_faults_t faults;
     scd41_model_stats_t stats;

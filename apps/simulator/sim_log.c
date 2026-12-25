@@ -4,6 +4,7 @@
 
 #include <stdio.h>
 
+#include "app/power_policy.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
 #include "hal_status.h"
@@ -40,6 +41,14 @@ static void reported(void *ctx, const reporter_t *reporter, const reporter_note_
         printf("[publish] refused status=%d now_ms=%llu\n", (int)note->refused,
                (unsigned long long)now_ms);
     }
+}
+
+static void mode_changed(void *ctx, power_mode_t mode, const measurement_f32_t *battery_mv,
+                         uint64_t now_ms)
+{
+    (void)ctx;
+    printf("[power] %s, %.0f mV now_ms=%llu\n", power_mode_name(mode), (double)battery_mv->value,
+           (unsigned long long)now_ms);
 }
 
 static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
@@ -83,7 +92,7 @@ static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partia
            (unsigned long long)now_ms, note);
 }
 
-// The screen that changed under a tap, and how long it took: the time the
+// The screen that changed, and under a tap how long it took: the time the
 // event waited for the loop on the virtual clock, plus the flush on the panel
 // model -- the window waits that out in real time, after this.
 static void print_screen(const screen_redraw_note_t *n, uint64_t flush_ms)
@@ -91,9 +100,9 @@ static void print_screen(const screen_redraw_note_t *n, uint64_t flush_ms)
     if (!n->screen_changed) {
         return;
     }
-    if (!n->by_tap) {
-        printf("[screen] %s (the diagnostics screen's timeout)\n",
-               screen_controller_screen_name(n->screen));
+    if (n->by != SCREEN_BY_TAP) {
+        printf("[screen] %s (%s)\n", screen_controller_screen_name(n->screen),
+               screen_controller_cause_name(n->by));
         return;
     }
     printf("[screen] %s (tap) latency_ms=%llu: %llu waiting for the loop + %llu on the glass\n",
@@ -136,6 +145,7 @@ app_observer_t sim_log_observer(sim_log_t *l)
         .ctx = l,
         .tapped = tapped,
         .reported = reported,
+        .mode_changed = mode_changed,
         .paced = paced,
         .link_changed = link_changed,
         .redraw_begins = redraw_begins,

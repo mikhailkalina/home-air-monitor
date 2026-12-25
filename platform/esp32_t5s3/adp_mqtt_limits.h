@@ -17,9 +17,10 @@
 #define ADP_MQTT_HOST_MAX 64u
 
 // CHOICE: messages and subscriptions accepted and not yet handed to esp-mqtt.
-// A session's start is twelve -- the subscription, "online", nine discovery
+// A session's start is fifteen -- the subscription, "online", twelve discovery
 // configs and the state, all accepted in one reporter step -- so sixteen
-// hold it whole. Each slot is a topic and a payload at their longest, about
+// hold it whole; one more entity, and apps/firmware_esp32/main/main.c does not
+// build until this is raised. Each slot is a topic and a payload at their longest, about
 // 1.2 KB, in PSRAM. publish() says HAL_ERR_NO_MEM past these.
 #define ADP_MQTT_OUT_SLOTS 16u
 

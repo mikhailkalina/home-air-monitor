@@ -200,7 +200,7 @@ execute_process(
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the outage run failed (${result}):\n${out}")
 endif()
-if(out MATCHES "partial refresh skipped" OR out MATCHES "diagnostics screen's timeout")
+if(out MATCHES "partial refresh skipped" OR out MATCHES "\\(timeout\\)")
     message(FATAL_ERROR "a redraw skipped, or the screen went home early:\n${out}")
 endif()
 string(REGEX MATCHALL "\\[policy\\] [a-z]+ +reason=[a-z0-9-]+ +partials=[0-9]+ now_ms=[0-9]+"

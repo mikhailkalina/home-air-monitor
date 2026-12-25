@@ -2,6 +2,7 @@
 
 #include "reporting/ha_discovery.h"
 
+#include "domain/measurement.h"
 #include "recording/record_format.h"
 #include "reporting/json_writer.h"
 #include "reporting/mqtt_payload.h"
@@ -25,6 +26,21 @@ typedef enum {
     ATTRIBUTES_STATUS_AND_ACCURACY,  // {'status': ..., 'accuracy': ...}
 } attributes_t;
 
+// What of the device itself an entity needs, one that no source measures.
+typedef enum {
+    NEEDS_NOTHING = 0,
+    NEEDS_RSSI,
+    NEEDS_BATTERY,
+    NEEDS_POWER_SOURCE,
+} needs_t;
+
+// The words of an enum.
+typedef enum {
+    OPTIONS_NONE = 0,
+    OPTIONS_ACCURACY,
+    OPTIONS_POWER_SOURCE,
+} options_t;
+
 typedef struct {
     quantity_t quantity;  // what a source must measure for it, or QUANTITY_COUNT
     const char *key;      // the state message's key it shows, when not the quantity's own
@@ -38,9 +54,9 @@ typedef struct {
     // recordings' finer ones, for HA's history.
     unsigned precision;
     bool diagnostic;
-    bool accuracy_options;  // an enum of the accuracy words
+    options_t options;
     attributes_t attributes;
-    bool needs_rssi;
+    needs_t needs;
 } entity_info_t;
 
 static const entity_info_t ENTITIES[HA_ENTITY_COUNT] = {
@@ -99,7 +115,7 @@ static const entity_info_t ENTITIES[HA_ENTITY_COUNT] = {
                                 .name = "IAQ accuracy",
                                 .device_class = "enum",
                                 .diagnostic = true,
-                                .accuracy_options = true},
+                                .options = OPTIONS_ACCURACY},
     [HA_ENTITY_RSSI] = {.quantity = QUANTITY_COUNT,
                         .key = MQTT_PAYLOAD_RSSI_KEY,
                         .name = "Wi-Fi signal",
@@ -109,7 +125,7 @@ static const entity_info_t ENTITIES[HA_ENTITY_COUNT] = {
                         .has_precision = true,
                         .precision = 0u,
                         .diagnostic = true,
-                        .needs_rssi = true},
+                        .needs = NEEDS_RSSI},
     // No state class: a counter of seconds has no statistics worth keeping,
     // and its history shows the reboots.
     [HA_ENTITY_UPTIME] = {.quantity = QUANTITY_COUNT,
@@ -120,6 +136,33 @@ static const entity_info_t ENTITIES[HA_ENTITY_COUNT] = {
                           .has_precision = true,
                           .precision = 0u,
                           .diagnostic = true},
+    [HA_ENTITY_BATTERY] = {.quantity = QUANTITY_COUNT,
+                           .key = MQTT_PAYLOAD_BATTERY_KEY,
+                           .name = "Battery",
+                           .device_class = "battery",
+                           .unit = "%",
+                           .state_class = "measurement",
+                           .has_precision = true,
+                           .precision = 0u,
+                           .diagnostic = true,
+                           .needs = NEEDS_BATTERY},
+    [HA_ENTITY_BATTERY_MV] = {.quantity = QUANTITY_COUNT,
+                              .key = MQTT_PAYLOAD_BATTERY_MV_KEY,
+                              .name = "Battery voltage",
+                              .device_class = "voltage",
+                              .unit = "mV",
+                              .state_class = "measurement",
+                              .has_precision = true,
+                              .precision = 0u,
+                              .diagnostic = true,
+                              .needs = NEEDS_BATTERY},
+    [HA_ENTITY_POWER_SOURCE] = {.quantity = QUANTITY_COUNT,
+                                .key = MQTT_PAYLOAD_POWER_SOURCE_KEY,
+                                .name = "Power source",
+                                .device_class = "enum",
+                                .diagnostic = true,
+                                .options = OPTIONS_POWER_SOURCE,
+                                .needs = NEEDS_POWER_SOURCE},
 };
 
 static bool in_range(ha_entity_t entity)
@@ -143,6 +186,21 @@ static bool usable(const ha_discovery_t *d)
            d->heartbeat_s <= HA_DISCOVERY_HEARTBEAT_MAX_S;
 }
 
+static bool has(const ha_discovery_t *d, needs_t needs)
+{
+    switch (needs) {
+        case NEEDS_RSSI:
+            return d->has_rssi;
+        case NEEDS_BATTERY:
+            return d->has_battery;
+        case NEEDS_POWER_SOURCE:
+            return d->has_power_source;
+        case NEEDS_NOTHING:
+            break;
+    }
+    return true;
+}
+
 bool ha_discovery_provides(const ha_discovery_t *d, ha_entity_t entity)
 {
     if (d == NULL || !in_range(entity)) {
@@ -152,7 +210,7 @@ bool ha_discovery_provides(const ha_discovery_t *d, ha_entity_t entity)
     if (e->quantity != QUANTITY_COUNT) {
         return sensor_caps_have(d->caps, e->quantity);
     }
-    return !e->needs_rssi || d->has_rssi;
+    return has(d, e->needs);
 }
 
 size_t ha_discovery_topic(char *dst, size_t cap, const ha_discovery_t *d, ha_entity_t entity)
@@ -225,6 +283,25 @@ static void member_optional(json_writer_t *w, const char *key, const char *value
     }
 }
 
+// Every word that an enum's value may be; a value without one is null, not an option.
+static void member_options(json_writer_t *w, options_t options)
+{
+    if (options == OPTIONS_NONE) {
+        return;
+    }
+    json_key(w, "options");
+    json_array_open(w);
+    if (options == OPTIONS_ACCURACY) {
+        for (unsigned a = (unsigned)ACC_UNRELIABLE; a <= (unsigned)ACC_HIGH; ++a) {
+            json_string(w, record_accuracy_word((value_accuracy_t)a));
+        }
+    } else {
+        json_string(w, power_source_name(POWER_SOURCE_USB));
+        json_string(w, power_source_name(POWER_SOURCE_BATTERY));
+    }
+    json_array_close(w);
+}
+
 static void put_device(json_writer_t *w, const ha_discovery_t *d)
 {
     json_key(w, "device");
@@ -294,14 +371,7 @@ bool ha_discovery_config(char *dst, size_t cap, const ha_discovery_t *d, ha_enti
     if (e->has_precision) {
         json_member_u64(&w, "suggested_display_precision", e->precision);
     }
-    if (e->accuracy_options) {
-        json_key(&w, "options");
-        json_array_open(&w);
-        for (unsigned a = (unsigned)ACC_UNRELIABLE; a <= (unsigned)ACC_HIGH; ++a) {
-            json_string(&w, record_accuracy_word((value_accuracy_t)a));
-        }
-        json_array_close(&w);
-    }
+    member_options(&w, e->options);
     if (e->diagnostic) {
         json_member_string(&w, "entity_category", "diagnostic");
     }

@@ -416,6 +416,19 @@ static void measure_text_ink_is_where_the_ink_ends(void)
     HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, NULL), 0);
 }
 
+static void centred_text_has_its_ink_in_the_middle(void)
+{
+    uint8_t beside[33] = {0};  // 11x6 GRAY4
+    uint8_t centred[33] = {0};
+    framebuffer_t a;
+    framebuffer_t b;
+    make_fb(&a, beside, sizeof(beside), 11, 6);
+    make_fb(&b, centred, sizeof(centred), 11, 6);
+    (void)gfx_draw_text(&a, 3, 4, &k_test_font, "AB", FG);  // five columns of ink
+    gfx_draw_text_centred(&b, 4, &k_test_font, "AB", FG);
+    HAC_CHECK(memcmp(beside, centred, sizeof(beside)) == 0);
+}
+
 static void a_null_font_or_text_is_handled_without_crashing(void)
 {
     uint8_t storage[30] = {0};  // 10x6 GRAY4
@@ -450,6 +463,7 @@ int main(void)
     HAC_RUN(an_unsupported_codepoint_is_skipped_without_advancing);
     HAC_RUN(measure_text_matches_where_draw_text_leaves_the_cursor);
     HAC_RUN(measure_text_ink_is_where_the_ink_ends);
+    HAC_RUN(centred_text_has_its_ink_in_the_middle);
     HAC_RUN(a_null_font_or_text_is_handled_without_crashing);
 
     return hac_test_summary();

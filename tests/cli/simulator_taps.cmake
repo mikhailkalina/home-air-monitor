@@ -38,7 +38,7 @@ set(expected
     "\\[screen\\] tap at 480,270: diagnostics next"
     "\\[policy\\] full     reason=request"
     "\\[policy\\] full     reason=request"
-    "\\[screen\\] home \\(the diagnostics screen's timeout\\)")
+    "\\[screen\\] home \\(timeout\\)")
 set(rest "${out}")
 foreach(line IN LISTS expected)
     string(REGEX MATCH "${line}" found "${rest}")

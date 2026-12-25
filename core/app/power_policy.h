@@ -27,18 +27,20 @@ extern "C" {
 
 // --- the cell's limits -------------------------------------------------------------
 
-// CHOICE (docs/phase-5-plan.md, P7): the limit of the owner's bare 18650 cells, which
-// nothing else on the board protects. Below it the device sleeps until USB comes.
-#define POWER_POLICY_CRITICAL_MV 3300u
+// CHOICE, the owner's of 2026-12-25 (docs/phase-5-plan.md, P7): from here down the device
+// sleeps until USB comes. Nothing else on the board protects the owner's bare 18650 cells.
+// Their own limit is lower, but under about 3.3 V the board draws six times as much asleep
+// (docs/adr/0054-the-cut-off.md): what is left between the two lasts some nine days.
+#define POWER_POLICY_CRITICAL_MV 3500u
 
 // CHOICE: for how long it must have read so. A report's current sags a cell for
 // seconds, and an old one for longer. The gauge's median of five comes before it: at a
 // wake in five minutes an empty cell is left alone some 25 minutes after, 1 mAh later.
 #define POWER_POLICY_CRITICAL_HOLD_MS 600000u
 
-// ESTIMATE: where the gauge's table has some 3 % left, a day or two. To replace: the
-// cell run down with the finished firmware (docs/phase-5-plan.md, 5g).
-#define POWER_POLICY_LOW_MV 3500u
+// ESTIMATE: where the gauge's table has some 5 % left, about a day before the cut-off. To
+// replace: the cell run down with the finished firmware (docs/phase-5-plan.md, 5g).
+#define POWER_POLICY_LOW_MV 3600u
 
 // CHOICE: how far above that it must read to be a battery like any other again: a cell
 // recovers by some tens of millivolts at rest.

@@ -7,7 +7,8 @@
 //
 //   measurements  temperature, humidity, pressure, co2, and iaq when a source
 //                 provides it (a BSEC build)
-//   diagnostics   gas_resistance, iaq_accuracy, rssi, uptime
+//   diagnostics   gas_resistance, iaq_accuracy, rssi, uptime, and where the
+//                 device has them battery, battery_mv and power_source
 //
 // An entity this build does not provide gets an empty config, which removes
 // it from Home Assistant: a device moved between a BSEC build and a plain
@@ -63,6 +64,9 @@ typedef enum {
     HA_ENTITY_IAQ_ACCURACY,
     HA_ENTITY_RSSI,
     HA_ENTITY_UPTIME,
+    HA_ENTITY_BATTERY,
+    HA_ENTITY_BATTERY_MV,
+    HA_ENTITY_POWER_SOURCE,
     HA_ENTITY_COUNT,
 } ha_entity_t;
 
@@ -88,9 +92,11 @@ typedef struct {
     const mqtt_topics_t *topics;  // the device id is its identifier
     ha_device_t device;
     ha_origin_t origin;
-    sensor_caps_t caps;    // OR of every sensor source's caps in this build
-    bool has_rssi;         // the network reports a signal strength
-    uint32_t heartbeat_s;  // the longest the device goes between state messages
+    sensor_caps_t caps;     // OR of every sensor source's caps in this build
+    bool has_rssi;          // the network reports a signal strength
+    bool has_battery;       // the device reads its battery's voltage
+    bool has_power_source;  // and can tell USB from it
+    uint32_t heartbeat_s;   // the longest the device goes between state messages
 } ha_discovery_t;
 
 // The entity's object id: the last level but one of its topic, the suffix

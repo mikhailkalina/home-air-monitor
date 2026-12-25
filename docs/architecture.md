@@ -392,6 +392,8 @@ struct sensor_source_s {
                                                                   often it will be asked */
     hal_status_t (*look)(sensor_source_t *self, sensor_sample_t *out);  /* optional: something
                                                                   quicker than a measurement */
+    hal_status_t (*power_down)(sensor_source_t *self);  /* optional: before a sleep that no
+                                                           measurement is to end */
 
     void *impl;
 };
@@ -399,7 +401,7 @@ struct sensor_source_s {
 
 This is the **substitution point for the simulator**: on hardware, `impl` is the SCD41 driver over I²C; on a PC it is CSV playback. The core sees the same `sensor_source_t` either way.
 
-Two promises were added when the sensor manager arrived (phase 3c, `ports/port_sensor.h` has the full life cycle): `init()` may be called again at any time without `deinit()`, and starts the source over, which is how a failing or replugged sensor is recovered (ADR 0017); and `set_ambient()`, optional, hands a source conditions measured elsewhere — the SCD41 takes the BME68x's pressure for its CO2 compensation (ADR 0018). The battery brought two more, both optional (ADR 0052): `set_interval()`, from which the SCD41's driver chooses between its periodic measurement and single shots, and `look()`, its temperature and humidity in 50 ms between two of those.
+Two promises were added when the sensor manager arrived (phase 3c, `ports/port_sensor.h` has the full life cycle): `init()` may be called again at any time without `deinit()`, and starts the source over, which is how a failing or replugged sensor is recovered (ADR 0017); and `set_ambient()`, optional, hands a source conditions measured elsewhere — the SCD41 takes the BME68x's pressure for its CO2 compensation (ADR 0018). The battery brought two more, both optional (ADR 0052): `set_interval()`, from which the SCD41's driver chooses between its periodic measurement and single shots, and `look()`, its temperature and humidity in 50 ms between two of those. An empty cell brought `power_down()`, optional as well: the least the sensor can draw, from which only `init()` brings it back (ADR 0054).
 
 ### 5.4 The I²C bus — a second, lower substitution point
 
@@ -523,7 +525,7 @@ struct port_power_s {
 };
 ```
 
-**The power port** (ADR 0043) has `source()` -- USB, the battery, or unknown on a board without a sense line -- and `battery_mv()`, the battery's node in millivolts, which the core turns into a percentage itself (`core/app/power_status.h`, ADR 0040's gauge); `power_source_t` lives in `core/domain/measurement.h`, beside the reading that carries it. The sleep is not a call of it: the core only says whether the device may sleep, and the composition does it, by the platform's own means (6.1, 7.3).
+**The power port** (ADR 0043) has `source()` -- USB, the battery, or unknown on a board without a sense line -- and `battery_mv()`, the battery's node in millivolts, which the core turns into a percentage itself (`core/app/power_status.h`, ADR 0040's gauge); `power_source_t` lives in `core/domain/measurement.h`, beside the reading that carries it, and both are in the state message for Home Assistant (ADR 0054). The sleep is not a call of it: the core only says whether the device may sleep, and the composition does it, by the platform's own means (6.1, 7.3).
 
 **Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). On a battery there is a session per report instead: the reporter brings the network up, says what is due, waits for `settled()`, says goodbye and takes the network down (ADR 0052). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- `online`, `no broker` or `no Wi-Fi` once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end.
 
@@ -587,7 +589,7 @@ Implementing the wait is the platform's job:
 | Platform | Loop implementation |
 |---|---|
 | ESP32, USB power | a FreeRTOS task, `apps/firmware_esp32/main/event_loop.c`: a queue read with the time left to the deadline, 10 s at most (ADR 0045) |
-| ESP32, battery | the same task; between two steps `apps/firmware_esp32/main/battery_rest.c` asks `app_core_prepare_sleep()` → deep sleep until the time it gives, and a boot, a lean one by the timer; light sleep while a sensor measures (ADR 0053) |
+| ESP32, battery | the same task; between two steps `apps/firmware_esp32/main/battery_rest.c` asks `app_core_prepare_sleep()` → deep sleep until the time it gives, and a boot, a lean one by the timer; light sleep while a sensor measures (ADR 0053); on an empty cell no time, and only USB goes on from there (ADR 0054) |
 | Simulator, `--power battery` | the same, the chip's memory wiped and set up again on the virtual clock (7.3) |
 | Simulator | headless, the virtual clock jumps to the deadline; in the window or with a real broker it follows real time through `--time-scale` |
 | Tests | `while (t < end) { t = app_core_step(&core); }` — a full day in a second (`tests/scenario/`) |
@@ -615,7 +617,7 @@ typedef struct {
 } app_core_deps_t;
 ```
 
-The core is handed modules where only the composition can set them up -- the sensors' ids and priorities, the topics and the device's name, the battery's table -- and ports for the rest. It logs nothing itself: `app_observer_t` tells of each redraw, tap, message and change of link, and `apps/firmware_esp32/main/loop_log.c` writes the board's lines, `apps/simulator/sim_log.c` the simulator's.
+The core is handed modules where only the composition can set them up -- the sensors' ids and priorities, the topics and the device's name, the battery's table -- and ports for the rest. It logs nothing itself: `app_observer_t` tells of each redraw, tap, message, change of link and of what the supply asks, and `apps/firmware_esp32/main/loop_log.c` writes the board's lines, `apps/simulator/sim_log.c` the simulator's.
 
 Both compositions have the same shape: build the adapters, set up those modules, fill the struct, start the core, wait between its steps. In outline, the firmware's:
 

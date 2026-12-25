@@ -176,6 +176,17 @@ static void the_buttons_minute_is_awake_to_its_end(void)
     HAC_CHECK(strcmp(g_b.asked, "cld") == 0);
 }
 
+static void only_the_button_keeps_awake_and_not_on_an_empty_cell(void)
+{
+    const uint64_t now = 5000u;
+    HAC_CHECK_EQ_U64(battery_rest_awake_until(true, POWER_MODE_BATTERY, now),
+                     now + BATTERY_REST_BUTTON_MS);
+    HAC_CHECK_EQ_U64(battery_rest_awake_until(true, POWER_MODE_LOW, now),
+                     now + BATTERY_REST_BUTTON_MS);
+    HAC_CHECK_EQ_U64(battery_rest_awake_until(true, POWER_MODE_CRITICAL, now), 0u);
+    HAC_CHECK_EQ_U64(battery_rest_awake_until(false, POWER_MODE_BATTERY, now), 0u);
+}
+
 static void a_core_that_is_not_ready_is_waited_for(void)
 {
     static const app_sleep_t not_ready[] = {
@@ -245,6 +256,7 @@ int main(void)
     HAC_RUN(an_empty_cell_sleeps_without_a_timer);
     HAC_RUN(the_core_is_not_asked_while_the_board_stays_awake);
     HAC_RUN(the_buttons_minute_is_awake_to_its_end);
+    HAC_RUN(only_the_button_keeps_awake_and_not_on_an_empty_cell);
     HAC_RUN(a_core_that_is_not_ready_is_waited_for);
     HAC_RUN(a_lean_wake_waits_for_its_sensors_in_light_sleep);
     HAC_RUN(a_sign_to_be_taken_off_is_not_waited_for);

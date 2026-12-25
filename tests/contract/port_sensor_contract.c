@@ -183,6 +183,35 @@ static sensor_source_t *check_deep_sleep(sensor_source_t *src,
     return src;
 }
 
+// power_down(), where the source has it: nothing is asked of the sensor after it, until
+// init() of a source set up afresh, as after the sleep or a reset; and then it measures.
+static sensor_source_t *check_power_down(sensor_source_t *src,
+                                         const port_sensor_contract_env_t *env,
+                                         contract_report_fn report, void *ctx, unsigned *failures)
+{
+    if (src->power_down == NULL) {
+        return src;  // optional: this sensor draws no less than it does idle
+    }
+    size_t size = sizeof s_state;
+    if (src->suspend(src, s_state, &size) != HAL_OK) {
+        return src;  // check_deep_sleep() has said so
+    }
+    const hal_status_t status = src->power_down(src);
+    if (status == HAL_ERR_UNSUPPORTED) {
+        return src;  // this sensor cannot after all: an SCD40
+    }
+    check(report, ctx, failures, "sensor.power_down_ok", status == HAL_OK);
+    check(report, ctx, failures, "sensor.start_when_powered_down_refused",
+          src->start(src) != HAL_OK);
+
+    src = env->set_up_again(env->ctx);
+    check(report, ctx, failures, "sensor.init_after_power_down_ok", src->init(src) == HAL_OK);
+    sensor_sample_t sample;
+    check(report, ctx, failures, "sensor.read_after_power_down_ok",
+          src->start(src) == HAL_OK && read_when_ready(src, env, &sample) == HAL_OK);
+    return src;
+}
+
 unsigned port_sensor_contract_run(sensor_source_t *src, const port_sensor_contract_env_t *env,
                                   contract_report_fn report, void *report_ctx)
 {
@@ -229,6 +258,7 @@ unsigned port_sensor_contract_run(sensor_source_t *src, const port_sensor_contra
     check_look(src, env, report, report_ctx, &failures);
 
     src = check_deep_sleep(src, env, report, report_ctx, &failures);
+    src = check_power_down(src, env, report, report_ctx, &failures);
     src->deinit(src);  // must not crash; the source is unusable after this
     return failures;
 }

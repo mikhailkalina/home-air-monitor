@@ -29,6 +29,10 @@
 // redraw immediately, while touch and the diagnostics timeout are ignored.
 // Failure unlocks touch and returns home by tap or after a short timeout.
 //
+// While the cell is empty (screen_controller_cell_empty()) the battery-empty screen
+// (ui/screen_battery_empty.h) takes the home screen's place: it is drawn once, answers no
+// touch, and stays on the glass until USB comes.
+//
 // Pure: no allocation, no I/O, every time from the events or the caller.
 
 #ifndef HAC_CORE_APP_SCREEN_CONTROLLER_H
@@ -79,7 +83,16 @@ typedef enum {
     SCREEN_HOME = 0,
     SCREEN_DIAGNOSTICS,
     SCREEN_FIRMWARE_UPDATE,
+    SCREEN_BATTERY_EMPTY,
 } screen_id_t;
+
+// What asked for a change of screen.
+typedef enum {
+    SCREEN_BY_TAP = 0,
+    SCREEN_BY_TIMEOUT,   // nobody has touched for a while, or the update's error has stood
+    SCREEN_BY_FIRMWARE,  // an update has begun
+    SCREEN_BY_SUPPLY,    // the cell is empty, or USB is in again
+} screen_cause_t;
 
 typedef struct {
     tap_config_t tap;
@@ -114,9 +127,10 @@ typedef struct {
 // What a redraw that reached the panel carried.
 typedef struct {
     bool screen_changed;  // it put a new screen on the glass
-    bool by_tap;          // and a person asked for it, rather than the timeout
+    screen_cause_t by;    // and this asked for it
     screen_id_t screen;
-    uint64_t latency_ms;  // by_tap: from the touch that asked to the end of the flush
+    uint64_t latency_ms;  // from when it was asked, by a tap the finger's lift, to the end
+                          // of the flush
 } screen_redraw_note_t;
 
 typedef struct {
@@ -124,10 +138,11 @@ typedef struct {
     tap_t tap;
 
     screen_id_t screen;  // the one to show
+    bool cell_empty;     // the one to go back to is the battery-empty screen, not home
     uint64_t last_touch_ms;
 
     bool change_pending;  // a change of screen not yet on the glass
-    bool change_by_tap;
+    screen_cause_t change_by;
     uint64_t change_asked_ms;
 
     // The diagnostics view last drawn, and the one being drawn now: kept here
@@ -156,6 +171,16 @@ void screen_controller_init(screen_controller_t *sc, const screen_controller_con
 void screen_controller_firmware_update(screen_controller_t *sc, update_policy_t *policy,
                                        const firmware_update_progress_t *progress, uint64_t now_ms);
 
+// Whether the cell is empty, as it is now; nothing happens unless that has changed. The
+// battery-empty screen, or home again, is asked of `policy` as another screen is -- once a
+// firmware update that is up is over.
+void screen_controller_cell_empty(screen_controller_t *sc, update_policy_t *policy, bool empty,
+                                  uint64_t now_ms);
+
+// After a deep sleep, which began with home or, on an empty cell, the battery-empty screen
+// to show: that one, and no redraw asked for but what `policy` still remembers.
+void screen_controller_resume(screen_controller_t *sc, bool cell_empty);
+
 // One event from port_input. A tap switches the screen and asks `policy` for
 // the redraw; returns true when it did.
 bool screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
@@ -164,7 +189,7 @@ bool screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
 // At `now_ms`: the diagnostics screen's timeout. Returns when it next needs
 // calling without an event -- on the diagnostics screen the next look
 // (SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS) or the timeout, whichever comes
-// first; SCREEN_CONTROLLER_NO_DEADLINE on the home screen.
+// first; SCREEN_CONTROLLER_NO_DEADLINE on the home and the battery-empty screen.
 uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy, uint64_t now_ms);
 
 // Whether the screen to show is to be redrawn now, and how: `policy`'s
@@ -183,12 +208,15 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
 
 screen_id_t screen_controller_screen(const screen_controller_t *sc);
 
-// The home screen is up and nobody has asked for another: nothing of the screens is
-// lost if they start from it again.
+// The home screen is up, or on an empty cell its stand-in, and nobody has asked for
+// another: nothing of the screens is lost if they start from it again.
 bool screen_controller_at_rest(const screen_controller_t *sc);
 
-// "home", "diagnostics", "firmware_update"; never NULL.
+// "home", "diagnostics", "firmware_update", "battery_empty"; never NULL.
 const char *screen_controller_screen_name(screen_id_t screen);
+
+// "tap", "timeout", "firmware", "supply"; never NULL.
+const char *screen_controller_cause_name(screen_cause_t by);
 
 #ifdef __cplusplus
 }
