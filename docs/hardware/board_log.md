@@ -4293,6 +4293,25 @@ boot to 21 minutes): from the fifth minute as designed, and wrong before it.
   not note itself, so each reset after it would have waited five minutes again. It does since, with a test.
   That, and everything on a battery, has not run on the board yet.
 
+**The third run, 2026-12-25** (01:04-01:31 local, on USB; ELF `95ebfb8fa...`, then `ff91220a1...` with that
+mended, installed from the card):
+
+- *The start noted across three resets*: USB plugged in after three minutes on a cell started the SCD41's
+  periodic measurement at 01:04:10-12, and the terminal's reset came right after. A second reset a minute later
+  still had CO2 at `warmup`; the restart into the new firmware, 97 s after the start, found CO2 good and
+  temperature and humidity `warmup`, which were good between 217 and 279 s after it. So the four minutes ran on
+  through all of them, and through the change of firmware.
+- *What the screen had meanwhile*: the BME680's 23.06 C until its second reading, never the SCD41's 22.87-23.04
+  of the end of its warm-up; then `measured` and `moved`. Just before each later reading of the BME680's the
+  number was within 0.10 C of it.
+- *A third boot found the SCD41 idle* (`found_measuring=false`): half a minute without a line, and none in the
+  card's log of a change to a battery, so the power had gone. It was started over, and the number moved from the
+  fifth minute, by 0.26 C at that reading.
+
+**`restart` of a sensor long warm, the same day** (02:17:55 local, thirteen minutes after its start, the same
+firmware; the terminal's and the card's logs): all three numbers in the first sample, the BME680's reading
+`measured` at 5.7 s and `moved` at 10.6, never `waits`. The minutes after it: 23.14 to 23.19 C.
+
 ## The SCD41's single shots (phase 5e, ADR 0049, amended)
 
 Out of the card's recordings of the battery mode's first hour (2026-12-24, "The battery mode on the
@@ -4322,3 +4341,29 @@ the two modes are never set against each other, and the simulator's SCD41 reads 
 **To see on the board**: in `event_loop: shown`, `t_follow=measured` after a wake of both sensors, `moved`
 after an extra shot; USB pulled out and plugged in with the shown temperature moving no more than the room;
 the first good shot after USB is pulled out against those from the tenth minute on.
+
+**On a battery, 2026-12-25** (ELF `ff91220a1...`, 01:32-02:04 local, the card's log; 20 wakes by the timer, one
+by USB; a window opened at some eight minutes for about five; no reset, no refusal, no BSEC call late):
+
+- *The number moves with the shots*, as built: `measured` at each wake of both sensors but the first, `moved`
+  after a shot between two. From 01:41 to 01:46 the screen had 21.32, 20.79, 20.79 and 21.04 C.
+- *The SCD41 is slower than the BME680*, and a fast airing shows it. The BME680 fell by 1.8 C in five minutes
+  and rose by 0.9 in the next five; the shots fell by 1.0 and then by 0.1. Between the two they read 2.9 C less
+  at the bottom, 4.2 from ten minutes later on. So the number was 1.2 C low just before the BME680's
+  reading of 01:46, where one that stood would have been 0.9 low; then 0.3, 0.1 and 0.1 against 0.5, 0.1 and 0.1.
+  On USB, with a window open at 01:01, it was some 1.1 C high where a standing one would have been 2.4.
+- *The first interval after USB is pulled out has nothing to move with*: the SCD41's shot was due 21 s after the
+  BME680's reading, further than what counts as one moment, and the two came into one wake only at the next.
+  So the number stood from 01:36 to 01:41, with the window open. The first shot, 4.5 minutes after the change of
+  mode, read 3.65 C less than the BME680, and those at rest 4.2: four minutes may be half a degree short.
+- *USB pulled out in the middle of an airing* (the firmware before, 01:01:15): the number fell back from 22.44 C,
+  moved, to 23.64, the BME680's own of four and a half minutes before, was drawn, and was 21.24 at the next reading
+  half a minute later. A number that has to wait should stand where it was.
+- *The extras*: five looks that found nothing, 0.2 s each; seven that called for a shot, five of them in
+  the airing and two for humidity that crept up by 0.6-0.7 % after it; two shots for CO2 on its way. Five reports, all at
+  the first attempt, and ten redraws, one of them full.
+- *CO2 outdoors*, or near it: 395 and 401 ppm with the window open.
+- *USB plugged in while it slept* woke it with everything it had kept: the number stood at 22.95 C, the network
+  and a session were up in 8 s beside the first redraws, a tap was answered in 2.5 s. The terminal's reset 28 s
+  later found the SCD41 measuring and waited out the rest of its four minutes. After them its own warmth went
+  on rising: from the fifth minute to the tenth it moved the number by 0.30 C, the BME680 by 0.18.

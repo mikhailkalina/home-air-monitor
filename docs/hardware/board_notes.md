@@ -700,13 +700,6 @@ its entry.
   the air around the sensors (requirements 12). Days, not an hour: the two
   sensors' own difference wanders between -0.1 and 1.0 C. ("BSEC on the board",
   "Phase 3c's measurements", "USB sensed and the rail down")
-- **An SCD41 that goes on through a reset**: `goes_on=true` in its line, CO2, temperature and
-  humidity good in the first sample, and in still air no drift in the minutes after. After a reset
-  within 4 minutes of the measurement's start, a second one in a row or USB plugged in just before:
-  `waits` until the fifth minute, over the BME680's own number. And a
-  start from cold, the number moving from the fifth minute: `t_follow=waits` in the log's `shown`
-  lines until then, `moved` after; by eye, the same on the diagnostics screen. ("Ten minutes of one
-  temperature")
 - **The SCD41 in outdoor air, and its CO2's warm-up**: `SCD4X_CO2_WARMUP_MS` is an
   ESTIMATE until a run with it at 0. ("Phase 3c's measurements", "The SCD41's
   warm-up")
@@ -769,10 +762,11 @@ its entry.
 - **The extra CO2 measurements while somebody is near**, with 100 ppm for CO2 that has moved, the owner's
   since that hour (ADR 0052): at 50 they were 23 of 41 in the first hour, a minute apart, and the device
   drew 4.6 mA then, against 1.1 in quiet air. How many are left, and the draw.
-- **Temperature and humidity on a battery moving with the SCD41's extra shots** (ADR 0049, third amendment):
-  in `event_loop: shown`, `t_follow=measured` after each wake of both sensors and `moved` after a shot between
-  two, with a window opened the number changing before the BME680's next reading; pulling USB out or
-  plugging it in moves it by no more than the room does. ("The SCD41's single shots")
+- **A shown temperature that has to wait falls back** to the BME680's last own reading, 1.2 C in one step when
+  USB was pulled out during an airing. It should stand where it was. To be built. ("The SCD41's single shots")
+- **How far the shown temperature is off in an airing**: the SCD41 is slower than the BME680, and one airing on a
+  battery left it 1.2 C low before a reading where a standing one had been 0.9. The recorded days say that moving
+  is worth it; days on a battery are to say it too. ("The SCD41's single shots")
 - **The SCD41's temperature offset in single shots**: 4 C too much there, so that with the BME680 failed a
   battery's device shows its temperature four degrees low. Whether to set it for each mode is the owner's.
   ("The SCD41's single shots")
@@ -788,8 +782,7 @@ its entry.
   - what a wake does in the 0.15 s after `to deep sleep`, a third of a look's length, and the card's
     listing of `data/` with a year's files;
   - what of a report's 420-530 mC is DHCP's 3.2 s;
-  - a wake by USB, with the state kept; USB plugged in during a lean wake, which restarts; whether the
-    radio's start beside the first redraw of a USB wake does any harm;
+  - USB plugged in during a lean wake, which restarts;
   - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
     there at once after a press of the button and gone before the sleep; and by eye, whether it leaves
     a trace in the white it goes from.
@@ -797,9 +790,8 @@ its entry.
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
     line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's
     (ADR 0053). Whether its looks count as shots is Sensirion's to say;
-  - whether 4 minutes are enough after a change between the SCD41's two modes
-    (`SCD4X_RHT_WARMUP_MS`): its first good shot after USB is pulled out against those from the tenth
-    minute on;
+  - whether 4 minutes are enough after USB is pulled out (`SCD4X_RHT_WARMUP_MS`): the one first shot seen, at
+    4.5, was some 0.5 C warmer than those at rest, in a room about to be aired;
   - a battery's session at the broker: every message there before the goodbye, and no will published
     after the radio is off;
   - the energy model's charges against the battery firmware's own, which are measured now: a redraw

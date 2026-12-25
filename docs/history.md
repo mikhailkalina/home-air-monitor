@@ -1133,4 +1133,6 @@ The board, meanwhile, had shown what the change of the day before got wrong: 21.
 where the BME680 had 23.9. An SCD41 that goes on through a reset was taken to have been warm for as long as it
 had had its power, and this one had likely been started a minute before. What it owes now counts from the start
 of its measurement, which the firmware notes in RTC memory. On USB the board has shown it since: the BME680's
-number until the fifth minute, then a window opened followed minute by minute. A battery is still to come.
+number until the fifth minute, then a window opened followed minute by minute. On a battery it did so too, for
+half an hour: there the SCD41 proved slower than the BME680, so that a fast airing leaves the number a degree off
+either way for a few minutes.
