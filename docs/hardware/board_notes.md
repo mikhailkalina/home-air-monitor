@@ -719,6 +719,9 @@ its entry.
 - **What the SCD41 refuses while it is busy**, its address or the command byte:
   `adp_i2c`'s log at DEBUG tells. ("What the SCD41 does where its datasheet is
   silent")
+- **An SCD41 that cannot start where USB is plugged in on a battery**: CO2 an error for 13 s, once in two
+  such boots. Most likely the touch controller's 17 ms read, against the 20 ms that a sensor's transfer waits
+  for the bus; to be mended in a branch of its own. ("The SCD41's start that failed at a USB plug")
 - **The bus's pull-ups as fitted, and its rise time.** 100 kHz until they are
   known. ("Whether the I2C bus has external pull-ups")
 - **The BME68x's other estimates**, which matter only to a build without BSEC.
@@ -762,12 +765,10 @@ its entry.
 - **The extra CO2 measurements while somebody is near**, with 100 ppm for CO2 that has moved, the owner's
   since that hour (ADR 0052): at 50 they were 23 of 41 in the first hour, a minute apart, and the device
   drew 4.6 mA then, against 1.1 in quiet air. How many are left, and the draw.
-- **A shown temperature that has to wait stands where it was** (ADR 0049, third amendment): USB pulled out
-  while a window is open, and `t_c` goes on from the last `moved`, `waits`, until the BME680's next reading. ("The
-  SCD41's single shots")
 - **How far the shown temperature is off in an airing**: the SCD41 is slower than the BME680, and one airing on a
   battery left it 1.2 C low before a reading where a standing one had been 0.9. The recorded days say that moving
-  is worth it; days on a battery are to say it too. ("The SCD41's single shots")
+  is worth it; days on a battery are to say it too. A night in still air did not: within 0.16 C either way.
+  ("The SCD41's single shots")
 - **The SCD41's temperature offset in single shots**: 4 C too much there, so that with the BME680 failed a
   battery's device shows its temperature four degrees low. Whether to set it for each mode is the owner's.
   ("The SCD41's single shots")
@@ -776,8 +777,8 @@ its entry.
 - **The deep sleep's parts still to see in the firmware** (ADR 0051): BSEC's record found after the update
   to it, now read by `adp_storage.c` under the same name; `assume_shown()` on the glass, a partial
   refresh over a frame drawn again.
-- **The battery mode's own parts** (ADR 0053), after its first 72 minutes, 48 wakes:
-  - a day and a night of it; the panel driven as before after a crash in a wake; and by eye, the blue
+- **The battery mode's own parts** (ADR 0053), after its first hour and a night, 275 wakes:
+  - a day of it, with people about; the panel driven as before after a crash in a wake; and by eye, the blue
     LED dark but for the redraws;
   - from which length light sleep pays (`BATTERY_REST_SHORTEST_LIGHT_MS`, an ESTIMATE);
   - what a wake does in the 0.15 s after `to deep sleep`, a third of a look's length, and the card's
