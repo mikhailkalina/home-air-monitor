@@ -55,6 +55,12 @@ static bool fake_sda_held_low(void *ctx)
     return adp_i2c_fake_sda_held_low((const adp_i2c_fake_t *)ctx);
 }
 
+static bool fake_hold_bus(void *ctx, uint32_t ms)
+{
+    adp_i2c_fake_hold_bus((adp_i2c_fake_t *)ctx, ms);
+    return true;
+}
+
 static void adp_i2c_fake_satisfies_the_port_i2c_contract(void)
 {
     adp_clock_virtual_t clock;
@@ -73,6 +79,7 @@ static void adp_i2c_fake_satisfies_the_port_i2c_contract(void)
         .stall_bus = fake_stall,
         .end_stall = fake_end_stall,
         .sda_held_low = fake_sda_held_low,
+        .hold_bus = fake_hold_bus,
         .ctx = &bus,
     };
 
@@ -99,6 +106,7 @@ typedef enum {
     MUTANT_ZERO_LENGTH_REJECTED,     // the raw ESP-IDF driver's own behaviour
     MUTANT_SUB_TICK_DEADLINE_FAILS,  // pdMS_TO_TICKS() truncating a short deadline to 0
     MUTANT_HUNG_BUS_BLAMES_DEVICE,   // a stuck SDA reported as an absent device
+    MUTANT_BUSY_BUS_TIMES_OUT,       // another caller's bus reported as one that does not complete
 } mutant_kind_t;
 
 typedef struct {
@@ -128,6 +136,9 @@ static hal_status_t mutant_after(mutant_t *m, hal_status_t s)
     }
     if (m->kind == MUTANT_HUNG_BUS_BLAMES_DEVICE && s == HAL_ERR_TIMEOUT && m->fake->sda_stuck) {
         return HAL_ERR_NOT_FOUND;
+    }
+    if (m->kind == MUTANT_BUSY_BUS_TIMES_OUT && s == HAL_ERR_BUSY) {
+        return HAL_ERR_TIMEOUT;
     }
     return s;
 }
@@ -236,6 +247,7 @@ static failure_log_t run_against_mutant(mutant_kind_t kind)
         .stall_bus = fake_stall,
         .end_stall = fake_end_stall,
         .sda_held_low = fake_sda_held_low,
+        .hold_bus = fake_hold_bus,
         .ctx = &bus,
     };
 
@@ -280,6 +292,13 @@ static void the_contract_catches_a_hung_bus_blamed_on_the_device(void)
     HAC_CHECK_EQ_INT((int)log.count, 1);
 }
 
+static void the_contract_catches_another_callers_bus_called_a_timeout(void)
+{
+    const failure_log_t log = run_against_mutant(MUTANT_BUSY_BUS_TIMES_OUT);
+    HAC_CHECK(failed(&log, "i2c.busy.held_past_the_deadline_reports_busy"));
+    HAC_CHECK_EQ_INT((int)log.count, 1);
+}
+
 int main(void)
 {
     HAC_RUN(adp_i2c_fake_satisfies_the_port_i2c_contract);
@@ -288,5 +307,6 @@ int main(void)
     HAC_RUN(the_contract_catches_a_rejected_zero_length_write);
     HAC_RUN(the_contract_catches_a_sub_tick_deadline_that_fails_early);
     HAC_RUN(the_contract_catches_a_hung_bus_blamed_on_the_device);
+    HAC_RUN(the_contract_catches_another_callers_bus_called_a_timeout);
     return hac_test_summary();
 }

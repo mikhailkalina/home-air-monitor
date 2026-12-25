@@ -21,12 +21,22 @@ static uint16_t le16(const uint8_t *p)
     return (uint16_t)((uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8));
 }
 
+// In parts, so that the sensors on the same bus get their turn between them. What is
+// read so stands still meanwhile: nothing writes the configuration, and a report is
+// held until it is cleared.
 static hal_status_t read_regs(gt911_t *t, uint8_t address, uint16_t reg, uint8_t *out, size_t n)
 {
-    uint8_t w[REG_ADDR_LEN];
-    put_reg(w, reg);
-    return t->cfg.bus->write_read(t->cfg.bus, address, w, sizeof(w), out, n,
-                                  GT911_TRANSFER_TIMEOUT_MS);
+    hal_status_t st = HAL_OK;
+    for (size_t at = 0u; at < n && st == HAL_OK; at += PORT_I2C_TRANSFER_MAX_BYTES) {
+        const size_t left = n - at;
+        const size_t part =
+            (left < PORT_I2C_TRANSFER_MAX_BYTES) ? left : PORT_I2C_TRANSFER_MAX_BYTES;
+        uint8_t w[REG_ADDR_LEN];
+        put_reg(w, (uint16_t)(reg + at));
+        st = t->cfg.bus->write_read(t->cfg.bus, address, w, sizeof(w), &out[at], part,
+                                    PORT_I2C_TRANSFER_TIMEOUT_MS);
+    }
+    return st;
 }
 
 static hal_status_t write_reg(gt911_t *t, uint16_t reg, uint8_t value)
@@ -34,7 +44,8 @@ static hal_status_t write_reg(gt911_t *t, uint16_t reg, uint8_t value)
     uint8_t w[REG_ADDR_LEN + 1u];
     put_reg(w, reg);
     w[REG_ADDR_LEN] = value;
-    return t->cfg.bus->write(t->cfg.bus, t->info.address, w, sizeof(w), GT911_TRANSFER_TIMEOUT_MS);
+    return t->cfg.bus->write(t->cfg.bus, t->info.address, w, sizeof(w),
+                             PORT_I2C_TRANSFER_TIMEOUT_MS);
 }
 
 uint8_t gt911_config_checksum(const uint8_t *config)
@@ -79,7 +90,7 @@ hal_status_t gt911_setup(gt911_t *t, const gt911_config_t *cfg)
 // board"). A probe that is refused it does not log at all.
 static hal_status_t probe(gt911_t *t, uint8_t address)
 {
-    return t->cfg.bus->write(t->cfg.bus, address, NULL, 0u, GT911_TRANSFER_TIMEOUT_MS);
+    return t->cfg.bus->write(t->cfg.bus, address, NULL, 0u, PORT_I2C_TRANSFER_TIMEOUT_MS);
 }
 
 // Which of `candidates` answers, probed in turn -- each attempt asks every

@@ -9,7 +9,8 @@
 //
 // The faults are real: adp_i2c's fault-injection functions bit-bang a read
 // from the RTC and leave it holding SDA low, and take SCL away from the
-// controller and hold it low.
+// controller and hold it low. The other caller is real too: a task on the other
+// core, which adp_i2c lets keep the bus for as long as the suite asks.
 //
 // The switched 3V3 is raised first: the test app never runs EPDiy, whose init
 // raises it in the firmware, and sensors that run from it, as a board as sold
@@ -21,7 +22,11 @@
 // Unity's summary are the result.
 
 #include <stdbool.h>
+#include <stdint.h>
 
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "unity.h"
 
 #include "adp_clock.h"
@@ -37,6 +42,12 @@
 // PCF8563 register is side-effect free, and the suite never writes it more
 // than this one pointer byte.
 #define RTC_SAFE_REGISTER 0x00u
+
+// CHOICE: the other caller, above the suite's own task as the touch task is above the
+// event loop, and long enough to have taken the bus whatever else runs.
+#define HOLDER_STACK_BYTES 4096u
+#define HOLDER_PRIORITY 6u
+#define HOLDER_TAKES_IT_WITHIN_MS 1000u
 
 static void report(void *ctx, const char *check, bool ok)
 {
@@ -66,6 +77,41 @@ static bool sda_held_low(void *ctx)
     return !sda_high;
 }
 
+typedef struct {
+    adp_i2c_t *bus;
+    uint32_t ms;
+    SemaphoreHandle_t has_it;
+} holder_t;
+
+static void has_the_bus(void *ctx)
+{
+    xSemaphoreGive(((holder_t *)ctx)->has_it);
+}
+
+static void hold_and_end(void *arg)
+{
+    holder_t *h = arg;
+    (void)adp_i2c_hold_bus(h->bus, h->ms, has_the_bus, h);
+    vTaskDelete(NULL);
+}
+
+// A second one waits until the first has given the bus back, and only then has it. Both
+// find the same in `holder`: the suite asks for the same length each time.
+static bool hold_bus(void *ctx, uint32_t ms)
+{
+    static holder_t holder;
+    if (holder.has_it == NULL) {
+        holder.has_it = xSemaphoreCreateBinary();
+    }
+    holder.bus = ctx;
+    holder.ms = ms;
+    const BaseType_t other_core = (xPortGetCoreID() == 0) ? 1 : 0;
+    return holder.has_it != NULL &&
+           xTaskCreatePinnedToCore(hold_and_end, "i2c_holder", HOLDER_STACK_BYTES, &holder,
+                                   HOLDER_PRIORITY, NULL, other_core) == pdPASS &&
+           xSemaphoreTake(holder.has_it, pdMS_TO_TICKS(HOLDER_TAKES_IT_WITHIN_MS)) == pdTRUE;
+}
+
 TEST_CASE("adp_i2c satisfies the port_i2c contract", "[contract][port_i2c]")
 {
     static adp_log_t log;
@@ -86,6 +132,7 @@ TEST_CASE("adp_i2c satisfies the port_i2c contract", "[contract][port_i2c]")
         .stall_bus = stall,
         .end_stall = end_stall,
         .sda_held_low = sda_held_low,
+        .hold_bus = hold_bus,
         .ctx = &bus,
     };
 

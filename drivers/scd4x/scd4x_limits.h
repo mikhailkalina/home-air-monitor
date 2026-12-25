@@ -111,10 +111,4 @@
 // per poll and is still a twentieth of the 5 s interval.
 #define SCD4X_NOT_READY_RETRY_MS 250u
 
-// CHOICE: the deadline handed to port_i2c for each transfer. The longest
-// transfer this driver makes is nine bytes plus an address, about 1 ms at
-// 100 kHz; 20 ms leaves two 10 ms scheduler ticks of margin, as
-// BOARD_I2C_PROBE_TIMEOUT_MS does, and bounds the damage of a stalled bus.
-#define SCD4X_TRANSFER_TIMEOUT_MS 20u
-
 #endif  // HAC_DRIVERS_SCD4X_SCD4X_LIMITS_H

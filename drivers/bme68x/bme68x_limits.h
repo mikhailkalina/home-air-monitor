@@ -132,10 +132,4 @@
 // call that said so.
 #define HAC_BME68X_NOT_READY_RETRY_MS 100u
 
-// CHOICE: the deadline handed to port_i2c for each transfer. The longest
-// transfer the driver makes is Bosch's 23-byte calibration read, about
-// 2.5 ms at 100 kHz; 20 ms leaves two 10 ms scheduler ticks of margin, as
-// SCD4X_TRANSFER_TIMEOUT_MS does.
-#define HAC_BME68X_TRANSFER_TIMEOUT_MS 20u
-
 #endif  // HAC_DRIVERS_BME68X_BME68X_LIMITS_H

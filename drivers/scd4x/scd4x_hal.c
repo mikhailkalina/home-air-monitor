@@ -85,7 +85,7 @@ int8_t sensirion_i2c_hal_read(uint8_t address, uint8_t *data, uint8_t count)
     if (s_bus == NULL) {
         return record(HAL_ERR_INVALID_ARG, true);
     }
-    return record(s_bus->read(s_bus, address, data, count, SCD4X_TRANSFER_TIMEOUT_MS), true);
+    return record(s_bus->read(s_bus, address, data, count, PORT_I2C_TRANSFER_TIMEOUT_MS), true);
 }
 
 int8_t sensirion_i2c_hal_write(uint8_t address, const uint8_t *data, uint8_t count)
@@ -93,7 +93,7 @@ int8_t sensirion_i2c_hal_write(uint8_t address, const uint8_t *data, uint8_t cou
     if (s_bus == NULL) {
         return record(HAL_ERR_INVALID_ARG, false);
     }
-    return record(s_bus->write(s_bus, address, data, count, SCD4X_TRANSFER_TIMEOUT_MS), false);
+    return record(s_bus->write(s_bus, address, data, count, PORT_I2C_TRANSFER_TIMEOUT_MS), false);
 }
 
 void sensirion_i2c_hal_sleep_usec(uint32_t useconds)

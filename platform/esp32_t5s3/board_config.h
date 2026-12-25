@@ -132,12 +132,6 @@
 // the pull-ups known and the rise time measured.
 #define BOARD_I2C_SCL_HZ 100000u
 
-// How long one address-only probe of a bus scan may take. A probe is ~0.1 ms
-// of bus time at 100 kHz; 20 ms is two 10 ms scheduler ticks of margin, so a
-// scan of the 112 usable addresses costs well under a second even on a bus
-// where nothing answers.
-#define BOARD_I2C_PROBE_TIMEOUT_MS 20u
-
 // --- RTC ----------------------------------------------------------------------
 // PCF8563 by the schematic, a BM8563 with the same address and registers on
 // this unit; address 0x51 (NXP PCF8563 datasheet: slave address A2h write /

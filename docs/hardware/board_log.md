@@ -4146,7 +4146,8 @@ the telemetry's; 19 minutes each, 15 of them BSEC's three waits of 300 s.
   (`core/reporting/topics.h`). *Fixed* by `ADP_MQTT_RETRANSMIT_TIMEOUT_MS` (ADR 0033, amended), and the
   contract now sends messages at the pace that brings it about: on the PC a message came twice in eight
   runs of eight without the fix, and in none of 32 with it. One of the 32 failed another check, that
-  `connect()` returns within 10 ms, with sixteen runs sharing the PC. Not run on the board yet.
+  `connect()` returns within 10 ms, with sixteen runs sharing the PC. *On the board* 2026-12-25 (the test
+  app, ELF `7ca9e9b67...`): `messages sent one at a time come once each` PASS, in one run.
 
 **It sleeps: 16:12-17:24 UTC, the same day** (ELF `24a25869b...`, built from what became `3f75546`, without
 the fix above; the card's log and two PPK2 recordings, 16:12:56-16:52:56 and 16:55:32-17:24:55). A cell,
@@ -4426,4 +4427,35 @@ of the board are not insulated yet.
   `adp_i2c.c` waits for its lock in whole ticks, up to 30 ms for these 20, and when it gets the lock too late says
   `HAL_ERR_TIMEOUT`, which is the word for a line held low.
 
-Nothing is changed yet: it is not the battery mode's own, and gets a branch of its own.
+**The log says more than was read from it at first**, and all of it points the same way:
+
+- *No transfer failed on the wire.* ESP-IDF's driver writes an `i2c.master` line for each that does, and there is none
+  between 43.060 and 43.086, while the log was being written. The one way through `adp_i2c.c` to a `timeout` without
+  such a line is the lock that comes after the deadline.
+- *The 17 ms alone would not have done it*, against a wait of 20 to 30. The touch task lost core 0 to the Wi-Fi driver
+  in the middle of its read, and kept the bus until it ran again.
+- *How long that can be*: the 168 starts of the radio in the board's logs, 2026-10-21 to 12-25, took 4 to 66 ms, most
+  of them 41 to 46. The one at 02:04:47 took 64, the one here 24.
+
+That only the touch task was on the bus then is from the order of the start, the console's coming a second later; no
+line names the holder.
+
+**Mended the same day, on the host** (ADR 0011, "Several callers on one bus"): the configuration is read in six parts of
+32 bytes at most; a caller that waits gets the bus between two of them; every driver's transfer waits 200 ms, three
+times the longest start of the radio; and a bus that is another caller's to the end is `busy`, which the sensor manager
+asks again after 100 ms without an error on the screen. Each test was seen to fail on the code as it was. On USB and on
+a battery the simulator gives the same bytes as before.
+
+**On the board the same day** (the firmware ELF `9e8783df3...`, main and this branch alone; the test app
+`7ca9e9b67...`):
+
+- *The test app*, 13:04 local: `14 Tests 0 Failures 0 Ignored`, all five `i2c.busy.*` checks PASS. Another task on the
+  other core holds the real bus for 60 ms: a caller with 200 ms has its transfer, one with 50 ms is told `busy` in time.
+- *USB plugged into the sleeping board three times*, 12:50, 12:58 and 13:03 local: three `woken from deep sleep
+  by=usb`, no `source failed`, the touch controller ready each time. Three alone would prove little against a failure
+  seen once in two, and no line tells whether the two met again; the first had the radio's start at 24 ms, as the
+  failed one had. The test app is what shows the bus itself.
+- *A clock mark beside CO2 for the first seconds after such a plug*, seen by the owner. Not the bus: on a battery a CO2
+  reading is good for ten minutes, two of its intervals, and on USB for 30 s, so the plug makes the last one stale at
+  once, until the first periodic measurement 5 s later. The simulator draws the same, by a rule of the sensor manager
+  that this branch has not touched, and it costs a partial refresh of its own.

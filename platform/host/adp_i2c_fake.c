@@ -35,11 +35,32 @@ static bool args_valid(uint8_t addr, uint32_t to_ms)
     return addr <= PORT_I2C_ADDR_MAX && to_ms > 0u;
 }
 
-// What the bus itself does to a transfer before any device sees it. Returns
-// HAL_OK when the transfer may proceed.
-static hal_status_t bus_gate(adp_i2c_fake_t *f, uint32_t to_ms)
+// Another caller's transfer over, or the deadline: whichever comes first. Returns
+// what is left of `to_ms`, 0 when the bus did not come free in time.
+static uint32_t wait_for_others(adp_i2c_fake_t *f, uint32_t to_ms)
 {
+    const uint64_t now = now_ms(f);
+    if (now >= f->others_until_ms) {
+        return to_ms;
+    }
+    const uint64_t wait_ms = f->others_until_ms - now;
+    const uint32_t waited_ms = (wait_ms < to_ms) ? (uint32_t)wait_ms : to_ms;
+    adp_clock_virtual_advance(f->clock, waited_ms);
+    return to_ms - waited_ms;
+}
+
+// What the bus itself does to a transfer of `bytes` before any device sees it.
+// Returns HAL_OK when the transfer may proceed.
+static hal_status_t bus_gate(adp_i2c_fake_t *f, size_t bytes, uint32_t to_ms)
+{
+    to_ms = wait_for_others(f, to_ms);
+    if (to_ms == 0u) {
+        return HAL_ERR_BUSY;
+    }
     f->transfers++;
+    if (bytes > f->longest_transfer_bytes) {
+        f->longest_transfer_bytes = bytes;
+    }
     if (f->scl_held) {
         // The controller waits for SCL until the caller's deadline.
         if (f->clock != NULL) {
@@ -62,7 +83,7 @@ static hal_status_t fake_write(port_i2c_t *port, uint8_t addr, const uint8_t *d,
     if (!args_valid(addr, to_ms) || (d == NULL && n > 0u)) {
         return HAL_ERR_INVALID_ARG;
     }
-    const hal_status_t gate = bus_gate(f, to_ms);
+    const hal_status_t gate = bus_gate(f, n, to_ms);
     if (gate != HAL_OK) {
         return gate;
     }
@@ -79,7 +100,7 @@ static hal_status_t fake_read(port_i2c_t *port, uint8_t addr, uint8_t *d, size_t
     if (!args_valid(addr, to_ms) || d == NULL || n == 0u) {
         return HAL_ERR_INVALID_ARG;
     }
-    const hal_status_t gate = bus_gate(f, to_ms);
+    const hal_status_t gate = bus_gate(f, n, to_ms);
     if (gate != HAL_OK) {
         return gate;
     }
@@ -97,7 +118,7 @@ static hal_status_t fake_write_read(port_i2c_t *port, uint8_t addr, const uint8_
     if (!args_valid(addr, to_ms) || w == NULL || wn == 0u || r == NULL || rn == 0u) {
         return HAL_ERR_INVALID_ARG;
     }
-    const hal_status_t gate = bus_gate(f, to_ms);
+    const hal_status_t gate = bus_gate(f, wn + rn, to_ms);
     if (gate != HAL_OK) {
         return gate;
     }
@@ -186,6 +207,11 @@ void adp_i2c_fake_hang(adp_i2c_fake_t *f, unsigned pulses_to_release)
 void adp_i2c_fake_hold_scl(adp_i2c_fake_t *f, bool held)
 {
     f->scl_held = held;
+}
+
+void adp_i2c_fake_hold_bus(adp_i2c_fake_t *f, uint32_t ms)
+{
+    f->others_until_ms = now_ms(f) + ms;
 }
 
 bool adp_i2c_fake_sda_held_low(const adp_i2c_fake_t *f)

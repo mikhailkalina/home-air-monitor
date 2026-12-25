@@ -27,6 +27,13 @@
 // slack, short enough to keep the run quick.
 #define CONTRACT_I2C_STALL_TIMEOUT_MS 100u
 
+// Another caller keeps the bus this long, and a transfer is given less, or more. The
+// first two are a tick apart: the bus comes free just after the deadline, while an
+// implementation that waits in whole ticks may still be waiting for it.
+#define CONTRACT_I2C_HELD_MS 60u
+#define CONTRACT_I2C_LESS_THAN_HELD_MS 50u
+#define CONTRACT_I2C_MORE_THAN_HELD_MS 200u
+
 // The first address above the 7-bit range.
 #define CONTRACT_I2C_ADDR_TOO_LARGE (PORT_I2C_ADDR_MAX + 1u)
 
@@ -171,6 +178,29 @@ static void check_timeout(port_i2c_t *bus, const port_i2c_contract_env_t *env,
           read_present_register(bus, env, CONTRACT_I2C_TIMEOUT_MS) == HAL_OK);
 }
 
+static void check_another_caller(port_i2c_t *bus, const port_i2c_contract_env_t *env,
+                                 contract_report_fn report, void *ctx, unsigned *failures)
+{
+    const bool held = env->hold_bus(env->ctx, CONTRACT_I2C_HELD_MS);
+    check(report, ctx, failures, "i2c.busy.another_caller_has_the_bus", held);
+    if (held) {
+        const uint64_t start = env->clock->now_ms(env->clock);
+        const hal_status_t s = read_present_register(bus, env, CONTRACT_I2C_LESS_THAN_HELD_MS);
+        check(report, ctx, failures, "i2c.busy.held_past_the_deadline_reports_busy",
+              s == HAL_ERR_BUSY);
+        check(report, ctx, failures, "i2c.busy.held_past_the_deadline_returns_within_it",
+              within(env, start, CONTRACT_I2C_LESS_THAN_HELD_MS));
+    }
+
+    // The same caller, or the next: either way the bus comes free in time.
+    const bool held_again = env->hold_bus(env->ctx, CONTRACT_I2C_HELD_MS);
+    check(report, ctx, failures, "i2c.busy.another_caller_has_the_bus_again", held_again);
+    if (held_again) {
+        check(report, ctx, failures, "i2c.busy.held_for_less_than_the_deadline_completes",
+              read_present_register(bus, env, CONTRACT_I2C_MORE_THAN_HELD_MS) == HAL_OK);
+    }
+}
+
 static void check_recovery(port_i2c_t *bus, const port_i2c_contract_env_t *env,
                            contract_report_fn report, void *ctx, unsigned *failures)
 {
@@ -234,6 +264,7 @@ unsigned port_i2c_contract_run(port_i2c_t *bus, const port_i2c_contract_env_t *e
     check_zero_length(bus, env, report, report_ctx, &failures);
     check_absent_address(bus, env, report, report_ctx, &failures);
     check_timeout(bus, env, report, report_ctx, &failures);
+    check_another_caller(bus, env, report, report_ctx, &failures);
     check_recovery(bus, env, report, report_ctx, &failures);
 
     return failures;

@@ -8,6 +8,11 @@ Accepted. Confirmed on the board 2026-10-13: the bus, the boot scan and the
 whole `port_i2c` contract, forced hang and stall included (see
 "Consequences").
 
+**Amended 2026-12-25** (`board_log.md`, "The SCD41's start that failed at a USB plug"): "Several
+callers on one bus", at the end. A lock that comes after the deadline is `HAL_ERR_BUSY`, whoever
+waits for the bus gets it before the one that has just had it, and the drivers share a limit on a
+transfer's length and one deadline. On the host; its run on the board is still to come.
+
 ## Context
 
 Phase 2d brings up the board's one shared I2C bus (SDA GPIO18, SCL GPIO17:
@@ -286,3 +291,42 @@ GT911's product ID register can, and is left to the touch driver.
   does will need it raised, per device. It did not fire for an SCL held low
   before START (above), so it is a limit on stretching mid-transfer, not a
   bound on how long a call can take -- the deadline is that.
+
+## Several callers on one bus (2026-12-25)
+
+An SCD41's start failed at a USB plug because the touch controller had the bus. Three things
+made that possible, and each is mended.
+
+- **A transfer may last as long as its task is off the CPU.** The touch task reads on core 0,
+  where the start of the radio takes 4 to 66 ms (168 of them in the board's logs), and whoever is
+  interrupted in a transfer keeps the bus until it runs again. No split of the transfer helps
+  against that, so the wait must be longer: **`PORT_I2C_TRANSFER_TIMEOUT_MS`, 200 ms**, in
+  `ports/port_i2c.h`, for every driver and the console's scan, in place of five constants of
+  20 and 50 ms that each looked only at its own transfer.
+- **186 bytes at once are 17 ms of the bus.** `PORT_I2C_TRANSFER_MAX_BYTES`, 32, is the most that
+  a driver puts into one transfer; the GT911's driver reads its configuration in six.
+- **Parts alone would give nobody a turn.** A FreeRTOS mutex that is given back goes to the task
+  that asks first. The reader asks for the next part within microseconds, a task waiting on the
+  other core needs longer to wake, and so the parts would go out as one. The adapter has a second
+  mutex, the turn: a caller holds it while it waits for the bus, and the reader has to wait for
+  it. Both inherit priority, as FreeRTOS's mutexes do.
+
+**`HAL_ERR_BUSY` is what the port promises** for another caller past the deadline, and the adapter
+said `HAL_ERR_TIMEOUT` where the lock came, but after it: its waits are in whole ticks. The
+difference matters: a `TIMEOUT` is the bus's failure, resets the controller before the next transfer
+and shows on the screen as the sensor's error. A `BUSY` is nobody's: `sensor_manager` takes it from
+`start()` for "not yet" and asks again 100 ms later (ADR 0017). The SCD4x's `set_interval()`, which
+went on to the other mode whatever its stop had met, now changes nothing on `BUSY` and is told again.
+
+**The contract has another caller now** (`hold_bus`), on the board a task on the other core, and
+`tests/unit/test_adp_i2c.c` runs the adapter itself on the host, over the fake FreeRTOS and a stand-in
+for ESP-IDF's driver: a deadline passed while waiting, and the turn between two transfers.
+
+What it costs:
+
+- A bus that does not complete holds its caller for 200 ms at each transfer, not 20: the event
+  loop, whose watchdog waits 30 s, and the scan at boot, which stops at the first such probe.
+- Six transfers instead of one for the GT911's configuration: some 2 ms more of the bus, by its addresses.
+- The RTC's start, whose moment is what is written (ADR 0023), may go out up to 200 ms late where
+  it failed before. The next tick measures where it landed, as after every write, and the sync an
+  hour later corrects it.

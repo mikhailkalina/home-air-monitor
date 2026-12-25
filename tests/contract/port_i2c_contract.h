@@ -65,6 +65,10 @@ typedef struct {
     bool (*stall_bus)(void *ctx);
     void (*end_stall)(void *ctx);
     bool (*sda_held_low)(void *ctx);
+
+    // Another caller at work, which is no fault: takes the bus, and returns true
+    // once it has it. It gives the bus back by itself `ms` later.
+    bool (*hold_bus)(void *ctx, uint32_t ms);
     void *ctx;
 } port_i2c_contract_env_t;
 
