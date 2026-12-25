@@ -76,7 +76,7 @@ The rule follows from the priorities and the intervals. No composition calls any
 new, and where two sources have one pace -- the simulator, a firmware without BSEC --
 nothing moves anything: their output is the same to the byte.
 
-If the SCD41 fails, the last number stands. If the BME680 fails, the SCD41's own
+If the SCD41 fails, the last number stands ("Third amendment" says which). If the BME680 fails, the SCD41's own
 number is shown, as before.
 
 ### What it is worth
@@ -234,6 +234,13 @@ The rule no longer asks which source is measured more often:
   fall by four degrees whenever USB is pulled out. So nothing that a source read before it heard of
   another interval is set against what it reads after.
 
+**A number that has to wait stands where it is**, wherever it was moved to last, and not at the
+BME680's reading from before that. At first it went back there: USB pulled out
+while a window was open took the screen from 22.4 C to 23.6 for half a minute, when the room was at
+21.2 (`board_log.md`, "The SCD41's single shots"). The last moved number goes through a deep sleep with
+the rest, since the SCD41's first single shots come after some, and is dropped at the BME680's next
+reading. The same holds when the SCD41 fails.
+
 A look's own numbers are not used, though it has them for 50 ms of measuring: on the recorded days
 they added redraws and took nothing off the error.
 
@@ -255,8 +262,11 @@ What it leaves:
 - **Humidity may move by a fifth too much**: a shot reads 57 % where the BME680 has 48, and its
   changes are likely larger by as much. In the recordings, which are of the periodic measurement,
   moving by the moisture itself made no difference worth having.
-- **After USB is pulled out the number waits for the BME680's next reading**, 4 minutes on at the
-  soonest: the warm-up of a change of mode (`SCD4X_RHT_WARMUP_MS`), an ESTIMATE.
+- **After USB is pulled out the number waits for a reading of the BME680's with a shot beside it**, 4
+  minutes on at the soonest: the warm-up of a change of mode (`SCD4X_RHT_WARMUP_MS`), an ESTIMATE. The
+  first time it was the second one, nine minutes on: the two sensors' times came into one wake only then.
+- **The SCD41 is slower than the BME680**: aired within minutes, the number is up to a degree off either
+  way until the BME680's next reading.
 - **The SCD41's own number as the fallback**, when the BME680 fails on a battery, is those four
   degrees low, as it was before. Its offset can be set for each mode; the owner's to decide.
 

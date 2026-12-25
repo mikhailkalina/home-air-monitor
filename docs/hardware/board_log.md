@@ -4358,7 +4358,7 @@ by USB; a window opened at some eight minutes for about five; no reset, no refus
   mode, read 3.65 C less than the BME680, and those at rest 4.2: four minutes may be half a degree short.
 - *USB pulled out in the middle of an airing* (the firmware before, 01:01:15): the number fell back from 22.44 C,
   moved, to 23.64, the BME680's own of four and a half minutes before, was drawn, and was 21.24 at the next reading
-  half a minute later. A number that has to wait should stand where it was.
+  half a minute later. Since then a number that has to wait stands where it was (ADR 0049); not yet run here.
 - *The extras*: five looks that found nothing, 0.2 s each; seven that called for a shot, five of them in
   the airing and two for humidity that crept up by 0.6-0.7 % after it; two shots for CO2 on its way. Five reports, all at
   the first attempt, and ten redraws, one of them full.

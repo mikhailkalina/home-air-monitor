@@ -484,9 +484,19 @@ static int rank_of(value_status_t status)
     }
 }
 
+// `reading` as it was last moved, if it has been since it was taken.
+static void stand_where_it_was(const sensor_manager_t *m, quantity_t quantity,
+                               measurement_f32_t *reading)
+{
+    const measurement_f32_t *moved = &m->moved.by_quantity[quantity];
+    if (moved->source_id == reading->source_id && moved->ts_ms > reading->ts_ms) {
+        *reading = *moved;
+    }
+}
+
 // `reading`, `slot`'s good one, moved by what its companion's has changed by since
 // (sensor_manager_poll()). Returns whether it was, or why not.
-static measurement_follow_t move_with_companion(const sensor_manager_t *m,
+static measurement_follow_t move_with_companion(sensor_manager_t *m,
                                                 const sensor_manager_slot_t *slot,
                                                 quantity_t quantity, uint64_t now,
                                                 measurement_f32_t *reading)
@@ -500,6 +510,7 @@ static measurement_follow_t move_with_companion(const sensor_manager_t *m,
     measurement_follow_t follow = {.how = FOLLOW_WAITS, .source_id = other->source->id};
     if (since.status != VAL_OK || since.source_id != then->source_id ||
         then->ts_ms < other->alike_from_ms) {
+        stand_where_it_was(m, quantity, reading);
         return follow;
     }
     if (since.ts_ms == then->ts_ms) {
@@ -511,11 +522,12 @@ static measurement_follow_t move_with_companion(const sensor_manager_t *m,
     if (quantity == QUANTITY_HUMIDITY) {
         reading->value = fminf(fmaxf(reading->value, HUMIDITY_MIN_RH), HUMIDITY_MAX_RH);
     }
+    m->moved.by_quantity[quantity] = *reading;
     follow.how = FOLLOW_MOVED;
     return follow;
 }
 
-static measurement_f32_t merge(const sensor_manager_t *m, quantity_t quantity, uint64_t now,
+static measurement_f32_t merge(sensor_manager_t *m, quantity_t quantity, uint64_t now,
                                measurement_follow_t *follow)
 {
     measurement_f32_t best = measurement_unavailable();
@@ -757,6 +769,7 @@ hal_status_t sensor_manager_suspend(sensor_manager_t *m, sensor_manager_kept_t *
         used += size;
     }
     out->count = m->count;
+    out->moved = m->moved;
     return HAL_OK;
 }
 
@@ -795,6 +808,7 @@ void sensor_manager_resume(sensor_manager_t *m, const sensor_manager_kept_t *kep
         }
         at += kept->slots[k].state_bytes;
     }
+    m->moved = kept->moved;
 }
 
 const sensor_manager_slot_t *sensor_manager_slot(const sensor_manager_t *m, size_t index)

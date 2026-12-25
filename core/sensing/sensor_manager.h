@@ -199,6 +199,10 @@ typedef struct {
 
     // How each number of the last merge goes on, for the diagnostics screen and the log.
     measurement_follow_t follows[QUANTITY_COUNT];
+
+    // Each number as it was last moved with another source: where it stands when it can move
+    // no further. VAL_UNAVAILABLE for one that never was.
+    air_sample_t moved;
 } sensor_manager_t;
 
 // The defaults above.
@@ -248,8 +252,8 @@ hal_status_t sensor_manager_set_priority(sensor_manager_t *m, quantity_t quantit
 // level stays the preferred sensor's, whose id the value keeps; the time is the
 // other one's. Two sensors that disagree by half a degree so never alternate
 // on the screen. While the other one has no good reading, or had none beside the preferred
-// one's, or was told of another interval since, the last number of the preferred one stands.
-// Which of these it was is in `follows`.
+// one's, or was told of another interval since, the number stands: where it was moved to last,
+// or as the preferred one read it. Which of these it was is in `follows`.
 uint64_t sensor_manager_poll(sensor_manager_t *m, air_sample_t *merged);
 
 // --- the pace, set by whoever knows the supply (core/app/duty_cycle.h) ------------
@@ -300,6 +304,7 @@ typedef struct {
         uint16_t state_bytes;        // of its state in `states`; 0: it starts over
         sensor_manager_slot_t slot;  // but its source, the new setup's
     } slots[SENSOR_MANAGER_MAX_SOURCES];
+    air_sample_t moved;
     uint8_t states[SENSOR_MANAGER_STATES_BYTES];  // one after another, in that order
 } sensor_manager_kept_t;
 

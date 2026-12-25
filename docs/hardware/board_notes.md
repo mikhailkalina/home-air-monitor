@@ -762,8 +762,9 @@ its entry.
 - **The extra CO2 measurements while somebody is near**, with 100 ppm for CO2 that has moved, the owner's
   since that hour (ADR 0052): at 50 they were 23 of 41 in the first hour, a minute apart, and the device
   drew 4.6 mA then, against 1.1 in quiet air. How many are left, and the draw.
-- **A shown temperature that has to wait falls back** to the BME680's last own reading, 1.2 C in one step when
-  USB was pulled out during an airing. It should stand where it was. To be built. ("The SCD41's single shots")
+- **A shown temperature that has to wait stands where it was** (ADR 0049, third amendment): USB pulled out
+  while a window is open, and `t_c` goes on from the last `moved`, `waits`, until the BME680's next reading. ("The
+  SCD41's single shots")
 - **How far the shown temperature is off in an airing**: the SCD41 is slower than the BME680, and one airing on a
   battery left it 1.2 C low before a reading where a standing one had been 0.9. The recorded days say that moving
   is worth it; days on a battery are to say it too. ("The SCD41's single shots")

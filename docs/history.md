@@ -1135,4 +1135,5 @@ had had its power, and this one had likely been started a minute before. What it
 of its measurement, which the firmware notes in RTC memory. On USB the board has shown it since: the BME680's
 number until the fifth minute, then a window opened followed minute by minute. On a battery it did so too, for
 half an hour: there the SCD41 proved slower than the BME680, so that a fast airing leaves the number a degree off
-either way for a few minutes.
+either way for a few minutes. And USB pulled out during an airing threw the number back to the BME680's reading
+from before it, 1.2 C in one step: it stands where it was now, until the next reading.
