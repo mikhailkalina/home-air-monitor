@@ -1193,3 +1193,21 @@ glass. But the board drew 1.6 mA in it, and not 0.27: under about 3.3 V its regu
 itself, which empties what is left of a cell in days. So the cell is empty at 3.5 V now, and low at 3.6, where it
 had been 3.3 and 3.5. A second run had the cut-off at the new limit, at 0.27 mA, and a multimeter beside it: the
 gauge was right within 4 mV, and the bench supply gave some 50 less than its setting. Not seen yet: a cell run down.
+
+## A day on the battery
+
+The battery mode's first whole day, 29 hours from the evening of 2026-12-25, with people about and seven airings:
+1,102 wakes without a reset, an error or a report that failed. Nothing in the code changed; what it showed is in
+`board_log.md`, "The battery mode on the board", and what it leaves to decide in `board_notes.md`.
+
+Moving the shown temperature and humidity between two readings of the BME680 was worth it: at the first reading
+of an airing the screen was 0.1 to 1.9 C off, where standing still it would have been 1.1 to 2.6. The 100 ppm
+for CO2 that has moved did what it was chosen for, a fifth of the measurements and not half.
+
+But the day cost some 2.3 mA by the charges known, where the recorded days the policy was chosen by come to 1.7:
+it had more than twice their redraws, for CO2 above all, and a third more reports, most of them as soon as the policy lets
+one follow another. The owner leaves those as they are for now. IAQ came out worse in the first reading of an
+airing, and its accuracy fell to `low` for eight hours of the day.
+
+Home Assistant has only part of that day. It runs on a PC that slept through most of it, and a state the broker has
+replaced is gone: only the card has them all.

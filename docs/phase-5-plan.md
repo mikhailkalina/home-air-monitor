@@ -411,7 +411,9 @@ can:
 4. A PPK2 recording of it for an hour against 5d's prediction, term by term.
 5. A day on the cell with the card: wakes, reports, redraws and IAQ's accuracy with BSEC in ULP; the
    SCD41's temperature against the BME680's in this mode, and at a change between USB and battery;
-   `now_ms()` against SNTP and the BM8563; the time the lease takes.
+   `now_ms()` against SNTP and the BM8563; the time the lease takes. **Done 2026-12-26**, 29 hours with
+   people about (`board_log.md`, "The battery mode on the board"): some 2.3 mA by the charges known, most
+   of it more redraws and reports than the recorded days had.
 
 ### 5f: low battery and the cut-off
 

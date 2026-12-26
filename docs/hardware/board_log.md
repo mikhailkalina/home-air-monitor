@@ -4266,7 +4266,92 @@ installed from the card; the card's log; the default settings, a cell at 4.19 V,
 - *USB in the morning* woke it with its state kept, the network up in 7 s and a session at once, but the SCD41's
   first start failed: "The SCD41's start that failed at a USB plug".
 
-**Still to see**: a day of it, with people about, and the list in `board_notes.md`, "Power".
+**A day of it with people about, 2026-12-25 to 26** (17:20 to 22:34 local, 29 h 14 min; ELF `7dd3dab81...`,
+the code of `747e136`; the card's log and recordings, no PPK2; the default settings, a cell at 4.186 V, seven
+airings, one press of the button): **1,102 wakes, 1,101 by the timer, no reset, no error line, every report at
+its first attempt, no BSEC call late, 332 redraws without a failure.** It is livelier than the recorded days that
+the policy was chosen by, above all in its redraws:
+
+| A day of | This run | The recorded days, by the simulator |
+|---|---|---|
+| CO2 measurements | 459 | 344 |
+| looks | 526 | 534 |
+| redraws, 28 of them full | 273 | 115 |
+| reports | 112 | 85 |
+
+- *What it drew* was not measured. By the charges in the table above, and 11 mC for a write to the card, **2.3
+  mA, an ESTIMATE**: 0.62 the reports, 0.53 CO2 with its writes, 0.43 the redraws, 0.42 the deep sleep, 0.18 the
+  wakes, 0.15 the BME680, 0.01 the looks. From midnight to nine 1.6, the rest of the time 2.6. 2,060 mAh last 37
+  days at that. The cell went from 4.186 to 4.140 V, the gauge from 99 to 95 %.
+- *CO2*: 559 measurements, 351 of them the regular ones with the BME680. 110 came a minute after CO2 that had moved
+  by 100 ppm, a fifth, where at 50 ppm the first hour had 23 of 41; 85 were called by a look. The median step was 38
+  ppm, 77 steps of 558 passed 100; from 03:00 to 10:00, by night, 32 and 6 of 98.
+- *The looks*: 85 of 640 found the room changed, 55 by humidity alone. 21 of the 85 measurements that followed had CO2
+  more than 100 ppm away. The sensor's own warmth can have called for 8 at the most: cooler by 0.1 C or
+  more, after two shots within 100 s, with humidity still.
+- *The redraws*: 195 of 332 for CO2, at 50 ppm; 72 for IAQ, at 5 points; 32 for humidity, 19 for temperature.
+- *The reports*: 79 of 135 came five minutes after the one before, which is the policy's least; seven waited for
+  the hour. Humidity alone brought 25, CO2 24, IAQ 20, temperature 10; the rest several at once.
+- *What other thresholds would have done*, by a replay of the readings outside the firmware, which gives 261
+  redraws and 110 reports a day for those the board has: 156 redraws with 100 ppm and 10 points, as the
+  reports have; 75 reports with ten minutes between two, 101 with 2 % RH.
+- *Ten minutes between two reports would hide airings from Home Assistant.* The seven, replayed with the last
+  report before each at any time within that wait, which is the worst case: with the four minutes the board has
+  each shows more than half of its fall in CO2; with ten 79 % do and 3 % do not show at all, with fifteen 58 % and
+  8 %. The short ones suffer, whose CO2 stays low for 5 to 8 minutes. Four minutes for a change past 200 ppm or
+  0.5 C and ten for a smaller one: 82 reports a day.
+- *A session's length*: the radio on for 5.6 s on average and 8.9 at the most, an address after 4.1-4.3 s.
+- *The press*, at 15:26: the sign of touch asked for in the wake's first 0.3 s, six changes of screen by a tap at
+  1.9 s each, and the sleep 68 s after the press. The sign was taken off before it.
+- *USB at the end*: the wake by it, the network and a session in 7 s, and the SCD41 back in its periodic mode at its
+  first start.
+- *The clock*: the RTC 2,286 ms behind SNTP after 29 h 59 min, 21 ppm, as ever. `now_ms()` 0.2 % fast through
+  the sleeps.
+- *CO2 fell to 345 ppm* in the first airing, at 17:31, between readings of 382 and 450, and to 425 and 476 at
+  the least in two others. Air outdoors has some 420.
+
+**The airings** say that moving the shown temperature with the SCD41's looks is worth it (ADR 0049). What the
+screen had shown just before a reading of the BME680, less that reading; and what it would have shown standing
+still:
+
+| The airing's first reading | Moved, C | Standing, C | Moved, % RH | Standing, % RH |
+|---|---|---|---|---|
+| 17:30 | +0.31 | +1.55 | +0.1 | +3.7 |
+| 22:39 | +0.12 | +1.14 | -1.5 | +8.6 |
+| 23:34 | +1.13 | +2.29 | +0.2 | +4.7 |
+| 12:58 | +1.34 | +1.34 | +7.2 | +7.1 |
+| 15:33 | +1.57 | +2.63 | +2.7 | +8.7 |
+| 17:13 | +1.27 | +1.41 | +8.5 | +10.9 |
+| 19:52 | +1.89 | +1.89 | +9.0 | +9.0 |
+
+- Over all 350 readings 0.22 C and 1.0 % RH, as a root mean square, against 0.33 and 1.5 standing. Between the airings
+  it costs a little: 0.07 C against 0.05.
+- Twice it was the worse as the room warmed again: 1.40 C low against 0.75 at 17:35, 0.70 against 0.50 at 17:18.
+- Where the two are the same the last look, 95 s before the reading, had found the room as it was.
+
+**IAQ is worse in an airing's first reading, and better in the next**, though the gas resistance rises at once,
+as it should in cleaner air. Before, the first reading, the next: 145, 144, 115; 124, 138, 110; 132, 156, 107;
+147, 151, 116; 111, 156, 63; 104, 153, 103; 117, 126, 107: six times in seven, by 4 to 49 points. The first came
+with air drier by 1 to 3 g/m3 and cooler by 1.1 to 2.6 C. That BSEC corrects the resistance for such a step by
+more than the sensor needs is a guess.
+
+**IAQ's accuracy fell from `high` to `low`** at 10:33, after eleven quiet hours, and came back by `medium` at
+18:17, with something in the air: IAQ 262 to 289 for a quarter of an hour, the resistance down by a quarter,
+CO2 as it was. Bosch's integration guide (AN011) has `low` until the sensor has met good air and bad for its
+trimming; that it falls back to it after a long even stretch is what this looks like, not something the guide
+says. Three airings in between did not bring it back.
+
+**By the owner's eye**: the blue LED lit only when it should; the sign of touch left no trace in the white.
+Ironing with steam is the owner's likeliest reason for the IAQ of 18:17 and for humidity's rise from 57 to
+68 % after 21:00.
+
+**In Home Assistant** the same day has two flat lines, from about 02:40 to 14:50 and from 17:30 to 22:34, though the board
+reported all through them: the airings of 12:58 and 19:52 are not there. It runs on the owner's PC, which was
+in standby from 00:58 to 14:48 and from 15:30 to 22:34 by Windows' own log. What it missed it does not get
+later: the broker keeps one state, the last (ADR 0030). While the PC was awake the curves have no gap after
+any report, so no will was published when the radio went off.
+
+**Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)
 

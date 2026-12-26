@@ -728,8 +728,11 @@ its entry.
 - **IAQ's scale after a restart**: one moved it by some 20 points, and fourteen hours did not bring
   it back; how long it takes is not known. To try on the host: a start's two measurements kept from
   what BSEC learns by. ("BSEC's first reading after a start")
-- **IAQ after an airing**: its first reading was 22 points worse, in fresher and drier air. Whether
-  the next ones are is still to be seen. ("BSEC's first reading after a start")
+- **IAQ after an airing**: its first reading was worse six times in seven, by up to 49 points, in fresher and
+  drier air, and the next one better than before the airing. Whether to withhold it is the owner's. ("The
+  battery mode on the board")
+- **IAQ's accuracy fell from `high` to `low` for eight hours** of an ordinary day, and only bad air brought it
+  back: how often it does. ("The battery mode on the board")
 - **Days of BSEC every 300 s**: its accuracy kept through a power cut as it was through
   restarts and an update; no call late at a full redraw.
   ("BSEC every 300 s, its state kept")
@@ -756,7 +759,7 @@ its entry.
   board")
 - **`now_ms()` across a deep sleep** in a cold room and a warm one: at 24 C it runs 0.2 % fast, 0.6 s in
   BSEC's 300, of the 18.75 that it allows (2026-12-24). ("The battery mode on the board")
-- **The RTC alone on a battery**, 1.8 s a day behind until SNTP is asked again.
+- **The RTC alone on a battery**, 1.8 s a day behind until SNTP is asked again: 2.3 s after 30 hours, seen.
 
 **The panel**
 
@@ -778,24 +781,23 @@ its entry.
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
-- **The extra CO2 measurements while somebody is near**, with 100 ppm for CO2 that has moved, the owner's
-  since that hour (ADR 0052): at 50 they were 23 of 41 in the first hour, a minute apart, and the device
-  drew 4.6 mA then, against 1.1 in quiet air. How many are left, and the draw.
-- **How far the shown temperature is off in an airing**: the SCD41 is slower than the BME680, and one airing on a
-  battery left it 1.2 C low before a reading where a standing one had been 0.9. The recorded days say that moving
-  is worth it; days on a battery are to say it too. A night in still air did not: within 0.16 C either way.
-  ("The SCD41's single shots")
+- **What a battery redraws and reports for**: in a day with people about 273 redraws and 112 reports, where the
+  recorded days had 115 and 85, and by the charges known 2.3 mA and 37 days of a cell, an ESTIMATE. The
+  redraws' deltas for CO2 and IAQ twice as wide, as the reports' are, would save some 0.15 mA. Ten minutes between
+  two reports, not four (`REPORT_BATTERY_MIN_INTERVAL_MS`, an ESTIMATE), would save 0.2 and hide short airings
+  from Home Assistant. Left as they are for now, the owner's, 2026-12-26; a cell run down will say what a
+  day really costs. ("The battery mode on the board")
 - **The SCD41's temperature offset in single shots**: 4 C too much there, so that with the BME680 failed a
   battery's device shows its temperature four degrees low. Whether to set it for each mode is the owner's.
   ("The SCD41's single shots")
-- **A look that takes the sensor's own warmth for a change**, 2 of the first hour's 3: a shot soon after
-  another reads 0.1 C high. What counts as moved there is the owner's. ("The battery mode on the board")
+- **A look that takes the sensor's own warmth for a change**, 2 of the first hour's 3 and at the most 8 of a day's
+  85: a shot soon after another reads 0.1 C high. What counts as moved there is the owner's. ("The battery mode on
+  the board")
 - **The deep sleep's parts still to see in the firmware** (ADR 0051): BSEC's record found after the update
   to it, now read by `adp_storage.c` under the same name; `assume_shown()` on the glass, a partial
   refresh over a frame drawn again.
-- **The battery mode's own parts** (ADR 0053), after its first hour and a night, 275 wakes:
-  - a day of it, with people about; the panel driven as before after a crash in a wake; and by eye, the blue
-    LED dark but for the redraws;
+- **The battery mode's own parts** (ADR 0053), after its first hour, a night and a day, 1,377 wakes:
+  - the panel driven as before after a crash in a wake;
   - from which length light sleep pays (`BATTERY_REST_SHORTEST_LIGHT_MS`, an ESTIMATE);
   - what a wake does in the 0.15 s after `to deep sleep`, a third of a look's length, and the card's
     listing of `data/` with a year's files;
@@ -804,8 +806,7 @@ its entry.
   - the owner's: CO2 with the stale mark for the first 5 s after USB is plugged in, its last reading judged by
     USB's 30 s and not by the battery's pace it was taken at. ("The SCD41's start that failed at a USB plug")
   - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
-    there at once after a press of the button and gone before the sleep; and by eye, whether it leaves
-    a trace in the white it goes from.
+    there at once after a press of the button and gone before the sleep.
 - **The cut-off on a cell run down** (ADR 0054): the last frame at 3.5 V for ten minutes, `power mode
   mode=critical`, `source powered down source=scd4x status=ok` and `to deep sleep timer=false` in the card's
   log, how far the last reports and redraws sag the cell, and what the board draws then; the button, which
@@ -818,11 +819,12 @@ its entry.
 - **The battery's policy** (ADR 0052):
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
     line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's
-    (ADR 0053). Whether its looks count as shots is Sensirion's to say;
+    (ADR 0053): 345 ppm once in the first two days, 425 and more in every later airing. Whether its looks count as
+    shots is Sensirion's to say;
   - whether 4 minutes are enough after USB is pulled out (`SCD4X_RHT_WARMUP_MS`): the one first shot seen, at
     4.5, was some 0.5 C warmer than those at rest, in a room about to be aired;
-  - a battery's session at the broker: every message there before the goodbye, and no will published
-    after the radio is off;
+  - a battery's session at the broker: every message there before the goodbye. No will is published after
+    the radio is off, by a day in Home Assistant;
   - the energy model's charges against the battery firmware's own, which are measured now: a redraw
     costs seven times the model's, a look three, a report a third more. Until it has them its days are
     too many: some 50 for the recorded ones, not 64.
@@ -831,7 +833,8 @@ its entry.
 
 - **Home Assistant's long-term statistics over unattended days**, for every
   measurement and without an issue: the acceptance of requirements 16, "Phase
-  3". ("MQTT on the board")
+  3". It takes a Home Assistant that is awake for them: the owner's runs on a PC that sleeps, and has nothing of
+  the hours it slept. ("MQTT on the board", "The battery mode on the board")
 - **Wi-Fi gone for an hour**; and whether an attempt the access point refused
   should reset the backoff, since the point is there. The second is the owner's.
   ("Wi-Fi on the board", "MQTT on the board")
