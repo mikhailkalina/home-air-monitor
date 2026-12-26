@@ -2752,6 +2752,8 @@ user: the broker's configuration, not in the board's log):
   default plugin ties a client id to a user, so any user can still take
   the board's session over by connecting with its id (MQTT's takeover);
   the simulator refuses that form of id itself (ADR 0030's amendment).
+  *Read again 2026-12-26*, the file as the owner printed it: the two
+  patterns still there. Left so, the owner's decision, for the boards to come.
 - *Not yet seen*: Wi-Fi gone for an hour (gone for three minutes, twice,
   2026-10-23, below); a full day's hourly lines and Home Assistant's
   long-term statistics.

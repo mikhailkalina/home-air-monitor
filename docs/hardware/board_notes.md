@@ -671,6 +671,17 @@ model made of these).
 | ... on top, a partial redraw of the readings; a full one; a report | 114-130 mC; 253; 420-530 |
 | A write to the card | 3 mC, 11 from cold |
 
+## The broker's ACL
+
+The Pi's `/etc/mosquitto/acl` gives the boards' user, `hac-board`, `pattern
+readwrite homeair/%c/#` and `homeassistant/sensor/%c/#`, `%c` being the client id,
+which is the device id. **So a new board needs nothing at the broker**: the same
+image, the same user, topics of its own. mosquitto applies a `pattern` to every
+user, so any of them could write a board's topics by connecting with its id.
+Left so on purpose, the owner's decision of 2026-12-26: lines naming each board
+would close that, and a board whose lines were forgotten would say `online` with
+nothing in Home Assistant. ("MQTT on the board" in the log)
+
 ## Memory budget
 
 The firmware with BSEC, Wi-Fi and MQTT, 2026-12-23 (ELF `1e32848a7...`), from
@@ -848,9 +859,6 @@ its entry.
   ("Wi-Fi on the board", "MQTT on the board")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
-- **The broker's ACL**, whose `pattern` lines bind every user and not the
-  board's alone: whether the file on the Pi has been corrected is not recorded.
-  ("MQTT on the board")
 
 **The card, USB and updates**
 
