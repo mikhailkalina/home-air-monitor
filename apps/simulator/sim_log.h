@@ -4,8 +4,8 @@
 // app_observer_t): a [policy] line for each redraw and how it ended, a [screen]
 // line for a tap and for each change of screen, [publish] for what went over
 // MQTT, [link] for the network the screen shows, [power] for what the supply asks,
-// [pace] for a battery's extra measurements and looks. The CLI tests read these. What of it costs a
-// battery is counted on the way.
+// [pace] for a battery's extra measurements and looks. The CLI tests read these.
+// What of it costs a battery is counted on the way.
 
 #ifndef HAC_APPS_SIMULATOR_SIM_LOG_H
 #define HAC_APPS_SIMULATOR_SIM_LOG_H

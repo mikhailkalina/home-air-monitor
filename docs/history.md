@@ -1211,3 +1211,33 @@ airing, and its accuracy fell to `low` for eight hours of the day.
 
 Home Assistant has only part of that day. It runs on a PC that slept through most of it, and a state the broker has
 replaced is gone: only the card has them all.
+
+## Phase 5 reviewed
+
+A review of 5a to 5f as merged, on 2026-12-25, and of its own findings once more. The battery mode held where it
+had been looked at; what it got wrong was at its edges.
+
+A panel that has died made a wake of every try to draw, one a minute: on the host a day of 1,445 redraws, and a
+cell empty in two weeks for a glass that shows nothing. Now the tries slow down to one an hour on a battery, and
+begin anew when somebody comes, by the button or with USB (ADR 0044, amended). The same panel under an update
+installed from the card would have kept the board awake until the cell was flat and past its cut-off, waiting for
+the frame that confirms the update; now it sleeps with the update unconfirmed. A card's task that could not be
+made kept it awake for good as well, as if it were busy; it no longer does.
+
+The button, held while a short wake was measuring, was left out of the sleep that followed: the longer somebody
+pressed because nothing happened, the less did. It ends that sleep at once now, one time for a press. Held for
+two seconds with USB out it lent the card to nobody for half a minute; now it says so and leaves the card alone
+(ADR 0053, 0036, amended).
+
+On a battery the log's sample lines were a wake late: each wake began with the readings of the one before, as if
+they were new, and slept before the minute that would have brought its own. Now there each reading has one line,
+as it comes; on USB it is the minute's, as before.
+
+The energy model still had the power probe's charges, though the battery firmware had been recorded since. With
+its own the owner's recorded days come to 49 and not 67, 56 without the looks (ADR 0052). Nothing about the
+device changed with that: the days were always so many.
+
+On USB the simulator's output, its frames and the MQTT messages are the same bytes, and on a battery all but the
+charges. Each decision has a test on the host that failed without it; how `main.c` wires them was only read and
+built. Nothing of it has run on the board yet, the day above had the firmware before it: what to look for is in
+the open items of `board_notes.md`.

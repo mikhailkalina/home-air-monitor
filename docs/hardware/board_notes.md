@@ -671,6 +671,17 @@ model made of these).
 | ... on top, a partial redraw of the readings; a full one; a report | 114-130 mC; 253; 420-530 |
 | A write to the card | 3 mC, 11 from cold |
 
+## The broker's ACL
+
+The Pi's `/etc/mosquitto/acl` gives the boards' user, `hac-board`, `pattern
+readwrite homeair/%c/#` and `homeassistant/sensor/%c/#`, `%c` being the client id,
+which is the device id. **So a new board needs nothing at the broker**: the same
+image, the same user, topics of its own. mosquitto applies a `pattern` to every
+user, so any of them could write a board's topics by connecting with its id.
+Left so on purpose, the owner's decision of 2026-12-26: lines naming each board
+would close that, and a board whose lines were forgotten would say `online` with
+nothing in Home Assistant. ("MQTT on the board" in the log)
+
 ## Memory budget
 
 The firmware with BSEC, Wi-Fi and MQTT, 2026-12-23 (ELF `1e32848a7...`), from
@@ -694,11 +705,11 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
 - **"IRAM 100 % used" in `idf.py size` is not a shortage.** IRAM and DRAM are
   two views onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
-- **The stacks**, their least free bytes: the event loop's 3,532 of 8,192;
-  `app_main`'s 3,024 of 6,144; the card's task's 1,304 of 6,144, while refusing
-  an update in October, 2,216 while refusing one on 2026-12-23; the touch's
-  2,288, the station's 2,376, MQTT's 3,216 and esp-mqtt's 4,568, each of 6,144.
-  Every task logs its own as it falls (`stack low-water mark`).
+- **The stacks**: the least that each has had left stands beside its size, in
+  `apps/firmware_esp32/main/main.c` and, for esp-mqtt's, in
+  `platform/esp32_t5s3/adp_mqtt_limits.h`; `app_main`'s, 2,992 bytes of 6,144, only
+  here. The scarcest is the card's task's, 1,304 of 6,144, while refusing an
+  update in October. Every task logs its own as it falls (`stack low-water mark`).
 
 Matter will claim its share of both: measure again when it lands (phase 7).
 
@@ -807,6 +818,17 @@ its entry.
     USB's 30 s and not by the battery's pace it was taken at. ("The SCD41's start that failed at a USB plug")
   - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
     there at once after a press of the button and gone before the sleep.
+- **What the review of 2026-12-25 changed on a battery** (ADR 0053, 0044, 0036, amended), on the host alone so
+  far. The next battery run shows all but the last:
+  - the button held until the sign of touch comes, when a short press did nothing because a wake was
+    measuring: some 6 s at the most, and `woken from deep sleep by=button` right after a `to deep sleep`;
+    held on through the button's minute, no second one;
+  - the button held for 5 s with USB out: `USB is out: the button lends the card to nobody`, and no pause in
+    the recordings;
+  - a sensor's `sample` line once for each of its measurements, as it comes, and none of an old reading at
+    USB's boot;
+  - a panel that fails: tries an hour apart, and an update that sleeps unconfirmed. Not to be brought about
+    on purpose.
 - **The cut-off on a cell run down** (ADR 0054): the last frame at 3.5 V for ten minutes, `power mode
   mode=critical`, `source powered down source=scd4x status=ok` and `to deep sleep timer=false` in the card's
   log, how far the last reports and redraws sag the cell, and what the board draws then; the button, which
@@ -824,10 +846,7 @@ its entry.
   - whether 4 minutes are enough after USB is pulled out (`SCD4X_RHT_WARMUP_MS`): the one first shot seen, at
     4.5, was some 0.5 C warmer than those at rest, in a room about to be aired;
   - a battery's session at the broker: every message there before the goodbye. No will is published after
-    the radio is off, by a day in Home Assistant;
-  - the energy model's charges against the battery firmware's own, which are measured now: a redraw
-    costs seven times the model's, a look three, a report a third more. Until it has them its days are
-    too many: some 50 for the recorded ones, not 64.
+    the radio is off, by a day in Home Assistant.
 
 **The network**
 
@@ -840,9 +859,6 @@ its entry.
   ("Wi-Fi on the board", "MQTT on the board")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
-- **The broker's ACL**, whose `pattern` lines bind every user and not the
-  board's alone: whether the file on the Pi has been corrected is not recorded.
-  ("MQTT on the board")
 
 **The card, USB and updates**
 

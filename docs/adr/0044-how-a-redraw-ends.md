@@ -15,6 +15,9 @@ neither of the other two endings has come up there
 that is not shown, so the table's last row, "ADR 0039's rule stays" and the
 consequence about a broken panel below no longer hold.
 
+**Amended 2026-12-25**: on a battery the tries slow down to one an hour; "On a battery", at the end. On
+the host; no panel of the board has failed yet.
+
 ## Context
 
 The event loop (`apps/firmware_esp32/main/event_loop.c`) knew two endings for a
@@ -103,3 +106,25 @@ Whether an image that fails to draw several times should go back by itself
 (`esp_ota_mark_app_invalid_rollback_and_reboot()`). A broken panel would fail
 the image before it as well, so that would trade a dark screen that still
 measures and reports for a reboot that changes nothing.
+
+## On a battery (2026-12-25)
+
+A device on a battery sleeps between its measurements (ADR 0051, 0052) and used to stay awake until a
+failed frame had been tried again and shown. With a panel that is broken for good, that made a wake of
+every try, once a minute: on the host 1,445 redraws and 1,439 wakes a day where a day has some 300, 5.6 mA
+and a cell empty in two weeks, for a glass that shows nothing.
+
+- **The backoff goes on doubling to an hour** on a battery, and to a minute on USB as before.
+- **After three failures in a row the panel is given up** (`APP_CORE_FRAME_TRIES`,
+  `app_core_panel_given_up()`): no sleep waits for it any longer. The backoff goes through the sleeps and
+  the wake after its end tries again. A day costs 35 tries then, and is a day like any other for
+  the sensors and the reports.
+- **The tries start over at once** when the supply changes in kind -- USB plugged in or out, a cell that is
+  low or empty --, or when touch comes up on a battery, which is the button: somebody is there to see it.
+- **An update that waits for its first frame** (ADR 0037) no longer keeps the board awake once the panel
+  is given up. It would have run the cell flat, past the cut-off of ADR 0054, since only a frame or a reset
+  ends that wait. It sleeps unconfirmed: a wake from deep sleep is no reset to the bootloader. The first
+  frame to reach the glass still confirms it, and any reset still brings the image before it back.
+
+`tests/unit/test_app_core.c` has the times of the tries, what starts them over and the first frame after
+sleeps; `tests/scenario/test_battery_day.c` a day with a dead panel.

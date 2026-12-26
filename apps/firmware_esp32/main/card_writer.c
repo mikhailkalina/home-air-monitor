@@ -339,6 +339,19 @@ static void take_back(uint64_t now, const char *why)
     s_w.lent = 0u;
 }
 
+// Not with USB out, where no PC is to take it: the same button wakes a battery's board, and
+// whoever holds it for longer than a press means that.
+static void lend_by_button(uint64_t now)
+{
+    const port_power_t *power = s_w.deps.power;
+    if (power->source(power) == POWER_SOURCE_BATTERY) {
+        port_log_write(s_w.deps.log, LOG_LEVEL_INFO, TAG,
+                       "USB is out: the button lends the card to nobody", NULL, 0u);
+        return;
+    }
+    (void)prepare_lend(now, "button");
+}
+
 // Each pass: the PHY's switch when it is due, the button, and the session's
 // verdict while lent.
 static void usb_step(uint64_t now)
@@ -374,7 +387,7 @@ static void usb_step(uint64_t now)
     }
     if (button == USB_DISK_BUTTON_HOLD && !s_w.lend_pending) {
         usb_disk_button_consume(&s_w.button);
-        (void)prepare_lend(now, "button");
+        lend_by_button(now);
     }
 }
 
@@ -683,6 +696,33 @@ static void go_on_in_the_last_files(void)
     }
 }
 
+static bool make_queues(void)
+{
+    // The events are copies of sensor samples, ~200 bytes each: in PSRAM.
+    s_w.events =
+        xQueueCreateWithCaps(CARD_WRITER_QUEUE_DEPTH, sizeof(recorder_event_t), MALLOC_CAP_SPIRAM);
+    s_w.requests = xQueueCreate(REQUEST_QUEUE_DEPTH, sizeof(request_t));
+    s_w.done = xSemaphoreCreateBinary();
+    return s_w.events != NULL && s_w.requests != NULL && s_w.done != NULL;
+}
+
+// Without a task to empty them, their being there would say that there is one.
+static void delete_queues(void)
+{
+    if (s_w.events != NULL) {
+        vQueueDeleteWithCaps(s_w.events);
+        s_w.events = NULL;
+    }
+    if (s_w.requests != NULL) {
+        vQueueDelete(s_w.requests);
+        s_w.requests = NULL;
+    }
+    if (s_w.done != NULL) {
+        vSemaphoreDelete(s_w.done);
+        s_w.done = NULL;
+    }
+}
+
 bool card_writer_start(const card_writer_deps_t *deps, uint32_t stack_bytes, int priority,
                        int core_id)
 {
@@ -691,14 +731,10 @@ bool card_writer_start(const card_writer_deps_t *deps, uint32_t stack_bytes, int
     s_w.auto_mount = true;
     s_w.stack_free_min = UINT32_MAX;
     usb_disk_button_init(&s_w.button, USB_DISK_BUTTON_DEBOUNCE_MS, USB_DISK_BUTTON_HOLD_MS);
-    // The events are copies of sensor samples, ~200 bytes each: in PSRAM.
-    s_w.events =
-        xQueueCreateWithCaps(CARD_WRITER_QUEUE_DEPTH, sizeof(recorder_event_t), MALLOC_CAP_SPIRAM);
-    s_w.requests = xQueueCreate(REQUEST_QUEUE_DEPTH, sizeof(request_t));
-    s_w.done = xSemaphoreCreateBinary();
-    if (s_w.events == NULL || s_w.requests == NULL || s_w.done == NULL) {
+    if (!make_queues()) {
         port_log_write(deps->log, LOG_LEVEL_ERROR, TAG, "queues not created: no card writer", NULL,
                        0u);
+        delete_queues();
         return false;
     }
     go_on_in_the_last_files();
@@ -707,6 +743,7 @@ bool card_writer_start(const card_writer_deps_t *deps, uint32_t stack_bytes, int
                                 NULL, (BaseType_t)core_id) != pdPASS) {
         port_log_write(deps->log, LOG_LEVEL_ERROR, TAG, "task not created: no card writer", NULL,
                        0u);
+        delete_queues();
         return false;
     }
     return true;

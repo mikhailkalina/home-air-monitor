@@ -5,13 +5,12 @@ Date: 2026-12-24
 ## Status
 
 Accepted, phase 5d, second half (`docs/phase-5-plan.md`, whose decisions P1, P2, P6 and P7
-it carries out). Verified on the host, in the simulator and on the owner's recordings. No
-board has run by it: `apps/firmware_esp32` gives the core no storage yet, so there a battery
-is used as USB is, awake, until phase 5e (**since**: ADR 0053). Its first hour on the board, 2026-12-24,
-kept the pace below, but with somebody near the device most of its measurements were extra ones, and a
-redraw, a look and a report cost more than the model has (`docs/hardware/board_log.md`, "The battery mode
-on the board"): the days in the tables below are too many by a fifth or more. After it the owner doubled
-what counts as CO2 that has moved, for the extras and for the reports; not on the board yet.
+it carries out). Verified on the host, in the simulator and on the owner's recordings; the board runs
+by it since phase 5e (ADR 0053). Its first hour there, 2026-12-24, kept the pace below, but with
+somebody near the device most of its measurements were extra ones, and a wake, a redraw and a report cost
+more than the model had (`docs/hardware/board_log.md`, "The battery mode on the board"). After it the owner
+doubled what counts as CO2 that has moved, for the extras and for the reports. The model has had that
+hour's charges since 2026-12-25, and the days in the tables below are by them.
 
 ## Context
 
@@ -96,53 +95,56 @@ which are twice as large: 100 ppm and 10. The reports' have a price, below.
 
 ## What it costs
 
-`platform/host/energy_model.h` has the charge of each thing a battery's device does, one table
-of ESTIMATES, each naming the recording of the power probe it comes from. The simulator and
-the scenario tests count what happened and print the mAh by term and the days a cell would
-last. The model of the plan and this code agree term by term (`test_energy_model.c`).
+`platform/host/energy_model.h` has the charge of each thing a battery's device does, one table,
+measured but for two terms: the battery firmware's own wakes on the board, 2026-12-24, by a Power
+Profiler. The simulator and the scenario tests count what happened and print the mAh by term and the
+days a cell would last. The model of the plan and this code agree term by term (`test_energy_model.c`).
 
 **The owner's recordings**, 32 whole days from 2026-11-01 to 12-18, played through the
 simulator: the code that will run, not a script beside it. They are private and were analysed
 on the owner's machine alone. Averages of a day; the days a cell lasts are ESTIMATES, on 2,060
-usable mAh, with the wake and the deep sleep as measured on 2026-12-24 (4.7 mC, 0.42 mA):
+usable mAh:
 
-| Settings | Wakes | CO2 measured | CO2 off by over 100 ppm | Redraws, full among them | Reports | Days |
-|---|---|---|---|---|---|---|
-| every 5 minutes | 295 | 296 | 0.46 % of the time | 110, 11 | 74 | 72 |
-| **... and the looks, the default** | 867 | 326 | 0.18 % | 114, 11 | 74 | 67 |
-| every 10 minutes | 300 | 157 | 1.53 % | 110, 10 | 74 | 82 |
+| Settings | Wakes | CO2 measured | CO2 off by over 100 ppm | Redraws, full among them | Reports | mA | Days, the worst and the best |
+|---|---|---|---|---|---|---|---|
+| every 5 minutes | 296 | 297 | 0.46 % of the time | 110, 10 | 73 | 1.5 | 56, 48 to 63 |
+| **... and the looks, the default** | 867 | 326 | 0.18 % | 119, 11 | 77 | 1.7 | 49, 42 to 56 |
+| every 10 minutes | 301 | 158 | 1.53 % | 111, 11 | 74 | 1.4 | 61, 53 to 70 |
+
+Of the default's 42 mAh a day the sensors take 12, the reports and the deep sleep 10 each, the redraws and
+the wakes 4 each, the card 1. By the power probe's charges, before the firmware had been recorded, the
+same days had come to 72, 67 and 82: a wake was 4.7 mC of a bare boot where the firmware's is 17, a partial
+redraw 17 where it is 122, a report 325 where it is 475.
 
 With 50 ppm for the extras and for the reports, as it was for some hours of 2026-12-24, the same days had
-318, 344 and 186 measurements of CO2 and 83, 85 and 82 reports, and came to 68, 64 and 77.
-With IAQ's delta for the reports at USB's 5, as it was until 2026-12-24, the same days had 107 or 108
-reports and came to 63, 60 and 71; before that day's recording, with a deep sleep of 0.81 mA and a wake
-of 8 mC that was only hoped for, to 49, 46 and 53.
+318, 344 and 186 measurements of CO2 and 83, 85 and 82 reports. With IAQ's delta for the reports at USB's
+5, as it was before that, they had 107 or 108 reports.
 
 The measurements and what they miss were the plan's at 50 ppm, whose own simulation had 0.41-0.45 %, 341
 shots and 0.20 %. The reports are not: the plan reckoned with the hour's 24 and a few events,
-0.03-0.08 mA, and the recordings had 107, 0.4 mA in all, half of them for IAQ and a quarter for CO2.
+and the recordings had 107, 0.6 mA in all, half of them for IAQ and a quarter for CO2.
 So the deltas were looked at again.
 
 **Wider deltas for the reports were tried on the same days**, with the looks on. What Home
-Assistant shows, against the air. The days here but the two rows' in bold are from the reports' counts, 325 mC
-each, beside the 60 of the first row, not from runs of their own:
+Assistant shows, against the air. The days here are from the reports' counts, 475 mC each, beside the
+default's 49, not from runs of their own:
 
 | Deltas: CO2, temperature, humidity, IAQ | Reports | Days | CO2 off by > 100 ppm | IAQ off by > 10, > 20 |
 |---|---|---|---|---|
-| 50 ppm, 0.2 C, 1 %, 5: USB's | 108 | 60 | 0.70 % | 4.3 %, 1.5 % |
-| **50, 0.2, 1, 10: chosen first** | 85 | 64 | 0.73 % | 7.5 %, 1.5 % |
-| **100, 0.2, 1, 10: chosen then**, with 100 for the extras too | 74 | 67 | 1.6 % | 8.0 %, 1.4 % |
-| 50, 0.2, 2, 10 | 79 | 65 | 0.75 % | 7.9 %, 1.6 % |
-| 100, 0.5, 2, 10 | 65 | 68 | 1.7 % | 8.8 %, 1.6 % |
-| 100, 0.5, 2, 20 | 51 | 71 | 2.2 % | 22 %, 3.3 % |
+| 50 ppm, 0.2 C, 1 %, 5: USB's | 108 | 44 | 0.70 % | 4.3 %, 1.5 % |
+| **50, 0.2, 1, 10: chosen first** | 85 | 47 | 0.73 % | 7.5 %, 1.5 % |
+| **100, 0.2, 1, 10: chosen then**, with 100 for the extras too | 74 | 49 | 1.6 % | 8.0 %, 1.4 % |
+| 50, 0.2, 2, 10 | 79 | 48 | 0.75 % | 7.9 %, 1.6 % |
+| 100, 0.5, 2, 10 | 65 | 51 | 1.7 % | 8.8 %, 1.6 % |
+| 100, 0.5, 2, 20 | 51 | 53 | 2.2 % | 22 %, 3.3 % |
 
-**Doubling IAQ's delta alone gives the most for the least**, some four days, and leaves IAQ no more
+**Doubling IAQ's delta alone gives the most for the least**, some three days, and leaves IAQ no more
 often far off: **the owner's choice of 2026-12-24**, `REPORT_BATTERY_IAQ_DELTA`. P2 stands otherwise as
 decided, at once for a change past the deltas. On USB, where a message costs nothing, and on the screen
 IAQ's delta is still 5.
 
 **CO2's was doubled the same day**, `REPORT_BATTERY_CO2_DELTA_PPM`, the owner's choice again, with the
-extras' threshold, `POWER_POLICY_CO2_MOVED_PPM`: another three days. In Home Assistant CO2 is off by over
+extras' threshold, `POWER_POLICY_CO2_MOVED_PPM`: another two days. In Home Assistant CO2 is off by over
 100 ppm twice as often, 1.6 % of the time, and by over 200 as rarely as before, 0.2 %. USB and the screen
 keep 50. The recorded days are the periodic mode's, whose CO2 scatters less than a single shot's, so
 beside people the gain is larger: of the 38 steps of the first hour on the board 20 passed 50 and 7 pass
@@ -161,15 +163,15 @@ beside people the gain is larger: of the 38 steps of the first hour on the board
 
 ## Consequences
 
-- **The dynamic mode costs five days or so** of ten weeks, by the wake as measured: on by default.
-- **With the deltas as they are, the owner's days come to nine weeks and a half** by the model (P8 asks
-  for six or more, measured), where it had been six and little more before the wake was.
+- **The dynamic mode costs a week** of eight: on by default all the same.
+- **With the deltas as they are, the owner's days come to seven weeks** by the model, and the worst of them
+  to the six that P8 asks for, measured.
 - **A device whose sensors have all failed still reports**, an interval after a report is due:
   nothing else would wake it.
 - **An interval under five minutes wears the SCD41's self-calibration**, whose memory is made
   for a shot every five minutes: at one a minute it lasts a fifth of the sensor's life. The
   simulator says so when it starts, and the board's console at `settings`.
-- **What the model leaves out**: EPDiy's start at a redraw's wake, the cell's voltage, its
-  resistance and its age. 5e's recording and 5g's discharge are what it is held to then.
+- **What the model leaves out**: the cell's voltage, its resistance and its age. 5g's discharge is what
+  it is held to then.
 - **The board's composition leaves the network to the reporter on a battery** (ADR 0053); on USB
   it still calls `net->up()` at the start.

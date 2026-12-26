@@ -107,10 +107,9 @@ static esp_err_t wake_by(uint64_t ms, bool button)
     return err;
 }
 
-void board_sleep_for(uint64_t ms, const port_log_t *log)
+void board_sleep_for(uint64_t ms, bool button_wakes, const port_log_t *log)
 {
-    const bool button = !board_button_pressed();
-    const esp_err_t err = wake_by(ms, button);
+    const esp_err_t err = wake_by(ms, button_wakes);
     if (err != ESP_OK) {
         const log_field_t fields[] = {log_i64("esp_err", (int64_t)err)};
         port_log_write(log, LOG_LEVEL_ERROR, TAG, "a wake source was refused", fields, 1u);

@@ -10,6 +10,10 @@ button's pad ending every sleep at once (below). With that fixed it slept and wo
 as designed (`docs/hardware/board_log.md`, "The battery mode on the board"). What else only the board can
 say is in the open items of `docs/hardware/board_notes.md`.
 
+**Amended 2026-12-25**, on the host alone: a button held down as a sleep begins is no longer always left out
+of it, a hold does not lend the card while USB is out, and an update whose panel stays dark does not keep
+the board awake for good.
+
 ## Context
 
 ADR 0051 has what outlives a deep sleep, ADR 0052 what a battery's device does between two of
@@ -44,8 +48,8 @@ start-up, which no timer of the firmware's own sees. The charge is the Power Pro
 | with a look | 0.18 s | 7.1 mC |
 
 **So the dynamic mode is on by default**, as the plan had tied it to a look of about 8 mC. What the
-battery firmware adds in each wake, setting up the core and the drivers, is not in these figures: its own
-recording is to say.
+battery firmware adds in each wake, setting up the core and the drivers and laying the board down again, is not
+in these figures. By its own recording, the same day, a look's whole wake is 20 mC in 0.4 s.
 
 **The SCD41's self-calibration is told how often it measures.** It takes the lowest CO2 of a
 period, 44 hours at first and 156 after, for fresh air's, and in single shots tells the time by
@@ -87,10 +91,9 @@ tested on the host.
 **The pads are held, and the hold outlives the wake.** What the power probe measured at 0.39-0.42 mA
 is done before each sleep (`board_sleep.c`): the shift register's clock, data and strobe held, so
 that `PWR_EN` stays low; the panel's data and clock lines low; the touch controller's INT low. The
-wake sources are the timer, the button (`ext0`) and USB (`ext1` on IO10); a button held down as the
-sleep begins is left out, or it would end it at once. **The button's pad needs its pulls set for the
-sleep**: `ext0` hands it to the RTC, whose pulls are apart from those `gpio_config()` sets, and IO21's
-pull-down is on there by default. Against the board's 100 kOhm it reads as pressed: in the first run
+wake sources are the timer, the button (`ext0`) and USB (`ext1` on IO10). **The button's pad needs its
+pulls set for the sleep**: `ext0` hands it to the RTC, whose pulls are apart from those `gpio_config()`
+sets, and IO21's pull-down is on there by default. Against the board's 100 kOhm it reads as pressed: in the first run
 every sleep ended at once, `by=button`. `board_button_pull_up_asleep()` sets them, as ESP-IDF's guide
 leaves to the application. The pads stay held through the boot, so a wake
 that draws nothing never touches the panel. They stay so through a crash as well, whose boot is no
@@ -128,7 +131,8 @@ but it is a setting of the whole image, on USB too, where USB-Serial-JTAG does n
 (`board_notes.md`, "USB").
 
 **What keeps the board awake** besides the core (ADR 0051): `app_main()` still running; an update
-that has not reached its first frame, since only a reset rolls it back; the RTC in the middle of
+that has not reached its first frame, since only a reset rolls it back, until the panel has failed
+three times in a row (ADR 0044, amended); the RTC in the middle of
 being measured or set, whose alarm would hold INT low through the sleep; the card's first look,
 an update from it, or the card lent to a PC; and the minute after the button
 (`battery_rest.c`, `kept_awake()` in `main.c`). A deep sleep then lays everything down in an order:
@@ -143,6 +147,16 @@ first says `APP_SLEEP_TOUCH_SHOWN`, and the step that follows takes the sign off
 refresh of its own rows, 0.33 s, once after a cold start, a press or USB's leaving: a wake by the timer has no
 touch and no sign. The step may have to wait out the 5 s between two redraws first. A panel that fails to
 take the sign off keeps nothing awake: it is asked for once, and the next wake corrects it.
+
+**A press during a lean wake gets its answer at the end of it.** Such a wake has no touch and cannot give
+the minute, and the button's level ends a sleep at once. So a button that is down as a lean wake goes to
+sleep stays a wake source: the sleep ends as it begins, and the whole boot by the button follows, with the
+state. Held on, it has had that answer. It is left out of the sleep after a whole boot, and after a lean
+wake whose last sleep began with it down already, or something lying on it would cost a minute awake at
+every wake (`battery_rest.c`; whether it was down is kept in RTC memory). A press let go before the wake
+ends is lost, in the 0.4 s of a look or the 6 of a measurement. Before 2026-12-25 a button that was down
+was always left out, so whoever held it because nothing had happened got nothing until the next wake
+either.
 
 **USB plugged in during a sleep wakes a whole boot**, with its state. Plugged in during the few
 seconds of a lean wake it restarts the board, since that boot has no console, no touch and no EPDiy to
@@ -172,7 +186,7 @@ no storage, and a battery is used as USB is.
 - Not built: the settings from Home Assistant, two retained commands the reporter would read at each
   session. `app_core_change_settings()` is what they would call. They need the board's sessions seen
   working first (`docs/phase-5-plan.md`, 5e).
-- RTC slow memory holds 6,444 of its 8,192 bytes, the core's block the most of them. The linker
+- RTC slow memory holds 6,464 of its 8,192 bytes, the core's block the most of them. The linker
   refuses more than there is.
 - A crash during a wake is an ordinary reset: the block is gone with the RTC memory, and the device
   starts as from a power-on.

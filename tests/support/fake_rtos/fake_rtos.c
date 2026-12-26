@@ -305,6 +305,17 @@ QueueHandle_t xQueueCreateWithCaps(UBaseType_t length, UBaseType_t item_bytes, U
     return xQueueCreate(length, item_bytes);
 }
 
+void vQueueDelete(QueueHandle_t queue)
+{
+    heap_caps_free(queue->items);
+    heap_caps_free(queue);
+}
+
+void vQueueDeleteWithCaps(QueueHandle_t queue)
+{
+    vQueueDelete(queue);
+}
+
 SemaphoreHandle_t xSemaphoreCreateBinary(void)
 {
     return xQueueCreate(1u, 0u);
@@ -342,6 +353,9 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t entry, const char *name, uint3
     (void)core;
     if (s.created || out != NULL) {
         die("one task, and nobody holds its handle");
+    }
+    if (s.no_memory) {
+        return pdFALSE;
     }
     s.entry = entry;
     s.arg = arg;

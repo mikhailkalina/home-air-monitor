@@ -16,7 +16,7 @@
 //
 // The card can also be lent to a PC as a USB disk (docs/adr/0036-the-card-
 // as-a-usb-disk.md): CARD_WRITER_LEND, or the board's button held for
-// USB_DISK_BUTTON_HOLD_MS. The files are closed and the filesystem
+// USB_DISK_BUTTON_HOLD_MS, but not while USB is out. The files are closed and the filesystem
 // unmounted, the USB PHY leaves USB-Serial-JTAG -- the console and the log go
 // with it -- and this task runs TinyUSB in place of its own wait, the host's
 // reads and writes with it, until the host ejects the disk or is gone, or the
@@ -46,6 +46,7 @@
 #include "hal_status.h"
 #include "port_clock.h"
 #include "port_log.h"
+#include "port_power.h"
 #include "recording/log_file.h"
 #include "recording/recorder.h"
 #include "usb_disk.h"
@@ -90,16 +91,18 @@ extern "C" {
 typedef struct {
     const port_clock_t *clock;
     const port_log_t *log;
-    adp_sd_t *sd;          // adp_sd_init()-ed
-    recorder_t *recorder;  // recorder_init()-ed over adp_sd's port, sources added
-    log_file_t *log_file;  // log_file_init()-ed over adp_sd's port
+    adp_sd_t *sd;               // adp_sd_init()-ed
+    const port_power_t *power;  // whether USB is in; its source() is called on the card's task
+    recorder_t *recorder;       // recorder_init()-ed over adp_sd's port, sources added
+    log_file_t *log_file;       // log_file_init()-ed over adp_sd's port
     fw_update_progress_fn update_progress;
     void *update_progress_ctx;
     bool for_a_wake;  // a battery's wake: nothing but card_writer_put_away()
 } card_writer_deps_t;
 
 // Starts the task. `deps` is copied; what it points to is borrowed for the
-// life of the firmware. False when the queue or the task cannot be made.
+// life of the firmware. False when the queue or the task cannot be made: every call below
+// then answers at once, as one that has no task.
 bool card_writer_start(const card_writer_deps_t *deps, uint32_t stack_bytes, int priority,
                        int core_id);
 
@@ -176,6 +179,7 @@ typedef struct {
 // task and fills `out`. HAL_ERR_TIMEOUT when no answer comes within
 // `timeout_ms`; the command still runs once its turn comes, and `out` is
 // filled then, so it must stay valid -- static storage, as the console has.
+// HAL_ERR_NOT_READY without a task.
 hal_status_t card_writer_request(card_writer_cmd_t cmd, card_writer_status_t *out,
                                  uint32_t timeout_ms);
 
