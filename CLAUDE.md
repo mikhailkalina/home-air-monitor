@@ -387,11 +387,11 @@ sleep, the policy, the settings and the energy model, and, of 5e, the battery mo
 could be built without the board (ADR 0053), with what a wake costs measured there, and, of 5f, the
 cut-off at an empty cell and the battery in Home Assistant, but for a cell run down (ADR 0054).
 
-Next: 5e's runs on the board, a day and a night of the battery mode after its first hour, and what
-the plan leaves to build after them; then 5f's, an empty cell and the next USB plug. What the board
-still owes is in the open items of `docs/hardware/board_notes.md`: above all Home Assistant's
-long-term statistics over unattended days, which are the acceptance of requirements 16, "Phase 3",
-and the sensors' temperature against a reference beside the device.
+Next: what the plan leaves to build of 5e, after its hour, night and day on a battery; then 5f's
+runs on the board, an empty cell and the next USB plug. What the board still owes is in the open
+items of `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over
+unattended days, which are the acceptance of requirements 16, "Phase 3", and the sensors'
+temperature against a reference beside the device.
 
 `docs/history.md` has what each branch did, what it measured and what it left to see, a heading
 for each. It is not loaded with this file: read the entry of whatever you are about to change. A
