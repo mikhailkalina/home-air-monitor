@@ -50,9 +50,10 @@ const char *board_wake_name(board_wake_t wake);
 // brought to rest what does not stand the power taken away: the radio off, the card's
 // files closed, the switched rail down, the touch controller asleep.
 //
-// USB plugged in wakes the board at any time, and so does the button -- unless it is held
-// down as the sleep begins, since it would wake the board at once.
-void board_sleep_for(uint64_t ms, const port_log_t *log) __attribute__((noreturn));
+// USB plugged in wakes the board at any time, and so does the button with `button_wakes`: at
+// once if it is held down as the sleep begins.
+void board_sleep_for(uint64_t ms, bool button_wakes, const port_log_t *log)
+    __attribute__((noreturn));
 
 // Light sleep for `ms`: both CPUs stopped, the RAM kept, and back. Every task stands still
 // with the caller, so only while none has work: in the seconds a wake waits for its

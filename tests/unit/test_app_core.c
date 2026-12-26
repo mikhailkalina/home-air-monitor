@@ -1098,7 +1098,7 @@ static void a_failed_redraw_is_tried_again_after_the_sleep(void)
     fake_clock_advance(&g_clock, SECOND_MS);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
     HAC_CHECK_EQ_INT(g_told.last.failures, 7);
-    HAC_CHECK_EQ_U64(wake_ms, g_clock.now_ms + MINUTE_MS);
+    HAC_CHECK_EQ_U64(wake_ms, g_clock.now_ms + 64u * SECOND_MS);
 
     boot_at(wake_ms);
     const uint32_t fulls = g_panel.fulls;
@@ -1473,7 +1473,7 @@ static void the_glass_says_whether_touch_works(void)
 static unsigned until_it_may_sleep(uint64_t *wake_ms)
 {
     unsigned asked_off = 0u;
-    for (unsigned i = 0u; i < 100u; ++i) {
+    for (unsigned i = 0u; i < 1000u; ++i) {
         const uint64_t due = app_core_step(&g_core);
         const app_sleep_t sleep = app_core_prepare_sleep(&g_core, wake_ms);
         if (sleep == APP_SLEEP_READY) {
@@ -1598,12 +1598,117 @@ static void a_sign_that_does_not_go_keeps_nobody_awake(void)
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
 }
 
-// --- the cut-off (docs/adr/0054-the-cut-off.md) ---------------------------------------
+// --- a panel that keeps failing, on a battery (docs/adr/0044, amendment) ----------------
 
 static screen_id_t screen(void)
 {
     return screen_controller_screen(&g_core.screens);
 }
+
+// Wake after wake, up to the boot of the first one from `end_ms` on.
+static void live_on_battery_until(uint64_t end_ms)
+{
+    while (g_clock.now_ms < end_ms) {
+        uint64_t wake_ms = 0u;
+        (void)until_it_may_sleep(&wake_ms);
+        boot_at(wake_ms);
+    }
+}
+
+// Each try is a wake, a rise of the panel's rail and a refresh: a few dozen a day, not one
+// a minute, and the measurements as ever.
+static void a_dead_panel_is_tried_once_an_hour(void)
+{
+    start_on_battery();
+    g_panel.failures_left = FAKE_PANEL_FAILS_FOR_EVER;
+    live_on_battery_until(24u * HOUR_MS);
+    HAC_CHECK(g_panel.flushes >= FAKE_PANEL_FLUSHES_KEPT);
+    HAC_CHECK(g_panel.flushes <= 12u + 24u);
+    uint64_t backoff_ms = SECOND_MS;
+    for (uint32_t i = 1u; i < FAKE_PANEL_FLUSHES_KEPT; ++i) {
+        const uint64_t failed_ms = g_panel.flush_ms[i - 1u] + FAKE_PANEL_FULL_MS;
+        HAC_CHECK_EQ_U64(g_panel.flush_ms[i], failed_ms + backoff_ms);
+        backoff_ms = (backoff_ms * 2u < HOUR_MS) ? backoff_ms * 2u : HOUR_MS;
+    }
+    HAC_CHECK(g_told.events >= 24u * HOUR_MS / SLOW_CYCLE_MS);
+    HAC_CHECK_EQ_INT(g_told.failed_events, 0);
+}
+
+// The board keeps awake for the first frame of a firmware just installed, which confirms it:
+// not for good, though. The frame that comes days later, sleeps in between, is still its first.
+static void the_first_frame_may_come_after_sleeps(void)
+{
+    start_on_battery();
+    g_panel.failures_left = FAKE_PANEL_FAILS_FOR_EVER;
+    HAC_CHECK(!app_core_panel_given_up(&g_core));
+    while (g_panel.flushes < APP_CORE_FRAME_TRIES) {
+        HAC_CHECK(!app_core_panel_given_up(&g_core));
+        const uint64_t due = app_core_step(&g_core);
+        fake_clock_advance(&g_clock, (due > g_clock.now_ms) ? due - g_clock.now_ms : 0u);
+    }
+    HAC_CHECK(app_core_panel_given_up(&g_core));
+    live_on_battery_until(48u * HOUR_MS);
+    HAC_CHECK(app_core_panel_given_up(&g_core));
+    HAC_CHECK_EQ_INT(g_told.shown.calls, 0);
+
+    g_panel.failures_left = 0u;
+    live_on_battery_until(50u * HOUR_MS);
+    HAC_CHECK(g_core.sleeps > 0u);
+    HAC_CHECK(!app_core_panel_given_up(&g_core));
+    HAC_CHECK_EQ_INT(g_told.shown.calls, 1);
+}
+
+// Nobody waits an hour for a panel that works again: USB plugged in tries it at once, and
+// so does the button, though not a wake by the timer.
+static void a_supply_or_a_person_that_comes_has_it_tried_at_once(void)
+{
+    start_on_battery();
+    g_panel.failures_left = FAKE_PANEL_FAILS_FOR_EVER;
+    live_on_battery_until(6u * HOUR_MS);
+    uint64_t wake_ms = 0u;
+    (void)until_it_may_sleep(&wake_ms);
+    g_panel.failures_left = 0u;
+    const uint32_t flushes = g_panel.flushes;
+    boot_at(g_clock.now_ms + SECOND_MS);
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    HAC_CHECK(g_core.policy.kept.last_rendered.touch_works);
+
+    start_on_battery();
+    g_panel.failures_left = FAKE_PANEL_FAILS_FOR_EVER;
+    live_on_battery_until(6u * HOUR_MS);
+    (void)until_it_may_sleep(&wake_ms);
+    g_panel.failures_left = 0u;
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 4200u);
+    boot_at(g_clock.now_ms + SECOND_MS);
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_SHOWN], 1);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+// A tap asks for a screen that the panel cannot show, and the way home fails as well.
+static void a_tap_on_a_dead_panel_keeps_nobody_awake(void)
+{
+    start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    g_panel.failures_left = FAKE_PANEL_FAILS_FOR_EVER;
+    fake_finger_tap(&g_finger, g_clock.now_ms);
+    const uint64_t tapped_ms = g_clock.now_ms;
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_DIAGNOSTICS);
+    (void)until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
+    HAC_CHECK(g_clock.now_ms - tapped_ms <=
+              SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS + MINUTE_MS);
+}
+
+// --- the cut-off (docs/adr/0054-the-cut-off.md) ---------------------------------------
 
 // A cell run down in a room where nothing moves, a wake in five minutes, to the last step
 // before the wake that finds it empty.
@@ -1718,11 +1823,11 @@ static void a_last_frame_that_fails_does_not_hold_the_sleep_up(void)
 {
     uint64_t wake_ms = run_the_cell_down();
     const uint64_t from_ms = g_clock.now_ms;
-    g_panel.failures_left = APP_CORE_LAST_FRAME_TRIES;
+    g_panel.failures_left = APP_CORE_FRAME_TRIES;
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
     (void)until_it_may_sleep(&wake_ms);
     HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
-    HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_FAILED], APP_CORE_LAST_FRAME_TRIES);
+    HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_FAILED], APP_CORE_FRAME_TRIES);
     // The backoff's first two waits, and three flushes.
     HAC_CHECK(g_clock.now_ms - from_ms <= 3u * SECOND_MS + 3u * FAKE_PANEL_FULL_MS);
 
@@ -1731,6 +1836,26 @@ static void a_last_frame_that_fails_does_not_hold_the_sleep_up(void)
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
     HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_SHOWN], shown + 1u);
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+// A panel that had failed for hours before has not used the last frame's tries up.
+static void the_last_frame_has_tries_of_its_own(void)
+{
+    start_on_battery();
+    g_panel.failures_left = FAKE_PANEL_FAILS_FOR_EVER;
+    live_on_battery_until(6u * HOUR_MS);
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_BATTERY, POWER_POLICY_CRITICAL_MV - 100u);
+    uint32_t before = g_panel.flushes;
+    uint64_t wake_ms = 0u;
+    (void)until_it_may_sleep(&wake_ms);
+    while (wake_ms != APP_CORE_NO_DEADLINE && g_clock.now_ms < 12u * HOUR_MS) {
+        boot_at(wake_ms);
+        before = g_panel.flushes;
+        (void)until_it_may_sleep(&wake_ms);
+    }
+    HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_BATTERY_EMPTY);
+    HAC_CHECK_EQ_INT(g_panel.flushes, before + APP_CORE_FRAME_TRIES);
 }
 
 // The mode as the policy leaves it, without the half hour that leads there.
@@ -1848,6 +1973,7 @@ int main(void)
     HAC_RUN(the_button_starts_nothing_on_an_empty_cell);
     HAC_RUN(usb_brings_the_home_screen_and_the_measurements_back);
     HAC_RUN(a_last_frame_that_fails_does_not_hold_the_sleep_up);
+    HAC_RUN(the_last_frame_has_tries_of_its_own);
     HAC_RUN(what_was_under_way_ends_before_the_last_frame);
     HAC_RUN(no_report_begins_on_an_empty_cell);
     HAC_RUN(a_sensor_put_to_sleep_for_a_sleep_that_did_not_come_comes_back);
@@ -1859,6 +1985,10 @@ int main(void)
     HAC_RUN(the_sign_waits_for_no_reading);
     HAC_RUN(usb_brings_the_sign_back);
     HAC_RUN(a_sign_that_does_not_go_keeps_nobody_awake);
+    HAC_RUN(a_dead_panel_is_tried_once_an_hour);
+    HAC_RUN(the_first_frame_may_come_after_sleeps);
+    HAC_RUN(a_supply_or_a_person_that_comes_has_it_tried_at_once);
+    HAC_RUN(a_tap_on_a_dead_panel_keeps_nobody_awake);
     HAC_RUN(every_reason_has_a_name);
     return hac_test_summary();
 }

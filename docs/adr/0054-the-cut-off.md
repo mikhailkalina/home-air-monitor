@@ -39,9 +39,10 @@ may stand there for weeks. It has no reading at all. It takes the home screen's 
 `screen_controller` for as long as the cell is empty, it is drawn once, with a full refresh, and it answers
 no touch; the sign that touch works (ADR 0025) is not on it.
 
-**A panel that fails does not hold the sleep up.** Everywhere else a screen that did not get to the glass
-keeps the device awake until it does. Here the cell matters more: after three tries, 3 s and three
-flushes, it sleeps without the frame (`APP_CORE_LAST_FRAME_TRIES`). The next wake tries again.
+**A panel that fails does not hold the sleep up.** Any other screen that did not get to the glass
+keeps the device awake for three tries (`APP_CORE_FRAME_TRIES`; ADR 0044, amended), 3 s and three
+flushes, and so it does here. The last frame has three of its own, whatever failed before it. Then the
+device sleeps without it, and the next wake tries again.
 
 **The button starts nothing.** It wakes the chip, which finds the cell empty as it was and goes back to
 sleep: no minute awake (`battery_rest_awake_until()`), no measurement, no redraw. It costs a boot.

@@ -4223,7 +4223,8 @@ and 2 by the button, both of those pressed; no reset, nothing refused or not sto
 - *EPDiy for a redraw*: 55 ms, 25 times, never without room.
 - *The files*: one for each sensor through all 46 wakes.
 
-What it drew, at the cell, a wake at a time, its boot in it. The model is `energy_model.h`, not changed yet:
+What it drew, at the cell, a wake at a time, its boot in it. The model is `energy_model.h` as it was then; it has
+had these charges since 2026-12-25:
 
 | Wake | Charge | The model's |
 |---|---|---|
@@ -4242,7 +4243,8 @@ What it drew, at the cell, a wake at a time, its boot in it. The model is `energ
 - *The chip while the SCD41 measures*: 5 mA in light sleep for 3.3 s, then the sensor's own burst, some
   50 mA for 1.2 s; it ended on time at every one.
 - *The recorded days with these charges*, their 344 measurements, 534 looks, 115 redraws and 85 reports a
-  day: 1.7 mA, some 50 days by an ESTIMATE where the model had 64.
+  day: 1.7 mA, some 50 days by an ESTIMATE where the model had 64. Replayed with them in the model and the
+  policy as it is since: 1.7 mA, 49 days (ADR 0052).
 - *What came of it*: the policy's 50 ppm is 100 since (ADR 0052). Of that hour's 38 steps from one
   measurement to the next 20 pass 50 and 7 pass 100, most of the 7 at the airing and beside the person.
   The hour's own recording, replayed in the simulator, takes 38 measurements by the one and 31 by the

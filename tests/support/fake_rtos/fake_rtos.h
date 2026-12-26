@@ -43,7 +43,8 @@ uint32_t fake_rtos_waits(void);
 // Whether the task has called esp_restart(): it runs no further then.
 bool fake_rtos_restarted(void);
 
-// From now on heap_caps_*() find no memory, or do again.
+// From now on heap_caps_*() find no memory and no task is made, for want of its stack; or do
+// and is again.
 void fake_rtos_set_memory(bool there_is);
 
 #endif  // HAC_TESTS_SUPPORT_FAKE_RTOS_H

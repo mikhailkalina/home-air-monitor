@@ -126,7 +126,11 @@ write files, or -- if Windows finds it unreadable and offers -- format it.
 ### How it starts and how it ends
 
 Asked for by the console's `usb_disk` or by the board's button (IO21, `S4`)
-held for `USB_DISK_BUTTON_HOLD_MS`, 2 s -- the button's first use. The card is
+held for `USB_DISK_BUTTON_HOLD_MS`, 2 s -- the button's first use. **Not by the
+button while USB is out** (2026-12-25, on the host): there it is what wakes a
+battery's board (ADR 0053), and a hold would take the card from the recorder and
+keep the board awake for the half minute a host is waited for. A board that cannot
+sense USB still believes whoever holds it. The card is
 made ready first -- the ring's log lines written out, the files closed, the
 card lent -- and the console answers; the PHY switches
 `USB_DISK_SWITCH_DELAY_MS`, 300 ms, later, so that the answer still reaches

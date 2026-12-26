@@ -48,20 +48,23 @@ typedef struct {
 
     // app_core_prepare_sleep(), over the core.
     app_sleep_t (*prepare_core)(void *ctx, uint64_t *wake_ms);
-    // Whether something of the board's own keeps it awake: an update that has not confirmed
-    // itself, the RTC in the middle of being set, a card lent to a PC.
+    // Whether something of the board's own keeps it awake: an update that waits for its first
+    // frame, the RTC in the middle of being set, a card lent to a PC.
     bool (*kept_awake)(void *ctx);
     // Before the sleep: the card's files closed, the radio off, the touch controller asleep,
     // the rail down. Each wait in it ends.
     void (*lay_down)(void *ctx);
-    // For `ms`, or BATTERY_REST_NO_TIMER. Does not return on the board.
-    void (*deep_sleep)(void *ctx, uint64_t ms);
-    // For `ms`; false, at once, while something else runs. NULL in a boot that never may.
+    bool (*button_held)(void *ctx);  // now
+    // For `ms`, or BATTERY_REST_NO_TIMER; the button ends it or, if not `button_wakes`, is
+    // left out. Does not return on the board.
+    void (*deep_sleep)(void *ctx, uint64_t ms, bool button_wakes);
+    // For `ms`; false, at once, while something else runs. In a lean wake only.
     bool (*light_sleep)(void *ctx, uint32_t ms);
-    // USB has come to a wake that set up only what a battery's needs: the rest is wanted now.
-    // NULL in a boot that has everything.
+    // USB has come to a lean wake: the rest is wanted now.
     void (*usb_came)(void *ctx);
 
+    bool lean;                // a wake that set up only what a battery's needs
+    bool *button_was_held;    // as the last sleep began: kept through the next, false before any
     uint64_t awake_until_ms;  // on the clock: no deep sleep before; 0 for none
 } battery_rest_deps_t;
 

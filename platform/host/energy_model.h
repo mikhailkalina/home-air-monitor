@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // What the device's day on a battery costs its cell: the charge of each thing that it
-// did, by the recordings of docs/hardware/board_log.md, "The power probe on the board",
-// and the days that a cell lasts at that rate. For the simulator's summary and the
-// scenario tests; what the finished firmware draws, only a recording of it tells
-// (docs/phase-5-plan.md, 5e).
+// did, and the days that a cell lasts at that rate. For the simulator's summary and the
+// scenario tests. The charges are of the battery firmware's own recording on the board
+// (docs/hardware/board_log.md, "The battery mode on the board"), which has whole wakes; what
+// a part of one costs alone is the power probe's ("The power probe on the board"), or what
+// is left of the whole.
 
 #ifndef HAC_PLATFORM_HOST_ENERGY_MODEL_H
 #define HAC_PLATFORM_HOST_ENERGY_MODEL_H
@@ -16,47 +17,46 @@ extern "C" {
 #endif
 
 // Charges at the cell, in millicoulombs, and currents in milliamperes. MEASURED on this
-// board with a PPK2, but where it says ESTIMATE.
+// board with a PPK2 on 2026-12-24, but where it says otherwise.
 
-// Deep sleep, the switched rail down, CLKOUT off and the SCD41 idle on its supply
-// (2026-12-24, between the looks; 0.39 before the first). The recording of 2026-12-22 had
-// 0.81, 0.33 of it likely the RTC's INT held low, which this firmware lets go. After the
-// cut-off the SCD41 is asleep as well, 0.13 less (docs/adr/0054), which is not counted.
+// Deep sleep, the switched rail down, CLKOUT off and the SCD41 idle on its supply: 0.417 to
+// 0.424 between the battery firmware's wakes. After the cut-off the SCD41 is asleep as well,
+// 0.13 less (docs/adr/0054), which is not counted, and nor is the 1.3 more that the board
+// draws under about 3.3 V.
 #define ENERGY_ASLEEP_MA 0.42
 
-// A single shot of the SCD41 with the chip waiting for it in light sleep, 5.7 s, some 57
-// of it the sensor's own (2026-12-22). The recording had a plain BME680 measurement in
-// it as well.
-#define ENERGY_CO2_MEASUREMENT_MC 93.0
-
-// ESTIMATE, from Bosch's figure for BSEC's ULP mode, under 0.1 mA in all: a measurement
-// every 300 s with the heater on for some two seconds. To replace: the battery
-// firmware's recording.
-#define ENERGY_AIR_MEASUREMENT_MC 30.0
+// A wake whatever it is for: a look's, 19.6, less the look. 4.7 of it comes before the
+// firmware does anything; the rest is the core and the drivers set up, and the board laid
+// down again.
+#define ENERGY_WAKE_MC 17.2
 
 // Temperature and humidity alone, 50 ms of the sensor, with the bus and the RTC's time
-// before it, over a bare wake (2026-12-24: 7.06 with it).
+// before it: the probe's, over a bare wake.
 #define ENERGY_LOOK_MC 2.4
 
-// A report from cold: the radio up, a join, an MQTT session, a state, the radio off, some
-// 7 s (2026-12-21).
-#define ENERGY_REPORT_MC 325.0
+// The card's rows written from cold: the probe's, 2026-12-21.
+#define ENERGY_CARD_WRITE_MC 11.0
+
+// A single shot of the SCD41, the chip in light sleep meanwhile: the wake that measures CO2,
+// 116 in 5.6 s, less the wake and the card.
+#define ENERGY_CO2_MEASUREMENT_MC 88.0
+
+// What BSEC's measurement of the BME680, its heater on for some two seconds, adds to such a
+// wake: 160 with it.
+#define ENERGY_AIR_MEASUREMENT_MC 44.0
+
+// A redraw on top of the wake, EPDiy's start, the rail's rise and the frame's rendering in
+// it: 114 to 130 for a partial one of the readings, 253 for a full one.
+#define ENERGY_PARTIAL_REFRESH_MC 122.0
+#define ENERGY_FULL_REFRESH_MC 253.0
+
+// A report on top of the wake: the radio up, a join, an MQTT session, a state, the radio
+// off. The middle of 420 to 530, in 5.6 to 6.8 s, 3.2 of them the wait for an address.
+#define ENERGY_REPORT_MC 475.0
 
 // ESTIMATE: a report that finds no network or no broker costs by its length: the radio
 // looking for them. To replace: a recording without the access point.
 #define ENERGY_RADIO_SEEKING_MA 100.0
-
-// A refresh and the rail's rise before it (2026-12-21): the upper figure for a full one.
-#define ENERGY_PARTIAL_REFRESH_MC 17.0
-#define ENERGY_FULL_REFRESH_MC 75.0
-
-// The card's rows written from cold (2026-12-21).
-#define ENERGY_CARD_WRITE_MC 11.0
-
-// The wake itself, 0.11 s before the firmware does anything (2026-12-24: 4.68, all
-// within 3 %). What the firmware does in each, whatever it wakes for, is not in it: setting up
-// the core and the drivers. That is the battery firmware's recording to say.
-#define ENERGY_WAKE_MC 4.7
 
 // ESTIMATE: 85 % of the owner's 2,500 mAh cell, less two months' self-discharge. To
 // replace: the cell run down with the finished firmware (docs/phase-5-plan.md, 5g).
