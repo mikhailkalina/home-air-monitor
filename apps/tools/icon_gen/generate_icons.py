@@ -306,10 +306,15 @@ def no_charge(p):
 
 # --- the table -------------------------------------------------------------------
 
-# A cell's sizes, then a headline's (core/ui/screen_home.c): the mark beside a name of 32 and
-# of 40 px, and the state in the place of a number of 88 and of 200 px, as high as its digits.
+# The mark beside a name of 32 and of 40 px, and what stands in the place of a number, as high
+# as its digits, by how the reading is drawn (core/ui/home_layout.h, home_widget_kind_t).
 MARK_SIDES = (28, 35)
-STATE_SIDES = (65, 148)
+STATE_SIDES = {
+    "HOME_HEADLINE": 148,
+    "HOME_CELL_SMALL": 65,
+    "HOME_CELL_MEDIUM": 80,
+    "HOME_CELL_LARGE": 86,
+}
 
 
 def by_status(side):
@@ -327,12 +332,12 @@ def by_mark(side):
     }
 
 
-# theme_icons_t's members in its order: a picture, or a table of them by an enumerator.
+# theme_icons_t's members in its order: a picture, or a table by an enumerator, of pictures or
+# of tables.
 ICONS = {
     "mark": by_mark(MARK_SIDES[0]),
     "large_mark": by_mark(MARK_SIDES[1]),
-    "state": by_status(STATE_SIDES[0]),
-    "large_state": by_status(STATE_SIDES[1]),
+    "state": {kind: by_status(side) for kind, side in STATE_SIDES.items()},
     "updated": drawn(32, 32, updated),
     "usb": {
         "USB_LINK_SERIAL": drawn(USB_W, USB_H, usb),
@@ -398,12 +403,14 @@ def main():
         lines.append("")
         return f"{{{image.width}, {image.height}, {name}}}"
 
+    def value(name, icon):
+        if not isinstance(icon, dict):
+            return add(name, icon)
+        entries = [f"[{key}] = {value(f'{name}_{key.lower()}', i)}," for key, i in icon.items()]
+        return f"{{{' '.join(entries)}}}"
+
     for role, icon in ICONS.items():
-        if isinstance(icon, dict):
-            entries = [f"[{key}] = {add(f'k_{role}_{key.lower()}', image)}," for key, image in icon.items()]
-            table.append(f"    .{role} = {{{' '.join(entries)}}},")
-        else:
-            table.append(f"    .{role} = {add(f'k_{role}', icon)},")
+        table.append(f"    .{role} = {value(f'k_{role}', icon)},")
     lines += ["const theme_icons_t icons_ordinary = {"] + table + ["};", ""]
 
     OUT_PATH.write_text("\n".join(lines), encoding="ascii")

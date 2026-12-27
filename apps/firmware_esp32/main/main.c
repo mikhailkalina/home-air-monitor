@@ -1104,8 +1104,8 @@ static app_core_deps_t core_deps(board_t *b)
         // "Memory budget").
         .glass_pixels = heap_caps_malloc(frame_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
         .glass_pixels_size = frame_bytes,
-        // Without them the core never lets the board sleep.
-        .storage = SLEEPS_ON_A_BATTERY ? b->storage : NULL,
+        .storage = b->storage,
+        // Without it the core never lets the board sleep.
         .sleep_room = SLEEPS_ON_A_BATTERY
                           ? heap_caps_malloc(sizeof(persisted_state_t), MALLOC_CAP_SPIRAM)
                           : NULL,

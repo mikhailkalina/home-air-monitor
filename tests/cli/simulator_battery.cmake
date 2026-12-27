@@ -48,7 +48,7 @@ endfunction()
 
 foreach(sensors IN ITEMS replay fake-i2c)
     simulate(text --duration 3500 --sensors ${sensors} --power battery:3900 --dynamic off
-             --taps "100:480,270")
+             --taps "100:60,30")
     expect_count("${text}" "reason=first-frame" 1 "${sensors}: first frames")
     expect_count("${text}" "\\[sleep\\] stays awake" 0 "${sensors}: reasons to stay awake")
     expect_count("${text}" "the device is asleep" 1 "${sensors}: touches lost")
@@ -60,6 +60,18 @@ foreach(sensors IN ITEMS replay fake-i2c)
     expect("${text}" "summary: 3500 s, 1[12] wakes, 1[23] CO2 and 12 air measurements, 0 looks"
            "${sensors}: what the battery was spent on")
 endforeach()
+
+# The menu, before the first sleep. Left alone it goes home after a minute, without the touch
+# sign and straight to sleep; closed by a tap, touch goes on for ten seconds and then the
+# sign goes (docs/adr/0058-the-menu-and-the-look.md).
+simulate(text --duration 200 --power battery:3900 --taps "4:60,30")
+expect("${text}" "\\[screen\\] home \\(timeout\\)\n\\[sleep\\] deep sleep now_ms=64100 "
+       "asleep as soon as the menu left alone has gone")
+expect_count("${text}" "rect=642,11 36x35" 0 "a redraw for the touch sign alone")
+simulate(text --duration 200 --power battery:3900 --taps "4:60,30\;14:60,30")
+expect("${text}" "home \\(tap\\).*rect=642,11 36x35.*\\[sleep\\] deep sleep now_ms=2[0-9][0-9][0-9][0-9] "
+       "ten seconds more after the menu was closed, and the sign taken off")
+expect_count("${text}" "rect=642,11 36x35" 1 "the touch sign taken off, once")
 
 # The card through a dozen sleeps: one file a sensor, the rows' times on one clock
 # (docs/adr/0053-deep-sleep-on-the-board.md).

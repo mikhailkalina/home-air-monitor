@@ -86,6 +86,10 @@ static struct {
     uint32_t deferred;
     uint32_t taps;
     screen_id_t tapped_to;
+    uint32_t choices;  // at the menu, and the last of them
+    look_item_t item;
+    uint8_t option;
+    hal_status_t choice_stored;
     uint32_t events;
     uint32_t failed_events;
     uint32_t links;
@@ -119,6 +123,15 @@ static void tapped(void *ctx, const input_event_t *up, screen_id_t next)
     HAC_CHECK_EQ_INT(up->kind, INPUT_TOUCH_UP);
     g_told.taps++;
     g_told.tapped_to = next;
+}
+
+static void look_chosen(void *ctx, look_item_t item, uint8_t option, hal_status_t stored)
+{
+    (void)ctx;
+    g_told.choices++;
+    g_told.item = item;
+    g_told.option = option;
+    g_told.choice_stored = stored;
 }
 
 static void reported(void *ctx, const reporter_t *r, const reporter_note_t *note, uint64_t now_ms)
@@ -192,6 +205,7 @@ static void redraw_deferred(void *ctx, const update_decision_t *d, uint64_t now_
 
 static const app_observer_t OBSERVER = {
     .tapped = tapped,
+    .look_chosen = look_chosen,
     .reported = reported,
     .mode_changed = mode_changed,
     .settings_asked = settings_asked,
@@ -327,6 +341,21 @@ static void run_until(uint64_t end_ms)
     }
 }
 
+// A tap at `at`, and the steps until the panel has done what it asks.
+static void tap_and_look(finger_at_t at)
+{
+    fake_finger_tap(&g_finger, at, g_clock.now_ms);
+    (void)app_core_step(&g_core);
+}
+
+// Through the menu, as a person goes.
+static void go_to_the_diagnostics(void)
+{
+    tap_and_look(on_title());
+    fake_clock_advance(&g_clock, SECOND_MS);  // for the finger, which was down before its lift
+    tap_and_look(on_diagnostics());
+}
+
 // --- the first frame ---------------------------------------------------------------
 
 static void the_first_frame_calls_both_hooks_once_it_is_on_the_glass(void)
@@ -453,13 +482,13 @@ static void a_tap_after_such_a_redraw_is_answered_at_once(void)
     settle_within_the_same_digits();
 
     const uint64_t lifted_ms = g_clock.now_ms;
-    fake_finger_tap(&g_finger, lifted_ms);
+    fake_finger_tap(&g_finger, on_title(), lifted_ms);
     (void)app_core_step(&g_core);
     HAC_CHECK_EQ_INT(g_panel.fulls, 2);
     HAC_CHECK_EQ_U64(g_panel.flush_ms[1], lifted_ms);
     HAC_CHECK_EQ_INT(g_told.taps, 1);
-    HAC_CHECK_EQ_INT(g_told.tapped_to, SCREEN_DIAGNOSTICS);
-    HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_DIAGNOSTICS);
+    HAC_CHECK_EQ_INT(g_told.tapped_to, SCREEN_MENU);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_MENU);
     HAC_CHECK(g_told.last.screen.screen_changed);
     HAC_CHECK_EQ_INT(g_told.last.screen.by, SCREEN_BY_TAP);
     HAC_CHECK_EQ_U64(g_told.last.screen.latency_ms, FAKE_PANEL_FULL_MS);
@@ -529,7 +558,7 @@ static void a_milestone_is_tried_past_the_backoff_and_drops_what_was_touched(voi
     HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_FAILED], 1);
     HAC_CHECK(g_core.redraw_not_before_ms > g_clock.now_ms);
 
-    fake_finger_tap(&g_finger, g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
     const firmware_update_progress_t p = {.stage = FIRMWARE_UPDATE_CHECKING,
                                           .total_bytes = 1500000u};
     app_core_firmware_update(&g_core, &p);
@@ -550,13 +579,13 @@ static void a_tap_from_before_a_refusal_does_not_dismiss_it(void)
     firmware_update_progress_t p = {.stage = FIRMWARE_UPDATE_CHECKING, .total_bytes = 1500000u};
     app_core_firmware_update(&g_core, &p);
     run_until(g_clock.now_ms + 1u);
-    fake_finger_tap(&g_finger, g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
     p.stage = FIRMWARE_UPDATE_REFUSED;
     app_core_firmware_update(&g_core, &p);
     run_until(g_clock.now_ms + SECOND_MS);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_FIRMWARE_UPDATE);
 
-    fake_finger_tap(&g_finger, g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
     run_until(g_clock.now_ms + 1u);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_HOME);
 }
@@ -610,14 +639,15 @@ static void the_diagnostics_screen_is_looked_at_and_goes_home_by_itself(void)
     const app_core_deps_t deps = usual_deps();
     init_core(&deps);
     run_until(MINUTE_MS);
-    fake_finger_tap(&g_finger, g_clock.now_ms);
+    go_to_the_diagnostics();
+    const uint64_t tapped_ms = g_core.screens.last_touch_ms;
     const uint32_t steps = g_steps;
-    run_until(MINUTE_MS + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS - 1u);
+    run_until(tapped_ms + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS - 1u);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_DIAGNOSTICS);
     HAC_CHECK(g_steps - steps >=
               (SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS - FAKE_PANEL_FULL_MS) /
                   SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS);
-    run_until(MINUTE_MS + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS + SECOND_MS);
+    run_until(tapped_ms + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS + SECOND_MS);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_HOME);
     HAC_CHECK(g_told.last.screen.screen_changed);
     HAC_CHECK_EQ_INT(g_told.last.screen.by, SCREEN_BY_TIMEOUT);
@@ -836,12 +866,7 @@ static void init_refuses_what_it_cannot_run_with(void)
     bad.glass_pixels_size--;
     HAC_CHECK_EQ_INT(app_core_init(&g_core, &bad, &cfg), HAL_ERR_INVALID_ARG);
 
-    // Storage for a deep sleep and room for the state go together.
-    adp_storage_host_t storage;
-    HAC_CHECK_EQ_INT(adp_storage_host_init(&storage, NULL), HAL_OK);
-    bad = good;
-    bad.storage = adp_storage_host_port(&storage);
-    HAC_CHECK_EQ_INT(app_core_init(&g_core, &bad, &cfg), HAL_ERR_INVALID_ARG);
+    // Room for the state, and nowhere to keep it.
     bad = good;
     bad.sleep_room = &g_sleep_room;
     HAC_CHECK_EQ_INT(app_core_init(&g_core, &bad, &cfg), HAL_ERR_INVALID_ARG);
@@ -1028,11 +1053,15 @@ static void why_it_does_not_sleep(void)
 
     start_on_battery();
     (void)app_core_step(&g_core);
-    fake_finger_tap(&g_finger, g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
     HAC_CHECK(app_core_take_input(&g_core));  // asked for and not drawn yet
     HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_SCREEN);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
-    fake_finger_tap(&g_finger, g_clock.now_ms);
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_title());  // and closed again, but only just
+    HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_SCREEN);
+    fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS);
+    HAC_CHECK_EQ_U64(wake_ms, untouched);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
     wake_ms = untouched;
 
@@ -1318,9 +1347,9 @@ static void somebody_waiting_does_not_wait_for_a_reading(void)
     g_room.ready_in_ms = 5u * SECOND_MS;
     (void)app_core_step(&g_core);
     const uint32_t flushes = g_panel.flushes;
-    fake_finger_tap(&g_finger, g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
     (void)app_core_step(&g_core);
-    HAC_CHECK_EQ_INT(g_told.tapped_to, SCREEN_DIAGNOSTICS);
+    HAC_CHECK_EQ_INT(g_told.tapped_to, SCREEN_MENU);
     HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
 
     start_on_battery();
@@ -1785,6 +1814,109 @@ static void a_sign_that_does_not_go_keeps_nobody_awake(void)
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
 }
 
+// --- somebody at the menu, on a battery (docs/adr/0058-the-menu-and-the-look.md) --------
+
+// A press of the button, and the menu some time after it.
+static void open_the_menu_on_battery(void)
+{
+    start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    fake_clock_advance(&g_clock, 20u * SECOND_MS);
+    tap_and_look(on_title());
+    fake_clock_advance(&g_clock, SECOND_MS);  // for the finger, which was down before its lift
+}
+
+static void check_home(bool with_the_sign)
+{
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_HOME);
+    HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.touch_works, with_the_sign);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+// A screen that nobody closes: home comes without the sign, and the sleep with it.
+static void left_alone_it_goes_home_and_to_sleep_in_one_redraw(void)
+{
+    for (unsigned diagnostics = 0u; diagnostics < 2u; ++diagnostics) {
+        open_the_menu_on_battery();
+        uint64_t touched_ms = g_clock.now_ms - SECOND_MS - FAKE_PANEL_FULL_MS;
+        uint32_t left_after_ms = SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
+        if (diagnostics != 0u) {
+            touched_ms = g_clock.now_ms;
+            left_after_ms = SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS;
+            tap_and_look(on_diagnostics());
+        }
+        const uint32_t fulls = g_panel.flushes - g_panel.partials;
+        const uint32_t partials = g_panel.partials;
+        uint64_t wake_ms = 0u;
+        HAC_CHECK_EQ_INT(until_it_may_sleep(&wake_ms), 0);
+        check_home(false);
+        HAC_CHECK_EQ_INT(g_panel.flushes - g_panel.partials, fulls + 1u);
+        HAC_CHECK_EQ_U64(g_clock.now_ms, touched_ms + left_after_ms + FAKE_PANEL_FULL_MS);
+        // The diagnostics screen's own, while it is up, are its lines'.
+        HAC_CHECK(diagnostics != 0u || g_panel.partials == partials);
+    }
+}
+
+// Closed by a tap, there is somebody: home says that touch works, and it does, for a while.
+static void closed_by_a_tap_it_stays_for_another(void)
+{
+    open_the_menu_on_battery();
+    fake_clock_advance(&g_clock, MINUTE_MS / 2u);
+    uint64_t wake_ms = 0u;
+    tap_and_look(on_title());
+    check_home(true);
+    const uint64_t home_ms = g_clock.now_ms;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
+
+    // Back again just before it is over: as if it had been the first time.
+    fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS - 1u);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
+    HAC_CHECK_EQ_U64(app_core_step(&g_core), home_ms + APP_CORE_AFTER_A_PERSON_MS);
+    tap_and_look(on_title());
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_MENU);
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_title());
+    check_home(true);
+
+    const uint64_t again_ms = g_clock.now_ms;
+    const uint32_t partials = g_panel.partials;
+    HAC_CHECK_EQ_INT(until_it_may_sleep(&wake_ms), 1);
+    check_home(false);
+    HAC_CHECK_EQ_INT(g_panel.partials, partials + 1u);
+    HAC_CHECK_EQ_U64(g_clock.now_ms, again_ms + APP_CORE_AFTER_A_PERSON_MS + FAKE_PANEL_PARTIAL_MS);
+}
+
+// The sign has been asked off, and then somebody taps: touch goes on, and so does the sign.
+static void a_tap_before_the_sleep_keeps_the_sign(void)
+{
+    start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_TOUCH_SHOWN);
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_title());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_title());
+    check_home(true);
+}
+
+// A board as sold never sleeps: touch works on after the menu has gone, and is said to.
+static void without_a_sleep_the_sign_stays(void)
+{
+    start_on_battery();
+    app_core_deps_t deps = sleeping_deps();
+    deps.sleep_room = NULL;
+    init_core(&deps);
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_title());
+    run_until(3u * MINUTE_MS);
+    HAC_CHECK_EQ_INT((int)g_core.screens.timeouts, 1);
+    check_home(true);
+}
+
 // --- a panel that keeps failing, on a battery (docs/adr/0044, amendment) ----------------
 
 static screen_id_t screen(void)
@@ -1884,15 +2016,138 @@ static void a_tap_on_a_dead_panel_keeps_nobody_awake(void)
     g_touch = DIAG_DEVICE_RUNNING;
     (void)app_core_step(&g_core);
     g_panel.failures_left = FAKE_PANEL_FAILS_FOR_EVER;
-    fake_finger_tap(&g_finger, g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
     const uint64_t tapped_ms = g_clock.now_ms;
     uint64_t wake_ms = 0u;
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
-    HAC_CHECK_EQ_INT(screen(), SCREEN_DIAGNOSTICS);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_MENU);
     (void)until_it_may_sleep(&wake_ms);
     HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
-    HAC_CHECK(g_clock.now_ms - tapped_ms <=
-              SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS + MINUTE_MS);
+    HAC_CHECK(g_clock.now_ms - tapped_ms <= SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS + MINUTE_MS);
+}
+
+// --- the look (docs/adr/0058-the-menu-and-the-look.md) --------------------------------
+
+static void start_with_a_storage(void)
+{
+    make_device();
+    HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
+    app_core_deps_t deps = usual_deps();
+    deps.storage = adp_storage_host_port(&g_storage);
+    init_core(&deps);
+}
+
+// The menu shows a choice with a partial refresh; the home screen comes back in it with a
+// full one, and so it does after a power cut.
+static void a_choice_is_in_force_at_once_and_after_a_restart(void)
+{
+    start_with_a_storage();
+    run_until(MINUTE_MS);
+    tap_and_look(on_title());
+    HAC_CHECK_EQ_INT(g_panel.fulls, 2);
+    run_until(g_clock.now_ms + SECOND_MS);
+
+    fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE_LARGE), g_clock.now_ms);
+    HAC_CHECK(app_core_take_input(&g_core));  // a loop that waits steps now
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    HAC_CHECK_EQ_INT(g_told.choices, 1);
+    HAC_CHECK_EQ_INT(g_told.item, LOOK_LAYOUT);
+    HAC_CHECK_EQ_INT(g_told.option, LAYOUT_CLIMATE_LARGE);
+    HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_OK);
+    HAC_CHECK_EQ_INT(g_told.taps, 1);  // no change of screen
+
+    // What is chosen already is nothing to do.
+    run_until(g_clock.now_ms + SECOND_MS);
+    fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE_LARGE), g_clock.now_ms);
+    HAC_CHECK(!app_core_take_input(&g_core));
+    HAC_CHECK_EQ_INT(g_told.choices, 1);
+
+    run_until(g_clock.now_ms + SECOND_MS);
+    tap_and_look(on_title());
+    HAC_CHECK_EQ_INT(g_panel.fulls, 3);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
+    HAC_CHECK_EQ_INT(update_policy_partials_since_full(&g_core.policy), 0);
+
+    app_core_deps_t deps = usual_deps();
+    deps.storage = adp_storage_host_port(&g_storage);
+    init_core(&deps);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_CLIMATE_LARGE);
+}
+
+static hal_status_t broken_kv_set(port_storage_t *self, const char *key, const void *data,
+                                  size_t size)
+{
+    (void)self;
+    (void)key;
+    (void)data;
+    (void)size;
+    return HAL_ERR_IO;
+}
+
+// Whoever chose it sees it; that the next restart forgets it is the log's to say.
+static void a_choice_that_cannot_be_kept_is_in_force_all_the_same(void)
+{
+    start_with_a_storage();
+    g_storage.port.kv_set = broken_kv_set;
+    tap_and_look(on_title());
+    tap_and_look(on_title());  // held down over the end of the redraw: nothing yet
+    HAC_CHECK_EQ_INT(screen(), SCREEN_MENU);
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_option(LOOK_PRESSURE, PRESSURE_MMHG));
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_PRESSURE], PRESSURE_MMHG);
+    HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_ERR_IO);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+
+    start();  // nowhere to keep it
+    tap_and_look(on_title());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_option(LOOK_TEMPERATURE, TEMPERATURE_FAHRENHEIT));
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_TEMPERATURE], TEMPERATURE_FAHRENHEIT);
+    HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_ERR_UNSUPPORTED);
+}
+
+// A deep sleep is no restart: the frame on the glass is in that look, whatever the flash says,
+// and the next partial refresh is over it.
+static void a_choice_goes_through_a_deep_sleep(void)
+{
+    start_on_battery();
+    (void)app_core_step(&g_core);
+    g_storage.port.kv_set = broken_kv_set;
+    tap_and_look(on_title());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_option(LOOK_LAYOUT, LAYOUT_ALL_ALIKE));
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_title());
+    fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS);
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    const uint32_t fulls = g_panel.fulls;
+
+    g_room.co2_ppm += 300.0f;
+    boot_at(wake_ms);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_ALL_ALIKE);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_panel.fulls, fulls);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    // CO2's own place there, the upper left (ui/home_layouts.c), and the bar's time is not set.
+    HAC_CHECK(g_panel.last_partial.x + g_panel.last_partial.w <= FAKE_PANEL_W / 2u + 80u);
+    HAC_CHECK(g_panel.last_partial.y + g_panel.last_partial.h <= 298u);
+}
+
+// Any other start forgets what was not kept in flash.
+static void a_restart_takes_the_look_from_the_flash(void)
+{
+    start_on_battery();
+    look_t look = look_default();
+    look.chosen[LOOK_PRESSURE] = PRESSURE_KPA;
+    HAC_CHECK_EQ_INT(look_save(adp_storage_host_port(&g_storage), &look, LOOK_PRESSURE), HAL_OK);
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    adp_storage_host_lose_retained(&g_storage);
+    boot_at(wake_ms);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_PRESSURE], PRESSURE_KPA);
 }
 
 // --- the cut-off (docs/adr/0054-the-cut-off.md) ---------------------------------------
@@ -1961,7 +2216,7 @@ static void the_button_starts_nothing_on_an_empty_cell(void)
         boot_at(g_clock.now_ms + i * HOUR_MS);
         HAC_CHECK_EQ_INT(screen(), SCREEN_BATTERY_EMPTY);
         g_touch = DIAG_DEVICE_RUNNING;
-        fake_finger_tap(&g_finger, g_clock.now_ms);
+        fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
         HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
         HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
     }
@@ -2179,10 +2434,18 @@ int main(void)
     HAC_RUN(the_sign_waits_for_no_reading);
     HAC_RUN(usb_brings_the_sign_back);
     HAC_RUN(a_sign_that_does_not_go_keeps_nobody_awake);
+    HAC_RUN(left_alone_it_goes_home_and_to_sleep_in_one_redraw);
+    HAC_RUN(closed_by_a_tap_it_stays_for_another);
+    HAC_RUN(a_tap_before_the_sleep_keeps_the_sign);
+    HAC_RUN(without_a_sleep_the_sign_stays);
     HAC_RUN(a_dead_panel_is_tried_once_an_hour);
     HAC_RUN(the_first_frame_may_come_after_sleeps);
     HAC_RUN(a_supply_or_a_person_that_comes_has_it_tried_at_once);
     HAC_RUN(a_tap_on_a_dead_panel_keeps_nobody_awake);
+    HAC_RUN(a_choice_is_in_force_at_once_and_after_a_restart);
+    HAC_RUN(a_choice_that_cannot_be_kept_is_in_force_all_the_same);
+    HAC_RUN(a_choice_goes_through_a_deep_sleep);
+    HAC_RUN(a_restart_takes_the_look_from_the_flash);
     HAC_RUN(every_reason_has_a_name);
     return hac_test_summary();
 }

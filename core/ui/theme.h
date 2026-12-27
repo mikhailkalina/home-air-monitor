@@ -17,6 +17,7 @@
 
 #include "domain/measurement.h"
 #include "ui/fonts/font.h"
+#include "ui/home_layout.h"
 #include "ui/view_model.h"
 
 #ifdef __cplusplus
@@ -43,21 +44,22 @@ typedef struct {
 typedef struct {
     const font_t *bar;      // the bar's title and time
     const font_t *battery;  // the percentage in the battery's icon: digits alone
-    const font_t *name;     // a cell's name and unit
-    const font_t *number;   // ... number: digits, "-", "+", "." and "?" alone
-    const font_t *word;     // ... word
-    const font_t *large_name;
-    const font_t *large_number;
-    const font_t *large_word;  // the word in the frame beside a large number
 } theme_fonts_t;
+
+// A reading, drawn as one of the layouts' kinds.
+typedef struct {
+    const font_t *name;    // and unit
+    const font_t *number;  // digits, "-", "+", "." and "?" alone
+    const font_t *word;
+    const icon_t *mark;  // VM_MARK_COUNT of them: the set of theme_icons_t for its name's size
+} theme_reading_t;
 
 typedef struct {
     // Beside a name, squares of one size; none for VM_MARK_NONE.
     icon_t mark[VM_MARK_COUNT];
     icon_t large_mark[VM_MARK_COUNT];
     // In a number's place, as high as its digits; none for VAL_OK and VAL_STALE.
-    icon_t state[VAL_STATUS_COUNT];
-    icon_t large_state[VAL_STATUS_COUNT];
+    icon_t state[HOME_WIDGET_KIND_COUNT][VAL_STATUS_COUNT];
     // The bar's.
     icon_t updated;              // before the time: of the last reading, not of now
     icon_t usb[USB_LINK_COUNT];  // none for USB_LINK_NONE
@@ -75,6 +77,7 @@ typedef struct {
 typedef struct {
     theme_inks_t ink;
     theme_fonts_t font;
+    theme_reading_t reading[HOME_WIDGET_KIND_COUNT];
     const theme_icons_t *icon;
 } theme_t;
 

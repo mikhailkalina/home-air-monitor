@@ -287,6 +287,15 @@ static void changed_settings_are_logged_with_what_came_of_them(void)
     fake_esp_log_expect("E event_loop: settings stored=io interval_s=120 dynamic=false\n");
 }
 
+static void a_choice_at_the_menu(void)
+{
+    (void)setup();
+    g_core_says.look_chosen(g_core_says.ctx, LOOK_PRESSURE, PRESSURE_MMHG, HAL_OK);
+    fake_esp_log_expect("I event_loop: look chosen item=pressure option=mmhg stored=ok\n");
+    g_core_says.look_chosen(g_core_says.ctx, LOOK_LAYOUT, LAYOUT_ALL_ALIKE, HAL_ERR_IO);
+    fake_esp_log_expect("E event_loop: look chosen item=layout option=all_alike stored=io\n");
+}
+
 // --- the redraws ---------------------------------------------------------------------
 
 static void a_redraw_and_how_it_ended(void)
@@ -472,6 +481,7 @@ int main(void)
     HAC_RUN(a_change_of_the_supply_is_logged_when_it_comes);
     HAC_RUN(changed_settings_are_logged_with_what_came_of_them);
     HAC_RUN(what_the_supply_asks_is_logged_with_what_decided_it);
+    HAC_RUN(a_choice_at_the_menu);
     HAC_RUN(a_redraw_and_how_it_ended);
     HAC_RUN(a_change_of_screen_names_who_asked);
     HAC_RUN(a_deferral_says_until_when);

@@ -1,0 +1,107 @@
+# 58. The menu, and the look that it chooses
+
+Date: 2026-12-27
+
+## Status
+
+Accepted, phase 6, its fourth step (`docs/phase-6-ui.md`, which has the picture that the owner agreed to). Verified on
+the host, and on the board on 2026-12-27 (`docs/hardware/board_log.md`, "The menu, on USB and on a battery"). It
+changes what ADR 0025, 0034, 0038 and 0056 say of a tap, of the diagnostics screen and of the layouts' kinds, each
+noted there.
+
+## Context
+
+The owner wants the home screen's layout and units chosen on the device, by whoever stands in front of it. There was one
+layout and no choice, and a tap anywhere changed the screen: `tap_event_t` had a place that nobody looked at. A tap
+on a reading is to open its graph one day, so the way in to everything else had to be somewhere else.
+
+`settings_t`, a battery's two settings, is one record of a fixed size. A field added to it makes a record of another
+size, and that is taken for none: the owner's interval would be lost by an update that brings a unit of pressure.
+
+## Decision
+
+**"Home Air" opens the menu and closes it.** On the home screen the title alone answers; its target reaches down to
+the first reading and right to the time, for a finger is wider than a word. A tap on a reading does nothing until there
+are graphs.
+
+**Every choice is one tap, and in force at once**: nothing to confirm, nothing to leave with "OK" or "Cancel". The
+menu has a line for the layout, one for each unit, and the diagnostics screen as its last, which opens from
+nowhere else. The theme and the language get their lines with the second theme and the languages.
+
+**One table draws the menu and says what is under a finger** (`core/ui/screen_menu.c`), so the two cannot disagree. A
+layout's option is a picture drawn from the layout's own table, and needs no word in nine languages.
+
+**A choice is a partial refresh, the way home a full one.** On the menu only black and white rectangles turn over, on
+white, a few times in a visit; the full refresh that follows (ADR 0034) clears what they leave. So they are not
+held to the budget of partial refreshes, as the diagnostics screen's are not (ADR 0038). The home screen is drawn in
+the new look once, when the menu is closed, and not once for each option tried.
+
+**The menu goes home after a minute untouched.** Nothing is lost by it, and a menu left up would hide the readings.
+Any touch begins the minute again, and so does one of the diagnostics screen's five.
+
+**On a battery, a screen closed by a tap leaves ten seconds for another** (the owner's, 2026-12-28,
+`APP_CORE_AFTER_A_PERSON_MS`). While the menu is up the device stays awake, past the button's minute (ADR 0053) if need
+be. Closed after that minute, it left five seconds in which touch still worked, and only by accident: the sign that
+touch works had to be taken off, and two redraws are five seconds apart. Whoever has just chosen a layout wants to look
+at it and perhaps go back. So the ten seconds are a rule now, counted from when home is on the glass, and touch works
+until the later of the two ends. **A screen that nobody closed leaves none**: home is drawn with the sign crossed out
+already, in one redraw, and the sleep follows at once. A tap before the sleep, whatever was said by then, brings the
+sign back.
+
+**A tap counts for the screen that was on the glass under it.** A full refresh takes two seconds. What was touched
+before the new screen has come, or while the panel was driven, was meant for a screen that is gone: it is dropped. With
+two screens and a tap anywhere it hardly mattered; with a menu a second, impatient tap on the title would have closed
+what the first had opened.
+
+**The look is a table of small numbers, each stored under its own key** (`core/config/look.h`): `look_layout`,
+`look_temp`, `look_pressure`, one byte each. So a choice that a later firmware adds leaves the others alone, and a
+number that this firmware does not know, after a step back to an older image, is the default for that choice only.
+The numbers never change their meaning, and 0 is the default.
+
+**The core puts a choice in force, and stores it.** `screen_controller_input()` only says which it was. One that cannot
+be stored is in force all the same, for whoever made it sees it on the glass; the log says that a restart will forget
+it (`look chosen ... stored=io`). It goes through a deep sleep with the state (ADR 0051): the frame on the glass is
+drawn in that look, whatever the flash says, and the next partial refresh is over it.
+
+**The composition gives the core its storage on every board.** Until now `storage` and `sleep_room` came together or
+not at all, and a board as sold, which never sleeps on a battery, gave neither. Its choices would have lasted until
+the next restart. `sleep_room` alone now says whether the device may sleep and has a battery's settings.
+
+**Units are the home screen's alone.** The view model converts where it writes the text (`core/ui/view_model.c`), and
+nothing else does. What is compared, recorded, logged, shown on the diagnostics screen and published stays in Celsius
+and hPa; Home Assistant converts by itself. So a unit costs no redraw and loses none: 0.2 C are the same redraw in
+Fahrenheit.
+
+| | Written | |
+|---|---|---|
+| °C, °F | 23.4, 74.1 | °F without the decimal from 100 on, or it would take a wider place |
+| hPa, mmHg | 1013, 760 | |
+| inHg, kPa | 29.92, 101.3 | the decimals that a barometer's unit needs to move at all |
+
+**A layout has four kinds of widget**, where ADR 0056 had two: a headline and a cell of three sizes, each with
+typefaces, marks and icons of its own in the theme (`theme_t::reading`). The numbers are 200, 88, 108 and 116 px high,
+as large as "40000", "-40.0", "1100" and "29.92" allow in their columns.
+
+### Not taken
+
+- **A record of the whole look** with a version. It needs a conversion for each version, and an older firmware could
+  read nothing of a newer one's.
+- **The look from Home Assistant**, as the battery's settings are (ADR 0055). It is for whoever stands before the
+  screen; an entity can come when it is missed.
+- **The home screen redrawn behind the menu, or a preview.** The pictures of the layouts are the preview.
+- **Diagnostics by a long press or a hidden corner.** The owner wants it in the menu, where it can be found.
+
+## Consequences
+
+- The diagnostics screen is two taps and two full refreshes away, some 4 s, where it was one. Any tap there goes home,
+  not back to the menu.
+- On a battery the menu can be opened within the button's minute only, as touch works no longer (ADR 0053), or within
+  the ten seconds after it was closed. While it is up the device is awake: a menu forgotten costs a minute of that, some
+  2.5 C by an ESTIMATE, as much as twenty measurements of CO2.
+- `PERSISTED_STATE_VERSION` is 8. The retained block has 5,032 of its 6,144 bytes taken, as built on a PC.
+- Two number fonts more, 108 and 116 px, digits alone.
+- **Tests**: `test_screen_menu` asks the drawing for each option's place and taps its corners; `test_home_layouts` and
+  `test_screen_home_layout` draw every layout in every unit at its widest; `test_look`, `test_screen_controller`,
+  `test_app_core` for the rest, a choice through a sleep, one that cannot be stored, and who gets the ten seconds among it;
+  `simulator_taps` and `simulator_battery` go through the menu from the command line. Twenty-five faults put in on
+  purpose were each found by one of them.

@@ -4771,3 +4771,24 @@ phone's shapes, a memory stick for the disk (ADR 0057). Up and at the broker as 
 error. *By eye*, the owner's: everything can be told apart and looks as it should -- the full battery black with its
 bolt in white, the percentage on a battery from the usual distance, the memory stick, the grey names -- and on a charger
 the bolt comes without USB's icon. A digit that changes leaves a trace of the one before, barely to be seen.
+
+## The menu, on USB and on a battery (phase 6, ADR 0058)
+
+2026-12-27, 22:14 to 23:14 UTC: the image with BSEC, Wi-Fi and MQTT, twice, over USB; the second (ELF `795b55761...`)
+from 22:39:41, with the ten seconds after a tap. The console for the first minutes of each, then the card's log. The
+owner tapped, pulled the cable at 22:54:25 and plugged it in again at 23:07:55.
+
+- *The panel*: 76 refreshes, every one `epd_draw_error=0`. No error in the log but those of every cold start.
+- *A change of screen* is on the glass 1.8 s after the finger's lift for the menu and 1.9 to 2.0 for home and the
+  diagnostics, 22 times of 23; once 2.8 s, the tap having come while the panel was driven for something else.
+- *A choice* is a partial refresh of its line, 0.35 s of driving, some 0.5 s after the tap. 14 choices, each
+  `stored=ok`, and the layout chosen last was there after the second image's flash and through nine deep sleeps.
+- *Left alone* on USB, the menu went home 60 s after the last touch.
+- *Left alone on a battery*, opened 4 s after the button: up past the button's minute, home decided 60.0 s after the
+  tap in one full refresh, and no other before the sleep. That came 1.7 s after the frame: a look at the SCD41 was due
+  by then, too soon to sleep until.
+- *Closed by a tap on a battery*, without the button's minute, the cable having just been pulled: a tap 2 s later opened
+  it again. After the next close touch's sign was asked off 10.0 s after the frame, and the sleep followed 0.9 s later,
+  with that partial refresh.
+- *What it costs the memory*: every task's least stack is what it was the evening before, or more.
+- *By the owner*, 2026-12-28: accepted; everything that the log does not show, by finger and by eye, works as it should.

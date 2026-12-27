@@ -18,6 +18,7 @@
 #include "app/duty_cycle.h"
 #include "app/power_status.h"
 #include "app/update_policy.h"
+#include "config/look.h"
 #include "domain/measurement.h"
 #include "port_storage.h"
 #include "recording/recorder.h"
@@ -30,7 +31,7 @@ extern "C" {
 
 // Raised by a change of what any field means that leaves the size as it is; a change
 // of size is seen without it (port_storage_t's retained_get()).
-#define PERSISTED_STATE_VERSION 7u
+#define PERSISTED_STATE_VERSION 8u
 
 typedef struct {
     uint32_t magic;
@@ -39,6 +40,7 @@ typedef struct {
     uint32_t sleeps;    // deep sleeps since the last cold start, this one among them
 
     sensor_manager_kept_t sensors;
+    look_t look;  // which the frame on the glass was drawn in
     update_policy_kept_t policy;
     uint64_t rendered_ms;  // when the frame on the glass was drawn (screen_inputs_t::now_ms)
     uint32_t failures;     // redraws failed in a row

@@ -164,8 +164,8 @@ The second showed three things:
 
 ## What is missing
 
-As the code was before the first step. Of it, the first two and the ninth are done, and of the fifth a hidden
-quantity asks for nothing any more ("In this order").
+As the code was before the first step. Of it, the first two, the sixth, the seventh and the ninth are done, and of the
+fifth a hidden quantity asks for nothing any more ("In this order").
 
 1. **A theme.** Inks are macros of `view_model.h`, and the view model itself gives each field its
    ink; the typeface is named in each `screen_*.c`; the marks are `static` in `screen_home.c`.
@@ -196,7 +196,7 @@ quantity asks for nothing any more ("In this order").
    so a digits-only font would show a failed sensor as nothing, where 15.1 of the requirements asks
    for the error.
 10. **History**, for the graphs. Nothing keeps any, and `port_files` does not read. What a deep sleep
-    is to leave must be kept through it, and the retained block has 5,008 of its 6,144 bytes taken
+    is to leave must be kept through it, and the retained block has 5,032 of its 6,144 bytes taken
     (as built on a PC).
 11. **Tests over combinations** of theme, layout and language. `test_screen_home_layout.c` knows this
     one layout's coordinates.
@@ -281,8 +281,8 @@ Four things, each replaceable without the others:
 - **A language** is a table of words by an enum, with its decimal sign and date order. A word
   missing in one is a failed build or test, not a blank.
 
-What is stored is five numbers that never change their meaning: the theme, the layout, the language
-and the two units. One that the firmware does not know, after a step back to an older image, is the
+What is stored is five numbers that never change their meaning, each under a key of its own: the theme, the layout, the
+language and the two units. One that the firmware does not know, after a step back to an older image, is the
 default.
 
 The policy then takes its deltas by `quantity_t` from the widgets on the screen, none for what is
@@ -295,7 +295,8 @@ In this order:
 2. The policy's deltas from the layout. *Done 2026-12-27, ADR 0056's amendment.*
 3. The fonts' format and UTF-8, the icons, the bar and the new home screen, still in English. *Built
    2026-12-27, ADR 0057, and accepted on the panel the same day.*
-4. The other two layouts, the units, the choice stored, and the menu.
+4. The other two layouts, the units, the choice stored, and the menu. *Built 2026-12-27, accepted on the
+   board on 2026-12-28, ADR 0058.*
 5. The languages.
 6. A second theme, by a designer: the test of whether the seam is in the right place.
 7. History, and a graph for a tap on a reading.

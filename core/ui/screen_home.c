@@ -23,16 +23,29 @@
 #define BATTERY_CONTACT_PX 8  // the icon's right end, no room for digits: a gap, the contact
 #define BATTERY_DIGIT_GAP 2   // more than the font has: where its full part may end
 
-#define HEAD_NAME_BASELINE 45     // 40px: 30 above, 8 below
-#define HEAD_NUMBER_BASELINE 211  // 200px: 146 above
-#define WORD_FRAME_Y 82           // its middle that of the number
+// How far under the title a tap is still meant for it: no reading begins there.
+#define TITLE_TARGET_BOTTOM 80
+
+// Of a reading, by how it is drawn. A headline's name is of 40px, 30 above and 8 below, a
+// cell's of 32, 24 above and 7 below; the numbers are of 200, 88, 108 and 116px.
+typedef struct {
+    int32_t name;
+    int32_t number;
+} baselines_t;
+
+static const baselines_t k_baselines[HOME_WIDGET_KIND_COUNT] = {
+    [HOME_HEADLINE] = {45, 211},
+    [HOME_CELL_SMALL] = {47, 133},
+    [HOME_CELL_MEDIUM] = {31, 132},
+    [HOME_CELL_LARGE] = {42, 149},
+};
+
+#define WORD_FRAME_Y 82  // its middle that of the number
 #define WORD_FRAME_H 112
 #define WORD_FRAME_BASELINE 73  // 48px: 35 above, in the middle of the frame
 
-#define CELL_NAME_BASELINE 47     // 32px: 24 above, 7 below
-#define CELL_NUMBER_BASELINE 133  // 88px: 64 above
-#define CELL_WORD_BASELINE 177    // 32px
-#define WARNING_ABOVE 32          // the solid block behind a cell's word that warns
+#define CELL_WORD_UNDER 44  // from the number's baseline to that of its word, 32px
+#define WARNING_ABOVE 32    // the solid block behind a cell's word that warns
 #define WARNING_BELOW 11
 #define WARNING_LEFT 6
 #define WARNING_RIGHT 9  // three more, for what a letter keeps free at its own left
@@ -148,16 +161,17 @@ static void draw_bar(const canvas_t *c, const view_model_t *vm)
 // that gains a digit moves nothing, whose old place a partial refresh would leave on the
 // panel (docs/hardware/board_log.md, "Residue that survives full refreshes").
 static void draw_name(const canvas_t *c, const vm_field_view_t *f, int32_t x, int32_t baseline,
-                      const font_t *font, const icon_t marks[VM_MARK_COUNT])
+                      const theme_reading_t *as)
 {
     const theme_inks_t *ink = &c->theme->ink;
+    const font_t *font = as->name;
     x = draw_text(c, x, baseline, font, f->name, ink->quiet);
     if (f->unit[0] != '\0') {
         x = draw_text(c, x, baseline, font, " ", ink->quiet);
         x = draw_text(c, x, baseline, font, f->unit, ink->quiet);
     }
     if (f->mark != VM_MARK_NONE) {
-        const icon_t *mark = &marks[f->mark];
+        const icon_t *mark = &as->mark[f->mark];
         draw_icon(c, x + MARK_GAP, baseline + MARK_BELOW - (int32_t)mark->height, mark, ink->text);
     }
 }
@@ -185,10 +199,10 @@ static uint8_t word_ink(const canvas_t *c, const vm_field_view_t *f)
 // The word for how good the air is, in a frame at the right end of `place`.
 // A warning inverts it: the high-CO2 warning of docs/requirements.md 9.2 has
 // to be legible across a room.
-static void draw_framed_word(const canvas_t *c, const vm_field_view_t *f, const rect_t *place)
+static void draw_framed_word(const canvas_t *c, const vm_field_view_t *f, const rect_t *place,
+                             const font_t *font)
 {
     const theme_inks_t *ink = &c->theme->ink;
-    const font_t *font = c->theme->font.large_word;
     const int32_t x = (int32_t)place->x + (int32_t)place->w - SCREEN_HOME_WORD_W;
     const int32_t y = (int32_t)place->y + WORD_FRAME_Y;
 
@@ -203,24 +217,11 @@ static void draw_framed_word(const canvas_t *c, const vm_field_view_t *f, const 
                     f->warns ? ink->paper : word_ink(c, f));
 }
 
-static void draw_headline(const canvas_t *c, const vm_field_view_t *f, const rect_t *place)
-{
-    const theme_fonts_t *font = &c->theme->font;
-    const theme_icons_t *icon = c->theme->icon;
-    draw_name(c, f, place->x, (int32_t)place->y + HEAD_NAME_BASELINE, font->large_name,
-              icon->large_mark);
-    draw_number(c, f, place->x, (int32_t)place->y + HEAD_NUMBER_BASELINE, font->large_number,
-                icon->large_state);
-    if (f->word != NULL) {
-        draw_framed_word(c, f, place);
-    }
-}
-
 // The word under a cell's number. A warning is knocked out of a solid block.
-static void draw_word(const canvas_t *c, const vm_field_view_t *f, int32_t x, int32_t baseline)
+static void draw_word(const canvas_t *c, const vm_field_view_t *f, int32_t x, int32_t baseline,
+                      const font_t *font)
 {
     const theme_inks_t *ink = &c->theme->ink;
-    const font_t *font = c->theme->font.word;
     if (!f->warns) {
         (void)draw_text(c, x, baseline, font, f->word, word_ink(c, f));
         return;
@@ -231,15 +232,20 @@ static void draw_word(const canvas_t *c, const vm_field_view_t *f, int32_t x, in
     (void)draw_text(c, x + WARNING_LEFT, baseline, font, f->word, ink->paper);
 }
 
-static void draw_cell(const canvas_t *c, const vm_field_view_t *f, const rect_t *place)
+static void draw_reading(const canvas_t *c, const vm_field_view_t *f, const home_widget_t *w)
 {
-    const theme_fonts_t *font = &c->theme->font;
-    const theme_icons_t *icon = c->theme->icon;
-    draw_name(c, f, place->x, (int32_t)place->y + CELL_NAME_BASELINE, font->name, icon->mark);
-    draw_number(c, f, place->x, (int32_t)place->y + CELL_NUMBER_BASELINE, font->number,
-                icon->state);
-    if (f->word != NULL) {
-        draw_word(c, f, place->x, (int32_t)place->y + CELL_WORD_BASELINE);
+    const theme_reading_t *as = &c->theme->reading[w->kind];
+    const int32_t x = w->place.x;
+    const int32_t number = (int32_t)w->place.y + k_baselines[w->kind].number;
+    draw_name(c, f, x, (int32_t)w->place.y + k_baselines[w->kind].name, as);
+    draw_number(c, f, x, number, as->number, c->theme->icon->state[w->kind]);
+    if (f->word == NULL) {
+        return;
+    }
+    if (w->kind == HOME_HEADLINE) {
+        draw_framed_word(c, f, &w->place, as->word);
+    } else {
+        draw_word(c, f, x, number + CELL_WORD_UNDER, as->word);
     }
 }
 
@@ -251,13 +257,13 @@ static void draw_readings(const canvas_t *c, const view_model_t *vm, const home_
     }
     for (size_t i = 0u; i < layout->widget_count; ++i) {
         const home_widget_t *w = &layout->widgets[i];
-        const vm_field_view_t *f = &vm->fields[w->field];
-        if (w->kind == HOME_HEADLINE) {
-            draw_headline(c, f, &w->place);
-        } else {
-            draw_cell(c, f, &w->place);
-        }
+        draw_reading(c, &vm->fields[w->field], w);
     }
+}
+
+bool screen_home_on_title(uint16_t x, uint16_t y)
+{
+    return x < SCREEN_HOME_UPDATED_X && y < TITLE_TARGET_BOTTOM;
 }
 
 void screen_home_render(framebuffer_t *fb, const view_model_t *vm, const home_layout_t *layout,

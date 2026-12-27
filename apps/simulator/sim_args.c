@@ -53,7 +53,7 @@ void sim_usage(const char *argv0)
         "                         repeatable, one per source. The wall clock starts at\n"
         "                         the earliest first row unless --wall-time says otherwise\n"
         "  --taps <list>          scripted taps, \"<seconds>:<x>,<y>;...\" in panel pixels: a\n"
-        "                         tap switches between the home and diagnostics screens\n"
+        "                         tap on the title, 60,30, opens the menu and closes it\n"
         "                         (headless or windowed; the window's clicks do the same)\n"
         "  --telemetry <mode>     publish over MQTT to a broker model in memory, over a\n"
         "                         simulated network: stdout prints every message the\n"

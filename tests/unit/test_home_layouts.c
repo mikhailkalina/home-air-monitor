@@ -4,8 +4,8 @@
 // (docs/adr/0056-themes-and-layouts-are-tables.md), whichever they are: each is drawn, and
 // what is checked is taken from its own tables.
 //
-//   - whatever a reading says -- its widest number, its stand-ins, each mark, each word --
-//     it says within its place, and no two places meet, nor a rule and a place;
+//   - whatever a reading says -- its widest number in every unit, its stand-ins, each mark,
+//     each word -- it says within its place, and no two places meet, nor a rule and a place;
 //   - every status can be told from the paper and from a fresh number, and what has no
 //     number has an icon; a state's icons are of one size, so that one gives way to another
 //     in its place;
@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "config/look.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
@@ -35,28 +36,6 @@
 #define SOURCE_ID 1u
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
-
-// Temperature as the headline and CO2 in a cell: what no layout of the product has yet, and
-// what the word beside the headline once did not notice.
-static const home_widget_t k_temperature_large_widgets[] = {
-    {VM_FIELD_TEMPERATURE, HOME_HEADLINE, {.x = 20, .y = 61, .w = 920, .h = 232}},
-    {VM_FIELD_IAQ, HOME_CELL, {.x = 264, .y = 312, .w = 204, .h = 210}},
-    {VM_FIELD_CO2, HOME_CELL, {.x = 494, .y = 312, .w = 446, .h = 210}},
-};
-static const home_layout_t k_temperature_large = {
-    .widgets = k_temperature_large_widgets,
-    .widget_count = COUNT_OF(k_temperature_large_widgets),
-};
-
-typedef struct {
-    const char *name;
-    const home_layout_t *layout;
-} named_layout_t;
-
-static const named_layout_t k_layouts[] = {
-    {"co2_large", &home_layout_co2_large},
-    {"temperature_large, this test's", &k_temperature_large},
-};
 
 static const theme_t *const k_themes[] = {&theme_ordinary};
 
@@ -82,10 +61,21 @@ static air_reading_t ordinary(void)
     return r;
 }
 
-static void build(view_model_t *vm, const air_reading_t *r)
+static const char *name_of(unsigned layout)
+{
+    return look_option_name(LOOK_LAYOUT, (uint8_t)layout);
+}
+
+static void build_in(view_model_t *vm, const air_reading_t *r, const look_t *units)
 {
     const time_zone_t utc = time_zone_fixed(0);
-    view_model_build(vm, r, NOW_MS, &utc);
+    view_model_build(vm, r, NOW_MS, &utc, units);
+}
+
+static void build(view_model_t *vm, const air_reading_t *r)
+{
+    const look_t units = look_default();
+    build_in(vm, r, &units);
 }
 
 static measurement_f32_t *measured(air_reading_t *r, vm_field_t field)
@@ -132,14 +122,24 @@ static rect_t in_whole_bytes(rect_t r)
     return r;
 }
 
-// Draws `r` with `widget`'s reading and with another of the same quantity, and holds the
-// difference to its place.
-static void check_in_place(const char *what, const home_layout_t *layout, const theme_t *theme,
-                           const home_widget_t *widget, const air_reading_t *r)
+// A widget in its layout, to be drawn in a theme and in some units.
+typedef struct {
+    const char *what;
+    const home_layout_t *layout;
+    const home_widget_t *widget;
+    const theme_t *theme;
+    look_t units;
+} drawn_t;
+
+// Draws `r` with the widget's reading and with nothing in its place, and holds the difference
+// to that place.
+static void check_in_place(const drawn_t *d, const air_reading_t *r)
 {
+    const char *what = d->what;
+    const home_widget_t *widget = d->widget;
     view_model_t vm;
-    build(&vm, r);
-    render(&g_with, &vm, layout, theme);
+    build_in(&vm, r, &d->units);
+    render(&g_with, &vm, d->layout, d->theme);
 
     vm_field_view_t *f = &vm.fields[widget->field];
     f->name = "";
@@ -148,7 +148,7 @@ static void check_in_place(const char *what, const home_layout_t *layout, const 
     f->status = VAL_OK;  // which has no icon in the number's place
     f->mark = VM_MARK_NONE;
     f->word = NULL;
-    render(&g_without, &vm, layout, theme);
+    render(&g_without, &vm, d->layout, d->theme);
 
     rect_t drawn;
     hac_test_check(framebuffer_diff_dirty_rect(&g_with, &g_without, &drawn), "it is drawn", what,
@@ -157,23 +157,23 @@ static void check_in_place(const char *what, const home_layout_t *layout, const 
     hac_test_check(within(&drawn, &place), "it is drawn within its place", what, __LINE__);
 }
 
-static void check_widget(const char *what, const home_layout_t *layout, const theme_t *theme,
-                         const home_widget_t *widget)
+static void check_widget(const drawn_t *d)
 {
+    const home_widget_t *widget = d->widget;
     air_reading_t r = ordinary();
     measurement_f32_t *m = measured(&r, widget->field);
     for (size_t i = 0u; i < k_numbers[widget->field].count; ++i) {
         *m = measurement_ok(k_numbers[widget->field].values[i], NOW_MS, SOURCE_ID);
-        check_in_place(what, layout, theme, widget, &r);
+        check_in_place(d, &r);
         m->accuracy = ACC_LOW;
-        check_in_place(what, layout, theme, widget, &r);
+        check_in_place(d, &r);
         m->status = VAL_STALE;
-        check_in_place(what, layout, theme, widget, &r);
+        check_in_place(d, &r);
     }
     static const value_status_t k_without_a_number[] = {VAL_WARMUP, VAL_ERROR, VAL_UNAVAILABLE};
     for (size_t i = 0u; i < COUNT_OF(k_without_a_number); ++i) {
         *m = measurement_status(k_without_a_number[i], NOW_MS, SOURCE_ID);
-        check_in_place(what, layout, theme, widget, &r);
+        check_in_place(d, &r);
     }
     if (widget->field == VM_FIELD_IAQ) {  // or, without BSEC, the gas's resistance there
         static const float k_ohm[] = {888000.0f, 8800000.0f, 88000000.0f};
@@ -181,20 +181,53 @@ static void check_widget(const char *what, const home_layout_t *layout, const th
         for (size_t i = 0u; i < COUNT_OF(k_ohm); ++i) {
             r.air.gas_resistance_ohm = measurement_ok(k_ohm[i], NOW_MS, SOURCE_ID);
             r.air.gas_resistance_ohm.status = VAL_STALE;  // its name with a mark after it
-            check_in_place(what, layout, theme, widget, &r);
+            check_in_place(d, &r);
         }
+    }
+}
+
+// In each of the units that its number can be in.
+static void check_widget_in_every_unit(drawn_t *d)
+{
+    d->units = look_default();
+    if (d->widget->field != VM_FIELD_TEMPERATURE && d->widget->field != VM_FIELD_PRESSURE) {
+        check_widget(d);
+        return;
+    }
+    const look_item_t item =
+        (d->widget->field == VM_FIELD_TEMPERATURE) ? LOOK_TEMPERATURE : LOOK_PRESSURE;
+    for (uint8_t unit = 0u; unit < look_option_count(item); ++unit) {
+        d->units.chosen[item] = unit;
+        check_widget(d);
     }
 }
 
 static void every_reading_keeps_to_its_place(void)
 {
-    for (size_t l = 0u; l < COUNT_OF(k_layouts); ++l) {
-        const home_layout_t *layout = k_layouts[l].layout;
+    for (unsigned l = 0u; l < LAYOUT_COUNT; ++l) {
         for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
-            for (size_t i = 0u; i < layout->widget_count; ++i) {
-                check_widget(k_layouts[l].name, layout, k_themes[t], &layout->widgets[i]);
+            for (size_t i = 0u; i < home_layouts[l].widget_count; ++i) {
+                drawn_t d = {.what = name_of(l),
+                             .layout = &home_layouts[l],
+                             .widget = &home_layouts[l].widgets[i],
+                             .theme = k_themes[t]};
+                check_widget_in_every_unit(&d);
             }
         }
+    }
+}
+
+// Whichever is chosen, no reading is lost by it.
+static void every_layout_has_every_reading(void)
+{
+    const air_reading_t r = ordinary();
+    const uint32_t all = home_layout_quantities(&home_layouts[LAYOUT_CO2_LARGE], &r.air);
+    for (unsigned l = 0u; l < LAYOUT_COUNT; ++l) {
+        HAC_CHECK_EQ_U64(home_layouts[l].widget_count, VM_FIELD_COUNT);
+        HAC_CHECK_EQ_U64(home_layout_quantities(&home_layouts[l], &r.air), all);
+        look_t look = look_default();
+        look.chosen[LOOK_LAYOUT] = (uint8_t)l;
+        HAC_CHECK(home_layout_of(&look) == &home_layouts[l]);
     }
 }
 
@@ -205,19 +238,18 @@ static void no_two_places_meet(void)
                                   .w = PANEL_W - 2 * SCREEN_HOME_MARGIN,
                                   .h = SCREEN_HOME_BOTTOM - SCREEN_HOME_BAR_RULE_Y -
                                        SCREEN_HOME_RULE_PX};
-    for (size_t l = 0u; l < COUNT_OF(k_layouts); ++l) {
-        const home_layout_t *layout = k_layouts[l].layout;
+    for (unsigned l = 0u; l < LAYOUT_COUNT; ++l) {
+        const home_layout_t *layout = &home_layouts[l];
         for (size_t i = 0u; i < layout->widget_count; ++i) {
             const rect_t *place = &layout->widgets[i].place;
-            hac_test_check(within(place, &under_the_bar), "under the bar", k_layouts[l].name,
-                           __LINE__);
+            hac_test_check(within(place, &under_the_bar), "under the bar", name_of(l), __LINE__);
             for (size_t j = i + 1u; j < layout->widget_count; ++j) {
                 hac_test_check(apart(place, &layout->widgets[j].place), "two places apart",
-                               k_layouts[l].name, __LINE__);
+                               name_of(l), __LINE__);
             }
             for (size_t j = 0u; j < layout->rule_count; ++j) {
                 hac_test_check(apart(place, &layout->rules[j]), "a place and a rule apart",
-                               k_layouts[l].name, __LINE__);
+                               name_of(l), __LINE__);
             }
         }
     }
@@ -244,12 +276,13 @@ static void every_state_has_its_icon_in_every_theme(void)
         const theme_icons_t *icon = k_themes[t]->icon;
         check_a_set(&icon->mark[VM_MARK_NONE + 1u], VM_MARK_COUNT - 1u, "marks");
         check_a_set(&icon->large_mark[VM_MARK_NONE + 1u], VM_MARK_COUNT - 1u, "large marks");
-        const icon_t states[] = {icon->state[VAL_UNAVAILABLE], icon->state[VAL_WARMUP],
-                                 icon->state[VAL_ERROR]};
-        const icon_t large[] = {icon->large_state[VAL_UNAVAILABLE], icon->large_state[VAL_WARMUP],
-                                icon->large_state[VAL_ERROR]};
-        check_a_set(states, COUNT_OF(states), "what stands for a number");
-        check_a_set(large, COUNT_OF(large), "what stands for a large number");
+        for (unsigned kind = 0u; kind < HOME_WIDGET_KIND_COUNT; ++kind) {
+            const icon_t states[] = {icon->state[kind][VAL_UNAVAILABLE],
+                                     icon->state[kind][VAL_WARMUP], icon->state[kind][VAL_ERROR]};
+            check_a_set(states, COUNT_OF(states), "what stands for a number");
+            const icon_t *mark = k_themes[t]->reading[kind].mark;
+            HAC_CHECK(mark == icon->mark || mark == icon->large_mark);
+        }
         check_a_set(&icon->usb[USB_LINK_NONE + 1u], USB_LINK_COUNT - 1u, "USB's");
         check_a_set(icon->touch, COUNT_OF(icon->touch), "touch");
         check_a_set(icon->broker, VM_BROKER_COUNT, "the broker's");
@@ -283,32 +316,45 @@ static void check_glyphs(const font_t *font, const char *text)
     }
 }
 
-// Every text of a view in the typefaces that a theme may draw it with.
-static void check_glyphs_of(const view_model_t *vm, const theme_fonts_t *font)
+// Every text of a view in the typefaces that a theme may draw it with, for no layout is
+// asked which reading it draws as what.
+static void check_glyphs_of(const view_model_t *vm, const theme_t *theme)
 {
     for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
         const vm_field_view_t *f = &vm->fields[i];
-        check_glyphs(font->name, f->name);
-        check_glyphs(font->large_name, f->name);
-        check_glyphs(font->name, f->unit);
-        check_glyphs(font->large_name, f->unit);
-        check_glyphs(font->number, f->text);
-        check_glyphs(font->large_number, f->text);
-        if (f->word != NULL) {
-            check_glyphs(font->word, f->word);
-            check_glyphs(font->large_word, f->word);
+        for (unsigned kind = 0u; kind < HOME_WIDGET_KIND_COUNT; ++kind) {
+            const theme_reading_t *as = &theme->reading[kind];
+            check_glyphs(as->name, f->name);
+            check_glyphs(as->name, f->unit);
+            check_glyphs(as->number, f->text);
+            if (f->word != NULL) {
+                check_glyphs(as->word, f->word);
+            }
         }
     }
-    check_glyphs(font->battery, vm->battery.percent);
-    check_glyphs(font->bar, vm->updated_text);
-    check_glyphs(font->bar, SCREEN_HOME_TITLE);
+    check_glyphs(theme->font.battery, vm->battery.percent);
+    check_glyphs(theme->font.bar, vm->updated_text);
+    check_glyphs(theme->font.bar, SCREEN_HOME_TITLE);
+}
+
+// In each unit of temperature, and beside it one of pressure.
+static void check_glyphs_in_every_unit(const air_reading_t *r, const theme_t *theme)
+{
+    for (uint8_t unit = 0u; unit < PRESSURE_UNIT_COUNT; ++unit) {
+        look_t units = look_default();
+        units.chosen[LOOK_TEMPERATURE] = unit % TEMPERATURE_UNIT_COUNT;
+        units.chosen[LOOK_PRESSURE] = unit;
+        view_model_t vm;
+        build_in(&vm, r, &units);
+        check_glyphs_of(&vm, theme);
+    }
 }
 
 // The numbers above, a name's every unit, and what a number out of all bounds becomes.
 static void no_text_lacks_a_character(void)
 {
     for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
-        const theme_fonts_t *font = &k_themes[t]->font;
+        const theme_t *theme = k_themes[t];
         for (size_t i = 0u; i < NUMBERS_MAX; ++i) {
             air_reading_t r = ordinary();
             for (size_t field = 0u; field < (size_t)VM_FIELD_COUNT; ++field) {
@@ -317,43 +363,52 @@ static void no_text_lacks_a_character(void)
             }
             r.battery_percent = measurement_ok((float)(12345u >> i) / 124.0f, NOW_MS, SOURCE_ID);
             r.wall_time_ms = (i % 2u == 0u) ? 0u : NOW_MS;
-            view_model_t vm;
-            build(&vm, &r);
-            check_glyphs_of(&vm, font);
+            check_glyphs_in_every_unit(&r, theme);
         }
         static const float k_wild[] = {1e30f, -1e30f, NAN, 5000.0f, 5e6f};
         for (size_t i = 0u; i < COUNT_OF(k_wild); ++i) {
             air_reading_t r = ordinary();
             r.air.temperature_c.value = k_wild[i];
+            r.air.pressure_hpa.value = k_wild[i];
             r.air.iaq = measurement_unavailable();
             r.air.gas_resistance_ohm = measurement_ok(1.0f, NOW_MS, SOURCE_ID);
             r.air.gas_resistance_ohm.value = k_wild[i];
-            view_model_t vm;
-            build(&vm, &r);
-            check_glyphs_of(&vm, font);
+            check_glyphs_in_every_unit(&r, theme);
         }
         for (unsigned level = 1u; level < (unsigned)AIR_LEVEL_COUNT; ++level) {
-            check_glyphs(font->word, view_model_word((air_level_t)level));
-            check_glyphs(font->large_word, view_model_word((air_level_t)level));
+            for (unsigned kind = 0u; kind < HOME_WIDGET_KIND_COUNT; ++kind) {
+                check_glyphs(theme->reading[kind].word, view_model_word((air_level_t)level));
+            }
         }
     }
 }
 
-// CO2 from "Good" to "Poor!" with temperature as the headline: only CO2's place changes.
+static const home_widget_t *widget_of(const home_layout_t *layout, vm_field_t field)
+{
+    for (size_t i = 0u; i < layout->widget_count; ++i) {
+        if (layout->widgets[i].field == field) {
+            return &layout->widgets[i];
+        }
+    }
+    return NULL;
+}
+
+// CO2 from "Good" to "Poor!" with temperature as a headline: only CO2's place changes.
 static void the_word_stands_with_its_own_quantity(void)
 {
+    const home_layout_t *layout = &home_layouts[LAYOUT_CLIMATE_LARGE];
     air_reading_t r = ordinary();
     view_model_t vm;
     r.air.co2_ppm.value = 600.0f;
     build(&vm, &r);
-    render(&g_with, &vm, &k_temperature_large, &theme_ordinary);
+    render(&g_with, &vm, layout, &theme_ordinary);
     r.air.co2_ppm.value = 2400.0f;
     build(&vm, &r);
-    render(&g_without, &vm, &k_temperature_large, &theme_ordinary);
+    render(&g_without, &vm, layout, &theme_ordinary);
 
     rect_t changed;
     HAC_CHECK(framebuffer_diff_dirty_rect(&g_with, &g_without, &changed));
-    const rect_t place = in_whole_bytes(k_temperature_large_widgets[2].place);
+    const rect_t place = in_whole_bytes(widget_of(layout, VM_FIELD_CO2)->place);
     HAC_CHECK(within(&changed, &place));
 }
 
@@ -367,7 +422,7 @@ static void a_smaller_buffer_shows_a_part(void)
     view_model_t vm;
     const air_reading_t r = ordinary();
     build(&vm, &r);
-    render(&small, &vm, &home_layout_co2_large, &theme_ordinary);
+    render(&small, &vm, &home_layouts[LAYOUT_CO2_LARGE], &theme_ordinary);
     HAC_CHECK_EQ_INT(framebuffer_get_pixel(&small, 0, 0), theme_ordinary.ink.paper);
     for (size_t i = sizeof(pixels) / 2u; i < sizeof(pixels); ++i) {
         if (pixels[i] != 0xA5) {
@@ -394,6 +449,7 @@ int main(void)
         return 1;
     }
     HAC_RUN(every_reading_keeps_to_its_place);
+    HAC_RUN(every_layout_has_every_reading);
     HAC_RUN(no_two_places_meet);
     HAC_RUN(every_status_is_seen_in_every_theme);
     HAC_RUN(every_state_has_its_icon_in_every_theme);

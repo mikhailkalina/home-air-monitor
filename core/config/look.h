@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// How the owner has the home screen look: what the menu on the device chooses
+// (ui/screen_menu.h), and where it is kept. Apart from the settings of a battery
+// (config/settings.h), and each choice under a key of its own, so that a choice added by a
+// later firmware leaves the others as they are
+// (docs/adr/0058-the-menu-and-the-look.md).
+//
+// It is for the home screen's numbers alone: what is compared, recorded, logged and
+// published stays in Celsius and hectopascals.
+
+#ifndef HAC_CORE_CONFIG_LOOK_H
+#define HAC_CORE_CONFIG_LOOK_H
+
+#include <stdint.h>
+
+#include "hal_status.h"
+#include "port_storage.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// What is chosen.
+typedef enum {
+    LOOK_LAYOUT = 0,
+    LOOK_TEMPERATURE,
+    LOOK_PRESSURE,
+    LOOK_ITEM_COUNT,
+} look_item_t;
+
+// What each may be. The numbers are what is stored: one never changes its meaning, a new one
+// goes last, and 0 is the default.
+typedef enum {
+    LAYOUT_CO2_LARGE = 0,
+    LAYOUT_CLIMATE_LARGE,  // temperature and humidity
+    LAYOUT_ALL_ALIKE,
+    LAYOUT_COUNT,
+} layout_id_t;
+
+typedef enum {
+    TEMPERATURE_CELSIUS = 0,
+    TEMPERATURE_FAHRENHEIT,
+    TEMPERATURE_UNIT_COUNT,
+} temperature_unit_t;
+
+typedef enum {
+    PRESSURE_HPA = 0,
+    PRESSURE_MMHG,
+    PRESSURE_INHG,
+    PRESSURE_KPA,
+    PRESSURE_UNIT_COUNT,
+} pressure_unit_t;
+
+typedef struct {
+    uint8_t chosen[LOOK_ITEM_COUNT];  // by look_item_t, one of its options above
+} look_t;
+
+// CO2 large, Celsius, hPa.
+look_t look_default(void);
+
+// How many options `item` has; 0 out of range.
+uint8_t look_option_count(look_item_t item);
+
+// For logs, "layout" and "co2_large"; "?" out of range.
+const char *look_item_name(look_item_t item);
+const char *look_option_name(look_item_t item, uint8_t option);
+
+// The look kept in `storage`: the default for each choice that is not there, or that is one
+// this firmware does not know.
+look_t look_load(port_storage_t *storage);
+
+// Keeps `look`'s choice of `item`: the storage's answer, the old one staying there if it is
+// not HAL_OK. HAL_ERR_INVALID_ARG for a choice that cannot be.
+hal_status_t look_save(port_storage_t *storage, const look_t *look, look_item_t item);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // HAC_CORE_CONFIG_LOOK_H

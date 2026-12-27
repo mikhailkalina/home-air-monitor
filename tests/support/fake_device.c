@@ -248,10 +248,10 @@ void fake_finger_init(fake_finger_t *f)
     f->port.impl = f;
 }
 
-void fake_finger_tap(fake_finger_t *f, uint64_t now_ms)
+void fake_finger_tap(fake_finger_t *f, finger_at_t at, uint64_t now_ms)
 {
     const input_event_t up = {
-        .kind = INPUT_TOUCH_UP, .x = 480u, .y = 270u, .id = 0u, .ts_ms = now_ms};
+        .kind = INPUT_TOUCH_UP, .x = at.x, .y = at.y, .id = 0u, .ts_ms = now_ms};
     input_event_t down = up;
     down.kind = INPUT_TOUCH_DOWN;
     down.ts_ms -= TAP_MS;
