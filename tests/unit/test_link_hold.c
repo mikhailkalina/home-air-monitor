@@ -42,8 +42,8 @@ static void without_telemetry_nothing_is_ever_shown(void)
     HAC_CHECK_EQ_INT((int)h.changes, 0);
 }
 
-// At start: a place for the word and no word, until the first state has held
-// -- not "no Wi-Fi" for the association's seconds.
+// At start: not known, until the first state has held -- not a lost Wi-Fi for the
+// association's seconds.
 static void the_first_state_is_held_too(void)
 {
     link_hold_t h = fresh();
@@ -191,7 +191,7 @@ static void a_reports_outcome_is_shown_at_once(void)
     const link_hold_config_t cfg = link_hold_config_default();
     link_hold_init(&h, &cfg);
     bool changed = false;
-    // Before the first there is a place for the word, and no word.
+    // Before the first it is not known.
     link_hold_report(&h, LINK_UNKNOWN, &changed);
     HAC_CHECK(changed && link_hold_shown(&h) == LINK_UNKNOWN);
     link_hold_report(&h, LINK_ONLINE, &changed);
@@ -238,6 +238,8 @@ static void the_names_say_each_state(void)
     HAC_CHECK(strcmp(link_status_name(LINK_UNKNOWN), "unknown") == 0);
     HAC_CHECK(strcmp(link_status_name(LINK_NO_WIFI), "no-wifi") == 0);
     HAC_CHECK(strcmp(link_status_name(LINK_NO_BROKER), "no-broker") == 0);
+    HAC_CHECK(strcmp(link_status_name(LINK_FAILED), "failed") == 0);
+    HAC_CHECK(strcmp(link_status_name(LINK_SENT), "sent") == 0);
     HAC_CHECK(strcmp(link_status_name(LINK_ONLINE), "online") == 0);
     HAC_CHECK(strcmp(link_status_name((link_status_t)99), "?") == 0);
 }

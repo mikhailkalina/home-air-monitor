@@ -4743,3 +4743,31 @@ the board's own battery connector, 705 s at 10 kHz, and the card's log.
   frame, the SCD41 powered down, no timer, 0.267 mA.
 - *Under load* the meter fell to 3.37 V for a moment, by the owner; which moment is not noted. The gauge has 3,376 mV
   too, in the first second after the power.
+
+## The home screen in icons (phase 6, ADR 0057)
+
+**The first run**, 2026-12-27, 19:29 to 19:44 UTC: the image with BSEC, Wi-Fi and MQTT (ELF `10c483177...`), flashed over
+USB on a board that had been running; the console for the first two and a half minutes, then the card's log. The owner
+tapped, held the button, and pulled and plugged the cable; the battery's interval was 600 s from Home Assistant.
+
+- *The panel*: 42 refreshes, every one `epd_draw_error=0`. No error and no warning in the log but those that the cold
+  starts before it have too, the log's own test lines and two refusals on the bus.
+- *The disk*, held for by the button: the card lent at 19:31:29.42, and the redraw for it decided 0.23 s later. Ended by
+  the button after 17 s, the card back at 46.46 and the redraw at 48.44, the only one of the way back: from x 286 to 598,
+  the time and USB's place. So the serial port came back within the 3 s of `APP_CORE_PC_GONE_AFTER_MS`.
+- *USB's icon without a terminal*: at 19:41:25 a cable plugged in, with no program at the port, was one redraw from x 546
+  to 900, USB's icon and the bolt together. At 19:40:56 another plug drew the bolt alone, from x 856, in the 5 s that it
+  was in.
+- *The cable out*: the bolt, the bars and USB's icon in one redraw, 0.6 s after the supply was seen to change.
+- *A sign that changes alone* drives its own place: touch, 36 x 35 px at x 622, four times; the cloud and Wi-Fi
+  after a report, 112 x 26 at x 688.
+- *On the battery*: the goodbye's report ended as `sent` 2.3 s after the cable was out, and the percentage was 95.
+  Touch's sign was off before each sleep, and its redraw was decided 0.34 s after the button had woken the chip.
+- *What it costs the memory*: the least internal RAM free and each task's stack are within 200 bytes of the firmware
+  before it.
+
+**The second image**, the same evening from 19:55 UTC, after the owner's look at the first: the battery and Wi-Fi in a
+phone's shapes, a memory stick for the disk (ADR 0057). Up and at the broker as before, its first two redraws without an
+error. *By eye*, the owner's: everything can be told apart and looks as it should -- the full battery black with its
+bolt in white, the percentage on a battery from the usual distance, the memory stick, the grey names -- and on a charger
+the bolt comes without USB's icon. A digit that changes leaves a trace of the one before, barely to be seen.

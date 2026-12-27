@@ -122,6 +122,7 @@ typedef struct {
     // The devices beside the sensors (diagnostics_view.h); zero: none.
     diag_touch_t touch;
     diag_rtc_t rtc;
+    usb_link_t usb;  // as it is now; what the bar shows is the reading's
 } screen_inputs_t;
 
 // What a redraw that reached the panel carried.

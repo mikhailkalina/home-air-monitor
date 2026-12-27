@@ -50,8 +50,8 @@ void update_policy_init(update_policy_t *p, const port_clock_t *clock,
 
 // --- triggers --------------------------------------------------------------
 
-// Whether the bar draws the battery's percentage: not on USB, where it says
-// "USB" instead (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
+// Whether the bar draws the battery's percentage: not on USB, where a bolt has
+// its place (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
 // The percentage compares only between two frames that both draw it: on USB
 // a charging cell moves it with nothing on the glass to show, and a redraw
 // for it would find its diff empty.
@@ -75,7 +75,7 @@ static bool draws_another_status(const measurement_f32_t *a, const measurement_f
     return a->status != b->status || measurement_low_accuracy(a) != measurement_low_accuracy(b);
 }
 
-// Whether a wall time is known: the footer's "updated --:--" becomes a time
+// Whether a wall time is known: the bar's "--:--" becomes a time
 // of day when the clock is first set -- by SNTP, or at the console -- and the
 // screen should say so without waiting for a reading to move.
 // Only whether, never the time itself, which changes at every poll.
@@ -107,15 +107,18 @@ static bool compares(shown_t shown, quantity_t q)
 }
 
 // Which quantities the home screen shows, the status of each with its accuracy mark, the
-// link in its status bar, the sign that touch works and whether the wall time is known. Any
-// of them changing must reach the glass even when no number moved:
-// docs/requirements.md 15.1 requires a sensor error to be visible on screen.
+// link in its status bar, a charging battery's bars, the sign that touch works, what the
+// device is to a PC and whether the wall time is known. Any of them changing must reach the
+// glass even when no number moved: docs/requirements.md 15.1 requires a sensor error to be
+// visible on screen.
 //
 // The link is the held one (core/app/link_hold.h): by the time it changes
 // here it has stayed so for a minute, and a link that flaps never does
 // (docs/adr/0031-the-network-on-the-screen.md). The power source is drawn:
-// USB in the bar's battery place
-// (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
+// on USB a bolt in the battery (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
+//
+// The Wi-Fi's signal is drawn and is not here: it trembles, and would spend the panel's
+// partial refreshes. Each redraw for something else brings it up to date.
 static bool statuses_differ(const air_reading_t *a, const air_reading_t *b, shown_t shown)
 {
     if (shown.now != shown.drawn) {
@@ -130,8 +133,12 @@ static bool statuses_differ(const air_reading_t *a, const air_reading_t *b, show
     if (batteries_compare(a, b) && draws_another_status(&a->battery_percent, &b->battery_percent)) {
         return true;
     }
+    if (a->power_source == POWER_SOURCE_USB && a->battery_bars != b->battery_bars) {
+        return true;  // a charge's few steps; on a battery the bars are the percentage's
+    }
     return a->power_source != b->power_source || a->link != b->link ||
-           a->touch_works != b->touch_works || wall_time_known(a) != wall_time_known(b);
+           a->touch_works != b->touch_works || a->usb != b->usb ||
+           wall_time_known(a) != wall_time_known(b);
 }
 
 // --- an offset that persists ------------------------------------------------

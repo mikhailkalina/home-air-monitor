@@ -532,7 +532,7 @@ static void the_display_precision_is_the_screens(void)
     };
     const ha_discovery_t d = discovery((sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS));
     for (size_t i = 0u; i < sizeof(PAIRS) / sizeof(PAIRS[0]); ++i) {
-        HAC_CHECK(vm.fields[PAIRS[i].field].has_value);
+        HAC_CHECK(vm.fields[PAIRS[i].field].text[0] != '\0');
         char buf[HA_DISCOVERY_CONFIG_MAX];
         size_t len = 0u;
         HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, PAIRS[i].entity, &len));

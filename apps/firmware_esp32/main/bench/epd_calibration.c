@@ -88,8 +88,8 @@
 // saw remnants only there, and only at its first 4->3 digit change (step 28),
 // which cannot tell "28 partials accumulate a visible residue" from "a
 // layout shift leaves one at any count"; this pattern shifts every step and
-// separates the two. Both values sit in the Moderate band (view_model.h's
-// VM_CO2_GOOD_MAX_PPM .. VM_CO2_MODERATE_MAX_PPM), so the level banner never
+// separates the two. Both values sit in the "Fair" band (air_quality.h's
+// AIR_QUALITY_CO2_*), so the word's frame never
 // changes and is not part of what is observed.
 #define CAL_SHIFT_NARROW_PPM 980.0f
 #define CAL_SHIFT_WIDE_PPM 1040.0f
@@ -99,13 +99,13 @@
 #define CAL_ENV_SOURCE_ID 2u
 
 // The step counter drawn on the panel, so the observer can name the step
-// without reading the serial log. Placed between the CO2 unit mark and the
-// level banner, on the baseline of the CO2 value (core/ui/screen_home.c's
-// HEAD_VALUE_BASELINE): rows the headline already dirties on every step, so
+// without reading the serial log. Placed between four digits of CO2 and its
+// word's frame, on the baseline of the CO2 value (core/ui/screen_home.c's
+// HEAD_NUMBER_BASELINE): rows the headline already dirties on every step, so
 // it adds no dirty rows and does not change what is being timed. Coupled to
 // screen_home's layout by hand -- if that layout moves, move this.
-#define CAL_COUNTER_X 440
-#define CAL_COUNTER_BASELINE 180
+#define CAL_COUNTER_X 545
+#define CAL_COUNTER_BASELINE 272
 
 // --- grey ramp -------------------------------------------------------------
 #define CAL_RAMP_LEVELS 16u
@@ -296,8 +296,7 @@ static void render_home(cal_t *c, float co2_ppm)
     air->temperature_c = measurement_ok(CAL_GHOST_TEMPERATURE_C, now_ms, CAL_ENV_SOURCE_ID);
     air->humidity_rh = measurement_ok(CAL_GHOST_HUMIDITY_RH, now_ms, CAL_ENV_SOURCE_ID);
 
-    // No wall time in this reading: the footer says "updated --:--", and the
-    // zone is never read.
+    // No wall time in this reading: the bar says "--:--", and the zone is never read.
     const time_zone_t utc = time_zone_fixed(0);
     view_model_build(&s_vm, &s_reading, now_ms, &utc);
     screen_home_render(c->fb, &s_vm, &home_layout_co2_large, &theme_ordinary);

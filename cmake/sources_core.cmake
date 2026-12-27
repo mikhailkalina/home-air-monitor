@@ -43,6 +43,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/reporting/topics.c
     ${HAC_ROOT}/core/sensing/sensor_manager.c
     ${HAC_ROOT}/core/text/text_append.c
+    ${HAC_ROOT}/core/text/utf8.c
     ${HAC_ROOT}/core/ui/diagnostics_view.c
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/home_layouts.c
@@ -53,12 +54,14 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c
     ${HAC_ROOT}/core/ui/theme_ordinary.c
+    ${HAC_ROOT}/core/ui/fonts/font.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_16.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_32.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_40.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_48.generated.c
-    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_72.generated.c
-    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_160.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_88.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_200.generated.c
+    ${HAC_ROOT}/core/ui/icons/icons_ordinary.generated.c
 )
 
 # core/ resolves headers as "domain/measurement.h", ports/ as "port_clock.h".

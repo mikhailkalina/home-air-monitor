@@ -31,7 +31,7 @@
 // The wall clock: the PC's time of day when the run starts, or the one
 // --wall-time pins, moving on with virtual time at --time-scale -- or none at
 // all with --no-wall-time, which is the board with its RTC not yet set. The
-// footer shows it in the board's zone, Vilnius
+// status bar shows it in the board's zone, Vilnius
 // (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md). Replaying
 // recordings, it starts at the earliest of their first rows instead, unless
 // one of those two options says otherwise.
@@ -60,9 +60,9 @@
 // broker takes; `loopback` only the sessions and the wills, and a summary.
 //
 // The network on the screen (docs/adr/0031-the-network-on-the-screen.md):
-// the status bar says "online", "no broker" or "no Wi-Fi" once the link has
-// held that state for a minute (core/app/link_hold.h), and nothing without
-// telemetry; each change is printed as a [link] line. The diagnostics
+// the status bar's icons show a session, no broker or no Wi-Fi once the link has
+// held that state for a minute (core/app/link_hold.h); each change is printed as
+// a [link] line. The diagnostics
 // screen shows the network's name, the signal, the address, and the
 // session's state, messages, refusals and last message.
 //
@@ -128,7 +128,7 @@
 #include "sim_sensors.h"
 #include "sim_telemetry.h"
 
-// The zone the footer's time is shown in: the board's, Vilnius -- EET, UTC+2,
+// The zone the status bar's time is shown in: the board's, Vilnius -- EET, UTC+2,
 // with the EU's summer time -- as apps/firmware_esp32/main/main.c has it.
 #define SIM_LOCAL_STANDARD_OFFSET_MIN 120
 
@@ -254,7 +254,7 @@ static void print_start(const sim_t *s)
                                                      : "replay");
     const uint64_t wall_ms = s->clock->wall_ms(s->clock);
     if (wall_ms == 0u) {
-        printf("[sim] wall clock: none (--no-wall-time): the footer says \"updated --:--\"\n");
+        printf("[sim] wall clock: none (--no-wall-time): the status bar says \"--:--\"\n");
     } else {
         const civil_time_t utc = civil_time_from_unix_ms(wall_ms);
         const civil_time_t local = civil_time_local(wall_ms, &s->zone);
@@ -324,6 +324,8 @@ static void facts(void *ctx, screen_inputs_t *in)
     in->recorder.state = s->ram.recorder.medium.state;
     in->clock_source = s->clock_word;
     in->touch.state = s->sleep.lean ? DIAG_DEVICE_ASLEEP : DIAG_DEVICE_RUNNING;
+    // On USB, a desk's device: a PC has its serial port.
+    in->usb = (in->reading->power_source == POWER_SOURCE_USB) ? USB_LINK_SERIAL : USB_LINK_NONE;
 }
 
 // Set up by a power-on and by every boot after a deep sleep alike.

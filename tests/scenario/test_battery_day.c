@@ -427,7 +427,7 @@ static void a_night_without_wifi_costs_a_few_attempts(void)
 {
     begin(still_air, REGULAR);
     battery_rig_run_until(2u * HOUR_MS);
-    HAC_CHECK_EQ_INT(shown_link(), LINK_ONLINE);
+    HAC_CHECK_EQ_INT(shown_link(), LINK_SENT);
     const uint32_t reports = g_day.meter.use.reports;
     const uint32_t measured = g_day.meter.use.co2_measurements;
 
@@ -443,7 +443,7 @@ static void a_night_without_wifi_costs_a_few_attempts(void)
     battery_rig_set_network(true);
     battery_rig_run_until(14u * HOUR_MS);
     HAC_CHECK(g_day.meter.use.reports > reports);
-    HAC_CHECK_EQ_INT(shown_link(), LINK_ONLINE);
+    HAC_CHECK_EQ_INT(shown_link(), LINK_SENT);
     HAC_CHECK_EQ_INT(g_day.wills, 0);
     (void)report("a day with a night without Wi-Fi");
     battery_rig_end();

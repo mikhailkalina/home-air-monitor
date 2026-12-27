@@ -316,6 +316,52 @@ static void a_whole_discharge_only_falls(void)
     HAC_CHECK(changes <= 100u / BATTERY_GAUGE_DEFAULT_PERCENT_STEP + 1u);
 }
 
+static void the_bars_are_the_numbers_to_the_nearest(void)
+{
+    static const struct {
+        uint16_t mv;
+        uint8_t percent, bars;
+    } k_cases[] = {{3300u, 0u, 0u},  {3540u, 12u, 0u}, {3560u, 13u, 1u}, {3757u, 37u, 1u},
+                   {3760u, 38u, 2u}, {3896u, 62u, 2u}, {3904u, 63u, 3u}, {4096u, 87u, 3u},
+                   {4104u, 88u, 4u}, {4200u, 100u, 4u}};
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        battery_gauge_t g = fresh();
+        HAC_CHECK_EQ_INT(battery_gauge_bars(&g), 0);  // nothing is known yet
+        (void)feed(&g, 0u, k_cases[i].mv, 1u);
+        measurement_f32_t percent;
+        measurement_f32_t mv;
+        battery_gauge_fill(&g, 0u, &percent, &mv);
+        HAC_CHECK_EQ_INT((int)percent.value, k_cases[i].percent);
+        HAC_CHECK_EQ_INT(battery_gauge_bars(&g), k_cases[i].bars);
+    }
+    battery_gauge_t g = fresh();
+    (void)feed(&g, 0u, HIGHEST_CELL_MV + 1u, 1u);
+    HAC_CHECK_EQ_INT(battery_gauge_bars(&g), 0);  // no cell's voltage
+}
+
+// Just after the plug the charger's voltage says little: only a full window counts.
+static void a_charging_cells_bars_wait_for_the_window(void)
+{
+    static const uint16_t k_charging[BATTERY_BARS] = {3500u, 3700u, 3900u, 4100u};
+    battery_gauge_t g;
+    battery_gauge_config_t cfg = config();
+    cfg.charging_mv = k_charging;
+    battery_gauge_init(&g, &cfg);
+    for (unsigned i = 0u; i < BATTERY_GAUGE_WINDOW; ++i) {
+        HAC_CHECK_EQ_INT(battery_gauge_charging_bars(&g), 0);
+        battery_gauge_sample(&g, true, 3900u, (uint64_t)i * cfg.sample_interval_ms);
+    }
+    HAC_CHECK_EQ_INT(battery_gauge_charging_bars(&g), 3);  // from its voltage, itself included
+
+    // A charger of which nothing is known says nothing of its cell.
+    cfg.charging_mv = NULL;
+    battery_gauge_init(&g, &cfg);
+    for (unsigned i = 0u; i < BATTERY_GAUGE_WINDOW; ++i) {
+        battery_gauge_sample(&g, true, 3900u, (uint64_t)i * cfg.sample_interval_ms);
+    }
+    HAC_CHECK_EQ_INT(battery_gauge_charging_bars(&g), 0);
+}
+
 static void every_state_has_a_name(void)
 {
     HAC_CHECK(strcmp(battery_gauge_state_name(BATTERY_GAUGE_NO_SAMPLE), "no-sample") == 0);
@@ -341,6 +387,8 @@ int main(void)
     HAC_RUN(an_adc_that_never_answers_is_an_error_in_time);
     HAC_RUN(a_burst_is_due_at_its_interval);
     HAC_RUN(a_whole_discharge_only_falls);
+    HAC_RUN(the_bars_are_the_numbers_to_the_nearest);
+    HAC_RUN(a_charging_cells_bars_wait_for_the_window);
     HAC_RUN(every_state_has_a_name);
     return hac_test_summary();
 }

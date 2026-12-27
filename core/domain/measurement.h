@@ -73,13 +73,16 @@ typedef struct {
 // The link to the smart home, as the screen shows it
 // (docs/adr/0031-the-network-on-the-screen.md): not the link as it is this
 // instant, which may flap, but a state it has held for a while
-// (core/app/link_hold.h). LINK_OFF is the zero value, so a reading built
-// without one shows nothing.
+// (core/app/link_hold.h); or, with a session for each report, how the last
+// report ended. LINK_OFF is the zero value: a reading built without one has
+// no telemetry.
 typedef enum {
-    LINK_OFF = 0,    // no telemetry configured: the screen says nothing about a link
+    LINK_OFF = 0,    // no telemetry configured
     LINK_UNKNOWN,    // configured, and no state has held long enough since start
     LINK_NO_WIFI,    // the network asked for and not up
     LINK_NO_BROKER,  // the network up, no MQTT session
+    LINK_FAILED,     // a report's session that ended before the broker had it all
+    LINK_SENT,       // a report that the broker has, its session over
     LINK_ONLINE,     // an MQTT session: the readings are being published
 } link_status_t;
 
@@ -92,6 +95,16 @@ typedef enum {
     POWER_SOURCE_USB,          // VBUS present: USB, charging a cell or not
     POWER_SOURCE_BATTERY,      // no VBUS: the cell is the only supply
 } power_source_t;
+
+// What the device is to a PC at the other end of its USB cable
+// (docs/adr/0036-the-card-as-a-usb-disk.md). NONE is the zero value: no cable, a charger,
+// or a device that cannot tell.
+typedef enum {
+    USB_LINK_NONE = 0,
+    USB_LINK_SERIAL,  // a serial port: its log and its console
+    USB_LINK_DISK,    // its card, as an external disk; also while a PC is waited for
+    USB_LINK_COUNT,
+} usb_link_t;
 
 typedef struct {
     float value;
@@ -134,6 +147,10 @@ typedef union {
     measurement_f32_t by_quantity[QUANTITY_COUNT];
 } air_sample_t;
 
+// How full the battery is, in quarters: the steps that leave a percentage of two digits
+// whole in its icon (docs/adr/0057-the-home-screen-in-icons.md).
+#define BATTERY_BARS 4u
+
 // What the device knows now, for its screens: the air, merged from the
 // sources, and beside it what the device says of itself. The state message
 // carries the air and a part of its own (core/reporting/mqtt_payload.h).
@@ -142,14 +159,20 @@ typedef struct {
 
     measurement_f32_t battery_percent;
     measurement_f32_t battery_mv;
-    // Drawn: on USB the status bar says so instead of a percentage the
-    // charger's voltage would fake (docs/adr/0043).
+    // 0 to BATTERY_BARS: on a battery the percentage's, on USB about how full the cell is
+    // (core/app/power_status.h).
+    uint8_t battery_bars;
+    // Drawn: on USB a bolt stands for a percentage, which the charger's voltage would fake
+    // (docs/adr/0043).
     power_source_t power_source;
 
     // Drawn: a touch of the screen would be answered now (docs/adr/0025-touch-input-gt911.md).
     bool touch_works;
 
+    usb_link_t usb;  // drawn; a PC gone for a moment is still there (core/app/app_core.h)
+
     link_status_t link;     // held, so that a flapping one redraws nothing (core/app/link_hold.h)
+    int8_t wifi_rssi_dbm;   // the Wi-Fi's signal when it was last up; 0 when not known
     uint64_t wall_time_ms;  // real time, if synchronized; 0 otherwise
 } air_reading_t;
 
@@ -195,7 +218,7 @@ const char *measurement_accuracy_name(value_accuracy_t accuracy);
 // "none", "waits", "measured", "moved", for logs; never NULL.
 const char *measurement_follow_name(value_follow_t how);
 
-// "off", "unknown", "no-wifi", "no-broker", "online", for logs; never NULL.
+// "off", "unknown", "no-wifi", "no-broker", "failed", "sent", "online", for logs; never NULL.
 const char *link_status_name(link_status_t link);
 
 // "unknown", "usb", "battery", for logs; never NULL.

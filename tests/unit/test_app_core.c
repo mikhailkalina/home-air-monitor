@@ -60,6 +60,7 @@ static uint8_t g_glass_pixels[FAKE_PANEL_BYTES];
 static time_zone_t g_zone;
 static uint32_t g_steps;
 static diag_device_state_t g_touch;  // what the composition says of the controller
+static usb_link_t g_usb;             // ... and of the USB cable's other end
 
 // Only a device that sleeps has these.
 static adp_power_sim_t g_power_port;
@@ -230,6 +231,7 @@ static void facts(void *ctx, screen_inputs_t *in)
 {
     (void)ctx;
     in->touch.state = g_touch;
+    in->usb = g_usb;
 }
 
 static uint64_t work(void *ctx, uint64_t now_ms)
@@ -250,6 +252,7 @@ static void make_device_with(bool a_sensor)
     memset(&g_told, 0, sizeof(g_told));
     g_steps = 0u;
     g_touch = DIAG_DEVICE_NONE;
+    g_usb = USB_LINK_NONE;
     fake_clock_init(&g_clock);
     fake_panel_init(&g_panel, &g_clock);
     fake_room_init(&g_room, &g_clock);
@@ -421,7 +424,7 @@ static void a_reading_past_its_delta_flushes_what_changed_and_no_more(void)
 
 // Humidity settled at 46.3 % after 45.6: more than half its delta off for 15
 // minutes, so a redraw is due, but both draw "46 %", and with no wall clock
-// the footer has no time to move. Leaves the core some minutes after it.
+// the bar has no time to move. Leaves the core some minutes after it.
 static void settle_within_the_same_digits(void)
 {
     run_until(MINUTE_MS);
@@ -726,7 +729,8 @@ static void the_link_reaches_the_screen_once_it_has_held(void)
 
     run_until(30u * SECOND_MS);
     HAC_CHECK(g_told.states > 0u);
-    HAC_CHECK_EQ_INT(g_core.reading.link, LINK_UNKNOWN);  // a place, no word yet
+    HAC_CHECK_EQ_INT(g_core.reading.link, LINK_UNKNOWN);  // a place, nothing known yet
+    HAC_CHECK_EQ_INT(g_core.reading.wifi_rssi_dbm, ADP_NET_SIM_DEFAULT_RSSI_DBM);
     HAC_CHECK_EQ_INT(g_told.links, 1);
     run_until(3u * MINUTE_MS);
     HAC_CHECK_EQ_INT(g_core.reading.link, LINK_ONLINE);
@@ -1199,19 +1203,21 @@ static void it_shows_then_reports_then_sleeps(void)
     HAC_CHECK_EQ_INT(g_panel.fulls, 1);
     HAC_CHECK_EQ_INT(g_told.states, 0);
     HAC_CHECK_EQ_INT(network(), NET_CONNECTING);
+    // Drawn before the first report: a link not known yet, and not a device without one.
+    HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.link, LINK_UNKNOWN);
 
     HAC_CHECK(awake_until_it_may_sleep(&wake_ms) < 30u * SECOND_MS);
     HAC_CHECK_EQ_INT(g_told.states, 1);
     HAC_CHECK_EQ_INT(network(), NET_DOWN);
     HAC_CHECK_EQ_INT(g_broker.wills_published, 0);
     // How the report went is on the glass at once: there is no minute to hold it for.
-    HAC_CHECK_EQ_INT(g_told.link, LINK_ONLINE);
+    HAC_CHECK_EQ_INT(g_told.link, LINK_SENT);
     HAC_CHECK_EQ_INT(g_panel.flushes, 2);
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
     HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS);
 }
 
-// The word for the last report's outcome goes with it through a sleep, and so does what
+// The last report's outcome goes with it through a sleep, and so does what
 // that report said: a wake that finds nothing new draws and sends nothing.
 static void a_quiet_wake_draws_and_reports_nothing(void)
 {
@@ -1226,12 +1232,14 @@ static void a_quiet_wake_draws_and_reports_nothing(void)
     app_core_deps_t deps = sleeping_deps();
     deps.reporter = &g_reporter;
     boot_with(&deps, wake_ms);
-    HAC_CHECK_EQ_INT(g_core.reading.link, LINK_ONLINE);
+    HAC_CHECK_EQ_INT(g_core.reading.link, LINK_SENT);
+    HAC_CHECK_EQ_INT(g_core.reading.wifi_rssi_dbm, ADP_NET_SIM_DEFAULT_RSSI_DBM);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
-    HAC_CHECK_EQ_INT(g_core.reading.link, LINK_ONLINE);
+    HAC_CHECK_EQ_INT(g_core.reading.link, LINK_SENT);
+    HAC_CHECK_EQ_INT(g_core.reading.wifi_rssi_dbm, ADP_NET_SIM_DEFAULT_RSSI_DBM);
     HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
     HAC_CHECK_EQ_INT(g_told.states, 1);
-    HAC_CHECK_EQ_INT(g_told.links, 2);  // a place for the word, and the word
+    HAC_CHECK_EQ_INT(g_told.links, 2);  // not known yet, and then how it ended
 }
 
 static void how_a_report_failed_is_on_the_glass_before_the_sleep(void)
@@ -1246,7 +1254,7 @@ static void how_a_report_failed_is_on_the_glass_before_the_sleep(void)
     HAC_CHECK(awake_until_it_may_sleep(&wake_ms) >= REPORT_BATTERY_TIMEOUT_MS);
     HAC_CHECK_EQ_INT(g_told.link, LINK_NO_WIFI);
     HAC_CHECK_EQ_INT(g_told.states, 1);
-    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 2u);  // the reading, and then the word
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 2u);  // the reading, and then the outcome
     HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.link, LINK_NO_WIFI);
 }
 
@@ -1563,6 +1571,88 @@ static void the_glass_says_whether_touch_works(void)
         HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
     }
     HAC_CHECK_EQ_INT(g_panel.fulls, 1);
+}
+
+// --- the sign of a PC ---------------------------------------------------------------
+
+static usb_link_t usb_on_the_glass(void)
+{
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    return g_core.policy.kept.last_rendered.usb;
+}
+
+// A step a cycle later, with `usb` at the end of the cable.
+static uint64_t step_with(usb_link_t usb, uint32_t later_ms)
+{
+    g_usb = usb;
+    fake_clock_advance(&g_clock, later_ms);
+    return app_core_step(&g_core);
+}
+
+static void the_glass_says_what_the_device_is_to_a_pc(void)
+{
+    start();
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(usb_on_the_glass(), USB_LINK_NONE);
+    (void)step_with(USB_LINK_SERIAL, CYCLE_MS);
+    HAC_CHECK_EQ_INT(usb_on_the_glass(), USB_LINK_SERIAL);
+    (void)step_with(USB_LINK_DISK, CYCLE_MS);
+    HAC_CHECK_EQ_INT(usb_on_the_glass(), USB_LINK_DISK);
+    HAC_CHECK_EQ_INT(g_panel.partials, 2);
+}
+
+// The card's disk goes and the serial port takes a second to come: one redraw.
+static void a_pc_gone_for_a_moment_stays_on_the_glass(void)
+{
+    start();
+    (void)app_core_step(&g_core);
+    (void)step_with(USB_LINK_DISK, CYCLE_MS);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    for (unsigned round = 0u; round < 2u; ++round) {  // each time has all of its time
+        (void)step_with(USB_LINK_NONE, 2u * CYCLE_MS);
+        (void)step_with(USB_LINK_NONE, APP_CORE_PC_GONE_AFTER_MS - 1u);
+        HAC_CHECK_EQ_INT(usb_on_the_glass(), (round == 0u) ? USB_LINK_DISK : USB_LINK_SERIAL);
+        HAC_CHECK_EQ_INT(g_panel.partials, 1u + round);
+        (void)step_with(USB_LINK_SERIAL, CYCLE_MS);
+        HAC_CHECK_EQ_INT(usb_on_the_glass(), USB_LINK_SERIAL);
+        HAC_CHECK_EQ_INT(g_panel.partials, 2);
+    }
+}
+
+// The cable is still in, as with a charger or a PC that sleeps. The core asks to be called
+// when the time is over: nothing else might.
+static void a_pc_gone_for_longer_leaves_the_glass(void)
+{
+    start();
+    (void)app_core_step(&g_core);
+    (void)step_with(USB_LINK_SERIAL, CYCLE_MS);
+    const uint64_t gone_ms = g_clock.now_ms + CYCLE_MS;
+    const uint64_t due_ms = step_with(USB_LINK_NONE, CYCLE_MS);
+    HAC_CHECK_EQ_INT(usb_on_the_glass(), USB_LINK_SERIAL);
+    HAC_CHECK_EQ_U64(due_ms, gone_ms + APP_CORE_PC_GONE_AFTER_MS);
+    run_until(due_ms + 1u);
+    HAC_CHECK_EQ_INT(usb_on_the_glass(), USB_LINK_NONE);
+    HAC_CHECK_EQ_INT(g_panel.partials, 2);
+}
+
+// The cable out: at once, and with the battery's percentage in one redraw, whether the serial
+// port's end has noticed it yet or not.
+static void without_a_cable_there_is_no_pc(void)
+{
+    static const usb_link_t k_said[] = {USB_LINK_SERIAL, USB_LINK_NONE};
+    for (size_t i = 0u; i < sizeof(k_said) / sizeof(k_said[0]); ++i) {
+        start_on_battery();
+        adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 4200u);
+        g_usb = USB_LINK_SERIAL;
+        (void)app_core_step(&g_core);
+        HAC_CHECK_EQ_INT(usb_on_the_glass(), USB_LINK_SERIAL);
+        adp_power_sim_set(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
+        const uint32_t partials = g_panel.partials;
+        (void)step_with(k_said[i], CYCLE_MS);
+        run_until(g_clock.now_ms + APP_CORE_PC_GONE_AFTER_MS + CYCLE_MS);
+        HAC_CHECK_EQ_INT(usb_on_the_glass(), USB_LINK_NONE);
+        HAC_CHECK_EQ_INT(g_panel.partials, partials + 1u);
+    }
 }
 
 // Steps at each deadline, and at once where that is what the answer asks for, until it
@@ -2080,6 +2170,10 @@ int main(void)
     HAC_RUN(without_a_sensor_it_still_wakes_to_report);
     HAC_RUN(with_nowhere_to_sleep_a_battery_is_used_as_usb_is);
     HAC_RUN(the_glass_says_whether_touch_works);
+    HAC_RUN(the_glass_says_what_the_device_is_to_a_pc);
+    HAC_RUN(a_pc_gone_for_a_moment_stays_on_the_glass);
+    HAC_RUN(a_pc_gone_for_longer_leaves_the_glass);
+    HAC_RUN(without_a_cable_there_is_no_pc);
     HAC_RUN(the_sign_is_gone_before_the_sleep);
     HAC_RUN(the_sign_goes_though_a_redraw_has_just_been);
     HAC_RUN(the_sign_waits_for_no_reading);

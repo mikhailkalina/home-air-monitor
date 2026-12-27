@@ -134,6 +134,43 @@ static void a_non_positive_width_or_height_draws_nothing(void)
     HAC_CHECK(!fb.dirty);
 }
 
+// --- swap_1bpp ---------------------------------------------------------
+
+// A line drawn across the bitmap's edge: turned over inside it, as it was outside. A third
+// value stays, and so does what a clear bit covers.
+static void swap_turns_two_values_over_under_the_set_bits(void)
+{
+    uint8_t storage[10] = {0};  // 10x2 GRAY4: 5 bytes a row
+    framebuffer_t fb;
+    make_fb(&fb, storage, sizeof(storage), 10, 2);
+    gfx_hline(&fb, 2, 0, 5, FG);
+    framebuffer_set_pixel(&fb, 1, 1, 5u);
+    const uint8_t bits[] = {0xF0u, 0xC0u};  // XXXX....  XX......
+    gfx_swap_1bpp(&fb, 0, 0, bits, 8, 2, FG, BG);
+
+    static const uint8_t k_expected[2][10] = {{FG, FG, BG, BG, FG, FG, FG, BG, BG, BG},
+                                              {FG, 5u, BG, BG, BG, BG, BG, BG, BG, BG}};
+    for (int32_t y = 0; y < 2; ++y) {
+        for (int32_t x = 0; x < 10; ++x) {
+            HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, x, y), k_expected[y][x]);
+        }
+    }
+}
+
+static void swap_clips_and_takes_no_bitmap(void)
+{
+    uint8_t storage[2] = {0};  // 4x1
+    framebuffer_t fb;
+    make_fb(&fb, storage, sizeof(storage), 4, 1);
+    const uint8_t bits[] = {0xFFu, 0xFFu, 0xFFu};
+    gfx_swap_1bpp(&fb, -6, -1, bits, 8, 3, FG, BG);
+    for (int32_t x = 0; x < 4; ++x) {
+        HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, x, 0), (x < 2) ? FG : BG);
+    }
+    gfx_swap_1bpp(&fb, 0, 0, NULL, 8, 1, FG, BG);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 0, 0), FG);
+}
+
 // --- blit_glyph1bpp ----------------------------------------------------
 
 static void blit_paints_set_bits_and_leaves_clear_bits_untouched(void)
@@ -339,24 +376,27 @@ static void blit_image_of_another_format_or_nothing_draws_nothing(void)
 
 // --- draw_text / measure_text -----------------------------------------
 
-// A minimal font covering only 'A' (a 2x2 block) and 'B' (a 1x1 dot), so
-// these tests do not depend on the generated DejaVu tables.
+// A minimal font covering only 'A' (a 2x2 block), 'B' (a 1x1 dot) and, apart from them,
+// "°" (a dot as well), so these tests do not depend on the generated DejaVu tables.
 static const uint8_t k_test_bitmap[] = {
     0xC0,
     0xC0,  // 'A': 2x2, both rows = 0b11xxxxxx
     0x80,  // 'B': 1x1, set
 };
 
-static const font_glyph_t k_test_glyphs[2] = {
+static const font_glyph_t k_test_glyphs[3] = {
     {.width = 2, .height = 2, .x_offset = 0, .y_offset = -2, .x_advance = 3, .bitmap_offset = 0},
     {.width = 1, .height = 1, .x_offset = 1, .y_offset = -1, .x_advance = 2, .bitmap_offset = 2},
+    {.width = 1, .height = 1, .x_offset = 0, .y_offset = -3, .x_advance = 2, .bitmap_offset = 2},
 };
+
+static const font_range_t k_test_ranges[2] = {{'A', 2u}, {0xB0u, 1u}};
 
 static const font_t k_test_font = {
     .name = "test",
-    .line_height = 4,
-    .first_codepoint = 'A',
-    .glyph_count = 2,
+    .line_height = 8,
+    .range_count = 2,
+    .ranges = k_test_ranges,
     .glyphs = k_test_glyphs,
     .bitmap_data = k_test_bitmap,
 };
@@ -382,23 +422,43 @@ static void draw_text_places_each_glyph_and_advances_the_cursor(void)
     HAC_CHECK_EQ_INT(end, 5);
 }
 
-static void an_unsupported_codepoint_is_skipped_without_advancing(void)
+// Two bytes in the text, one character on the screen.
+static void draw_text_reads_utf8(void)
 {
     uint8_t storage[30] = {0};  // 10x6 GRAY4
     framebuffer_t fb;
     make_fb(&fb, storage, sizeof(storage), 10, 6);
 
-    const int32_t end = gfx_draw_text(&fb, 0, 4, &k_test_font, "AxB", FG);
+    const int32_t end = gfx_draw_text(&fb, 0, 4, &k_test_font, "°B", FG);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 0, 1), FG);  // 4 + y_offset=-3
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 3, 3), FG);  // 'B' after one advance of 2
+    HAC_CHECK_EQ_INT(end, 4);
+}
 
-    // 'x' is outside the font's ['A', 'B'] range and contributes nothing.
-    HAC_CHECK_EQ_INT(end, 5);
+// A box, half a line high and as wide, on the baseline: never nothing.
+static void a_character_the_font_lacks_is_a_box(void)
+{
+    uint8_t storage[30] = {0};  // 10x6 GRAY4
+    framebuffer_t fb;
+    make_fb(&fb, storage, sizeof(storage), 10, 6);
+
+    // 'A' to 3, the box of 'x' two pixels wide at 4, 'B' at 7.
+    const int32_t end = gfx_draw_text(&fb, 0, 4, &k_test_font, "AxB", FG);
+    HAC_CHECK_EQ_INT(end, 9);
+    for (int32_t y = 0; y < 6; ++y) {
+        for (int32_t x = 3; x < 7; ++x) {
+            const bool box = (x == 4 || x == 5) && y < 4;
+            HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, x, y), box ? FG : 0u);
+        }
+    }
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 8, 3), FG);
 }
 
 static void measure_text_matches_where_draw_text_leaves_the_cursor(void)
 {
     HAC_CHECK_EQ_INT(gfx_measure_text(&k_test_font, "AB"), 5);
-    HAC_CHECK_EQ_INT(gfx_measure_text(&k_test_font, "AxB"), 5);
-    HAC_CHECK_EQ_INT(gfx_measure_text(&k_test_font, "xyz"), 0);
+    HAC_CHECK_EQ_INT(gfx_measure_text(&k_test_font, "AxB"), 9);
+    HAC_CHECK_EQ_INT(gfx_measure_text(&k_test_font, "°B"), 4);
     HAC_CHECK_EQ_INT(gfx_measure_text(&k_test_font, ""), 0);
 }
 
@@ -410,8 +470,8 @@ static void measure_text_ink_is_where_the_ink_ends(void)
     HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, "A"), 2);
     HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, "AB"), 5);
     HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, "BA"), 4);
-    HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, "AxB"), 5);
-    HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, "xyz"), 0);
+    HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, "AxB"), 9);
+    HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, "Ax"), 6);
     HAC_CHECK_EQ_INT(gfx_measure_text_ink(NULL, "AB"), 0);
     HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, NULL), 0);
 }
@@ -460,7 +520,10 @@ int main(void)
     HAC_RUN(blit_image_of_another_format_or_nothing_draws_nothing);
 
     HAC_RUN(draw_text_places_each_glyph_and_advances_the_cursor);
-    HAC_RUN(an_unsupported_codepoint_is_skipped_without_advancing);
+    HAC_RUN(draw_text_reads_utf8);
+    HAC_RUN(a_character_the_font_lacks_is_a_box);
+    HAC_RUN(swap_turns_two_values_over_under_the_set_bits);
+    HAC_RUN(swap_clips_and_takes_no_bitmap);
     HAC_RUN(measure_text_matches_where_draw_text_leaves_the_cursor);
     HAC_RUN(measure_text_ink_is_where_the_ink_ends);
     HAC_RUN(centred_text_has_its_ink_in_the_middle);

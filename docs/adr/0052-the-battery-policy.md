@@ -84,7 +84,8 @@ goodbye, so that the will is not published; and takes the network down.
   not listened for: nobody is there to hear it.
 - **The heartbeat goes out up to 150 s early**, so that the wake nearest to the hour takes it.
 - **The screen shows how the last report went**, at once: there is no minute to hold it for
-  (ADR 0031), and no state between two reports.
+  (ADR 0031), and no state between two reports. Since ADR 0057 one that the broker has is
+  `LINK_SENT` and no longer `LINK_ONLINE`, and a session that did not get so far `LINK_FAILED`.
 
 **The deltas are USB's**, for the redraws (P6) and for the reports, but for CO2's and IAQ's in the reports,
 which are twice as large: 100 ppm and 10. The reports' have a price, below.

@@ -18,6 +18,12 @@ changes, but when its number moves by more than 5 points, as the other
 readings do. BSEC's index rests on the Excellent/Good boundary, and on the
 board it crossed it some 900-1,500 times a day -- 96 % of all redraws.
 
+Amended by ADR 0057 (2026-12-27): there is no footer, and so no "IAQ not
+calibrated" in it; the question mark beside the reading's name says it. CO2
+and IAQ share one scale of words, in which 101-150 is "Fair", 151-200 "Poor"
+and above 200 "Poor!", and CO2's limits stand beside IAQ's in
+`core/domain/air_quality.h`.
+
 ## Context
 
 The first run of BSEC on the board (ADR 0020, 2026-10-16) showed IAQ at

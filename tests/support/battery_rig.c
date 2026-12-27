@@ -34,7 +34,7 @@
 #define ENV_ID 2u
 #define BATTERY_ID 3u
 
-// 2026-12-23T00:00:00Z: the footer has a time, and it passes midnight.
+// 2026-12-23T00:00:00Z: the status bar has a time, and it passes midnight.
 #define WALL_START_MS 1798070400000u
 
 #define PRESSURE_HPA 1013.2f
@@ -152,7 +152,7 @@ static void reported(void *ctx, const reporter_t *reporter, const reporter_note_
     (void)ctx;
     (void)reporter;
     energy_meter_reported(&g_day->meter, note, now_ms);
-    g_day->failed_reports += (note->report_ended && note->outcome != LINK_ONLINE) ? 1u : 0u;
+    g_day->failed_reports += (note->report_ended && note->outcome != LINK_SENT) ? 1u : 0u;
 }
 
 static void broker_took(void *ctx, loopback_event_t event, const char *client_id,

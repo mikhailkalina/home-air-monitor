@@ -51,6 +51,7 @@ static void go_on_after_a_sleep(app_core_t *c)
     screen_controller_resume(&c->screens, was->duty.policy.mode == POWER_MODE_CRITICAL);
     link_hold_resume(&c->link, was->link_shown);
     c->reading.link = was->link_shown;
+    c->reading.wifi_rssi_dbm = was->reporter.last_rssi_dbm;
     c->policy.kept = was->policy;
     c->watch = was->watch;
     c->rendered_ms = was->rendered_ms;
@@ -88,6 +89,8 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
     update_policy_init(&c->policy, deps->clock, &cfg->policy, &limits);
     screen_controller_init(&c->screens, &cfg->screens);
     link_hold_init(&c->link, &cfg->link);
+    // On a battery the first redraw comes before the reporter's first step.
+    c->reading.link = (deps->reporter != NULL) ? LINK_UNKNOWN : LINK_OFF;
     recorder_watch_init(&c->watch);
     c->shortest_sleep_ms = cfg->shortest_sleep_ms;
     const settings_t settings =
@@ -436,6 +439,7 @@ static uint64_t show_link(app_core_t *c, uint64_t now_ms)
         due = link_hold_step(&c->link, c->network.link, now_ms, &changed);
     }
     c->reading.link = link_hold_shown(&c->link);
+    c->reading.wifi_rssi_dbm = c->network.last_rssi_dbm;
     if (changed && o->link_changed != NULL) {
         o->link_changed(o->ctx, c->reading.link, c->link.changes, now_ms);
     }
@@ -462,20 +466,40 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
 // Whether the glass is to say that touch works: while the controller answers, but not on
 // into a deep sleep, in which the device hears nothing and the glass goes on showing it.
 // An empty cell answers none.
-static bool touch_to_show(app_core_t *c, uint64_t now_ms)
+static bool touch_to_show(app_core_t *c, diag_device_state_t state)
 {
     if (!on_battery(c)) {
         c->about_to_sleep = false;
     }
-    return screen_inputs(c, now_ms).touch.state == DIAG_DEVICE_RUNNING && !c->about_to_sleep &&
-           !on_an_empty_cell(c);
+    return state == DIAG_DEVICE_RUNNING && !c->about_to_sleep && !on_an_empty_cell(c);
 }
 
-// The rest of the reading after the poll, and the composition's look at it.
-static void complete_reading(app_core_t *c, uint64_t now_ms)
+// What the device is to a PC, `now`, to the screen: at once, but for a PC that is gone,
+// which has APP_CORE_PC_GONE_AFTER_MS to come back while there is a cable. Returns when that
+// is over.
+static uint64_t show_usb(app_core_t *c, usb_link_t now, uint64_t now_ms)
 {
+    const bool cable = c->reading.power_source != POWER_SOURCE_BATTERY;
+    const bool gone = cable && now == USB_LINK_NONE && c->reading.usb != USB_LINK_NONE;
+    if (gone && !c->pc_gone) {
+        c->pc_gone_since_ms = now_ms;
+    }
+    c->pc_gone = gone;
+    if (gone && now_ms < c->pc_gone_since_ms + APP_CORE_PC_GONE_AFTER_MS) {
+        return c->pc_gone_since_ms + APP_CORE_PC_GONE_AFTER_MS;
+    }
+    c->reading.usb = cable ? now : USB_LINK_NONE;
+    return APP_CORE_NO_DEADLINE;
+}
+
+// The rest of the reading after the poll, and the composition's look at it. Returns when
+// something of it changes with time alone.
+static uint64_t complete_reading(app_core_t *c, uint64_t now_ms)
+{
+    const screen_inputs_t in = screen_inputs(c, now_ms);
+    const uint64_t due = show_usb(c, in.usb, now_ms);
     const bool touch_worked = c->reading.touch_works;
-    c->reading.touch_works = touch_to_show(c, now_ms);
+    c->reading.touch_works = touch_to_show(c, in.touch.state);
     if (on_battery(c) && c->reading.touch_works && !touch_worked) {
         start_the_tries_over(c);  // on a battery touch works for whoever pressed the button
     }
@@ -489,6 +513,7 @@ static void complete_reading(app_core_t *c, uint64_t now_ms)
                                         c->events, RECORDER_MAX_SOURCES);
         h->on_reading(h->ctx, &c->reading, c->events, n, now_ms);
     }
+    return due;
 }
 
 // What the glass was last made to say about touch; false before there is a frame.
@@ -558,10 +583,12 @@ uint64_t app_core_step(app_core_t *c)
     // sensors' command times inside it, and a reading stamped later than the
     // time it is held against is of unknown age (sensor_manager_poll()).
     const uint64_t now_ms = c->deps.clock->now_ms(c->deps.clock);
-    complete_reading(c, now_ms);
+    uint64_t due = complete_reading(c, now_ms);
     sensors_due = earlier(sensors_due, duty_cycle_next_ms(&c->duty, now_ms));
 
-    uint64_t due = on_battery(c) ? APP_CORE_NO_DEADLINE : step_network(c, now_ms);
+    if (!on_battery(c)) {
+        due = earlier(due, step_network(c, now_ms));
+    }
     if (c->deps.hooks.work != NULL) {
         due = earlier(due, c->deps.hooks.work(c->deps.hooks.ctx, now_ms));
     }

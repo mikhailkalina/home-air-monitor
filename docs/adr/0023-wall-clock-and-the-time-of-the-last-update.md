@@ -19,6 +19,10 @@ cell is fitted and holds. Still to see there: whether it kept counting
 through the cut (`time` against a reference), longer outages, `restart`, the
 drift and the autumn change.
 
+**Amended 2026-12-27 by ADR 0057**: there is no footer. The time of the last
+reading stands in the bar, behind an arrow where the word "updated" was; when it
+changes and what it costs are as decided here.
+
 **Amended 2026-10-21, phase 4f** (branch `phase-4f-sntp`; "Amendment (phase
 4f): time from the network", at the end): SNTP sets the system time once
 Wi-Fi is up, and after each answer the event loop measures the RTC by its

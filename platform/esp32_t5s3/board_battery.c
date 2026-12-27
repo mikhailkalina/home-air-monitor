@@ -25,6 +25,14 @@ const battery_curve_point_t board_battery_curve[] = {
 const size_t board_battery_curve_points =
     sizeof(board_battery_curve) / sizeof(board_battery_curve[0]);
 
+// ESTIMATE: from four charges of one tired cell in the card's logs, where it stood at
+// 7-11, 31-38, 53-59, 68-78 and 88-93 % of its charge at 4.000, 4.190, 4.200, 4.206 and
+// 4.213 V (docs/hardware/board_log.md, "The battery gauge on the board"). A percentage gains
+// a bar at 12.5, 37.5, 62.5 and 87.5: three of these, and 4.202 V between two of them. A
+// better cell stays under 4.19 V until it is mostly full. To replace: a charge of the owner's
+// cell after its run down (phase 5g, docs/phase-5-plan.md).
+const uint16_t board_battery_charging_mv[BATTERY_BARS] = {4000u, 4190u, 4202u, 4213u};
+
 static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
 static adc_channel_t s_channel;

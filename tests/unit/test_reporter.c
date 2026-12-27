@@ -810,6 +810,7 @@ static void the_link_and_the_status_follow_the_network_and_the_session(void)
     reporter_status(&g.rep, &st);
     HAC_CHECK_EQ_INT(st.link, LINK_NO_WIFI);  // not asked up yet
     HAC_CHECK(st.has_net && st.net == NET_DOWN && st.rssi_dbm == PORT_NET_RSSI_NONE);
+    HAC_CHECK_EQ_INT(st.last_rssi_dbm, PORT_NET_RSSI_NONE);
     HAC_CHECK(strcmp(st.net_info.ssid, ADP_NET_SIM_DEFAULT_SSID) == 0);
     HAC_CHECK(!port_net_ipv4_set(st.net_info.ipv4));
     HAC_CHECK(!st.published && st.state_messages == 0u);
@@ -847,6 +848,8 @@ static void the_link_and_the_status_follow_the_network_and_the_session(void)
     reporter_status(&g.rep, &st);
     HAC_CHECK_EQ_INT(st.link, LINK_NO_WIFI);
     HAC_CHECK(st.net == NET_CONNECTING && !port_net_ipv4_set(st.net_info.ipv4));
+    HAC_CHECK(st.rssi_dbm == PORT_NET_RSSI_NONE);
+    HAC_CHECK_EQ_INT(st.last_rssi_dbm, ADP_NET_SIM_DEFAULT_RSSI_DBM);  // when it was last up
     HAC_CHECK(st.published);  // the last message is still the last
 
     // Without a network port the link is taken as up.
@@ -909,7 +912,7 @@ static void a_report_has_a_session_and_a_network_of_its_own(void)
     HAC_CHECK(finish_the_report(&r) < ADP_NET_SIM_CONNECT_MS + 500u);
     HAC_CHECK(!network_wanted());
     HAC_CHECK_EQ_INT((int)g.subscriptions, 0);
-    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
 
     // On the wire: connected, online, the configs, the state, and a goodbye that keeps
     // the will unpublished. Nobody is there to hear Home Assistant's birth.
@@ -1099,7 +1102,7 @@ static void a_report_the_broker_never_took_is_said_again_whole(void)
     drive(ADP_NET_SIM_CONNECT_MS - 1u, NULL, &r);
     loopback_broker_stall(&g.broker, true);
     HAC_CHECK(finish_the_report(&r) >= REPORT_BATTERY_TIMEOUT_MS - ADP_NET_SIM_CONNECT_MS);
-    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_BROKER);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_FAILED);
     HAC_CHECK_EQ_INT((int)g.rep.state_messages, 1);  // once, however long it waits
     loopback_broker_stall(&g.broker, false);
     const unsigned configs = g.configs;
@@ -1107,7 +1110,7 @@ static void a_report_the_broker_never_took_is_said_again_whole(void)
     drive(now() + REPORT_BATTERY_RETRY_FIRST_MS + 60000u, NULL, &r);
     HAC_CHECK_EQ_INT((int)(g.configs - configs), HA_ENTITY_COUNT);
     HAC_CHECK_EQ_INT((int)(g.states - states), 1);
-    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
 }
 
 static void the_network_lost_in_a_report_ends_it(void)
@@ -1161,7 +1164,7 @@ static void what_cannot_get_through_ends_at_once(void)
     g.device.port.publish = session_gone;
     (void)step(&r, NULL);
     HAC_CHECK(finish_the_report(&r) < ADP_NET_SIM_CONNECT_MS + 500u);
-    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_BROKER);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_FAILED);
     HAC_CHECK(!network_wanted());
 }
 
@@ -1187,7 +1190,7 @@ static void a_goodbye_that_hangs_is_cut_short(void)
     const uint64_t took_ms = finish_the_report(&r);
     HAC_CHECK(took_ms >= ADP_NET_SIM_CONNECT_MS + REPORT_GOODBYE_MS);
     HAC_CHECK(took_ms < ADP_NET_SIM_CONNECT_MS + REPORT_GOODBYE_MS + 500u);
-    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
     HAC_CHECK(!network_wanted());
 }
 
@@ -1216,7 +1219,7 @@ static void what_goes_on_the_way_ends_it_at_once(void)
     g.device.port.is_connected = never_connected;
     (void)step(&r, &note);
     HAC_CHECK(note.report_ended);
-    HAC_CHECK_EQ_INT(note.outcome, LINK_NO_BROKER);
+    HAC_CHECK_EQ_INT(note.outcome, LINK_FAILED);
 }
 
 static void discovery_is_said_once_a_day(void)
@@ -1306,12 +1309,13 @@ static void a_reporter_set_up_again_goes_on_with_what_was_kept(void)
     const uint32_t messages = g.rep.state_messages;
     through_a_sleep();
 
-    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
     HAC_CHECK_EQ_U64(step(&r, NULL), next_ms);
     reporter_status_t st;
     reporter_status(&g.rep, &st);
     HAC_CHECK_EQ_INT((int)st.state_messages, (int)messages);
     HAC_CHECK(st.published);
+    HAC_CHECK_EQ_INT(st.last_rssi_dbm, ADP_NET_SIM_DEFAULT_RSSI_DBM);
     // The next report is the next session, without discovery.
     const unsigned configs = g.configs;
     drive(next_ms + 60000u, NULL, &r);
@@ -1586,7 +1590,7 @@ static void a_battery_listens_for_commands_at_each_report(void)
     HAC_CHECK(!g.settings.dynamic);
     HAC_CHECK(!still_asked("interval") && !still_asked("dynamic"));
     HAC_CHECK(!reporter_busy(&g.rep));
-    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
     // The state the report was for, and the answer to both; then nothing until the next.
     HAC_CHECK_EQ_INT((int)g.states, (int)states + 2);
     HAC_CHECK(last_state_says("\"interval\":600,\"dynamic\":\"off\"}"));

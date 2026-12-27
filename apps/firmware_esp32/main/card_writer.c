@@ -90,6 +90,7 @@ typedef struct {
     volatile uint32_t running;
     volatile uint32_t updating;  // card_writer_busy()'s, as is the next
     volatile uint32_t lent;
+    volatile uint32_t usb_disk;  // card_writer_usb_disk()'s
 
     bool resumed;   // the recorder goes on from the last boot's files
     bool finished;  // the card is put away: nothing more in this boot
@@ -270,6 +271,14 @@ static bool lent_or_pending(void)
     return s_w.lend_pending || usb_disk_active();
 }
 
+static void say_usb_disk(bool is_one)
+{
+    s_w.usb_disk = is_one ? 1u : 0u;
+    if (s_w.deps.usb_disk_changed != NULL) {
+        s_w.deps.usb_disk_changed();
+    }
+}
+
 // The card made ready for a host: the log's lines onto it first, every file
 // closed, the filesystem unmounted, the card brought up for its sectors. The
 // PHY's switch comes USB_DISK_SWITCH_DELAY_MS later, so that the console's
@@ -371,6 +380,7 @@ static void usb_step(uint64_t now)
             take_back(now, "not_started");
             return;
         }
+        say_usb_disk(true);
     }
 
     if (usb_disk_active()) {
@@ -381,6 +391,7 @@ static void usb_step(uint64_t now)
         const usb_disk_verdict_t verdict = usb_disk_verdict(now);
         if (verdict != USB_DISK_KEEP) {
             usb_disk_stop(now);
+            say_usb_disk(false);
             take_back(now, usb_disk_verdict_name(verdict));
         }
         return;
@@ -802,6 +813,11 @@ bool card_writer_put_away(void)
 bool card_writer_busy(void)
 {
     return s_w.events != NULL && (s_w.running == 0u || s_w.updating != 0u || s_w.lent != 0u);
+}
+
+bool card_writer_usb_disk(void)
+{
+    return s_w.usb_disk != 0u;
 }
 
 bool card_writer_recorder_state(recorder_state_t *out)

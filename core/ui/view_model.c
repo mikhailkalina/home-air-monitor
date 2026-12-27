@@ -7,9 +7,9 @@
 
 // --- string building -------------------------------------------------------
 //
-// core/ has no stdio, so there is no snprintf here. These three helpers are
+// core/ has no stdio, so there is no snprintf here. These two helpers are
 // the whole of it, with str_append_2d() and format_updated() for the
-// "updated" line below: they never write past `cap` and always leave `dst`
+// time below: they never write past `cap` and always leave `dst`
 // terminated.
 
 static size_t str_append(char *dst, size_t cap, size_t len, const char *src)
@@ -21,25 +21,6 @@ static size_t str_append(char *dst, size_t cap, size_t len, const char *src)
         dst[len++] = *src++;
     }
     dst[len] = '\0';
-    return len;
-}
-
-static size_t str_append_u32(char *dst, size_t cap, size_t len, uint32_t value)
-{
-    char digits[10];
-    size_t n = 0u;
-
-    do {
-        digits[n++] = (char)('0' + (int)(value % 10u));
-        value /= 10u;
-    } while (value != 0u && n < sizeof(digits));
-
-    while (n > 0u && len + 1u < cap) {
-        dst[len++] = digits[--n];
-    }
-    if (cap != 0u) {
-        dst[len] = '\0';
-    }
     return len;
 }
 
@@ -109,93 +90,54 @@ static void format_fixed(char *dst, size_t cap, float value, unsigned decimals)
     }
 }
 
-// --- per-status treatment --------------------------------------------------
-
-vm_mark_t view_model_mark_for(value_status_t status)
-{
-    switch (status) {
-        case VAL_OK:
-            return VM_MARK_NONE;
-        case VAL_STALE:
-            return VM_MARK_STALE;
-        case VAL_ERROR:
-            return VM_MARK_ERROR;
-        case VAL_WARMUP:
-            return VM_MARK_WARMUP;
-        case VAL_UNAVAILABLE:
-            break;
-    }
-    return VM_MARK_UNAVAILABLE;
-}
-
-// The text shown in place of a number. Never empty: a blank field is
-// indistinguishable from a rendering bug.
-static const char *placeholder_for(value_status_t status)
-{
-    switch (status) {
-        case VAL_ERROR:
-            return "ERR";
-        case VAL_WARMUP:
-            return "warm";
-        case VAL_OK:
-        case VAL_STALE:
-        case VAL_UNAVAILABLE:
-            break;
-    }
-    return "n/a";
-}
-
 // --- fields ----------------------------------------------------------------
 
-// A VAL_OK number whose source has not calibrated it (view_model.h). Any
-// other status keeps its own mark.
-static bool shows_low_accuracy(const measurement_f32_t *m)
+static vm_mark_t mark_for(const measurement_f32_t *m)
 {
-    return m->status == VAL_OK && measurement_low_accuracy(m);
+    if (m->status == VAL_STALE) {
+        return VM_MARK_STALE;
+    }
+    return (m->status == VAL_OK && measurement_low_accuracy(m)) ? VM_MARK_LOW_ACCURACY
+                                                                : VM_MARK_NONE;
 }
 
-static void build_field(vm_field_view_t *out, const measurement_f32_t *m, const char *label,
+static void build_field(vm_field_view_t *out, const measurement_f32_t *m, const char *name,
                         const char *unit, unsigned decimals)
 {
-    memset(out, 0, sizeof(*out));
-
-    out->label = label;
+    out->name = name;
     out->unit = unit;
     out->status = m->status;
-    out->mark = shows_low_accuracy(m) ? VM_MARK_LOW_ACCURACY : view_model_mark_for(m->status);
-    out->has_value = measurement_has_value(m);
-
-    if (out->has_value) {
+    out->mark = mark_for(m);
+    if (measurement_has_value(m)) {
         format_fixed(out->text, sizeof(out->text), m->value, decimals);
-    } else {
-        (void)str_append(out->text, sizeof(out->text), 0u, placeholder_for(m->status));
     }
 }
 
-static void build_co2_field(vm_field_view_t *out, const measurement_f32_t *co2)
+static void build_word(vm_field_view_t *out, air_level_t level)
 {
-    const vm_level_t level = view_model_co2_level(co2);
-    build_field(out, co2, "CO2", "ppm", 0u);
-    out->band = view_model_level_text(level);
-    out->band_warns = (level == VM_LEVEL_POOR || level == VM_LEVEL_VERY_POOR);
+    out->word = view_model_word(level);
+    out->warns = level >= AIR_LEVEL_POOR;
 }
 
-static void build_iaq_field(vm_field_view_t *out, const measurement_f32_t *iaq)
-{
-    build_field(out, iaq, "IAQ", "", 0u);
-    out->band = view_model_iaq_level_text(air_quality_iaq_level(iaq));
-}
+// Gas resistance in IAQ's place (view_model.h): one decimal below ten of a unit, where a
+// whole number would drop most of what is left of the signal, and MOhm from a thousand kOhm.
+// Each bound follows how the value rounds: 9.94 reads "9.9" and 9.96 "10", 999.4 kOhm "999"
+// and 999.6 "1.0" MOhm. Only the number is rescaled; status, time and source are the
+// measurement's own.
+#define OHM_PER_KOHM 1000.0f
+#define ONE_DECIMAL_BELOW 9.95f
+#define KOHM_BELOW 999.5f
 
-// Raw gas resistance, in kOhm, for the IAQ cell (view_model.h). Only the
-// number is rescaled; status, time and source are the measurement's own.
 static void build_gas_field(vm_field_view_t *out, const measurement_f32_t *gas)
 {
-    measurement_f32_t kohm = *gas;
-    kohm.value = gas->value / VM_OHM_PER_KOHM;
-    const unsigned decimals = (kohm.value < VM_GAS_ONE_DECIMAL_BELOW_KOHM) ? 1u : 0u;
-    // "Gas", not "Gas resistance": the label has a quarter of the panel at
-    // 32px (screen_home.h), and the unit below the number says what it is.
-    build_field(out, &kohm, "Gas", "kOhm", decimals);
+    measurement_f32_t scaled = *gas;
+    scaled.value = gas->value / OHM_PER_KOHM;
+    const char *unit = "kΩ";
+    if (scaled.value >= KOHM_BELOW) {
+        scaled.value /= OHM_PER_KOHM;
+        unit = "MΩ";
+    }
+    build_field(out, &scaled, "Gas", unit, (scaled.value < ONE_DECIMAL_BELOW) ? 1u : 0u);
 }
 
 quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
@@ -212,79 +154,73 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
     return k_own[field];
 }
 
-// --- CO2 band --------------------------------------------------------------
-
-vm_level_t view_model_co2_level(const measurement_f32_t *co2)
+static void build_fields(vm_field_view_t fields[VM_FIELD_COUNT], const air_sample_t *air)
 {
-    if (!measurement_has_value(co2)) {
-        return VM_LEVEL_UNKNOWN;
+    build_field(&fields[VM_FIELD_CO2], &air->co2_ppm, "CO₂", "ppm", 0u);
+    build_word(&fields[VM_FIELD_CO2], air_quality_co2_level(&air->co2_ppm));
+    build_field(&fields[VM_FIELD_TEMPERATURE], &air->temperature_c, "Temp.", "°C", 1u);
+    build_field(&fields[VM_FIELD_HUMIDITY], &air->humidity_rh, "Humid.", "%", 0u);
+    build_field(&fields[VM_FIELD_PRESSURE], &air->pressure_hpa, "Press.", "hPa", 0u);
+    if (view_model_quantity(VM_FIELD_IAQ, air) == QUANTITY_GAS_RESISTANCE) {
+        build_gas_field(&fields[VM_FIELD_IAQ], &air->gas_resistance_ohm);
+    } else {
+        build_field(&fields[VM_FIELD_IAQ], &air->iaq, "IAQ", "", 0u);
+        build_word(&fields[VM_FIELD_IAQ], air_quality_iaq_level(&air->iaq));
     }
-    if (co2->value < VM_CO2_GOOD_MAX_PPM) {
-        return VM_LEVEL_GOOD;
-    }
-    if (co2->value < VM_CO2_MODERATE_MAX_PPM) {
-        return VM_LEVEL_MODERATE;
-    }
-    if (co2->value < VM_CO2_POOR_MAX_PPM) {
-        return VM_LEVEL_POOR;
-    }
-    return VM_LEVEL_VERY_POOR;
 }
 
-const char *view_model_level_text(vm_level_t level)
+const char *view_model_word(air_level_t level)
 {
-    switch (level) {
-        case VM_LEVEL_GOOD:
-            return "Good";
-        case VM_LEVEL_MODERATE:
-            return "Moderate";
-        case VM_LEVEL_POOR:
-            return "Poor";
-        case VM_LEVEL_VERY_POOR:
-            return "Very poor";
-        case VM_LEVEL_UNKNOWN:
-            break;
-    }
-    return "--";
+    static const char *const k_words[AIR_LEVEL_COUNT] = {
+        [AIR_LEVEL_EXCELLENT] = "Excellent", [AIR_LEVEL_GOOD] = "Good",
+        [AIR_LEVEL_FAIR] = "Fair",           [AIR_LEVEL_POOR] = "Poor",
+        [AIR_LEVEL_VERY_POOR] = "Poor!",
+    };
+    return k_words[level];
 }
 
-// --- IAQ band --------------------------------------------------------------
+// --- the bar ---------------------------------------------------------------
 
-const char *view_model_iaq_level_text(iaq_level_t level)
+static void build_battery(vm_battery_t *out, const air_reading_t *reading)
 {
-    switch (level) {
-        case IAQ_LEVEL_EXCELLENT:
-            return "Excellent";
-        case IAQ_LEVEL_GOOD:
-            return "Good";
-        case IAQ_LEVEL_LIGHTLY_POLLUTED:
-            return "Fair";  // Bosch's "Lightly polluted" does not fit the cell
-        case IAQ_LEVEL_MODERATELY_POLLUTED:
-            return "Moderate";
-        case IAQ_LEVEL_POLLUTED:
-            return "Poor";
-        case IAQ_LEVEL_UNKNOWN:
-            break;
+    out->on_usb = reading->power_source == POWER_SOURCE_USB;
+    out->bars = reading->battery_bars;
+    if (!out->on_usb && measurement_has_value(&reading->battery_percent)) {
+        format_fixed(out->percent, sizeof(out->percent), reading->battery_percent.value, 0u);
     }
-    return "";
 }
 
-// --- the link -----------------------------------------------------------------
+static vm_wifi_t wifi_of(link_status_t link, int8_t rssi_dbm)
+{
+    if (link == LINK_NO_WIFI) {
+        return VM_WIFI_LOST;
+    }
+    if (link == LINK_OFF || rssi_dbm == 0) {
+        return VM_WIFI_UNKNOWN;
+    }
+    if (rssi_dbm >= VM_WIFI_STRONG_FROM_DBM) {
+        return VM_WIFI_STRONG;
+    }
+    return (rssi_dbm >= VM_WIFI_FAIR_FROM_DBM) ? VM_WIFI_FAIR : VM_WIFI_WEAK;
+}
 
-const char *view_model_link_text(link_status_t link)
+static vm_broker_t broker_of(link_status_t link)
 {
     switch (link) {
         case LINK_ONLINE:
-            return "online";
-        case LINK_NO_BROKER:
-            return "no broker";
+            return VM_BROKER_ONLINE;
+        case LINK_SENT:
+            return VM_BROKER_SENT;
+        case LINK_FAILED:
         case LINK_NO_WIFI:
-            return "no Wi-Fi";
+            return VM_BROKER_FAILED;
+        case LINK_NO_BROKER:
         case LINK_OFF:
+            return VM_BROKER_NONE;
         case LINK_UNKNOWN:
             break;
     }
-    return "";
+    return VM_BROKER_UNKNOWN;
 }
 
 // --- the time of the last update --------------------------------------------
@@ -349,149 +285,44 @@ void view_model_local_date_time_text(char *dst, size_t cap, uint64_t at_wall_ms,
     append_time(dst, cap, append_date(dst, cap, 0u, &at), &at);
 }
 
+// The age of the freshest value that a field shows a number of; MEASUREMENT_AGE_UNKNOWN
+// without one.
+static uint64_t youngest_age_ms(const vm_field_view_t fields[VM_FIELD_COUNT],
+                                const air_sample_t *air, uint64_t now_ms)
+{
+    uint64_t youngest_ms = MEASUREMENT_AGE_UNKNOWN;
+    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
+        if (fields[i].text[0] == '\0') {
+            continue;
+        }
+        const quantity_t shown = view_model_quantity((vm_field_t)i, air);
+        const uint64_t age = measurement_age_ms(&air->by_quantity[shown], now_ms);
+        if (age < youngest_ms) {
+            youngest_ms = age;
+        }
+    }
+    return youngest_ms;
+}
+
 // --- assembly --------------------------------------------------------------
-
-static void count_status(const measurement_f32_t *m, uint8_t *errors, uint8_t *stales,
-                         uint8_t *warmups, uint8_t *low_accuracy)
-{
-    if (shows_low_accuracy(m)) {
-        (*low_accuracy)++;
-    }
-    switch (m->status) {
-        case VAL_ERROR:
-            (*errors)++;
-            break;
-        case VAL_STALE:
-            (*stales)++;
-            break;
-        case VAL_WARMUP:
-            (*warmups)++;
-            break;
-        case VAL_OK:
-        case VAL_UNAVAILABLE:
-            break;
-    }
-}
-
-// The footer's line, worst news first: errors, warm-up, staleness, then a
-// number its source has not calibrated -- named when there is one, "IAQ not
-// calibrated", counted when there are several, "2 not calibrated" -- and only
-// then "all sensors OK".
-//
-// Every one of them fits beside the widest "updated" text, "updated 01.01
-// 00:04" (tests/unit/test_screen_home_layout.c). Two did not, and were
-// shortened when the dated form arrived: "N readings not calibrated" and
-// "Temperature not calibrated", both a few pixels too wide -- neither on
-// the device yet, where only BSEC rates its IAQ
-// (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md).
-static void build_status_text(view_model_t *vm, const char *low_accuracy_label)
-{
-    char *dst = vm->status_text;
-    const size_t cap = sizeof(vm->status_text);
-
-    dst[0] = '\0';
-
-    if (vm->error_count > 0u) {
-        size_t len = str_append_u32(dst, cap, 0u, vm->error_count);
-        (void)str_append(dst, cap, len,
-                         (vm->error_count == 1u) ? " sensor error" : " sensor errors");
-        return;
-    }
-    if (vm->warmup_count > 0u) {
-        (void)str_append(dst, cap, 0u, "sensors warming up");
-        return;
-    }
-    if (vm->stale_count > 0u) {
-        (void)str_append(dst, cap, 0u, "data is stale");
-        return;
-    }
-    if (vm->low_accuracy_count == 1u && low_accuracy_label != NULL) {
-        const size_t len = str_append(dst, cap, 0u, low_accuracy_label);
-        (void)str_append(dst, cap, len, " not calibrated");
-        return;
-    }
-    if (vm->low_accuracy_count > 0u) {
-        const size_t len = str_append_u32(dst, cap, 0u, vm->low_accuracy_count);
-        (void)str_append(dst, cap, len, " not calibrated");
-        return;
-    }
-    (void)str_append(dst, cap, 0u, "all sensors OK");
-}
 
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
                       const time_zone_t *zone)
 {
     memset(vm, 0, sizeof(*vm));
-    const air_sample_t *air = &reading->air;
-
-    build_co2_field(&vm->fields[VM_FIELD_CO2], &air->co2_ppm);
-    // No degree sign: the generated fonts cover printable ASCII only.
-    build_field(&vm->fields[VM_FIELD_TEMPERATURE], &air->temperature_c, "Temperature", "C", 1u);
-    build_field(&vm->fields[VM_FIELD_HUMIDITY], &air->humidity_rh, "Humidity", "%", 0u);
-    build_field(&vm->fields[VM_FIELD_PRESSURE], &air->pressure_hpa, "Pressure", "hPa", 0u);
-    if (view_model_quantity(VM_FIELD_IAQ, air) == QUANTITY_GAS_RESISTANCE) {
-        build_gas_field(&vm->fields[VM_FIELD_IAQ], &air->gas_resistance_ohm);
-    } else {
-        build_iaq_field(&vm->fields[VM_FIELD_IAQ], &air->iaq);
-    }
-    build_field(&vm->battery, &reading->battery_percent, "Battery", "%", 0u);
-    if (reading->power_source == POWER_SOURCE_USB) {
-        vm->on_usb = true;
-        vm->battery.text[0] = '\0';
-        vm->battery.has_value = false;
-        vm->battery.mark = VM_MARK_NONE;
-        vm->battery.status = VAL_OK;
-    }
-
-    // The measurement behind each cell, so that the "updated" line and the
-    // fault counts below follow the screen.
-    const measurement_f32_t *shown[VM_FIELD_COUNT];
-    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
-        shown[i] = &air->by_quantity[view_model_quantity((vm_field_t)i, air)];
-    }
-
-    vm->link = reading->link;
-    vm->link_text = view_model_link_text(reading->link);
-    vm->link_slot = reading->link != LINK_OFF;
+    build_fields(vm->fields, &reading->air);
+    build_battery(&vm->battery, reading);
+    vm->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
+    vm->broker = broker_of(reading->link);
     vm->touch = reading->touch_works;
-
-    // The "updated" line: when the freshest value carrying a number was
-    // measured, on the wall clock the reading carries.
-    uint64_t youngest_ms = MEASUREMENT_AGE_UNKNOWN;
-    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
-        if (!vm->fields[i].has_value) {
-            continue;
-        }
-        const uint64_t age = measurement_age_ms(shown[i], now_ms);
-        if (age < youngest_ms) {
-            youngest_ms = age;
-        }
-    }
+    vm->usb = reading->usb;
 
     const uint64_t wall_ms = reading->wall_time_ms;
-    if (wall_ms != 0u && youngest_ms != MEASUREMENT_AGE_UNKNOWN && youngest_ms <= wall_ms) {
-        vm->has_updated = true;
-        view_model_local_time_text(vm->updated_text, sizeof(vm->updated_text),
-                                   wall_ms - youngest_ms, wall_ms, zone);
+    const uint64_t age_ms = youngest_age_ms(vm->fields, &reading->air, now_ms);
+    if (wall_ms != 0u && age_ms != MEASUREMENT_AGE_UNKNOWN && age_ms <= wall_ms) {
+        view_model_local_time_text(vm->updated_text, sizeof(vm->updated_text), wall_ms - age_ms,
+                                   wall_ms, zone);
     } else {
-        vm->has_updated = false;
         (void)str_append(vm->updated_text, sizeof(vm->updated_text), 0u, VM_NO_TIME_TEXT);
     }
-
-    // What the footer calls a reading: its label, but "Temp." for the one too
-    // long to share the line with a dated "updated" text.
-    static const char *const k_footer_names[VM_FIELD_COUNT] = {
-        [VM_FIELD_TEMPERATURE] = "Temp.",
-    };
-    const char *low_accuracy_label = NULL;
-    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
-        count_status(shown[i], &vm->error_count, &vm->stale_count, &vm->warmup_count,
-                     &vm->low_accuracy_count);
-        if (low_accuracy_label == NULL && vm->fields[i].mark == VM_MARK_LOW_ACCURACY) {
-            low_accuracy_label =
-                (k_footer_names[i] != NULL) ? k_footer_names[i] : vm->fields[i].label;
-        }
-    }
-
-    build_status_text(vm, low_accuracy_label);
 }

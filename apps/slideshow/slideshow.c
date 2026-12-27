@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "text/utf8.h"
 #include "ui/fonts/font.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
@@ -63,15 +64,11 @@ static void ink_extent(const font_t *font, const char *text, int32_t *top, int32
 {
     *top = 0;
     *bottom = 0;
-    for (const unsigned char *p = (const unsigned char *)text; *p != '\0'; ++p) {
-        if (*p < font->first_codepoint) {
+    for (uint32_t c = utf8_next(&text); c != 0u; c = utf8_next(&text)) {
+        const font_glyph_t *g = font_glyph(font, c);
+        if (g == NULL || g->height == 0u) {
             continue;
         }
-        const unsigned int index = (unsigned int)*p - font->first_codepoint;
-        if (index >= (unsigned int)font->glyph_count || font->glyphs[index].height == 0u) {
-            continue;
-        }
-        const font_glyph_t *g = &font->glyphs[index];
         if (g->y_offset < *top) {
             *top = g->y_offset;
         }

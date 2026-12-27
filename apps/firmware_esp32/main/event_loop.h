@@ -93,6 +93,10 @@ void event_loop_post_input(void);
 // arrived -- the reporter looks now. As event_loop_post_input().
 void event_loop_post_network(void);
 
+// From another task: the card's disk has come or gone, which the screen shows. As
+// event_loop_post_input().
+void event_loop_post_usb(void);
+
 // From another task: the network's time arrived, or the RTC was written by
 // hand -- the composition's work looks now. As event_loop_post_input().
 void event_loop_post_time(void);

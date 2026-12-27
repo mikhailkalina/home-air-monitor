@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The power port turned into the reading's three power fields
+// The power port turned into the reading's four power fields
 // (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md): the source as it
-// is now, and the battery gauge's percentage and millivolts from a reading
-// of the cell when the gauge wants one (core/app/battery_gauge.h).
+// is now, the battery gauge's percentage and millivolts from a reading
+// of the cell when the gauge wants one (core/app/battery_gauge.h), and the
+// bars of the battery's icon.
+//
+// The bars on USB (docs/adr/0057-the-home-screen-in-icons.md). The node then reads the
+// charger, and no percentage; but its voltage creeps up as a cell fills. So the bars start
+// from the last percentage before the plug, where there was one, and that voltage only
+// raises them: while USB stays in they never fall, at most BATTERY_BARS redraws a charge.
+// A node without a cell reads as a full one.
 //
 // Both event loops call power_status_step() after each poll, as they did the
 // composition's battery hook (docs/adr/0040): the sensors wake them every few
@@ -32,6 +39,7 @@ typedef struct {
     hal_status_t last_status;  // the last reading's; HAL_ERR_NOT_READY before one
     uint16_t last_mv;          // ... its millivolts, when it was HAL_OK
     power_source_t source;     // the last step's, to see the supply change
+    uint8_t usb_bars;          // on USB: the most so far
 } power_status_t;
 
 // What it goes on with after a deep sleep.
@@ -46,7 +54,7 @@ void power_status_init(power_status_t *ps, port_power_t *power, const battery_ga
 
 // The source now; a reading of the cell when the gauge is due for one -- a
 // refused one (HAL_ERR_BUSY) counts as a failed burst, as before; and the
-// reading's power_source, battery_percent and battery_mv filled.
+// reading's power_source, battery_percent, battery_mv and battery_bars filled.
 //
 // A change of source starts the gauge over, and so reads the cell in the same
 // step: what the gauge held was read on the other supply -- on USB the

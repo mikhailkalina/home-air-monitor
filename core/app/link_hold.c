@@ -48,7 +48,7 @@ uint64_t link_hold_step(link_hold_t *h, link_status_t now, uint64_t now_ms, bool
         show(h, LINK_OFF, changed);
         return LINK_HOLD_NO_DEADLINE;
     }
-    // Telemetry, and nothing held yet: a place for the word, and no word.
+    // Telemetry, and nothing held yet.
     if (h->shown == LINK_OFF) {
         show(h, LINK_UNKNOWN, changed);
     }

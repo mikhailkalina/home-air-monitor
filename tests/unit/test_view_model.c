@@ -55,14 +55,18 @@ static void a_normal_reading_becomes_numbers_and_units(void)
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_HUMIDITY], "45"));
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_PRESSURE], "1013"));
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "84"));
-    HAC_CHECK(text_is(&vm.battery, "87"));
+    HAC_CHECK(strcmp(vm.battery.percent, "87") == 0);
 
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_CO2].unit, "ppm") == 0);
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_HUMIDITY].unit, "%") == 0);
-    HAC_CHECK_EQ_INT(vm.link, LINK_ONLINE);
-    HAC_CHECK(strcmp(vm.link_text, "online") == 0);
-    HAC_CHECK(strcmp(vm.status_text, "all sensors OK") == 0);
-    HAC_CHECK_EQ_INT(vm.error_count, 0);
+    static const char *const k_names[VM_FIELD_COUNT][2] = {
+        [VM_FIELD_CO2] = {"CO₂", "ppm"},       [VM_FIELD_TEMPERATURE] = {"Temp.", "°C"},
+        [VM_FIELD_HUMIDITY] = {"Humid.", "%"}, [VM_FIELD_PRESSURE] = {"Press.", "hPa"},
+        [VM_FIELD_IAQ] = {"IAQ", ""},
+    };
+    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
+        HAC_CHECK(strcmp(vm.fields[i].name, k_names[i][0]) == 0);
+        HAC_CHECK(strcmp(vm.fields[i].unit, k_names[i][1]) == 0);
+        HAC_CHECK_EQ_INT(vm.fields[i].mark, VM_MARK_NONE);
+    }
 }
 
 static void negative_and_rounded_values_format_correctly(void)
@@ -85,147 +89,88 @@ static void negative_and_rounded_values_format_correctly(void)
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_TEMPERATURE], "0.4"));
 }
 
-// The requirement this file exists for: five statuses, five distinct marks,
-// and never an empty string. Their inks are a theme's (test_home_layouts.c).
+// The requirement this file exists for: a number, or none and the status whose icon a theme
+// then puts in its place (test_home_layouts.c); and the name and the unit in any case.
 static void every_status_has_its_own_treatment(void)
 {
-    const value_status_t statuses[] = {
-        VAL_OK, VAL_STALE, VAL_ERROR, VAL_WARMUP, VAL_UNAVAILABLE,
+    static const struct {
+        value_status_t status;
+        const char *text;
+        vm_mark_t mark;
+    } cases[VAL_STATUS_COUNT] = {
+        {VAL_OK, "738", VM_MARK_NONE},       {VAL_STALE, "738", VM_MARK_STALE},
+        {VAL_ERROR, "", VM_MARK_NONE},       {VAL_WARMUP, "", VM_MARK_NONE},
+        {VAL_UNAVAILABLE, "", VM_MARK_NONE},
     };
-    const size_t count = sizeof(statuses) / sizeof(statuses[0]);
-
-    for (size_t i = 0u; i < count; ++i) {
-        view_model_t vm;
-        air_reading_t r;
-
-        air_reading_init(&r);
-        if (statuses[i] == VAL_OK || statuses[i] == VAL_STALE) {
-            r.air.co2_ppm = measurement_ok(738.0f, 0u, 1u);
-            r.air.co2_ppm.status = statuses[i];
-        } else {
-            r.air.co2_ppm = measurement_status(statuses[i], 0u, 1u);
-        }
-        view_model_build(&vm, &r, 0u, &k_utc);
-
-        const vm_field_view_t *co2 = &vm.fields[VM_FIELD_CO2];
-        HAC_CHECK(co2->text[0] != '\0');  // never a blank field
-        HAC_CHECK_EQ_INT(co2->status, statuses[i]);
-        HAC_CHECK_EQ_INT(co2->mark, view_model_mark_for(statuses[i]));
-    }
-
-    // The marks are distinct from one another: no two statuses share an icon.
-    for (size_t i = 0u; i < count; ++i) {
-        for (size_t j = i + 1u; j < count; ++j) {
-            HAC_CHECK(view_model_mark_for(statuses[i]) != view_model_mark_for(statuses[j]));
-        }
-    }
-
-    // A stale value keeps its number; the others say what is wrong.
-    view_model_t vm;
-    air_reading_t r;
-
-    air_reading_init(&r);
-    r.air.co2_ppm = measurement_ok(738.0f, 0u, 1u);
-    r.air.co2_ppm.status = VAL_STALE;
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "738"));
-    HAC_CHECK(vm.fields[VM_FIELD_CO2].has_value);
-
-    air_reading_init(&r);
-    r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "ERR"));
-    HAC_CHECK(!vm.fields[VM_FIELD_CO2].has_value);
-
-    air_reading_init(&r);
-    r.air.co2_ppm = measurement_status(VAL_WARMUP, 0u, 1u);
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "warm"));
-
-    air_reading_init(&r);
-    view_model_build(&vm, &r, 0u, &k_utc);  // a zeroed reading: everything unavailable
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "n/a"));
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "n/a"));
-    HAC_CHECK(text_is(&vm.battery, "n/a"));
-}
-
-static void faults_are_counted_and_summarized(void)
-{
-    view_model_t vm;
-    air_reading_t r = normal_reading(0u);
-
-    r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK_EQ_INT(vm.error_count, 1);
-    HAC_CHECK(strcmp(vm.status_text, "1 sensor error") == 0);
-
-    r.air.iaq = measurement_status(VAL_ERROR, 0u, 2u);
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK_EQ_INT(vm.error_count, 2);
-    HAC_CHECK(strcmp(vm.status_text, "2 sensor errors") == 0);
-
-    // An error outranks a warm-up, which outranks staleness: the summary line
-    // reports the worst thing on the screen.
-    air_reading_init(&r);
-    r.air.co2_ppm = measurement_status(VAL_WARMUP, 0u, 1u);
-    r.air.temperature_c = measurement_ok(22.0f, 0u, 2u);
-    r.air.temperature_c.status = VAL_STALE;
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK_EQ_INT(vm.warmup_count, 1);
-    HAC_CHECK_EQ_INT(vm.stale_count, 1);
-    HAC_CHECK(strcmp(vm.status_text, "sensors warming up") == 0);
-
-    air_reading_init(&r);
-    r.air.temperature_c = measurement_ok(22.0f, 0u, 2u);
-    r.air.temperature_c.status = VAL_STALE;
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK(strcmp(vm.status_text, "data is stale") == 0);
-}
-
-static void the_co2_band_follows_the_requirements(void)
-{
-    const struct {
-        float ppm;
-        vm_level_t level;
-        bool warning;
-    } cases[] = {
-        {400.0f, VM_LEVEL_GOOD, false},      {799.0f, VM_LEVEL_GOOD, false},
-        {800.0f, VM_LEVEL_MODERATE, false},  {1199.0f, VM_LEVEL_MODERATE, false},
-        {1200.0f, VM_LEVEL_POOR, true},      {1999.0f, VM_LEVEL_POOR, true},
-        {2000.0f, VM_LEVEL_VERY_POOR, true}, {5000.0f, VM_LEVEL_VERY_POOR, true},
-    };
-
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
-        view_model_t vm;
         air_reading_t r;
-
         air_reading_init(&r);
-        r.air.co2_ppm = measurement_ok(cases[i].ppm, 0u, 1u);
+        r.air.co2_ppm = measurement_ok(738.0f, 0u, 1u);
+        r.air.co2_ppm.status = cases[i].status;
+        view_model_t vm;
         view_model_build(&vm, &r, 0u, &k_utc);
 
         const vm_field_view_t *co2 = &vm.fields[VM_FIELD_CO2];
-        HAC_CHECK_EQ_INT(view_model_co2_level(&r.air.co2_ppm), cases[i].level);
-        HAC_CHECK_EQ_INT(co2->band_warns, cases[i].warning);
-        HAC_CHECK(strcmp(co2->band, view_model_level_text(cases[i].level)) == 0);
+        HAC_CHECK(text_is(co2, cases[i].text));
+        HAC_CHECK_EQ_INT(co2->status, cases[i].status);
+        HAC_CHECK_EQ_INT(co2->mark, cases[i].mark);
+        HAC_CHECK(strcmp(co2->name, "CO₂") == 0);
+        HAC_CHECK(strcmp(co2->unit, "ppm") == 0);
+        HAC_CHECK((co2->word != NULL) == (cases[i].text[0] != '\0'));  // no word without a number
     }
-
-    // No CO2 reading: no band, and above all no warning claimed on no evidence.
-    view_model_t vm;
-    air_reading_t r;
-    air_reading_init(&r);
-    r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK_EQ_INT(view_model_co2_level(&r.air.co2_ppm), VM_LEVEL_UNKNOWN);
-    HAC_CHECK(!vm.fields[VM_FIELD_CO2].band_warns);
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_CO2].band, "--") == 0);
-
-    // The band is CO2's own, and the quantities without limits have none.
-    HAC_CHECK(vm.fields[VM_FIELD_TEMPERATURE].band == NULL);
-    HAC_CHECK(vm.fields[VM_FIELD_HUMIDITY].band == NULL);
-    HAC_CHECK(vm.fields[VM_FIELD_PRESSURE].band == NULL);
 }
 
-// --- the "updated" line ---------------------------------------------------------
+// The word of CO2 and IAQ, and from which on it warns; the bands themselves are
+// test_air_quality.c's.
+static void a_number_has_the_word_of_its_band(void)
+{
+    static const struct {
+        float ppm;
+        float iaq;
+        const char *co2_word;
+        const char *iaq_word;
+        bool warns;
+    } cases[] = {
+        {400.0f, 50.0f, "Good", "Excellent", false}, {799.0f, 100.0f, "Good", "Good", false},
+        {800.0f, 150.0f, "Fair", "Fair", false},     {1200.0f, 151.0f, "Poor", "Poor", true},
+        {2000.0f, 201.0f, "Poor!", "Poor!", true},
+    };
+    for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        air_reading_t r = normal_reading(0u);
+        r.air.co2_ppm = measurement_ok(cases[i].ppm, 0u, 1u);
+        r.air.iaq = measurement_ok(cases[i].iaq, 0u, 2u);
+        view_model_t vm;
+        view_model_build(&vm, &r, 0u, &k_utc);
+        HAC_CHECK(strcmp(vm.fields[VM_FIELD_CO2].word, cases[i].co2_word) == 0);
+        HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].word, cases[i].iaq_word) == 0);
+        HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_CO2].warns, cases[i].warns);
+        HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].warns, cases[i].warns);
+        // The quantities without limits have none.
+        HAC_CHECK(vm.fields[VM_FIELD_TEMPERATURE].word == NULL);
+        HAC_CHECK(vm.fields[VM_FIELD_HUMIDITY].word == NULL);
+        HAC_CHECK(vm.fields[VM_FIELD_PRESSURE].word == NULL);
+    }
+}
+
+// Above all no warning on no evidence.
+static void without_a_number_there_is_no_word(void)
+{
+    air_reading_t r = normal_reading(0u);
+    r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
+    r.air.iaq = measurement_status(VAL_WARMUP, 0u, 2u);
+    view_model_t vm;
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(vm.fields[VM_FIELD_CO2].word == NULL && !vm.fields[VM_FIELD_CO2].warns);
+    HAC_CHECK(vm.fields[VM_FIELD_IAQ].word == NULL && !vm.fields[VM_FIELD_IAQ].warns);
+
+    // A stale number keeps its word: it is the air as it was then.
+    r.air.iaq = measurement_ok(128.0f, 0u, 2u);
+    r.air.iaq.status = VAL_STALE;
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].word, "Fair") == 0);
+}
+
+// --- the time of the last update ---------------------------------------------------------
 
 // A reading of two values measured `co2_age_ms` and `t_age_ms` before the
 // wall time WALL_MS, which was read at monotonic `now_ms`.
@@ -249,7 +194,6 @@ static void the_update_line_is_when_the_freshest_value_was_measured(void)
 
     air_reading_t r = measured_before(now, 90000u, 6000u);  // 14:06:00 and 14:07:24
     view_model_build(&vm, &r, now, &vilnius);
-    HAC_CHECK(vm.has_updated);
     HAC_CHECK(strcmp(vm.updated_text, "14:07") == 0);
 
     // Rounded down: 14:07:00 exactly, and a millisecond before it.
@@ -334,7 +278,7 @@ static void the_update_line_follows_summer_time(void)
     HAC_CHECK(strcmp(vm.updated_text, "03:00") == 0);
 }
 
-// No wall time, or nothing carrying a number: "--:--", in the faint ink.
+// No wall time, or nothing carrying a number: "--:--".
 static void without_a_time_to_give_the_line_says_so(void)
 {
     const time_zone_t vilnius = time_zone_eu(VILNIUS_STANDARD_MIN);
@@ -344,13 +288,11 @@ static void without_a_time_to_give_the_line_says_so(void)
     air_reading_t r = measured_before(now, 6000u, 6000u);
     r.wall_time_ms = 0u;  // the clock is not set
     view_model_build(&vm, &r, now, &vilnius);
-    HAC_CHECK(!vm.has_updated);
     HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
 
     air_reading_init(&r);  // nothing has ever been read
     r.wall_time_ms = WALL_MS;
     view_model_build(&vm, &r, now, &vilnius);
-    HAC_CHECK(!vm.has_updated);
     HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
 
     r.air.co2_ppm = measurement_status(VAL_ERROR, now, 1u);  // a failure carries no number
@@ -391,56 +333,49 @@ static void without_iaq_the_cell_shows_gas_resistance(void)
     view_model_build(&vm, &r, 1000u, &k_utc);
 
     const vm_field_view_t *cell = &vm.fields[VM_FIELD_IAQ];
-    HAC_CHECK(strcmp(cell->label, "Gas") == 0);
-    HAC_CHECK(strcmp(cell->unit, "kOhm") == 0);
+    HAC_CHECK(strcmp(cell->name, "Gas") == 0);
+    HAC_CHECK(strcmp(cell->unit, "kΩ") == 0);
     HAC_CHECK(text_is(cell, "182"));
-    HAC_CHECK(cell->has_value);
     HAC_CHECK_EQ_INT(cell->status, VAL_OK);
     HAC_CHECK_EQ_INT(cell->mark, VM_MARK_NONE);
-    HAC_CHECK(strcmp(vm.status_text, "all sensors OK") == 0);
+    HAC_CHECK(cell->word == NULL);  // what is good is not known of it
 }
 
-static void gas_resistance_reads_in_kohm_with_a_decimal_only_when_small(void)
+// Never more than the three digits that IAQ's place has room for.
+static void gas_resistance_has_the_unit_that_keeps_it_short(void)
 {
-    const struct {
+    static const struct {
         float ohm;
         const char *text;
+        const char *unit;
     } cases[] = {
-        {8400.0f, "8.4"}, {9940.0f, "9.9"},       {9960.0f, "10"},    {10000.0f, "10"},
-        {87000.0f, "87"}, {182499.0f, "182"},     {182500.0f, "183"}, {1234567.0f, "1235"},
-        {950.0f, "1.0"},  {12946860.0f, "12947"},
+        {950.0f, "1.0", "kΩ"},     {8400.0f, "8.4", "kΩ"},    {9940.0f, "9.9", "kΩ"},
+        {9960.0f, "10", "kΩ"},     {87000.0f, "87", "kΩ"},    {182499.0f, "182", "kΩ"},
+        {182500.0f, "183", "kΩ"},  {999400.0f, "999", "kΩ"},  {999600.0f, "1.0", "MΩ"},
+        {1234567.0f, "1.2", "MΩ"}, {12946860.0f, "13", "MΩ"},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         view_model_t vm;
         const air_reading_t r = without_bsec(cases[i].ohm, VAL_OK);
         view_model_build(&vm, &r, 1000u, &k_utc);
         HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], cases[i].text));
+        HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, cases[i].unit) == 0);
     }
 }
 
 static void gas_resistance_brings_its_own_status(void)
 {
-    view_model_t vm;
-    air_reading_t r = without_bsec(0.0f, VAL_WARMUP);  // the BME68x burning in
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    const vm_field_view_t *cell = &vm.fields[VM_FIELD_IAQ];
-    HAC_CHECK(strcmp(cell->label, "Gas") == 0);
-    HAC_CHECK(text_is(cell, "warm"));
-    HAC_CHECK_EQ_INT(cell->mark, VM_MARK_WARMUP);
-    HAC_CHECK_EQ_INT(vm.warmup_count, 1);
-    HAC_CHECK(strcmp(vm.status_text, "sensors warming up") == 0);
-
-    r = without_bsec(0.0f, VAL_ERROR);  // not marked valid and heater-stable
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "ERR"));
-    HAC_CHECK_EQ_INT(vm.error_count, 1);
-    HAC_CHECK(strcmp(vm.status_text, "1 sensor error") == 0);
-
-    r = without_bsec(87000.0f, VAL_STALE);
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "87"));
-    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].status, VAL_STALE);
-    HAC_CHECK_EQ_INT(vm.stale_count, 1);
+    static const value_status_t k_statuses[] = {VAL_WARMUP, VAL_ERROR, VAL_STALE};
+    for (size_t i = 0u; i < sizeof(k_statuses) / sizeof(k_statuses[0]); ++i) {
+        view_model_t vm;
+        const air_reading_t r = without_bsec(87000.0f, k_statuses[i]);
+        view_model_build(&vm, &r, 1000u, &k_utc);
+        const vm_field_view_t *cell = &vm.fields[VM_FIELD_IAQ];
+        HAC_CHECK(strcmp(cell->name, "Gas") == 0);
+        HAC_CHECK(strcmp(cell->unit, "kΩ") == 0);
+        HAC_CHECK_EQ_INT(cell->status, k_statuses[i]);
+        HAC_CHECK(text_is(cell, (k_statuses[i] == VAL_STALE) ? "87" : ""));
+    }
 }
 
 static void an_iaq_that_is_provided_keeps_the_cell(void)
@@ -451,26 +386,26 @@ static void an_iaq_that_is_provided_keeps_the_cell(void)
     // BSEC is there but not settled, or failing: still IAQ's cell.
     r.air.iaq = measurement_status(VAL_WARMUP, 1000u, 2u);
     view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].label, "IAQ") == 0);
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "warm"));
+    HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].name, "IAQ") == 0);
+    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].status, VAL_WARMUP);
 
     r.air.iaq = measurement_status(VAL_ERROR, 1000u, 2u);
     view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "ERR"));
+    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].status, VAL_ERROR);
     HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, "") == 0);
 
     r.air.iaq = measurement_ok(84.0f, 1000u, 2u);
     r.air.gas_resistance_ohm = measurement_status(VAL_ERROR, 1000u, 2u);
     view_model_build(&vm, &r, 1000u, &k_utc);
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "84"));
-    HAC_CHECK_EQ_INT(vm.error_count, 0);  // the gas is not on the screen
+    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].status, VAL_OK);  // the gas is not on the screen
 
     // Neither: the cell is IAQ's, and says it is not available.
     r.air.iaq = measurement_unavailable();
     r.air.gas_resistance_ohm = measurement_unavailable();
     view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].label, "IAQ") == 0);
-    HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "n/a"));
+    HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].name, "IAQ") == 0);
+    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].status, VAL_UNAVAILABLE);
 }
 
 static void the_update_line_follows_the_gas_in_the_cell(void)
@@ -495,57 +430,27 @@ static void the_update_line_follows_the_gas_in_the_cell(void)
     HAC_CHECK(strcmp(vm.updated_text, "12:07") == 0);
 }
 
-// --- the IAQ band and the accuracy mark -----------------------------------------
+// --- the word and the accuracy mark -----------------------------------------
 
-static void an_iaq_number_has_its_band_under_it(void)
-{
-    const struct {
-        float iaq;
-        iaq_level_t level;
-        const char *text;
-    } cases[] = {
-        {50.0f, IAQ_LEVEL_EXCELLENT, "Excellent"},
-        {84.0f, IAQ_LEVEL_GOOD, "Good"},
-        {128.0f, IAQ_LEVEL_LIGHTLY_POLLUTED, "Fair"},
-        {175.0f, IAQ_LEVEL_MODERATELY_POLLUTED, "Moderate"},
-        {260.0f, IAQ_LEVEL_POLLUTED, "Poor"},
-    };
-    for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
-        view_model_t vm;
-        air_reading_t r = normal_reading(1000u);
-        r.air.iaq = measurement_ok(cases[i].iaq, 1000u, 2u);
-        view_model_build(&vm, &r, 1000u, &k_utc);
-        HAC_CHECK_EQ_INT(air_quality_iaq_level(&r.air.iaq), cases[i].level);
-        HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, "") == 0);
-        HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].band, cases[i].text) == 0);
-        HAC_CHECK(strcmp(view_model_iaq_level_text(cases[i].level), cases[i].text) == 0);
-    }
-    HAC_CHECK(strcmp(view_model_iaq_level_text(IAQ_LEVEL_UNKNOWN), "") == 0);
-}
-
-// The band of a whole number, written out from the bounds rather than taken
+// The word of a whole number, written out from the bounds rather than taken
 // from air_quality.c, which is what is under test.
-static iaq_level_t band_of_whole_number(int shown)
+static const char *word_of_whole_iaq(int shown)
 {
     if (shown <= AIR_QUALITY_IAQ_EXCELLENT_MAX) {
-        return IAQ_LEVEL_EXCELLENT;
+        return "Excellent";
     }
     if (shown <= AIR_QUALITY_IAQ_GOOD_MAX) {
-        return IAQ_LEVEL_GOOD;
+        return "Good";
     }
-    if (shown <= AIR_QUALITY_IAQ_LIGHTLY_POLLUTED_MAX) {
-        return IAQ_LEVEL_LIGHTLY_POLLUTED;
+    if (shown <= AIR_QUALITY_IAQ_FAIR_MAX) {
+        return "Fair";
     }
-    if (shown <= AIR_QUALITY_IAQ_MODERATELY_POLLUTED_MAX) {
-        return IAQ_LEVEL_MODERATELY_POLLUTED;
-    }
-    return IAQ_LEVEL_POLLUTED;
+    return (shown <= AIR_QUALITY_IAQ_POOR_MAX) ? "Poor" : "Poor!";
 }
 
-// The number and the band under it never disagree: across the whole range,
-// in steps finer than the rounding, the band is the one the number shown
-// falls in.
-static void the_band_always_matches_the_number_shown(void)
+// The number and its word never disagree: across the whole range,
+// in steps finer than the rounding, the word is that of the number shown.
+static void the_word_always_matches_the_number_shown(void)
 {
     for (int step = 0; step <= 6000; ++step) {
         const float iaq = (float)step * 0.05f;
@@ -558,37 +463,11 @@ static void the_band_always_matches_the_number_shown(void)
         for (const char *p = vm.fields[VM_FIELD_IAQ].text; *p != '\0'; ++p) {
             shown = shown * 10 + (*p - '0');
         }
-        const char *expected = view_model_iaq_level_text(band_of_whole_number(shown));
-        if (strcmp(vm.fields[VM_FIELD_IAQ].band, expected) != 0) {
+        if (strcmp(vm.fields[VM_FIELD_IAQ].word, word_of_whole_iaq(shown)) != 0) {
             HAC_CHECK(false);  // one failure, not six thousand
             return;
         }
     }
-}
-
-static void without_an_iaq_number_there_is_no_band(void)
-{
-    view_model_t vm;
-    air_reading_t r = normal_reading(1000u);
-
-    r.air.iaq = measurement_status(VAL_WARMUP, 1000u, 2u);
-    r.air.iaq.accuracy = ACC_UNRELIABLE;
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].band, "") == 0);
-    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, VM_MARK_WARMUP);  // not the question mark
-
-    // Gas in the cell: its unit, and no IAQ band.
-    r.air.iaq = measurement_unavailable();
-    r.air.gas_resistance_ohm = measurement_ok(153000.0f, 1000u, 2u);
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(vm.fields[VM_FIELD_IAQ].band == NULL);
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].unit, "kOhm") == 0);
-
-    // A stale number keeps its band.
-    r.air.iaq = measurement_ok(128.0f, 1000u, 2u);
-    r.air.iaq.status = VAL_STALE;
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_IAQ].band, "Fair") == 0);
 }
 
 static void a_number_not_yet_calibrated_gets_the_question_mark(void)
@@ -602,9 +481,7 @@ static void a_number_not_yet_calibrated_gets_the_question_mark(void)
     HAC_CHECK_EQ_INT(cell->mark, VM_MARK_LOW_ACCURACY);
     HAC_CHECK_EQ_INT(cell->status, VAL_OK);  // a reading, not a weaker one
     HAC_CHECK(text_is(cell, "84"));
-    HAC_CHECK(strcmp(cell->band, "Good") == 0);
-    HAC_CHECK_EQ_INT(vm.low_accuracy_count, 1);
-    HAC_CHECK(strcmp(vm.status_text, "IAQ not calibrated") == 0);
+    HAC_CHECK(strcmp(cell->word, "Good") == 0);
 }
 
 static void a_calibrated_or_unrated_number_has_no_mark(void)
@@ -616,84 +493,74 @@ static void a_calibrated_or_unrated_number_has_no_mark(void)
         r.air.iaq.accuracy = accuracies[i];
         view_model_build(&vm, &r, 1000u, &k_utc);
         HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, VM_MARK_NONE);
-        HAC_CHECK_EQ_INT(vm.low_accuracy_count, 0);
-        HAC_CHECK(strcmp(vm.status_text, "all sensors OK") == 0);
     }
 }
 
-// The footer gives worse news first, and any other status keeps its own mark.
-static void worse_news_comes_before_calibration(void)
+// An old number says so, whatever its source thought of it; what is no number has no mark.
+static void only_a_fresh_number_is_marked_not_calibrated(void)
 {
-    view_model_t vm;
-    air_reading_t r = normal_reading(1000u);
-    r.air.iaq.accuracy = ACC_LOW;
-
-    r.air.iaq.status = VAL_STALE;
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, VM_MARK_STALE);
-    HAC_CHECK_EQ_INT(vm.low_accuracy_count, 0);
-    HAC_CHECK(strcmp(vm.status_text, "data is stale") == 0);
-
-    r.air.iaq.status = VAL_OK;
-    r.air.temperature_c = measurement_status(VAL_WARMUP, 1000u, 2u);
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, VM_MARK_LOW_ACCURACY);
-    HAC_CHECK(strcmp(vm.status_text, "sensors warming up") == 0);
-
-    r.air.co2_ppm = measurement_status(VAL_ERROR, 1000u, 1u);
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(strcmp(vm.status_text, "1 sensor error") == 0);
+    static const struct {
+        value_status_t status;
+        vm_mark_t mark;
+    } cases[] = {{VAL_STALE, VM_MARK_STALE}, {VAL_WARMUP, VM_MARK_NONE}, {VAL_ERROR, VM_MARK_NONE}};
+    for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        view_model_t vm;
+        air_reading_t r = normal_reading(1000u);
+        r.air.iaq.accuracy = ACC_UNRELIABLE;
+        r.air.iaq.status = cases[i].status;
+        view_model_build(&vm, &r, 1000u, &k_utc);
+        HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_IAQ].mark, cases[i].mark);
+    }
 }
 
-static void several_numbers_not_calibrated_are_counted(void)
-{
-    view_model_t vm;
-    air_reading_t r = normal_reading(1000u);
-    r.air.iaq.accuracy = ACC_LOW;
-    r.air.co2_ppm.accuracy = ACC_LOW;
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK_EQ_INT(vm.low_accuracy_count, 2);
-    HAC_CHECK(strcmp(vm.status_text, "2 not calibrated") == 0);
-    HAC_CHECK_EQ_INT(vm.fields[VM_FIELD_CO2].mark, VM_MARK_LOW_ACCURACY);
+// --- the bar --------------------------------------------------------------------
 
-    // One, under the longest label: the footer's shorter name for it.
-    air_reading_init(&r);
-    r.air.temperature_c = measurement_ok(22.0f, 1000u, 2u);
-    r.air.temperature_c.accuracy = ACC_LOW;
-    view_model_build(&vm, &r, 1000u, &k_utc);
-    HAC_CHECK(strcmp(vm.status_text, "Temp. not calibrated") == 0);
-    HAC_CHECK(strcmp(vm.fields[VM_FIELD_TEMPERATURE].label, "Temperature") == 0);
-}
-
-// The status bar's link: a word for each held state, nothing at all without telemetry or before a
-// state has held -- and a place kept for the word whenever there is telemetry
-// (docs/adr/0031-the-network-on-the-screen.md).
-static void the_link_has_a_word_for_each_held_state(void)
+// What each held state is in the bar (docs/adr/0031-the-network-on-the-screen.md), with the
+// signal known as it was when the network was last up.
+static void the_link_is_two_icons(void)
 {
     static const struct {
         link_status_t link;
-        const char *text;
-        bool slot;
+        vm_broker_t broker;
+        vm_wifi_t wifi;
     } cases[] = {
-        {LINK_OFF, "", false},
-        {LINK_UNKNOWN, "", true},
-        {LINK_NO_WIFI, "no Wi-Fi", true},
-        {LINK_NO_BROKER, "no broker", true},
-        {LINK_ONLINE, "online", true},
+        {LINK_OFF, VM_BROKER_NONE, VM_WIFI_UNKNOWN},
+        {LINK_UNKNOWN, VM_BROKER_UNKNOWN, VM_WIFI_STRONG},
+        {LINK_NO_WIFI, VM_BROKER_FAILED, VM_WIFI_LOST},
+        {LINK_NO_BROKER, VM_BROKER_NONE, VM_WIFI_STRONG},
+        {LINK_FAILED, VM_BROKER_FAILED, VM_WIFI_STRONG},
+        {LINK_SENT, VM_BROKER_SENT, VM_WIFI_STRONG},
+        {LINK_ONLINE, VM_BROKER_ONLINE, VM_WIFI_STRONG},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         air_reading_t r = normal_reading(1000u);
         r.link = cases[i].link;
+        r.wifi_rssi_dbm = -50;
         view_model_t vm;
         view_model_build(&vm, &r, 1000u, &k_utc);
         const char *name = link_status_name(cases[i].link);
-        hac_test_check(vm.link == cases[i].link, name, __FILE__, __LINE__);
-        hac_test_check(strcmp(vm.link_text, cases[i].text) == 0, name, __FILE__, __LINE__);
-        hac_test_check(strcmp(view_model_link_text(cases[i].link), cases[i].text) == 0, name,
-                       __FILE__, __LINE__);
-        hac_test_check(vm.link_slot == cases[i].slot, name, __FILE__, __LINE__);
+        hac_test_check(vm.broker == cases[i].broker, name, __FILE__, __LINE__);
+        hac_test_check(vm.wifi == cases[i].wifi, name, __FILE__, __LINE__);
     }
-    HAC_CHECK(strcmp(view_model_link_text((link_status_t)99), "") == 0);
+}
+
+static void wifi_has_a_level_by_its_signal(void)
+{
+    static const struct {
+        int8_t rssi_dbm;
+        vm_wifi_t wifi;
+    } cases[] = {
+        {0, VM_WIFI_UNKNOWN},  // never up yet
+        {-30, VM_WIFI_STRONG}, {-67, VM_WIFI_STRONG}, {-68, VM_WIFI_FAIR},
+        {-75, VM_WIFI_FAIR},   {-76, VM_WIFI_WEAK},   {-100, VM_WIFI_WEAK},
+    };
+    for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        air_reading_t r = normal_reading(1000u);
+        r.wifi_rssi_dbm = cases[i].rssi_dbm;
+        view_model_t vm;
+        view_model_build(&vm, &r, 1000u, &k_utc);
+        HAC_CHECK_EQ_INT(vm.wifi, cases[i].wifi);
+    }
 }
 
 // The local time of day both screens write: the minute, and the date before
@@ -718,36 +585,39 @@ static void the_local_time_text_is_the_minute_and_a_date_from_another_day(void)
     HAC_CHECK(strcmp(text, "17.10 00:07") == 0);
 }
 
-// On USB the bar says "USB" and nothing of the cell: its node reads the
-// charger's float, a full cell's voltage with or without one (docs/adr/0043).
-static void on_usb_the_battery_place_says_usb(void)
+// On USB a bolt and no percentage: the cell's node reads the charger's float, a full cell's
+// voltage with or without one (docs/adr/0043). The bars are the reading's either way.
+static void the_battery_has_a_percentage_a_bolt_or_neither(void)
 {
     view_model_t vm;
     air_reading_t r = normal_reading(0u);
+    r.battery_bars = 3u;
     view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK(!vm.on_usb);  // a reading without a power port: as before
-    HAC_CHECK(text_is(&vm.battery, "87"));
+    HAC_CHECK(!vm.battery.on_usb);  // a reading without a power port
+    HAC_CHECK(strcmp(vm.battery.percent, "87") == 0);
+    HAC_CHECK_EQ_INT(vm.battery.bars, 3);
 
     r.power_source = POWER_SOURCE_USB;
+    r.battery_bars = 2u;
     view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK(vm.on_usb);
-    HAC_CHECK(!vm.battery.has_value);
-    HAC_CHECK(text_is(&vm.battery, ""));
-    HAC_CHECK_EQ_INT((int)vm.battery.mark, (int)VM_MARK_NONE);
-
-    r.battery_percent = measurement_status(VAL_ERROR, 0u, 3u);  // the gauge silent: no matter
-    view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK(vm.on_usb);
-    HAC_CHECK_EQ_INT((int)vm.battery.mark, (int)VM_MARK_NONE);
+    HAC_CHECK(vm.battery.on_usb);
+    HAC_CHECK(strcmp(vm.battery.percent, "") == 0);
+    HAC_CHECK_EQ_INT(vm.battery.bars, 2);
 
     r.power_source = POWER_SOURCE_BATTERY;
-    r.battery_percent = measurement_ok(64.0f, 0u, 3u);
+    r.battery_percent = measurement_ok(100.0f, 0u, 3u);
     view_model_build(&vm, &r, 0u, &k_utc);
-    HAC_CHECK(!vm.on_usb);
-    HAC_CHECK(text_is(&vm.battery, "64"));
+    HAC_CHECK(!vm.battery.on_usb);
+    HAC_CHECK(strcmp(vm.battery.percent, "100") == 0);
+
+    r.battery_percent = measurement_status(VAL_ERROR, 0u, 3u);  // the gauge silent
+    r.battery_bars = 0u;
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK(!vm.battery.on_usb);
+    HAC_CHECK(strcmp(vm.battery.percent, "") == 0);
 }
 
-static void the_sign_is_there_while_touch_works(void)
+static void the_bar_says_whether_touch_works(void)
 {
     view_model_t vm;
     air_reading_t r = normal_reading(0u);
@@ -758,33 +628,43 @@ static void the_sign_is_there_while_touch_works(void)
     HAC_CHECK(vm.touch);
 }
 
+static void the_bar_says_what_the_device_is_to_a_pc(void)
+{
+    view_model_t vm;
+    air_reading_t r = normal_reading(0u);
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK_EQ_INT(vm.usb, USB_LINK_NONE);
+    r.usb = USB_LINK_DISK;
+    view_model_build(&vm, &r, 0u, &k_utc);
+    HAC_CHECK_EQ_INT(vm.usb, USB_LINK_DISK);
+}
+
 int main(void)
 {
     HAC_RUN(a_normal_reading_becomes_numbers_and_units);
-    HAC_RUN(on_usb_the_battery_place_says_usb);
-    HAC_RUN(the_sign_is_there_while_touch_works);
+    HAC_RUN(the_battery_has_a_percentage_a_bolt_or_neither);
+    HAC_RUN(the_bar_says_whether_touch_works);
+    HAC_RUN(the_bar_says_what_the_device_is_to_a_pc);
+    HAC_RUN(the_link_is_two_icons);
+    HAC_RUN(wifi_has_a_level_by_its_signal);
     HAC_RUN(negative_and_rounded_values_format_correctly);
     HAC_RUN(every_status_has_its_own_treatment);
-    HAC_RUN(faults_are_counted_and_summarized);
-    HAC_RUN(the_co2_band_follows_the_requirements);
+    HAC_RUN(a_number_has_the_word_of_its_band);
+    HAC_RUN(without_a_number_there_is_no_word);
+    HAC_RUN(the_word_always_matches_the_number_shown);
     HAC_RUN(the_update_line_is_when_the_freshest_value_was_measured);
     HAC_RUN(the_update_line_does_not_change_with_time_alone);
     HAC_RUN(an_update_from_an_earlier_day_carries_its_date);
     HAC_RUN(the_update_line_follows_summer_time);
     HAC_RUN(without_a_time_to_give_the_line_says_so);
     HAC_RUN(without_iaq_the_cell_shows_gas_resistance);
-    HAC_RUN(gas_resistance_reads_in_kohm_with_a_decimal_only_when_small);
+    HAC_RUN(gas_resistance_has_the_unit_that_keeps_it_short);
     HAC_RUN(gas_resistance_brings_its_own_status);
     HAC_RUN(an_iaq_that_is_provided_keeps_the_cell);
     HAC_RUN(the_update_line_follows_the_gas_in_the_cell);
-    HAC_RUN(an_iaq_number_has_its_band_under_it);
-    HAC_RUN(the_band_always_matches_the_number_shown);
-    HAC_RUN(without_an_iaq_number_there_is_no_band);
     HAC_RUN(a_number_not_yet_calibrated_gets_the_question_mark);
     HAC_RUN(a_calibrated_or_unrated_number_has_no_mark);
-    HAC_RUN(worse_news_comes_before_calibration);
-    HAC_RUN(the_link_has_a_word_for_each_held_state);
+    HAC_RUN(only_a_fresh_number_is_marked_not_calibrated);
     HAC_RUN(the_local_time_text_is_the_minute_and_a_date_from_another_day);
-    HAC_RUN(several_numbers_not_calibrated_are_counted);
     return hac_test_summary();
 }

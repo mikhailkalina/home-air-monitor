@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "text/utf8.h"
+
 void gfx_hline(framebuffer_t *fb, int32_t x, int32_t y, int32_t length, uint8_t value)
 {
     if (length < 0) {
@@ -49,22 +51,43 @@ void gfx_fill_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h
     }
 }
 
+static bool bit_is_set(const uint8_t *bits, uint8_t width, uint8_t col, uint8_t row)
+{
+    const size_t row_bytes = ((size_t)width + 7u) / 8u;
+    return (bits[row_bytes * row + (col >> 3)] & (0x80u >> (col & 7u))) != 0u;
+}
+
 void gfx_blit_glyph1bpp(framebuffer_t *fb, int32_t x, int32_t y, const uint8_t *bits, uint8_t width,
                         uint8_t height, uint8_t value)
 {
     if (bits == NULL) {
         return;
     }
-
-    const size_t row_bytes = ((size_t)width + 7u) / 8u;
-
     for (uint8_t row = 0; row < height; ++row) {
-        const uint8_t *row_bits = bits + row_bytes * (size_t)row;
         for (uint8_t col = 0; col < width; ++col) {
-            const uint8_t byte = row_bits[(size_t)col >> 3];
-            const uint8_t bit = (uint8_t)(0x80u >> (col & 7));
-            if ((byte & bit) != 0) {
+            if (bit_is_set(bits, width, col, row)) {
                 framebuffer_set_pixel(fb, x + (int32_t)col, y + (int32_t)row, value);
+            }
+        }
+    }
+}
+
+void gfx_swap_1bpp(framebuffer_t *fb, int32_t x, int32_t y, const uint8_t *bits, uint8_t width,
+                   uint8_t height, uint8_t a, uint8_t b)
+{
+    if (bits == NULL) {
+        return;
+    }
+    for (uint8_t row = 0; row < height; ++row) {
+        for (uint8_t col = 0; col < width; ++col) {
+            const int32_t px = x + (int32_t)col;
+            const int32_t py = y + (int32_t)row;
+            if (!bit_is_set(bits, width, col, row)) {
+                continue;
+            }
+            const uint8_t was = framebuffer_get_pixel(fb, px, py);
+            if (was == a || was == b) {
+                framebuffer_set_pixel(fb, px, py, (was == a) ? b : a);
             }
         }
     }
@@ -139,20 +162,17 @@ void gfx_blit_image(framebuffer_t *fb, int32_t x, int32_t y, const image_t *img)
     framebuffer_mark_dirty(fb, &drawn);
 }
 
-// NULL when `c` falls outside the font's covered codepoint range.
-static const font_glyph_t *find_glyph(const font_t *font, unsigned char c)
+// What stands for a character that the font lacks: an empty box on the baseline, half a
+// line high and wide, with a pixel to either side.
+static int32_t box_side(const font_t *font)
 {
-    const unsigned int first = font->first_codepoint;
-    const unsigned int code = c;
+    return (int32_t)font->line_height / 2;
+}
 
-    if (code < first) {
-        return NULL;
-    }
-    const unsigned int index = code - first;
-    if (index >= (unsigned int)font->glyph_count) {
-        return NULL;
-    }
-    return &font->glyphs[index];
+static void draw_box(framebuffer_t *fb, int32_t x, int32_t y, const font_t *font, uint8_t value)
+{
+    const int32_t side = box_side(font);
+    gfx_rect(fb, x + 1, y - side, side - 2, side, value);
 }
 
 int32_t gfx_draw_text(framebuffer_t *fb, int32_t x, int32_t y, const font_t *font, const char *text,
@@ -163,10 +183,12 @@ int32_t gfx_draw_text(framebuffer_t *fb, int32_t x, int32_t y, const font_t *fon
     }
 
     int32_t cursor = x;
-    for (const unsigned char *p = (const unsigned char *)text; *p != '\0'; ++p) {
-        const font_glyph_t *g = find_glyph(font, *p);
+    for (uint32_t c = utf8_next(&text); c != 0u; c = utf8_next(&text)) {
+        const font_glyph_t *g = font_glyph(font, c);
         if (g == NULL) {
-            continue;  // unsupported codepoint: skip, do not advance
+            draw_box(fb, cursor, y, font, value);
+            cursor += box_side(font);
+            continue;
         }
         const uint8_t *bits = font->bitmap_data + g->bitmap_offset;
         gfx_blit_glyph1bpp(fb, cursor + g->x_offset, y + g->y_offset, bits, g->width, g->height,
@@ -183,12 +205,9 @@ int32_t gfx_measure_text(const font_t *font, const char *text)
     }
 
     int32_t width = 0;
-    for (const unsigned char *p = (const unsigned char *)text; *p != '\0'; ++p) {
-        const font_glyph_t *g = find_glyph(font, *p);
-        if (g == NULL) {
-            continue;
-        }
-        width += g->x_advance;
+    for (uint32_t c = utf8_next(&text); c != 0u; c = utf8_next(&text)) {
+        const font_glyph_t *g = font_glyph(font, c);
+        width += (g != NULL) ? (int32_t)g->x_advance : box_side(font);
     }
     return width;
 }
@@ -201,9 +220,11 @@ int32_t gfx_measure_text_ink(const font_t *font, const char *text)
 
     int32_t pen = 0;
     int32_t right = 0;
-    for (const unsigned char *p = (const unsigned char *)text; *p != '\0'; ++p) {
-        const font_glyph_t *g = find_glyph(font, *p);
+    for (uint32_t c = utf8_next(&text); c != 0u; c = utf8_next(&text)) {
+        const font_glyph_t *g = font_glyph(font, c);
         if (g == NULL) {
+            pen += box_side(font);
+            right = pen - 1;
             continue;
         }
         if (g->width > 0u) {

@@ -16,6 +16,9 @@ see). Firmware
 updates through the disk are not part of it: "For later" below records what
 they will need.
 
+**Amended 2026-12-27 by ADR 0057**: the home screen says it. While the card is lent its
+bar has a memory stick's icon, and the USB trident while a PC is on the serial port.
+
 ## Context
 
 The board's USB-C goes straight to the ESP32-S3's own USB pins, GPIO19 and
@@ -159,9 +162,9 @@ alone is a power cut, which the card has been through (ADR 0024).
 
 ### Meanwhile
 
-Measuring, the screen, Wi-Fi and MQTT go on as before; the screen says
-nothing of the mode -- the diagnostics screen's recorder shows `off`, as with
-no card. The recorder's rows are dropped and counted, as with no card --
+Measuring, the screen, Wi-Fi and MQTT go on as before; the home
+screen's bar has a memory stick's icon (ADR 0057), and the diagnostics screen's
+recorder shows `off`, as with no card. The recorder's rows are dropped and counted --
 about 12 of the SCD41's and 20 of BSEC's a minute -- and the log stays in its
 ring, 1,024 lines, the overflow counted in the file once the card is back. The
 log's lines of the session reach no terminal; they reach the card after it.
@@ -227,10 +230,9 @@ found. Not built here. What this branch found, for the phase that does it (archi
   card is the owner's own; never one from someone else, never a BSEC image
   shared.
 
-Also left for later: the screen saying the card is lent (a core view field);
-the recorder's rows kept in PSRAM through a session instead of dropped
-(about 140 KB an hour); a read-only disk, should the owner want one; a
-buffer larger than 4 KB, if the board's throughput asks for it.
+Also left for later: the recorder's rows kept in PSRAM through a session
+instead of dropped (about 140 KB an hour); a read-only disk, should the owner
+want one; a buffer larger than 4 KB, if the board's throughput asks for it.
 
 ## Consequences
 

@@ -22,6 +22,11 @@ says the same; its network lines are all as of the drawing.
 **Amended 2026-12-24 by ADR 0052**: on a battery the bar says how the last report
 went, at once; there is no link between two reports to hold.
 
+**Amended 2026-12-27 by ADR 0057**: the bar shows the held link in two icons, the
+broker's and Wi-Fi's, and no longer in a word; a report's end has two states of its
+own, `LINK_SENT` and `LINK_FAILED`; and the signal is on the bar, as it was at the last
+redraw. What a link costs the panel is as decided here.
+
 Answers ADR 0030's "Not decided here: the status bar", and departs from its
 "the network reaches the message, never the screen".
 

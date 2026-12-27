@@ -61,7 +61,7 @@
 // through both every cycle -- the word would flicker, not inform. "joining"
 // covers a whole outage, every attempt and the backoff between them, as one
 // state. The link the status bar shows (core/app/link_hold.h) is not on
-// this screen: its word is the MQTT line's state, said twice, a minute late.
+// this screen: it is the MQTT line's state, said twice, a minute late.
 // Neither is it compared: compared and not drawn, a change of it made a
 // redraw due whose picture was the one on the glass -- an empty diff, tried
 // again every second until the screen timed out
@@ -251,9 +251,8 @@ typedef struct {
     // "last -" before the first; "" without telemetry.
     char last[DIAG_SHORT_TEXT_MAX];
 
-    // The battery: "Battery 74 %", "Battery n/a", "Battery ERR" -- the status
-    // bar's number, or the home screen's word for none -- or "USB" on USB
-    // (docs/adr/0043), and "3976 mV"
+    // The battery: "Battery 74 %", the status bar's number, "Battery n/a", "Battery ERR"
+    // -- or "USB" on USB (docs/adr/0043), and "3976 mV"
     // whenever the gauge has a voltage, a cell's or not; "" without one.
     char battery[DIAG_SHORT_TEXT_MAX];
     bool battery_trouble;  // the gauge in error: no burst for minutes

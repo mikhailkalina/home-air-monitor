@@ -3,16 +3,16 @@
 #
 # Regenerates core/ui/fonts/font_dejavu_sans_*.generated.c from the vendored
 # DejaVu Sans TTF. Not part of the CMake build: run it by hand after changing
-# the font, the sizes, or the covered codepoint range, and commit the result.
+# the font, the sizes, or the characters, and commit the result.
 #
 # Requires Pillow: pip install pillow
 #
 # Usage:
 #   python apps/tools/font_gen/generate_fonts.py
 #
-# The source TTF and its license live in third_party/fonts/dejavu-sans/. Only
-# the printable ASCII range (0x20-0x7E) is rasterized; core/ui/gfx.c skips any
-# codepoint outside a font's covered range.
+# The source TTF and its license live in third_party/fonts/dejavu-sans/. A
+# character that a font is not given here is an empty box on the screen
+# (core/ui/gfx.c).
 
 import datetime
 import pathlib
@@ -25,13 +25,25 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 TTF_PATH = ROOT / "third_party" / "fonts" / "dejavu-sans" / "DejaVuSans.ttf"
 OUT_DIR = ROOT / "core" / "ui" / "fonts"
 
-FIRST_CODEPOINT = 0x20
-LAST_CODEPOINT = 0x7E
-# 16 for the slideshow's caption and the test card; the home screen's sizes
-# (core/ui/screen_home.c): 32 for the grid's labels and units, 40 for the
-# status bar, footer and headline label, 48 for the CO2 unit and band, 72 for
-# the grid's readings, 160 for the CO2 reading.
-SIZES = (16, 32, 40, 48, 72, 160)
+ASCII = [chr(c) for c in range(0x20, 0x7F)]
+# Degrees, the subscript of CO2, ohms.
+SCREENS = ASCII + ["\u00b0", "\u2082", "\u03a9"]
+# Whatever core/ui/view_model.c makes of a number: "?" for one that is none, "+++" for one
+# out of all range.
+NUMBERS = list("0123456789-.+?")
+
+# (name, size, characters). 16 for the slideshow's caption and the test card. The home
+# screen's (core/ui/theme_ordinary.c): 32 for a cell's name and word, 40 for the bar and a
+# headline's name, 48 for the word beside it; digits alone at 30 in the battery, 88 in a cell,
+# 200 in a headline. The other screens are in 32, 40 and 48.
+FONTS = (
+    ("font_dejavu_sans_16", 16, ASCII),
+    ("font_dejavu_sans_32", 32, SCREENS),
+    ("font_dejavu_sans_40", 40, SCREENS),
+    ("font_dejavu_sans_48", 48, SCREENS),
+    ("font_dejavu_sans_digits_88", 88, NUMBERS),
+    ("font_dejavu_sans_digits_200", 200, NUMBERS),
+)
 
 THRESHOLD = 128
 
@@ -86,20 +98,31 @@ def rasterize_glyph(font, size, ch):
     }
 
 
-def emit_font(size):
+# Runs of neighbouring codepoints: (first, count), rising.
+def ranges_of(codepoints):
+    ranges = []
+    for c in codepoints:
+        if ranges and c == ranges[-1][0] + ranges[-1][1]:
+            ranges[-1][1] += 1
+        else:
+            ranges.append([c, 1])
+    return ranges
+
+
+def emit_font(name, size, characters):
     font = ImageFont.truetype(str(TTF_PATH), size)
     ascent, descent = font.getmetrics()
 
     glyphs = []
     bitmap = bytearray()
-    for codepoint in range(FIRST_CODEPOINT, LAST_CODEPOINT + 1):
+    codepoints = sorted(ord(c) for c in characters)
+    for codepoint in codepoints:
         g = rasterize_glyph(font, size, chr(codepoint))
 
-        # font_glyph_t's field types (core/ui/fonts/font.h). At 160px the
-        # tallest glyph reaches exactly 128 pixels above the baseline, the
-        # most an int8_t y_offset can say.
+        # font_glyph_t's and font_range_t's field types (core/ui/fonts/font.h).
+        assert codepoint <= 0xFFFF
         assert 0 <= g["width"] <= 255 and 0 <= g["height"] <= 255
-        assert -128 <= g["x_offset"] <= 127 and -128 <= g["y_offset"] <= 127, (size, chr(codepoint))
+        assert -128 <= g["x_offset"] <= 127, (size, chr(codepoint))
         assert 0 <= g["advance"] <= 255
 
         glyphs.append((codepoint, g, len(bitmap)))
@@ -108,7 +131,6 @@ def emit_font(size):
 
     assert len(bitmap) <= 0xFFFFFFFF, "bitmap_offset no longer fits uint32_t"
 
-    name = f"font_dejavu_sans_{size}"
     lines = []
     lines.append("// SPDX-License-Identifier: Apache-2.0")
     lines.append("//")
@@ -136,24 +158,29 @@ def emit_font(size):
         lines.append("static const uint8_t k_bitmap_data[1] = {0};  // unused; avoids a zero-length array")
     lines.append("")
 
-    glyph_count = LAST_CODEPOINT - FIRST_CODEPOINT + 1
-    lines.append(f"static const font_glyph_t k_glyphs[{glyph_count}] = {{")
+    lines.append(f"static const font_glyph_t k_glyphs[{len(glyphs)}] = {{")
     for codepoint, g, offset in glyphs:
-        ch = chr(codepoint)
-        comment = "' '" if ch == " " else ("'\\''" if ch == "'" else f"'{ch}'")
+        comment = f" '{chr(codepoint)}'" if codepoint < 0x7F else ""
         lines.append(
             f"    {{.width = {g['width']}, .height = {g['height']}, "
-            f".x_offset = {g['x_offset']}, .y_offset = {g['y_offset']}, "
-            f".x_advance = {g['advance']}, .bitmap_offset = {offset}}},  // 0x{codepoint:02x} {comment}"
+            f".x_offset = {g['x_offset']}, .x_advance = {g['advance']}, "
+            f".y_offset = {g['y_offset']}, .bitmap_offset = {offset}}},  // 0x{codepoint:02x}{comment}"
         )
+    lines.append("};")
+    lines.append("")
+
+    ranges = ranges_of(codepoints)
+    lines.append(f"static const font_range_t k_ranges[{len(ranges)}] = {{")
+    for first, count in ranges:
+        lines.append(f"    {{.first = 0x{first:02x}, .count = {count}}},")
     lines.append("};")
     lines.append("")
 
     lines.append(f"const font_t {name} = {{")
     lines.append(f'    .name = "DejaVu Sans {size}px",')
     lines.append(f"    .line_height = {ascent + descent},")
-    lines.append(f"    .first_codepoint = 0x{FIRST_CODEPOINT:02x},")
-    lines.append(f"    .glyph_count = {glyph_count},")
+    lines.append(f"    .range_count = {len(ranges)},")
+    lines.append("    .ranges = k_ranges,")
     lines.append("    .glyphs = k_glyphs,")
     lines.append("    .bitmap_data = k_bitmap_data,")
     lines.append("};")
@@ -174,8 +201,8 @@ def emit_font(size):
 
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    for size in SIZES:
-        emit_font(size)
+    for name, size, characters in FONTS:
+        emit_font(name, size, characters)
 
 
 if __name__ == "__main__":

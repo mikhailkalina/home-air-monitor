@@ -39,6 +39,9 @@ refresh, always, held by neither the budget nor the panel's interval -- "A
 person's redraw" below, and the bound past the budget it set, which now binds
 nothing at the sensors' pace.
 
+**Amended 2026-12-27 by ADR 0057**: the sign that touch works is always there,
+crossed out while it does not.
+
 **Amended 2026-10-21 by ADR 0031** (phase 4d): the diagnostics screen has
 two lines on the network -- the Wi-Fi link's state, name, signal and address;
 the MQTT session's state, messages sent and refused, and the local time of

@@ -183,6 +183,28 @@ void battery_gauge_fill(const battery_gauge_t *g, uint64_t now_ms, measurement_f
     }
 }
 
+uint8_t battery_gauge_bars(const battery_gauge_t *g)
+{
+    if (battery_gauge_state(g) != BATTERY_GAUGE_CELL) {
+        return 0u;
+    }
+    const unsigned per_bar = 100u / BATTERY_BARS;
+    return (uint8_t)((g->kept.shown_percent + per_bar / 2u) / per_bar);
+}
+
+uint8_t battery_gauge_charging_bars(const battery_gauge_t *g)
+{
+    if (g->cfg.charging_mv == NULL || g->kept.window_count < BATTERY_GAUGE_WINDOW ||
+        battery_gauge_state(g) != BATTERY_GAUGE_CELL) {
+        return 0u;
+    }
+    uint8_t bars = 0u;
+    while (bars < BATTERY_BARS && g->kept.median_mv >= g->cfg.charging_mv[bars]) {
+        bars++;
+    }
+    return bars;
+}
+
 const char *battery_gauge_state_name(battery_gauge_state_t state)
 {
     switch (state) {

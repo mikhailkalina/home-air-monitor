@@ -43,7 +43,7 @@
 #define ENV_ID 2u
 #define CYCLE_MS SENSOR_MANAGER_DEFAULT_INTERVAL_MS
 
-// 2026-12-23T00:00:00Z: the footer has a time, and it passes midnight.
+// 2026-12-23T00:00:00Z: the status bar has a time, and it passes midnight.
 #define WALL_START_MS 1798070400000u
 
 #define MESSAGE_MAX 1024u

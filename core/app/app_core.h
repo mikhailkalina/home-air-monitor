@@ -118,9 +118,9 @@ typedef struct {
     void (*on_reading)(void *ctx, const air_reading_t *reading, const recorder_event_t *events,
                        size_t event_count, uint64_t now_ms);
 
-    // What the screens show that only the composition knows: the touch controller,
-    // whose state is a sign on the home screen too, and for the diagnostics the
-    // recorder's state, where the wall clock came from and the RTC. Fills those
+    // What the screens show that only the composition knows: the touch controller
+    // and the USB cable's other end, which are signs on the home screen, and for the
+    // diagnostics the recorder's state, where the wall clock came from and the RTC. Fills those
     // fields of `in`; the rest are set already. Every step, and at every redraw.
     void (*facts)(void *ctx, screen_inputs_t *in);
 
@@ -162,10 +162,10 @@ typedef struct {
     const port_clock_t *clock;
     port_display_t *display;
     port_input_t *input;        // may be NULL: no touch
-    const time_zone_t *zone;    // the local time the footer shows
+    const time_zone_t *zone;    // the local time the status bar shows
     sensor_manager_t *sensors;  // set up, its sources and priorities added
     power_status_t *power;      // set up, or NULL: the bar has no battery
-    reporter_t *reporter;       // set up, or NULL: no telemetry, no link on the screen
+    reporter_t *reporter;       // set up, or NULL: no telemetry
 
     // Room for a second frame, what the glass shows, so that a partial refresh
     // is only as large as what changed: framebuffer_required_size() of the
@@ -196,6 +196,12 @@ typedef struct {
 // that does not must not hold up the sleep. A later wake tries again.
 #define APP_CORE_FRAME_TRIES 3u
 
+// CHOICE: how long a PC must be gone from the USB cable before the glass says so, but for a
+// cable that is out, which says so at once. A PC loses the serial port for about a second when
+// the card's disk goes and the port comes back (docs/adr/0036-the-card-as-a-usb-disk.md):
+// shown, that would be a redraw for nothing and one to put it right.
+#define APP_CORE_PC_GONE_AFTER_MS 3000u
+
 typedef struct {
     update_policy_config_t policy;
     screen_controller_config_t screens;
@@ -222,6 +228,8 @@ typedef struct {
     uint64_t report_due_ms;  // ... the reporter's
     uint32_t sleeps;         // deep sleeps since the last cold start
     bool about_to_sleep;     // the touch sign is to go: APP_SLEEP_TOUCH_SHOWN was said
+    bool pc_gone;            // the glass still says that there is one
+    uint64_t pc_gone_since_ms;
 
     uint32_t failures;              // redraws failed in a row
     uint64_t redraw_not_before_ms;  // after one: none is tried sooner

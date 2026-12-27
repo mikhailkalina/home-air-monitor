@@ -1301,3 +1301,37 @@ resistance that comes or goes beside an IAQ. The new cases of `test_update_polic
 that compares everything, for one that takes no notice of IAQ's place passing to gas resistance, and for a delta
 bound to the wrong quantity. On the board such a redraw has not been seen yet (`board_notes.md`, open items, "A
 redraw that draws the same picture"), and now there is one reason less for it.
+
+## Phase 6, step 3: the home screen in icons
+
+The screen that the mocks promised (ADR 0057): states as icons, the unit beside the name, the time and four icons
+in the bar, no footer, and numbers of 200 and 88 px. Behind it text in UTF-8, fonts of any runs of characters, and a
+generator for a theme's icons. The other two layouts, the units and the menu are the next step; the screen
+is in English still, and a tap anywhere still opens the diagnostics.
+
+What came up on the way:
+
+- **The first frame on a battery** is drawn before the reporter's first step, and showed a crossed-out cloud, a
+  device without telemetry. The first correction was wrong, and the test written for it said so.
+- **A session per report needed two words more** than a kept one. "Online" was said of a device asleep, and "no broker"
+  of a broker that had answered and was then lost.
+- **CO2's word was judged on the raw number**, IAQ's on the rounded one: 799.6 ppm read "800" beside "Good". Both are
+  judged as the screen shows them now.
+- **The owner's look at the frames** found what the mocks had hidden: the "!" had grown into the cloud's outline, and
+  so had the tick; the battery's bars kept 2 px from the wall above and 3 at the side, and square corners in a round
+  one. All the icons were looked at again, eight times as large, and three pixels are now kept between any two parts.
+- **A fifth icon**, what the device is to a PC, the owner's wish: a memory stick while the card is lent, USB on the
+  serial port. ADR 0036 had left it for later.
+- **The first evening on the panel**, 2026-12-27, changed three icons: the battery and Wi-Fi took a phone's shapes, and
+  the drive became a memory stick. In the shorter battery the percentage's white outline left splinters of the bars, so
+  the full part is one black piece and the digits are knocked out of it. Filled by fifths it cut a "68" into a "63", so
+  it is filled by quarters, whose ends pass beside and between two digits.
+- **The 16 px font is the same but for two characters**, "?" and "K", which take one pixel less: the generator's
+  canvas had cut the old ones. The slideshow's captions are in it.
+
+On the host: thirteen golden frames of the home screen, ten of them new pictures and three new readings; every other
+screen's are the same bytes, and so are the MQTT messages. In four simulator runs, 882 redraws, there is not one
+more or one fewer, nor another reason for any. The panel is driven 7 to 10 % longer for them, some 0.04 s a
+redraw: larger digits have more rows, and the time, now at the top, is far from what changes with it. On the board
+the first run had 42 refreshes and no error, and the owner accepted the second image by eye (`board_log.md`, "The home
+screen in icons"); what an evening does not show is in `board_notes.md`, open items, under the same name.

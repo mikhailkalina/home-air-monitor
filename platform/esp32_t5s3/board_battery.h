@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 #include "app/battery_gauge.h"
+#include "domain/measurement.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -49,6 +50,10 @@ typedef struct {
 // core/app/battery_gauge.h: a table, the board's and not the core's.
 extern const battery_curve_point_t board_battery_curve[];
 extern const size_t board_battery_curve_points;
+
+// The ESTIMATE of the same with USB in, when the node reads the charger: from which
+// voltage a charging cell has one bar of the icon, two, ...
+extern const uint16_t board_battery_charging_mv[BATTERY_BARS];
 
 // The ADC unit, the channel and the calibration, once, before anything reads.
 esp_err_t board_battery_init(void);

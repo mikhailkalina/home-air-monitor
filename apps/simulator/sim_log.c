@@ -25,7 +25,7 @@ static void reported(void *ctx, const reporter_t *reporter, const reporter_note_
     if (l->meter != NULL) {
         energy_meter_reported(l->meter, note, now_ms);
     }
-    if (note->report_ended && note->outcome != LINK_ONLINE) {
+    if (note->report_ended && note->outcome != LINK_SENT) {
         printf("[publish] a report failed: %s now_ms=%llu\n", link_status_name(note->outcome),
                (unsigned long long)now_ms);
     }

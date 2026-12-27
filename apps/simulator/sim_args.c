@@ -73,7 +73,7 @@ void sim_usage(const char *argv0)
         "                         its pace and the simulated chip is off in between, its\n"
         "                         memory lost but for what the board keeps; at the end, what\n"
         "                         it cost and how long a cell lasts (default: no power port,\n"
-        "                         the bar's \"Battery n/a\")\n"
+        "                         an empty battery with \"-\" in the bar)\n"
         "  --interval <s>         on a battery, CO2 every so many seconds: 60 to 600, 300\n"
         "                         unless given\n"
         "  --dynamic <on|off>     ... and a look at temperature and humidity every 100 s in\n"

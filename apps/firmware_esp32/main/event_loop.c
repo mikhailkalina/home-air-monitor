@@ -31,6 +31,7 @@
 typedef enum {
     PUMP_EVENT_INPUT = 1,
     PUMP_EVENT_NETWORK,
+    PUMP_EVENT_USB,
     PUMP_EVENT_TIME,
     PUMP_EVENT_UPDATE,
     PUMP_EVENT_SETTINGS,
@@ -214,6 +215,11 @@ void event_loop_post_input(void)
 void event_loop_post_network(void)
 {
     post(PUMP_EVENT_NETWORK);
+}
+
+void event_loop_post_usb(void)
+{
+    post(PUMP_EVENT_USB);
 }
 
 void event_loop_post_time(void)
