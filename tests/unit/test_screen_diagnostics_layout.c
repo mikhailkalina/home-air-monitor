@@ -24,6 +24,7 @@
 #include "ui/diagnostics_view.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
+#include "ui/ink.h"
 #include "ui/screen_diagnostics.h"
 #include "ui/view_model.h"
 
@@ -40,7 +41,7 @@ static diag_view_t g_view;  // the view rendered last
 
 static bool inked(int32_t x, int32_t y)
 {
-    return framebuffer_get_pixel(&g_fb, x, y) != VM_INK_BACKGROUND;
+    return framebuffer_get_pixel(&g_fb, x, y) != INK_BACKGROUND;
 }
 
 static bool clear(int32_t x0, int32_t y0, int32_t x1, int32_t y1)

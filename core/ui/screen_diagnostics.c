@@ -6,29 +6,20 @@
 
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
-#include "ui/view_model.h"
+#include "ui/ink.h"
 
 #define TEXT_MAX 48
-
-// A GRAY4 grey, or ink / no ink on a 1bpp buffer, as screen_home.c does.
-static uint8_t ink(const framebuffer_t *fb, uint8_t gray)
-{
-    if (fb->format == PIXFMT_MONO1) {
-        return (uint8_t)((gray == VM_INK_BACKGROUND) ? 0u : 1u);
-    }
-    return gray;
-}
 
 // What is wrong in black, what is well in grey.
 static uint8_t tone(const framebuffer_t *fb, bool trouble)
 {
-    return ink(fb, trouble ? VM_INK_PRIMARY : VM_INK_SECONDARY);
+    return ink_in(fb, trouble ? INK_PRIMARY : INK_SECONDARY);
 }
 
 static void draw_rule(framebuffer_t *fb, int32_t y)
 {
     gfx_fill_rect(fb, SCREEN_DIAG_MARGIN, y, (int32_t)fb->width - 2 * SCREEN_DIAG_MARGIN,
-                  SCREEN_DIAG_RULE_PX, ink(fb, VM_INK_SECONDARY));
+                  SCREEN_DIAG_RULE_PX, ink_in(fb, INK_SECONDARY));
 }
 
 // The longest beginning of `text` whose ink fits `max_px`.
@@ -65,13 +56,13 @@ static void draw_title(framebuffer_t *fb, const diag_view_t *v)
     const font_t *font = &font_dejavu_sans_32;
     const int32_t right = (int32_t)fb->width - SCREEN_DIAG_MARGIN;
     (void)gfx_draw_text(fb, SCREEN_DIAG_MARGIN, SCREEN_DIAG_TITLE_BASELINE, font, "Diagnostics",
-                        ink(fb, VM_INK_SECONDARY));
+                        ink_in(fb, INK_SECONDARY));
     const int32_t clock_x = ((int32_t)fb->width - gfx_measure_text_ink(font, v->clock_text)) / 2;
     (void)gfx_draw_text(fb, clock_x, SCREEN_DIAG_TITLE_BASELINE, font, v->clock_text,
                         tone(fb, !v->clock_set));
     const char *hint = "tap to return";
     (void)gfx_draw_text(fb, right - gfx_measure_text_ink(font, hint), SCREEN_DIAG_TITLE_BASELINE,
-                        font, hint, ink(fb, VM_INK_SECONDARY));
+                        font, hint, ink_in(fb, INK_SECONDARY));
     draw_rule(fb, SCREEN_DIAG_TITLE_RULE_Y);
 }
 
@@ -92,7 +83,7 @@ static void draw_source_line(framebuffer_t *fb, size_t line, const char *name, c
 
     fit(text, sizeof(text), font, name,
         SCREEN_DIAG_SLOT_STATE_X - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_SLOT_NAME_X);
-    (void)gfx_draw_text(fb, SCREEN_DIAG_SLOT_NAME_X, y, font, text, ink(fb, VM_INK_PRIMARY));
+    (void)gfx_draw_text(fb, SCREEN_DIAG_SLOT_NAME_X, y, font, text, ink_in(fb, INK_PRIMARY));
     (void)gfx_draw_text(fb, SCREEN_DIAG_SLOT_STATE_X, y, font, state, tone(fb, trouble));
     join(text, sizeof(text), "failures ", failures);
     (void)gfx_draw_text(fb, SCREEN_DIAG_SLOT_FAILURES_X, y, font, text,
@@ -106,7 +97,7 @@ static void draw_slots(framebuffer_t *fb, const diag_view_t *v)
     size_t line = 0u;
     if (v->slot_count == 0u) {
         (void)gfx_draw_text(fb, SCREEN_DIAG_SLOT_NAME_X, SCREEN_DIAG_SLOTS_BASELINE, font,
-                            "no sensor sources", ink(fb, VM_INK_PRIMARY));
+                            "no sensor sources", ink_in(fb, INK_PRIMARY));
         line = 1u;
     }
     for (size_t i = 0u; i < v->slot_count && line < SCREEN_DIAG_SOURCE_LINES; ++i, ++line) {
@@ -132,7 +123,7 @@ static void draw_fields(framebuffer_t *fb, const diag_view_t *v)
         const int32_t y = SCREEN_DIAG_FIELDS_BASELINE + (int32_t)i * SCREEN_DIAG_PITCH;
 
         (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_LABEL_X, y, font, f->label,
-                            ink(fb, VM_INK_PRIMARY));
+                            ink_in(fb, INK_PRIMARY));
         (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_STATUS_X, y, font, f->status,
                             tone(fb, f->trouble));
         char note[TEXT_MAX];
@@ -150,7 +141,7 @@ static void draw_fields(framebuffer_t *fb, const diag_view_t *v)
             join(from, sizeof(from), "from ", name);
         }
         (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_SOURCE_X, y, font, from,
-                            ink(fb, VM_INK_SECONDARY));
+                            ink_in(fb, INK_SECONDARY));
     }
     draw_rule(fb, SCREEN_DIAG_FIELDS_RULE_Y);
 }
@@ -168,10 +159,10 @@ static void draw_network(framebuffer_t *fb, const diag_view_t *v)
     const font_t *font = &font_dejavu_sans_32;
     const int32_t wifi_y = SCREEN_DIAG_NET_BASELINE;
     const int32_t mqtt_y = SCREEN_DIAG_NET_BASELINE + SCREEN_DIAG_PITCH;
-    const uint8_t well = ink(fb, VM_INK_SECONDARY);
+    const uint8_t well = ink_in(fb, INK_SECONDARY);
 
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_LABEL_X, wifi_y, font, "Wi-Fi",
-                        ink(fb, VM_INK_PRIMARY));
+                        ink_in(fb, INK_PRIMARY));
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_STATE_X, wifi_y, font, v->wifi_state,
                         tone(fb, v->wifi_trouble));
     char name[TEXT_MAX];
@@ -181,7 +172,7 @@ static void draw_network(framebuffer_t *fb, const diag_view_t *v)
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_COUNT_X, wifi_y, font, v->rssi, well);
     draw_right(fb, wifi_y, v->address, well);
 
-    (void)gfx_draw_text(fb, SCREEN_DIAG_NET_LABEL_X, mqtt_y, font, "MQTT", ink(fb, VM_INK_PRIMARY));
+    (void)gfx_draw_text(fb, SCREEN_DIAG_NET_LABEL_X, mqtt_y, font, "MQTT", ink_in(fb, INK_PRIMARY));
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_STATE_X, mqtt_y, font, v->broker_state,
                         tone(fb, v->broker_trouble));
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_DETAIL_X, mqtt_y, font, v->sent, well);
@@ -200,7 +191,7 @@ static void draw_foot(framebuffer_t *fb, const diag_view_t *v)
                                       v->battery, tone(fb, v->battery_trouble));
     if (v->battery_mv[0] != '\0') {
         (void)gfx_draw_text(fb, end + gfx_measure_text(font, " "), SCREEN_DIAG_FOOT_BASELINE, font,
-                            v->battery_mv, ink(fb, VM_INK_SECONDARY));
+                            v->battery_mv, ink_in(fb, INK_SECONDARY));
     }
     const int32_t x = right - gfx_measure_text_ink(font, v->recorder_text);
     (void)gfx_draw_text(fb, x, SCREEN_DIAG_FOOT_BASELINE, font, v->recorder_text,
@@ -209,7 +200,7 @@ static void draw_foot(framebuffer_t *fb, const diag_view_t *v)
 
 void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v)
 {
-    framebuffer_clear(fb, ink(fb, VM_INK_BACKGROUND));
+    framebuffer_clear(fb, ink_in(fb, INK_BACKGROUND));
     draw_title(fb, v);
     draw_slots(fb, v);
     draw_fields(fb, v);

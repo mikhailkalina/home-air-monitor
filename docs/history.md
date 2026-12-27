@@ -1277,3 +1277,14 @@ On the host, and with the simulator on a battery against mosquitto, a command le
 next report, answered, cleared, and the measurements go on at the new pace. The state message is some 30 bytes
 longer, and a session's start has eighteen messages where it had fifteen. On USB the board
 and a Home Assistant did all of it on 2026-12-27; on a battery it is still to be seen (`board_notes.md`, the open items).
+
+## Phase 6, step 1: a theme and a layout
+
+The home screen as it was, drawn from two tables: `theme_ordinary`, its inks, typefaces and marks, and
+`home_layout_co2_large`, which reading stands where (ADR 0056). The view model lost its inks, and the word for how
+good the air is became a part of its own reading. Nothing that is seen has changed: the ten golden frames, 800
+frames of four simulator runs with their logs, and the MQTT messages are the same bytes.
+
+The new test draws every layout in every theme and holds each reading to its place, whatever it says. It was seen to
+fail for a cell too narrow, a rule through a place, a stale number as black as a fresh one, and for the fault that
+the trials had found, CO2's word beside another headline.

@@ -36,6 +36,7 @@ typedef enum {
     VAL_STALE,            // value present but older than the allowed age
     VAL_ERROR,            // read failure, or a physically implausible value
 } value_status_t;
+#define VAL_STATUS_COUNT ((unsigned)VAL_ERROR + 1u)
 
 // How far the source trusts its own number. Most sources give no verdict
 // (ACC_NOT_REPORTED, the zero value, so a measurement built without one says

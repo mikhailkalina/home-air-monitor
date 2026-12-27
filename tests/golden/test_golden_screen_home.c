@@ -49,7 +49,9 @@
 #include "frame/framebuffer.h"
 #include "golden_check.h"
 #include "hac_test.h"
+#include "ui/home_layout.h"
 #include "ui/screen_home.h"
+#include "ui/theme.h"
 #include "ui/view_model.h"
 
 // The ED047TC1 as the core sees it (docs/hardware/board_notes.md).
@@ -79,7 +81,7 @@ static void render_at_and_check(const air_reading_t *reading, uint64_t render_ts
     const time_zone_t vilnius = time_zone_eu(VILNIUS_STANDARD_MIN);
     view_model_t vm;
     view_model_build(&vm, reading, render_ts_ms, &vilnius);
-    screen_home_render(&fb, &vm);
+    screen_home_render(&fb, &vm, &home_layout_co2_large, &theme_ordinary);
 
     HAC_CHECK(golden_check_framebuffer(&fb, HAC_GOLDEN_DIR, HAC_DUMP_DIR, name));
 }
