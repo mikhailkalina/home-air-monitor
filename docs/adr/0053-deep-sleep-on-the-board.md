@@ -10,9 +10,9 @@ button's pad ending every sleep at once (below). With that fixed it slept and wo
 as designed (`docs/hardware/board_log.md`, "The battery mode on the board"). What else only the board can
 say is in the open items of `docs/hardware/board_notes.md`.
 
-**Amended 2026-12-25**, on the host alone: a button held down as a sleep begins is no longer always left out
-of it, a hold does not lend the card while USB is out, and an update whose panel stays dark does not keep
-the board awake for good.
+**Amended 2026-12-25**: a button held down as a sleep begins is no longer always left out of it, a hold does
+not lend the card while USB is out, and an update whose panel stays dark does not keep the board awake for
+good. The first two seen on the board on 2026-12-26, the third on the host alone.
 
 ## Context
 
@@ -154,7 +154,8 @@ sleep stays a wake source: the sleep ends as it begins, and the whole boot by th
 state. Held on, it has had that answer. It is left out of the sleep after a whole boot, and after a lean
 wake whose last sleep began with it down already, or something lying on it would cost a minute awake at
 every wake (`battery_rest.c`; whether it was down is kept in RTC memory). A press let go before the wake
-ends is lost, in the 0.4 s of a look or the 6 of a measurement. Before 2026-12-25 a button that was down
+ends is lost, in the 0.4 s of a look, the 6 of a measurement or the 12 with a report; two wakes
+in 1,450 took 19 and 23. Before 2026-12-25 a button that was down
 was always left out, so whoever held it because nothing had happened got nothing until the next wake
 either.
 

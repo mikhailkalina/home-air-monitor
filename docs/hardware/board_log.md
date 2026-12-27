@@ -4355,6 +4355,31 @@ in standby from 00:58 to 14:48 and from 15:30 to 22:34 by Windows' own log. What
 later: the broker keeps one state, the last (ADR 0030). While the PC was awake the curves have no gap after
 any report, so no will was published when the radio went off.
 
+**The review's changes, 2026-12-26 to 27** (`2417a19`, with BSEC, Wi-Fi and MQTT; "Phase 5 reviewed" in
+`docs/history.md`): an hour and fifty minutes on a cell, half an hour of it with the owner at the button. By the
+card's log: 76 wakes, each by `deep_sleep`, 16 reports, no error, no restart.
+- *A button held while a wake measures*: four times a sleep ended as it began, `by=button slept_ms=111`, where the
+  same press was lost before. The sign of touch was on the glass 5.8 to 8.0 s after that wake's last redraw had
+  begun: the rest of the wake, a boot, and what was left of the 5 s between two redraws.
+- *Later than that it can be*: one of these wakes was awake for 19 s, because CO2 was due again within the 20 s that
+  a sleep has to last to pay (`APP_CORE_DEFAULT_SHORTEST_SLEEP_MS`). A press at its first redraw would have waited
+  22 s for the sign. No light sleep in it either for 15 s, since a redraw gives the panel's pads back: some 0.5 C by
+  the charges known, a report's worth. Once in these 76 wakes, and once in the 1,374 before them.
+- *Held into the sleep*, as the owner was asked to: `USB is out: the button lends the card to nobody` six times, no
+  file closed for it. Three of these holds came shortly before the sleep, and each of those sleeps lasted until its
+  timer; a press after the next wake was answered. When the button was let go the log does not say.
+- *Left alone for 77 minutes*: 50 wakes, all by the timer, none by the button; awake 5.3 % of the time, with CO2
+  between 733 and 1,025 ppm and 11 of the run's 32 looks finding the room changed.
+- *The `sample` lines*: 54 of the SCD41 and 22 of the BME680, for the 54 and 22 rows of the recordings, each within
+  3 s of its own. None of an old reading at the 14 whole boots by the button.
+- *USB at the end*, plugged in during the button's minute, so with no wake of its own: the radio on at once, an
+  address after 8 s, a session, the SCD41 in its periodic mode at the first start; the button held for 2 s lent the
+  card, and it was mounted again after the PC had ejected it.
+- *Two wakes by USB*, the owner's, soon after: 32 and 19 s into a sleep, an address after 7 s, a session, the SCD41
+  in its periodic mode, no `sample` line of an old reading. After the first USB went again within 17 s, as SNTP had
+  just answered: the board stayed awake for 102 s, until the RTC was set and seen to have landed and the BME680,
+  due 15 s later, was read. That is what ADR 0053 has keep it awake.
+
 **Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)

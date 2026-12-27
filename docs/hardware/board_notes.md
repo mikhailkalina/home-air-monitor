@@ -818,17 +818,11 @@ its entry.
     USB's 30 s and not by the battery's pace it was taken at. ("The SCD41's start that failed at a USB plug")
   - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
     there at once after a press of the button and gone before the sleep.
-- **What the review of 2026-12-25 changed on a battery** (ADR 0053, 0044, 0036, amended), on the host alone so
-  far. The next battery run shows all but the last:
-  - the button held until the sign of touch comes, when a short press did nothing because a wake was
-    measuring: some 6 s at the most, and `woken from deep sleep by=button` right after a `to deep sleep`;
-    held on through the button's minute, no second one;
-  - the button held for 5 s with USB out: `USB is out: the button lends the card to nobody`, and no pause in
-    the recordings;
-  - a sensor's `sample` line once for each of its measurements, as it comes, and none of an old reading at
-    USB's boot;
-  - a panel that fails: tries an hour apart, and an update that sleeps unconfirmed. Not to be brought about
-    on purpose.
+- **A panel that fails on a battery** (ADR 0044 and 0053, amended): tries an hour apart, and an update that sleeps
+  unconfirmed. On the host alone, and not to be brought about on purpose. ("The battery mode on the board")
+- **A wake that has drawn and waits for a measurement due within 20 s stays awake for it**, without light sleep: 15 s
+  and some 0.5 C, twice in 1,450 wakes. A button held then waits as long for its sign. Left as it is while it is that
+  rare. ("The battery mode on the board")
 - **The cut-off on a cell run down** (ADR 0054): the last frame at 3.5 V for ten minutes, `power mode
   mode=critical`, `source powered down source=scd4x status=ok` and `to deep sleep timer=false` in the card's
   log, how far the last reports and redraws sag the cell, and what the board draws then; the button, which

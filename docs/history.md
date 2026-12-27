@@ -1239,5 +1239,6 @@ device changed with that: the days were always so many.
 
 On USB the simulator's output, its frames and the MQTT messages are the same bytes, and on a battery all but the
 charges. Each decision has a test on the host that failed without it; how `main.c` wires them was only read and
-built. Nothing of it has run on the board yet, the day above had the firmware before it: what to look for is in
-the open items of `board_notes.md`.
+built. On the board since 2026-12-26, an hour and fifty minutes on a cell: the button, the log's lines and the
+ordinary cycle as they should be (`board_log.md`, "The battery mode on the board"). A panel that dies was not
+brought about, and stays with the host's tests.
