@@ -12,8 +12,9 @@
 //     not connected within connect_timeout_ms is given up. The session's last
 //     will is "offline", retained, on the status topic
 //     (core/reporting/topics.h).
-//   * what every session starts with: the subscription to Home Assistant's
-//     status, then "online", then every discovery config (ha_discovery.h) --
+//   * what every session starts with: the subscriptions, to the commands for
+//     the device's settings and to Home Assistant's status, then "online", then
+//     every discovery config (ha_discovery.h) --
 //     the empty ones too, which remove what this build does not provide --
 //     then the state, at once.
 //   * Home Assistant restarting: its birth message ("online" on
@@ -27,10 +28,18 @@
 //     retry_ms, and the state then carries the newest reading, not the one
 //     refused.
 //
+// The owner's settings, on a device that has them, may be changed from Home Assistant
+// (docs/adr/0055-settings-from-home-assistant.md): a command is read from its topic, handed
+// to the core, answered with a state message at once, which says what the device has now,
+// and cleared from the broker, which would hand it over again at the next session. It is
+// answered and cleared whatever came of it. Of two changes the one that reaches the device
+// last counts, wherever it was made.
+//
 // On a battery a session is kept for a report alone (reporter_set_pace(),
 // docs/adr/0052-the-battery-policy.md): when one is due, the network is asked for, a
 // session begun, "online", whatever discovery is owed and the state sent, the broker's
-// acknowledgements waited for, and the session and the network ended; all within
+// acknowledgements waited for, what it kept for the settings carried out and answered, and
+// the session and the network ended; all within
 // reports.timeout_ms, or the report has failed and the next is later each time. The
 // will is not published by a session that ends so, and Home Assistant's expire_after
 // follows the heartbeat. Nobody listens between two reports, so Home Assistant's birth
@@ -62,6 +71,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "config/settings.h"
 #include "domain/measurement.h"
 #include "hal_status.h"
 #include "port_log.h"
@@ -118,7 +128,8 @@ typedef struct {
     const mqtt_topics_t *topics;  // required, from mqtt_topics_init()
     // The discovery's device, origin, capabilities and what it has. Its topics
     // and its heartbeat are set by reporter_init() -- the topics above, the
-    // policy's heartbeat -- so the configs and the messages agree. The
+    // policy's heartbeat -- so the configs and the messages agree, and what it says
+    // of the settings by reporter_offer_settings() and the pace. The
     // strings it points to must outlive the reporter.
     ha_discovery_t discovery;
 } reporter_deps_t;
@@ -174,6 +185,9 @@ typedef struct {
     uint64_t last_published_ms;
 } reporter_kept_t;
 
+// Makes `asked` the device's settings, if it can: reporter_settings_are() says so then.
+typedef void (*reporter_change_settings_fn)(void *ctx, const settings_t *asked);
+
 typedef struct {
     port_telemetry_t *telemetry;
     port_net_t *net;
@@ -203,10 +217,18 @@ typedef struct {
     uint64_t not_before_ms;    // the next report, after one that failed
     uint32_t report_retry_ms;  // the last wait after a failure; 0 before any
 
+    settings_t settings;                 // the device's, while it has any:
+    reporter_change_settings_fn change;  // NULL, and it has none
+    void *change_ctx;
+
     // Owed in this session, in this order.
-    bool need_subscribe;
+    bool need_commands;  // the subscription to them
+    bool need_birth;     // ... and to Home Assistant's status
     bool need_online;
-    uint32_t need_discovery;       // a bit per ha_entity_t
+    uint32_t need_discovery;  // a bit per ha_entity_t
+    uint32_t need_clear;      // a bit per setting_t: a command read, and the broker's still
+    bool answer_due;          // the state, for the settings in it
+
     uint64_t retry_publish_at_ms;  // after a refusal, nothing is tried before this
     bool refusal_logged;
 
@@ -246,6 +268,16 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps,
 // report. The caller asks for the network only until the first call with another pace
 // than REPORTER_CONTINUOUS: from then on the reporter does.
 void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms);
+
+// The device has settings, `now`: Home Assistant is told of them, and what it asks for is
+// handed to `change`, which reporter_step() calls. Before the first step; a reporter
+// without this has none to offer.
+void reporter_offer_settings(reporter_t *r, const settings_t *now,
+                             reporter_change_settings_fn change, void *ctx);
+
+// The settings are `now` from here on, whoever changed them. If they are others than
+// before, the next step says so.
+void reporter_settings_are(reporter_t *r, const settings_t *now);
 
 // Whether a report is under way, which a deep sleep would cut short. Never with
 // REPORTER_CONTINUOUS.

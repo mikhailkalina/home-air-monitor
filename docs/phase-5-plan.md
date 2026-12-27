@@ -173,7 +173,7 @@ pace and the next full measurement catch it, at most one interval late.
 
 Both settings are kept by `port_storage` (5d) and changed from the console first; then from
 Home Assistant, as a retained command that the board picks up at its next report -- within an
-hour on a battery (P2).
+hour on a battery (P2; ADR 0055).
 
 ## What the makers require
 
@@ -392,10 +392,11 @@ can:
 - **The settings from the console**, which says what an interval under 5 minutes costs the SCD41.
 - **The button's interactive minute**, with a sign on the glass while touch works; USB plugged in
   returns to the continuous mode.
+- **The settings from Home Assistant** (2026-12-27, ADR 0055): a number and a switch, whose commands the
+  broker keeps until the device's next session. On the board not seen yet.
 
 **Still to build**, after the first run on the board:
 
-- **The settings from Home Assistant**: two retained commands the reporter reads at each session.
 - **The marker lines** of the power probe in a debug build of the battery firmware, for the recording
   below.
 - **The CPU's sleep while a report is under way**: awake for its 7 s now. The recording says whether

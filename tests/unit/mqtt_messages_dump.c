@@ -55,6 +55,8 @@ static mqtt_state_t full_state(void)
     s.has_rssi = true;
     s.rssi_dbm = -61;
     s.uptime_s = 3600u;
+    s.has_settings = true;
+    s.settings = (settings_t){.interval_s = 120u, .dynamic = false};
     return s;
 }
 
@@ -101,6 +103,7 @@ static ha_discovery_t discovery_for(const mqtt_topics_t *t, sensor_caps_t caps)
         .has_rssi = true,
         .has_battery = true,
         .has_power_source = true,
+        .has_settings = true,
         .heartbeat_s = HEARTBEAT_S,
     };
 }
@@ -124,10 +127,12 @@ static void dump_plain_build(void)
     s.air.iaq = measurement_unavailable();
     s.power_source = POWER_SOURCE_USB;
     s.has_rssi = false;
+    s.has_settings = false;
     state("plain", &t, &s);
     ha_discovery_t d = discovery_for(&t, (sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS));
     d.has_rssi = false;
     d.has_power_source = false;
+    d.has_settings = false;
     d.origin = (ha_origin_t){0};
     configs("plain", &d);
 }
@@ -197,6 +202,7 @@ static void dump_longest_topics(void)
     d.device.sw_version = "phase-4a-mqtt-payload-1234567-dirty";
     d.origin.sw_version = "phase-4a-mqtt-payload-1234567-dirty";
     d.heartbeat_s = HA_DISCOVERY_HEARTBEAT_MAX_S;
+    d.answers_late = true;
     configs("longest", &d);
 }
 

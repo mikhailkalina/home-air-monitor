@@ -91,6 +91,9 @@ typedef struct {
     // reads `battery_mv`, if it can be read.
     void (*mode_changed)(void *ctx, power_mode_t mode, const measurement_f32_t *battery_mv,
                          uint64_t now_ms);
+    // The settings are to be `asked`, by whoever asked: in force if `stored` is HAL_OK, else
+    // as they were.
+    void (*settings_asked)(void *ctx, const settings_t *asked, hal_status_t stored);
     // On a battery, between two regular measurements: an extra one asked for, or a look
     // taken.
     void (*paced)(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms);
@@ -254,9 +257,11 @@ bool app_core_take_input(app_core_t *c);
 // (docs/adr/0039-firmware-update-progress-and-touch-lock.md).
 void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *progress);
 
-// The owner's settings changed: stored, and in force from the next step. The storage's
-// answer, the old ones staying in force if it is not HAL_OK; HAL_ERR_UNSUPPORTED without a
-// storage, HAL_ERR_INVALID_ARG for settings that are not valid.
+// The owner's settings changed: stored, in force from the next step, and told to Home
+// Assistant with it. What Home Assistant asks for comes here too, within a step
+// (core/reporting/reporter.h). The storage's answer, the old ones staying in force if it is
+// not HAL_OK; HAL_ERR_UNSUPPORTED without a storage, HAL_ERR_INVALID_ARG for settings that
+// are not valid.
 hal_status_t app_core_change_settings(app_core_t *c, const settings_t *settings);
 
 // Does what is due, and returns when to step again on the clock's now_ms():

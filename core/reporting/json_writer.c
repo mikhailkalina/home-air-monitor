@@ -217,6 +217,14 @@ void json_member_null(json_writer_t *w, const char *key)
     json_null(w);
 }
 
+void json_member_true(json_writer_t *w, const char *key)
+{
+    json_key(w, key);
+    before_value(w);
+    put_raw(w, "true");
+    after_value(w);
+}
+
 void json_fail(json_writer_t *w)
 {
     w->misused = true;

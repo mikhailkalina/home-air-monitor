@@ -151,6 +151,8 @@ const char *publish_policy_reason_name(publish_reason_t reason)
             return "iaq";
         case PUBLISH_REASON_HEARTBEAT:
             return "heartbeat";
+        case PUBLISH_REASON_SETTINGS:
+            return "settings";
         case PUBLISH_REASON_COUNT:
             break;
     }

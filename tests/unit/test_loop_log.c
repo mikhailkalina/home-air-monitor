@@ -277,6 +277,16 @@ static void what_the_supply_asks_is_logged_with_what_decided_it(void)
     fake_esp_log_expect("I battery: power mode mode=usb median_mv=warmup now_ms=6000\n");
 }
 
+static void changed_settings_are_logged_with_what_came_of_them(void)
+{
+    (void)setup();
+    const settings_t s = {.interval_s = 120u, .dynamic = false};
+    g_core_says.settings_asked(g_core_says.ctx, &s, HAL_OK);
+    fake_esp_log_expect("I event_loop: settings stored=ok interval_s=120 dynamic=false\n");
+    g_core_says.settings_asked(g_core_says.ctx, &s, HAL_ERR_IO);
+    fake_esp_log_expect("E event_loop: settings stored=io interval_s=120 dynamic=false\n");
+}
+
 // --- the redraws ---------------------------------------------------------------------
 
 static void a_redraw_and_how_it_ended(void)
@@ -460,6 +470,7 @@ int main(void)
     HAC_RUN(on_a_battery_a_reading_is_logged_once_and_when_it_comes);
     HAC_RUN(a_wake_by_usb_logs_no_reading_from_before_the_sleep);
     HAC_RUN(a_change_of_the_supply_is_logged_when_it_comes);
+    HAC_RUN(changed_settings_are_logged_with_what_came_of_them);
     HAC_RUN(what_the_supply_asks_is_logged_with_what_decided_it);
     HAC_RUN(a_redraw_and_how_it_ended);
     HAC_RUN(a_change_of_screen_names_who_asked);

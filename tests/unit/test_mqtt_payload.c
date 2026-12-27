@@ -36,6 +36,8 @@ static mqtt_state_t full_state(void)
     state.has_rssi = true;
     state.rssi_dbm = -61;
     state.uptime_s = 3600u;
+    state.has_settings = true;
+    state.settings = (settings_t){.interval_s = 300u, .dynamic = true};
     return state;
 }
 
@@ -55,7 +57,8 @@ static void a_full_reading_is_every_key_in_order(void)
                            "\"iaq\":51.37,\"iaq_status\":\"ok\",\"iaq_accuracy\":\"low\","
                            "\"gas_resistance\":153204,\"gas_resistance_status\":\"ok\","
                            "\"battery\":87,\"battery_mv\":3985,\"power_source\":\"battery\","
-                           "\"rssi\":-61,\"uptime\":3600}";
+                           "\"rssi\":-61,\"uptime\":3600,"
+                           "\"interval\":300,\"dynamic\":\"on\"}";
     HAC_CHECK_EQ_U64(mqtt_payload_state(buf, sizeof(buf), &state), strlen(expected));
     HAC_CHECK(strcmp(buf, expected) == 0);
 }
@@ -72,7 +75,8 @@ static void nothing_known_yet_is_every_key_null_and_unavailable(void)
                            "\"iaq\":null,\"iaq_status\":\"unavailable\",\"iaq_accuracy\":null,"
                            "\"gas_resistance\":null,\"gas_resistance_status\":\"unavailable\","
                            "\"battery\":null,\"battery_mv\":null,\"power_source\":null,"
-                           "\"rssi\":null,\"uptime\":0}";
+                           "\"rssi\":null,\"uptime\":0,"
+                           "\"interval\":null,\"dynamic\":null}";
     HAC_CHECK_EQ_U64(mqtt_payload_state(buf, sizeof(buf), &state), strlen(expected));
     HAC_CHECK(strcmp(buf, expected) == 0);
 }
@@ -211,7 +215,7 @@ static void rssi_is_published_only_while_the_network_is_up(void)
     HAC_CHECK(contains(buf, "\"rssi\":null,"));
     state.uptime_s = UINT32_MAX;
     HAC_CHECK(mqtt_payload_state(buf, sizeof(buf), &state) != 0u);
-    HAC_CHECK(contains(buf, "\"uptime\":4294967295}"));
+    HAC_CHECK(contains(buf, "\"uptime\":4294967295,"));
 }
 
 // The supply as the screen has it: a percentage only of a cell.
@@ -248,6 +252,18 @@ static void the_supply(void)
     state.battery_mv.value = NAN;
     HAC_CHECK(mqtt_payload_state(buf, sizeof(buf), &state) != 0u);
     HAC_CHECK(contains(buf, "\"battery\":87,\"battery_mv\":null,"));
+}
+
+static void the_settings_are_those_the_device_has(void)
+{
+    mqtt_state_t state = full_state();
+    state.settings = (settings_t){.interval_s = 60u, .dynamic = false};
+    char buf[MQTT_PAYLOAD_STATE_MAX];
+    HAC_CHECK(mqtt_payload_state(buf, sizeof(buf), &state) > 0u);
+    HAC_CHECK(contains(buf, ",\"interval\":60,\"dynamic\":\"off\"}"));
+    state.has_settings = false;
+    HAC_CHECK(mqtt_payload_state(buf, sizeof(buf), &state) > 0u);
+    HAC_CHECK(contains(buf, ",\"interval\":null,\"dynamic\":null}"));
 }
 
 static void a_buffer_exactly_large_enough_and_one_byte_short(void)
@@ -287,16 +303,17 @@ static void the_longest_message_fits(void)
     state.battery_mv.value = -9.9e14f;
     state.rssi_dbm = INT8_MIN;
     state.uptime_s = UINT32_MAX;
+    state.settings = (settings_t){.interval_s = SETTINGS_INTERVAL_MAX_S, .dynamic = false};
     char buf[MQTT_PAYLOAD_STATE_MAX];
     const size_t numbers = mqtt_payload_state(buf, sizeof(buf), &state);
-    HAC_CHECK(numbers > 0u && numbers < 470u);
+    HAC_CHECK(numbers > 0u && numbers < 500u);
     HAC_CHECK(!contains(buf, "null,\"temperature_status\""));  // all written as numbers
 
     for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
         state.air.by_quantity[q].status = VAL_UNAVAILABLE;
     }
     const size_t words = mqtt_payload_state(buf, sizeof(buf), &state);
-    HAC_CHECK(words > 0u && words < 470u);
+    HAC_CHECK(words > 0u && words < 500u);
 }
 
 // Every quantity but the VOC index, which no source provides: one added to
@@ -324,6 +341,7 @@ int main(void)
     HAC_RUN(negative_temperatures_and_negative_zero);
     HAC_RUN(rssi_is_published_only_while_the_network_is_up);
     HAC_RUN(the_supply);
+    HAC_RUN(the_settings_are_those_the_device_has);
     HAC_RUN(a_buffer_exactly_large_enough_and_one_byte_short);
     HAC_RUN(the_longest_message_fits);
     HAC_RUN(the_quantities_in_the_message);

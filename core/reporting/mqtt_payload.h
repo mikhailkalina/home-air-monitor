@@ -10,7 +10,7 @@
 //    "iaq":null,"iaq_status":"warmup","iaq_accuracy":"unreliable",
 //    "gas_resistance":153204,"gas_resistance_status":"ok",
 //    "battery":87,"battery_mv":3985,"power_source":"battery",
-//    "rssi":-61,"uptime":3600}
+//    "rssi":-61,"uptime":3600,"interval":300,"dynamic":"on"}
 //
 // (one line on the wire, no whitespace). For each quantity it carries:
 //
@@ -38,6 +38,10 @@
 // either supply. They have no status: a null "battery" beside "battery" as the source
 // says that the gauge has failed.
 //
+// "interval" and "dynamic" are the owner's settings for a battery as the device has them
+// (core/config/settings.h), whoever set them; both null for a device that has none
+// (docs/adr/0055-settings-from-home-assistant.md).
+//
 // A quantity this build does not measure is still in the message, null and
 // "unavailable": the schema is the same for every build, and Home Assistant
 // is told which entities exist by discovery (ha_discovery.h), not by the
@@ -51,6 +55,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "config/settings.h"
 #include "domain/measurement.h"
 
 #ifdef __cplusplus
@@ -59,7 +64,7 @@ extern "C" {
 
 // Room for any state message mqtt_payload_state() writes, terminator
 // included: the longest, every number at the largest text_append_fixed()
-// writes, is under 470 bytes (tests/unit/test_mqtt_payload.c holds it).
+// writes, is under 500 bytes (tests/unit/test_mqtt_payload.c holds it).
 #define MQTT_PAYLOAD_STATE_MAX 512u
 
 // What the message says: the air, and of the device itself what Home
@@ -72,6 +77,8 @@ typedef struct {
     bool has_rssi;  // the network is up, and rssi_dbm is its signal
     int8_t rssi_dbm;
     uint32_t uptime_s;  // since the device started
+    bool has_settings;
+    settings_t settings;
 } mqtt_state_t;
 
 // The keys that are not a quantity's.

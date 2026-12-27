@@ -274,7 +274,7 @@ BaseType_t xQueueOverwrite(QueueHandle_t queue, const void *item)
     return xQueueSend(queue, item, 0u);
 }
 
-BaseType_t xQueueReceive(QueueHandle_t queue, void *item, TickType_t ticks)
+BaseType_t xQueuePeek(QueueHandle_t queue, void *item, TickType_t ticks)
 {
     if (!has_item(queue) && ticks > 0u) {
         if (t_is_task) {
@@ -288,6 +288,14 @@ BaseType_t xQueueReceive(QueueHandle_t queue, void *item, TickType_t ticks)
     }
     if (queue->item_bytes > 0u) {
         memcpy(item, queue->items + queue->head * queue->item_bytes, queue->item_bytes);
+    }
+    return pdTRUE;
+}
+
+BaseType_t xQueueReceive(QueueHandle_t queue, void *item, TickType_t ticks)
+{
+    if (xQueuePeek(queue, item, ticks) != pdTRUE) {
+        return pdFALSE;
     }
     queue->head = (queue->head + 1u) % queue->length;
     queue->count--;

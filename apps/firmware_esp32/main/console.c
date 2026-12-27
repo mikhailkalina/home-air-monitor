@@ -880,7 +880,13 @@ static void print_settings(const settings_t *s)
 
 static int cmd_settings(int argc, char **argv)
 {
-    switch (settings_command(argc, argv, &s_deps.settings)) {
+    settings_t settings;
+    setting_t which = SETTING_COUNT;
+    if (!event_loop_settings(&settings)) {
+        printf("SETTINGS the event loop is not running\n");
+        return 1;
+    }
+    switch (settings_command(argc, argv, &settings, &which)) {
         case SETTINGS_COMMAND_SHOW:
             break;
         case SETTINGS_COMMAND_REFUSED:
@@ -889,10 +895,13 @@ static int cmd_settings(int argc, char **argv)
                    SETTINGS_INTERVAL_MIN_S, SETTINGS_INTERVAL_MAX_S);
             return 1;
         case SETTINGS_COMMAND_CHANGED:
-            event_loop_change_settings(&s_deps.settings);
+            if (!event_loop_change_setting(which, argv[2])) {
+                printf("SETTINGS not taken: the event loop is behind; again in a moment\n");
+                return 1;
+            }
             break;
     }
-    print_settings(&s_deps.settings);
+    print_settings(&settings);
     return 0;
 }
 

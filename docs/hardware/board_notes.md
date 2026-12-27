@@ -675,7 +675,9 @@ model made of these).
 
 The Pi's `/etc/mosquitto/acl` gives the boards' user, `hac-board`, `pattern
 readwrite homeair/%c/#` and `homeassistant/sensor/%c/#`, `%c` being the client id,
-which is the device id. **So a new board needs nothing at the broker**: the same
+which is the device id. The settings' two entities (ADR 0055) need `pattern readwrite
+homeassistant/+/%c/#` in place of the second: until then mosquitto drops their configs
+and acknowledges them, and Home Assistant shows neither. **So a new board needs nothing at the broker**: the same
 image, the same user, topics of its own. mosquitto applies a `pattern` to every
 user, so any of them could write a board's topics by connecting with its id.
 Left so on purpose, the owner's decision of 2026-12-26: lines naming each board
@@ -834,6 +836,11 @@ its entry.
   cut-off on a bench supply")
 - **A boot after a brownout on a battery that reads low**, taken for an empty cell at once, against a worn
   cell's reboots (ADR 0054): the owner waits for the run on a cell, which shows how far it sags.
+- **The settings from Home Assistant** (ADR 0055): the broker's ACL first (above). Then on USB the two entities, a
+  change of each, answered within a second or two, and one at the console, which Home Assistant shows as well; and
+  on a battery one left for the next report: `asked for a setting ... kept=true` and `settings stored=ok` in the
+  card's log, the slider staying where it was put, the measurements at the new pace after it, and the command
+  gone from the broker. And how much longer such a report is than its 7 s.
 - **The battery's policy** (ADR 0052):
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
     line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's

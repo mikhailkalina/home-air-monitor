@@ -12,6 +12,7 @@
 #include "hac_test.h"
 
 static settings_t g_s;
+static setting_t g_which;  // the one changed last
 
 // `settings`, and up to two words after it.
 static settings_command_t type(const char *what, const char *value)
@@ -25,7 +26,7 @@ static settings_command_t type(const char *what, const char *value)
     if (value != NULL) {
         argv[argc++] = (char *)(uintptr_t)value;
     }
-    return settings_command(argc, argv, &g_s);
+    return settings_command(argc, argv, &g_s, &g_which);
 }
 
 static void alone_it_shows_and_changes_nothing(void)
@@ -40,9 +41,11 @@ static void each_setting_is_changed_alone(void)
 {
     g_s = settings_default();
     HAC_CHECK_EQ_INT(type("interval", "60"), SETTINGS_COMMAND_CHANGED);
+    HAC_CHECK_EQ_INT(g_which, SETTING_INTERVAL);
     HAC_CHECK_EQ_INT(g_s.interval_s, 60);
     HAC_CHECK(g_s.dynamic);
     HAC_CHECK_EQ_INT(type("dynamic", "off"), SETTINGS_COMMAND_CHANGED);
+    HAC_CHECK_EQ_INT(g_which, SETTING_DYNAMIC);
     HAC_CHECK(!g_s.dynamic);
     HAC_CHECK_EQ_INT(type("interval", "600"), SETTINGS_COMMAND_CHANGED);
     HAC_CHECK_EQ_INT(g_s.interval_s, 600);
@@ -68,7 +71,7 @@ static void anything_else_is_refused_and_changes_nothing(void)
     }
     char *const too_many[] = {(char *)(uintptr_t)"settings", (char *)(uintptr_t)"dynamic",
                               (char *)(uintptr_t)"off", (char *)(uintptr_t)"now"};
-    HAC_CHECK_EQ_INT(settings_command(4, too_many, &g_s), SETTINGS_COMMAND_REFUSED);
+    HAC_CHECK_EQ_INT(settings_command(4, too_many, &g_s, &g_which), SETTINGS_COMMAND_REFUSED);
     HAC_CHECK(g_s.dynamic);
 }
 

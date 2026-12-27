@@ -8,6 +8,7 @@
 #define HAC_CORE_CONFIG_SETTINGS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "hal_status.h"
@@ -32,6 +33,28 @@ typedef struct {
     // measurement's 93 (docs/adr/0053-deep-sleep-on-the-board.md).
     bool dynamic;
 } settings_t;
+
+typedef enum {
+    SETTING_INTERVAL = 0,
+    SETTING_DYNAMIC,
+    SETTING_COUNT,
+} setting_t;
+
+// A setting's name wherever one is named: at the console, in the MQTT topic of its command
+// and in the state message (core/reporting/).
+#define SETTING_INTERVAL_NAME "interval"
+#define SETTING_DYNAMIC_NAME "dynamic"
+
+// NULL out of range.
+const char *setting_name(setting_t setting);
+
+// "on" or "off", as `dynamic` is written and read.
+const char *settings_on_off(bool on);
+
+// `len` characters of `text` as what `setting` is to be, into `s`: whole seconds in digits
+// alone, or "on" or "off". False for anything else, and for an interval out of its limits:
+// `s` is then as it was.
+bool settings_set(settings_t *s, setting_t setting, const char *text, size_t len);
 
 settings_t settings_default(void);
 

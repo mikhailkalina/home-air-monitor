@@ -198,9 +198,9 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 #define MQTT_TASK_PRIORITY 4
 #define MQTT_TASK_CORE 0
 
-// The reporter hands a session's start over in one step: a subscription, "online", a config
+// The reporter hands a session's start over in one step: two subscriptions, "online", a config
 // for each entity, and the state.
-_Static_assert((unsigned)HA_ENTITY_COUNT + 3u <= ADP_MQTT_OUT_SLOTS,
+_Static_assert((unsigned)HA_ENTITY_COUNT + 4u <= ADP_MQTT_OUT_SLOTS,
                "a session's start does not fit the MQTT adapter's slots");
 
 // The sources' ids, which every measurement carries as its source_id and the
@@ -1242,7 +1242,6 @@ static void start_console(board_t *b)
         .touch = &b->touch,
         .net = (b->net != NULL) ? &b->net_adapter : NULL,
         .mqtt = b->mqtt,
-        .settings = b->core.duty.settings,
         .device_id = b->device_id,
         .log = b->log,
     };

@@ -144,6 +144,34 @@ static void a_longer_interval_is_the_scd41s_alone(void)
     battery_rig_end();
 }
 
+// --- the settings from Home Assistant ----------------------------------------------------
+
+// Asked for between two reports: taken at the next, an hour later at the most, and only once.
+static void a_setting_asked_for_is_taken_at_the_next_report(void)
+{
+    begin(still_air, REGULAR);
+    battery_rig_run_until(4u * HOUR_MS);
+    HAC_CHECK(battery_rig_asleep());
+    battery_rig_ask(SETTING_INTERVAL, "600");
+    battery_rig_run_until(4u * HOUR_MS + 1u);
+    HAC_CHECK_EQ_INT(strcmp(battery_rig_kept_command(SETTING_INTERVAL), "600"), 0);
+    const uint32_t states = g_day.states;
+    const uint32_t reports = g_day.meter.use.reports;
+    battery_rig_run_until(5u * HOUR_MS + 5u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_day.meter.use.reports, reports + 1u);
+    HAC_CHECK_EQ_INT(g_day.states, states + 2u);  // the report's and the answer
+    HAC_CHECK(strstr(battery_rig_kept_state(), "\"interval\":600,") != NULL);
+    HAC_CHECK_EQ_INT(strcmp(battery_rig_kept_command(SETTING_INTERVAL), ""), 0);
+
+    const uint32_t measured = g_day.meter.use.co2_measurements;
+    battery_rig_run_until(11u * HOUR_MS + 5u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_day.meter.use.co2_measurements, measured + 36u);  // six an hour
+    HAC_CHECK_EQ_INT(g_day.states, states + 2u + 6u);
+    HAC_CHECK_EQ_INT(g_day.failed_reports, 0);
+    HAC_CHECK_EQ_INT(g_day.wills, 0);
+    battery_rig_end();
+}
+
 // --- a room that changes ----------------------------------------------------------------
 
 #define ENTERED_MS (6u * HOUR_MS + 20u * SECOND_MS)
@@ -461,6 +489,7 @@ int main(void)
     HAC_RUN(the_discovery_goes_out_once_a_day);
     HAC_RUN(looks_are_two_wakes_more_an_interval);
     HAC_RUN(a_longer_interval_is_the_scd41s_alone);
+    HAC_RUN(a_setting_asked_for_is_taken_at_the_next_report);
     HAC_RUN(a_look_finds_who_comes_in);
     HAC_RUN(co2_that_rises_alone_waits_for_the_next_measurement);
     HAC_RUN(an_airing_is_shown_before_the_next_regular_measurement);

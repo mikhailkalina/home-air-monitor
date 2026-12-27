@@ -75,8 +75,8 @@ extern "C" {
 #define ADP_TELEMETRY_MQTT_PASSWORD_MAX 128u
 
 // CHOICES. Messages accepted and not yet acknowledged before publish() says
-// HAL_ERR_NO_MEM: a session's start is 14 (online, twelve configs, the state),
-// all in flight together on a fast broker, so twice that and more. Received
+// HAL_ERR_NO_MEM: a session's start is 16 (online, fourteen configs, the state),
+// all in flight together on a fast broker, so twice that. Received
 // messages kept until polled, and subscriptions at once: past the port's
 // minimums (PORT_TELEMETRY_MIN_INBOX, _MIN_SUBSCRIPTIONS).
 #define ADP_TELEMETRY_MQTT_OUTBOX 32u
