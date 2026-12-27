@@ -232,7 +232,7 @@ static void the_battery_threshold_applies_too(void)
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
 
-// On USB the bar says "USB", not the percentage: the source changing is a
+// On USB the bar shows a bolt, not the percentage: the source changing is a
 // status change, both ways, and on USB the percentage moves nothing -- a
 // charging cell would otherwise redraw a frame whose diff is empty
 // (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
@@ -291,7 +291,7 @@ static air_reading_t stale(air_reading_t r)
 
 // Data going stale reaches the glass by itself: VAL_STALE is a status, and
 // its arrival is a status change -- the stale ink and the clock mark are
-// drawn. Nothing redraws after that while it stays stale: the footer says
+// drawn. Nothing redraws after that while it stays stale: the bar says
 // when the values were measured, which stays true
 // (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md).
 static void a_reading_going_stale_redraws_once(void)
@@ -354,7 +354,7 @@ static void with_no_number_on_the_screen_there_is_no_timer(void)
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
 
-// The wall time becoming known turns the footer's "--:--" into a time, and
+// The wall time becoming known turns the bar's "--:--" into a time, and
 // that is a status change; the time itself moving on is not, or every poll
 // would redraw.
 static void the_wall_time_becoming_known_redraws_and_its_ticking_does_not(void)
@@ -536,8 +536,8 @@ static void a_change_of_the_held_link_redraws(void)
     air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);  // LINK_OFF
     update_decision_t d;
 
-    static const link_status_t k_links[] = {LINK_UNKNOWN, LINK_ONLINE, LINK_NO_BROKER,
-                                            LINK_NO_WIFI, LINK_ONLINE, LINK_OFF};
+    static const link_status_t k_links[] = {LINK_UNKNOWN, LINK_ONLINE, LINK_NO_BROKER, LINK_NO_WIFI,
+                                            LINK_SENT,    LINK_FAILED, LINK_ONLINE,    LINK_OFF};
     for (size_t i = 0u; i < sizeof(k_links) / sizeof(k_links[0]); ++i) {
         fake_clock_advance(&f.clock, 5000u);
         r.link = k_links[i];
@@ -546,6 +546,39 @@ static void a_change_of_the_held_link_redraws(void)
                        link_status_name(k_links[i]), __FILE__, __LINE__);
         update_policy_commit(&f.policy, &r, &d);
     }
+}
+
+// The signal trembles: it is drawn with what else is redrawn, and asks for nothing.
+static void the_wifis_signal_asks_for_no_redraw(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    r.wifi_rssi_dbm = -80;
+    fake_clock_advance(&f.clock, 5000u);
+    HAC_CHECK_EQ_INT((int)reason_for(&f, &home_layout_co2_large, &r), (int)UPDATE_REASON_NONE);
+}
+
+// A charging cell's bars rise a few times in hours, and nothing else says so. On a battery
+// they are the percentage's, which redraws by its own step.
+static void the_batterys_bars_redraw_only_on_usb(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    fake_clock_advance(&f.clock, 5000u);
+    r.battery_bars = 2u;
+    update_decision_t d;
+    evaluate(&f.policy, &r, &d);
+    HAC_CHECK_EQ_INT((int)d.action, (int)UPDATE_NONE);
+
+    r.power_source = POWER_SOURCE_USB;
+    evaluate(&f.policy, &r, &d);
+    update_policy_commit(&f.policy, &r, &d);
+    fake_clock_advance(&f.clock, 5000u);
+    r.battery_bars = 3u;
+    evaluate(&f.policy, &r, &d);
+    HAC_CHECK(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS);
 }
 
 // Whether a touch is answered is drawn, and says so at once both ways.
@@ -558,6 +591,25 @@ static void touch_coming_and_going_redraws(void)
     for (unsigned i = 0u; i < 2u; ++i) {
         fake_clock_advance(&f.clock, 5000u);
         r.touch_works = !r.touch_works;
+        evaluate(&f.policy, &r, &d);
+        HAC_CHECK(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS);
+        update_policy_commit(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
+        HAC_CHECK_EQ_INT((int)d.action, (int)UPDATE_NONE);
+    }
+}
+
+// So is what the device is to a PC.
+static void a_pc_coming_and_going_redraws(void)
+{
+    static const usb_link_t k_links[] = {USB_LINK_SERIAL, USB_LINK_DISK, USB_LINK_NONE};
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    for (size_t i = 0u; i < sizeof(k_links) / sizeof(k_links[0]); ++i) {
+        fake_clock_advance(&f.clock, 5000u);
+        r.usb = k_links[i];
         evaluate(&f.policy, &r, &d);
         HAC_CHECK(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS);
         update_policy_commit(&f.policy, &r, &d);
@@ -1818,7 +1870,10 @@ int main(void)
     HAC_RUN(another_quantity_on_the_screen_redraws);
     HAC_RUN(every_quantity_a_layout_can_show_has_a_delta);
     HAC_RUN(a_change_of_the_held_link_redraws);
+    HAC_RUN(the_wifis_signal_asks_for_no_redraw);
+    HAC_RUN(the_batterys_bars_redraw_only_on_usb);
     HAC_RUN(touch_coming_and_going_redraws);
+    HAC_RUN(a_pc_coming_and_going_redraws);
     HAC_RUN(an_iaq_moving_past_its_delta_redraws_whatever_its_band);
     HAC_RUN(a_change_of_band_alone_does_not_redraw);
     HAC_RUN(an_iaq_trembling_on_a_boundary_never_redraws);

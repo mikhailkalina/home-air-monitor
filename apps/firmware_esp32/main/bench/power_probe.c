@@ -1163,7 +1163,8 @@ static hal_status_t act_partial_refresh(probe_t *p)
     }
     // A number in a box, as a reading's redraw.
     gfx_fill_rect(fb, COUNTER_X, COUNTER_Y - COUNTER_H + 20, COUNTER_W, COUNTER_H, INK_BACKGROUND);
-    draw_number(fb, COUNTER_X, COUNTER_Y, &font_dejavu_sans_72, (uint64_t)(++p->frame) * 137u);
+    draw_number(fb, COUNTER_X, COUNTER_Y, &font_dejavu_sans_digits_88,
+                (uint64_t)(++p->frame) * 137u);
     const rect_t area = {(uint16_t)COUNTER_X, (uint16_t)(COUNTER_Y - COUNTER_H + 20),
                          (uint16_t)COUNTER_W, (uint16_t)COUNTER_H};
     return p->d.display->flush(p->d.display, &area, REFRESH_PARTIAL);

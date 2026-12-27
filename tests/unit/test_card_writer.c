@@ -302,6 +302,14 @@ static struct {
     uint32_t sessions;
 } g_usb;
 
+static uint32_t g_usb_told;  // times the event loop was told that the disk came or went
+
+static void usb_disk_changed(void)
+{
+    HAC_CHECK_EQ_INT(card_writer_usb_disk(), g_usb.active);
+    g_usb_told++;
+}
+
 static bool g_button;
 static power_source_t g_source;
 static fw_update_result_t g_update;
@@ -457,6 +465,7 @@ static bool try_start(bool for_a_wake)
         .power = &g_power,
         .recorder = &g_recorder,
         .log_file = &g_log_file,
+        .usb_disk_changed = usb_disk_changed,
         .for_a_wake = for_a_wake,
     };
     return card_writer_start(&deps, 6144u, 3, 0);
@@ -721,17 +730,23 @@ static void the_button_held_lends_the_card_and_a_press_ends_it(void)
     boot(true, true);
     start();
     after(SECOND_MS);
+    g_usb_told = 0u;
     g_button = true;
     after(SECOND_MS);
     HAC_CHECK_EQ_INT(g_sd.state, ADP_SD_MOUNTED);  // a press is not a hold
+    HAC_CHECK(!card_writer_usb_disk());
     after(USB_DISK_BUTTON_HOLD_MS + SECOND_MS);
     HAC_CHECK(g_usb.active);  // and holding on does not end it
+    HAC_CHECK(card_writer_usb_disk());
+    HAC_CHECK_EQ_INT(g_usb_told, 1);
     g_button = false;
     after(SECOND_MS);
     HAC_CHECK(g_usb.active);
     g_button = true;
     after(SECOND_MS);
     HAC_CHECK(!g_usb.active);
+    HAC_CHECK(!card_writer_usb_disk());
+    HAC_CHECK_EQ_INT(g_usb_told, 2);
     HAC_CHECK_EQ_INT(g_sd.state, ADP_SD_MOUNTED);
     HAC_CHECK_EQ_U64(g_usb.sessions, 1u);
     fake_rtos_stop();

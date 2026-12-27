@@ -293,7 +293,7 @@ static void build_battery(diag_view_t *v, const air_reading_t *r)
 {
     const measurement_f32_t *pct = &r->battery_percent;
     if (r->power_source == POWER_SOURCE_USB) {
-        // The home screen's word: on USB the node is the charger's float, no
+        // Not the percentage: on USB the node is the charger's float, no
         // cell's charge (docs/adr/0043). The millivolts below still show it.
         (void)text_append_str(v->battery, sizeof(v->battery), 0u, "USB");
         v->battery_trouble = false;

@@ -20,11 +20,12 @@
 //     noise, and a number trembling there would widen every partial refresh
 //     up to the status bar;
 //   * a judgement on whether this is a cell at all. Outside what a lithium
-//     cell can hold, the voltage is not a state of charge and the screen says
-//     "n/a". A voltage inside may still be no cell's: with USB in, this board's
+//     cell can hold, the voltage is not a state of charge and the screen shows
+//     no percentage. A voltage inside may still be no cell's: with USB in, this board's
 //     node reads the charger's float, with a full cell and with none, and less
 //     while one charges. No limit tells those apart; the supply does
-//     (power_status.h), and on USB the screen shows no percentage.
+//     (power_status.h), and on USB the screen shows no percentage, only about how
+//     full the cell is, from a table of its own (charging_mv).
 //
 // A burst the ADC refuses (Wi-Fi holds ADC2) changes nothing: the number stays
 // until no burst has succeeded for max_silence_ms, and then the gauge reports
@@ -92,6 +93,10 @@ typedef struct {
     uint16_t highest_cell_mv;
     uint16_t limit_hysteresis_mv;
 
+    // While a charger holds the node: the voltage from which the cell has one bar, two, ...
+    // BATTERY_BARS of them, rising, the composition's; NULL when nothing is known of it.
+    const uint16_t *charging_mv;
+
     uint8_t percent_step;
     uint32_t sample_interval_ms;
     uint32_t max_silence_ms;
@@ -152,6 +157,14 @@ battery_gauge_state_t battery_gauge_state(const battery_gauge_t *g);
 //   silent            percent VAL_ERROR,       mv VAL_ERROR
 void battery_gauge_fill(const battery_gauge_t *g, uint64_t now_ms, measurement_f32_t *percent,
                         measurement_f32_t *mv);
+
+// The bars of the percentage that battery_gauge_fill() gives, of BATTERY_BARS, to the
+// nearest; 0 when it gives none.
+uint8_t battery_gauge_bars(const battery_gauge_t *g);
+
+// The bars that `charging_mv` gives the median, once the window is full: a voltage just
+// after the plug says little. 0 until then, and for what is not a cell's.
+uint8_t battery_gauge_charging_bars(const battery_gauge_t *g);
 
 // "no-sample", "cell", "not-a-cell", "silent", for logs; never NULL.
 const char *battery_gauge_state_name(battery_gauge_state_t state);

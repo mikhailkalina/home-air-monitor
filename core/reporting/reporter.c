@@ -423,8 +423,17 @@ static void log_failed_report(const reporter_t *r)
                    sizeof(fields) / sizeof(fields[0]));
 }
 
-// The report is over, and the network with it: everything reached the broker, or it got
-// only as far as `outcome` and is owed whole.
+// How far the report under way has got: what it is called if it ends here.
+static link_status_t got_to(const reporter_t *r)
+{
+    if (!network_up(r)) {
+        return LINK_NO_WIFI;
+    }
+    return (r->state == REPORTER_ONLINE) ? LINK_FAILED : LINK_NO_BROKER;
+}
+
+// The report is over, and the network with it: everything reached the broker, LINK_SENT,
+// or it got only as far as `outcome` and is owed whole.
 static void end_report(reporter_t *r, link_status_t outcome, uint64_t now_ms, reporter_note_t *note)
 {
     (void)r->telemetry->disconnect(r->telemetry);
@@ -434,7 +443,7 @@ static void end_report(reporter_t *r, link_status_t outcome, uint64_t now_ms, re
     r->state = REPORTER_OFFLINE;
     r->reporting = false;
     r->outcome = outcome;
-    if (outcome == LINK_ONLINE) {
+    if (outcome == LINK_SENT) {
         r->report_retry_ms = 0u;
         r->not_before_ms = 0u;
     } else {
@@ -470,7 +479,7 @@ static void refused(reporter_t *r, hal_status_t st, uint64_t now_ms, reporter_no
     note->refused = st;
     if (st == HAL_ERR_NOT_READY) {
         if (r->reporting) {
-            end_report(r, network_up(r) ? LINK_NO_BROKER : LINK_NO_WIFI, now_ms, note);
+            end_report(r, got_to(r), now_ms, note);
         } else {
             end_session(r, !network_up(r), now_ms, note);
         }
@@ -685,21 +694,20 @@ static void advance_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note
     const bool late = now_ms >= r->report_until_ms;
     if (r->saying_goodbye) {
         if (late || r->telemetry->settled(r->telemetry)) {
-            end_report(r, LINK_ONLINE, now_ms, note);
+            end_report(r, LINK_SENT, now_ms, note);
         }
         return;
     }
     const bool link = network_up(r);
-    const link_status_t so_far = link ? LINK_NO_BROKER : LINK_NO_WIFI;
     const bool lost = r->state != REPORTER_OFFLINE && !link;
     const bool dropped = r->state == REPORTER_ONLINE && !r->telemetry->is_connected(r->telemetry);
     if (late || lost || dropped || (r->net != NULL && r->net->state(r->net) == NET_FAILED)) {
-        end_report(r, so_far, now_ms, note);
+        end_report(r, got_to(r), now_ms, note);
         return;
     }
     if (r->state == REPORTER_OFFLINE && link) {
         if (ask_for_a_session(r, note) != HAL_OK) {
-            end_report(r, so_far, now_ms, note);
+            end_report(r, got_to(r), now_ms, note);
             return;
         }
         r->state = REPORTER_CONNECTING;
@@ -790,6 +798,7 @@ void reporter_keep(const reporter_t *r, reporter_kept_t *out)
     out->refusals = r->refusals;
     out->published = r->published;
     out->last_published_ms = r->last_published_ms;
+    out->last_rssi_dbm = r->last_rssi_dbm;
 }
 
 void reporter_resume(reporter_t *r, const reporter_kept_t *kept)
@@ -807,6 +816,7 @@ void reporter_resume(reporter_t *r, const reporter_kept_t *kept)
     r->refusals = kept->refusals;
     r->published = kept->published;
     r->last_published_ms = kept->last_published_ms;
+    r->last_rssi_dbm = kept->last_rssi_dbm;
 }
 
 uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now_ms,
@@ -829,6 +839,9 @@ uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now
     r->latest.power_source = reading->power_source;
     r->latest.has_rssi = r->net != NULL && r->net->state(r->net) == NET_UP;
     r->latest.rssi_dbm = r->latest.has_rssi ? r->net->rssi_dbm(r->net) : (int8_t)PORT_NET_RSSI_NONE;
+    if (r->latest.rssi_dbm != PORT_NET_RSSI_NONE) {
+        r->last_rssi_dbm = r->latest.rssi_dbm;
+    }
     r->latest.uptime_s = (uint32_t)(now_ms / MS_PER_S);
 
     drain(r, note);
@@ -874,6 +887,7 @@ void reporter_status(const reporter_t *r, reporter_status_t *out)
         out->rssi_dbm = r->net->rssi_dbm(r->net);
         r->net->info(r->net, &out->net_info);
     }
+    out->last_rssi_dbm = r->last_rssi_dbm;
     out->state = r->state;
     out->state_messages = r->state_messages;
     out->refusals = r->refusals;

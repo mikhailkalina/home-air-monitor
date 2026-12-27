@@ -4,7 +4,7 @@
 # (docs/adr/0044-how-a-redraw-ends.md), through the whole simulator; the core's
 # own test is tests/unit/test_app_core.c. Humidity goes from 45.6 to 46.3 % and
 # stays: over half its delta off for 15 minutes, so a redraw is due, but both
-# draw "46 %", and with no wall clock the footer's time does not move. The loop
+# draw "46 %", and with no wall clock the bar's time does not move. The loop
 # once took that for a redraw that had not reached the panel, and made it again
 # every second: 1,981 times before the tap below.
 #

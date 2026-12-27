@@ -2,6 +2,10 @@
 
 Status: accepted, 2026-12-22. Phase 5a (`docs/phase-5-plan.md`).
 
+Amended 2026-12-27 by ADR 0057: on USB the bar shows a bolt in the battery and about
+how full the cell is, in quarters, and no longer the word "USB". A change of the quarters
+redraws, four times a charge at the most.
+
 ## Context
 
 The power probe's three runs (ADR 0042) left the firmware three things to do

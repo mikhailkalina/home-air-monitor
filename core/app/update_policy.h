@@ -31,7 +31,7 @@
 // along by whatever else redraws (docs/adr/0056-themes-and-layouts-are-tables.md).
 //
 // Nothing is redrawn because time passed. Nothing on the screen changes with
-// time alone -- the footer says when the values on it were measured, not how
+// time alone -- the bar says when the values under it were measured, not how
 // long ago (core/ui/view_model.h) -- so a redraw on a timer would draw the
 // same picture. Requirements 9.1's "time since last update > 2 min -> update
 // display" is departed from on purpose, and the periodic redraw ADR 0019 kept
@@ -181,7 +181,7 @@ typedef enum {
     UPDATE_REASON_BATTERY,
     UPDATE_REASON_SETTLE,  // an offset of more than half a delta held settle_after_ms
     // Of what is on the screen, a value_status_t, an accuracy mark, the link the bar
-    // shows, its sign that touch works, or whether the wall time is known, changed; or
+    // shows, its signs of touch and of a PC, or whether the wall time is known, changed; or
     // which quantities are on it -- or, on a screen that compares its own content, that
     // content.
     UPDATE_REASON_STATUS,

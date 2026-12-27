@@ -62,3 +62,11 @@ diag_rtc_t screen_facts_rtc(const wall_clock_rtc_health_t *h, const net_time_sta
     }
     return r;
 }
+
+usb_link_t screen_facts_usb(bool disk, bool host)
+{
+    if (disk) {
+        return USB_LINK_DISK;
+    }
+    return host ? USB_LINK_SERIAL : USB_LINK_NONE;
+}

@@ -58,6 +58,8 @@ idf_component_register(
              # main.c's MQTT discovery: the image's version, from its app
              # description (phase 4g).
              esp_app_format
+             # main.c: whether a PC is on the serial port's cable.
+             esp_driver_usb_serial_jtag
              # fw_update.c: the OTA slots, the image's header, the partitions.
              app_update bootloader_support esp_partition
              # bench/power_probe.c: NVS for its run's end, the station's power save,

@@ -65,16 +65,19 @@ bool sim_power_start(sim_power_t *p, const sim_args_t *args, uint8_t co2_id)
     return true;
 }
 
-// A straight line from 3,300 mV empty to 4,200 mV full, not the board's ESTIMATE
-// (platform/esp32_t5s3/board_battery.c): the simulator shows the plumbing, not a cell.
+// Straight lines, from 3,300 mV empty to 4,200 mV full and on a charger up to its float, not
+// the board's ESTIMATES (platform/esp32_t5s3/board_battery.c): the simulator shows the
+// plumbing, not a cell.
 void sim_power_set_up(sim_power_t *p, power_status_t *status)
 {
     static const battery_curve_point_t k_curve[] = {{3300u, 0u}, {4200u, 100u}};
+    static const uint16_t k_charging_mv[BATTERY_BARS] = {3500u, 3740u, 3980u, 4220u};
     battery_gauge_config_t cfg = battery_gauge_config_default();
     cfg.curve = k_curve;
     cfg.curve_points = sizeof(k_curve) / sizeof(k_curve[0]);
     cfg.lowest_cell_mv = SIM_LOWEST_CELL_MV;
     cfg.highest_cell_mv = SIM_HIGHEST_CELL_MV;
+    cfg.charging_mv = k_charging_mv;
     cfg.source_id = SIM_BATTERY_SOURCE_ID;
     power_status_init(status, adp_power_sim_port(&p->port), &cfg);
 }

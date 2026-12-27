@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// air_reading_t turned into what the home screen says: strings, marks and
-// states. How it looks is a theme's (ui/theme.h), where it stands a layout's
+// air_reading_t turned into what the home screen says: numbers, words, marks
+// and states. How it looks is a theme's (ui/theme.h), where it stands a layout's
 // (ui/home_layout.h); neither decides what is said
 // (docs/adr/0056-themes-and-layouts-are-tables.md).
 //
@@ -10,34 +10,35 @@
 // no interpretation of its own: if a rule is not visible here, the screen does
 // not apply it.
 //
-// Every value_status_t reaches the glass as a distinct treatment -- distinct
-// text and a distinct mark here, an ink of its own in each theme -- so that a
-// field is never silently blank (docs/requirements.md 9.2, 14.4, 15.1):
+// Every value_status_t reaches the glass as a distinct treatment, so that a
+// field is never silently blank (docs/requirements.md 9.2, 14.4, 15.1,
+// docs/adr/0057-the-home-screen-in-icons.md):
 //
-//   VAL_OK           the number                no mark
-//   VAL_STALE        the number, still shown   clock mark
-//   VAL_ERROR        "ERR"                     cross mark
-//   VAL_WARMUP       "warm"                    hourglass mark
-//   VAL_UNAVAILABLE  "n/a"                     dashes mark
+//   VAL_OK           the number
+//   VAL_STALE        the number, in an ink of its own, and the stale mark
+//   VAL_ERROR        no text: the theme's icon for a failure in its place
+//   VAL_WARMUP       ... for a sensor that is warming up
+//   VAL_UNAVAILABLE  ... for no such sensor
+//
+// States are icons and not words, for the device is to speak more than one
+// language. Names and units are always there.
 //
 // A VAL_OK number whose source rates it ACC_LOW or ACC_UNRELIABLE
-// (measurement_low_accuracy()) gets a question mark instead of no mark: a
-// reading, on a scale its source has not yet calibrated. Any other status keeps its own mark, which
-// says more. The footer names it when nothing worse is wrong, "IAQ not calibrated", or counts them,
-// "2 not calibrated" (docs/adr/0021-measurement-accuracy-and-iaq-levels.md; the shorter forms since
-// docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md).
+// (measurement_low_accuracy()) has a mark of its own, a reading on a scale its
+// source has not yet calibrated. An old one has the stale mark, which says
+// more (docs/adr/0021-measurement-accuracy-and-iaq-levels.md).
 //
 // The IAQ cell. An index of air quality needs Bosch's BSEC library, which a
 // build links only on request (docs/adr/0020-bsec-iaq.md); without it the
 // BME68x still measures its gas sensor's raw resistance, which
 // docs/requirements.md 17.2 asks to be shown in its place. So when IAQ is
 // VAL_UNAVAILABLE -- nothing provides it -- and gas resistance is anything
-// else, the cell shows gas resistance, in kOhm, under its own label and
+// else, the cell shows gas resistance under its own name and
 // never as IAQ (13.3), with the gas's own status treatment. An IAQ in any
-// other status keeps the cell: warming up or failing, it is provided. The
-// "updated" line and the fault counts follow whichever the cell shows.
+// other status keeps the cell: warming up or failing, it is provided. It takes no more
+// than IAQ's three digits: "9.9 kΩ", "118 kΩ", "1.1 MΩ".
 //
-// The "updated" line says when the values on the screen were measured, as a
+// The time says when the values on the screen were measured, as a
 // local time of day: "HH:MM", the minute the freshest value carrying a number
 // was measured, rounded down; "DD.MM HH:MM" when that was on an earlier local
 // day than the reading's own wall time; "--:--" while no wall time is known
@@ -49,26 +50,32 @@
 // is shown. Freshness is the stale marks' job
 // (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md).
 //
-// CO2 and IAQ have a band, a word for how good the air is by that quantity
-// (docs/requirements.md 13.1, core/domain/air_quality.h). It is a part of the
-// reading, so it goes wherever a layout puts it and never stands beside
-// another quantity. IAQ's have to fit a cell at 32px beside a mark:
-// "Excellent", "Good", "Fair" for lightly polluted -- Bosch's own "Lightly
-// polluted" is half again too wide -- "Moderate" and "Poor".
+// CO2 and IAQ have a word for how good the air is by that quantity
+// (core/domain/air_quality.h), the same words for both: "Excellent", "Good", "Fair",
+// "Poor", "Poor!". It is a part of the reading, so it goes wherever a layout puts it and
+// never stands beside another quantity. From "Poor" on it is a warning.
 //
-// The status bar's link (docs/adr/0031-the-network-on-the-screen.md) says
-// where the readings go, in the held state the reading carries
-// (core/app/link_hold.h): "online" -- an MQTT session, the readings
-// published, Home Assistant's word for the device being there; "no broker" --
-// the Wi-Fi up, no session -- and "no Wi-Fi"; and nothing at all without
-// telemetry (LINK_OFF) or before a state has held (LINK_UNKNOWN). The words replace
-// requirements 9.2's "Connected / Offline", which cannot tell the two ways of
-// being offline apart.
+// The bar has five icons, each in its own place. What two of them say of the way to Home
+// Assistant is the held state the reading carries (core/app/link_hold.h,
+// docs/adr/0031-the-network-on-the-screen.md):
 //
-// A finger that taps, in the status bar, while a touch of the screen would be answered
-// (docs/adr/0025-touch-input-gt911.md): on USB whenever the controller answers; on a
-// battery only while the device is awake, the button's minute above all. Without it, a
-// touch does nothing.
+//   link_status_t    the broker's        Wi-Fi's
+//   LINK_ONLINE      a session           its level
+//   LINK_SENT        the last report's   its level when it was last up
+//                    all there
+//   LINK_FAILED      ... not all there   ... as above
+//   LINK_NO_WIFI     ... not all there   lost
+//   LINK_NO_BROKER   none                its level
+//   LINK_UNKNOWN     not known           not known, or its level
+//   LINK_OFF         none                not known
+//
+// Touch: whether a touch of the screen would be answered
+// (docs/adr/0025-touch-input-gt911.md) -- on USB whenever the controller answers; on a
+// battery only while the device is awake, the button's minute above all.
+//
+// USB: what the device is to a PC, a serial port or a disk
+// (docs/adr/0036-the-card-as-a-usb-disk.md). The one icon that is not always there: without
+// a PC there is nothing to say that the battery's icon does not.
 
 #ifndef HAC_CORE_UI_VIEW_MODEL_H
 #define HAC_CORE_UI_VIEW_MODEL_H
@@ -85,28 +92,20 @@
 extern "C" {
 #endif
 
-// Long enough for every reading this module produces: "1013" (pressure),
-// "-12.3" (temperature), "warm", "n/a".
+// Long enough for every reading this module produces: "40000" (CO2),
+// "-12.3" (temperature).
 #define VM_TEXT_MAX 12
-#define VM_STATUS_TEXT_MAX 32
-// "DD.MM HH:MM", the longest "updated" text.
+// "DD.MM HH:MM", the longest time.
 #define VM_UPDATED_TEXT_MAX 12
+#define VM_PERCENT_TEXT_MAX 4
 
-// The CO2 bands of docs/requirements.md 13.1.
-#define VM_CO2_GOOD_MAX_PPM 800.0f
-#define VM_CO2_MODERATE_MAX_PPM 1200.0f
-#define VM_CO2_POOR_MAX_PPM 2000.0f
+// CHOICE: from which signal on the Wi-Fi's icon has all its arcs, and from which two. Rules
+// of thumb for a link that carries anything and for one that begins to lose packets, not
+// measured on a board.
+#define VM_WIFI_STRONG_FROM_DBM (-67)
+#define VM_WIFI_FAIR_FROM_DBM (-75)
 
-// Gas resistance in the IAQ cell is shown in kOhm: with one decimal below
-// 10 kOhm, where a whole number would drop most of what is left of the
-// signal, and whole numbers from there up. The switch sits at 9.95, so the
-// decision follows how the value rounds: 9.94 reads "9.9", 9.96 reads "10",
-// never "10.0".
-#define VM_OHM_PER_KOHM 1000.0f
-#define VM_GAS_ONE_DECIMAL_BELOW_KOHM 9.95f
-
-// The quantities the MVP screen shows (docs/requirements.md 14.4). Battery is
-// carried separately: it belongs to the status bar, not the reading grid.
+// The quantities the screen shows (docs/requirements.md 14.4).
 typedef enum {
     VM_FIELD_CO2 = 0,
     VM_FIELD_TEMPERATURE,
@@ -116,69 +115,62 @@ typedef enum {
     VM_FIELD_COUNT,
 } vm_field_t;
 
-// The icon drawn beside a field. One per value_status_t, so no status can
-// render as an unannotated blank, and one for a VAL_OK number its source has
-// not calibrated.
+// Beside the name of a field whose number is not to be taken as it stands.
 typedef enum {
-    VM_MARK_NONE = 0,  // VAL_OK
-    VM_MARK_STALE,
-    VM_MARK_ERROR,
-    VM_MARK_WARMUP,
-    VM_MARK_UNAVAILABLE,
+    VM_MARK_NONE = 0,
+    VM_MARK_STALE,         // VAL_STALE
     VM_MARK_LOW_ACCURACY,  // VAL_OK, measurement_low_accuracy()
     VM_MARK_COUNT,
 } vm_mark_t;
 
 typedef enum {
-    VM_LEVEL_UNKNOWN = 0,
-    VM_LEVEL_GOOD,
-    VM_LEVEL_MODERATE,
-    VM_LEVEL_POOR,
-    VM_LEVEL_VERY_POOR,
-} vm_level_t;
+    VM_WIFI_UNKNOWN = 0,
+    VM_WIFI_LOST,
+    VM_WIFI_WEAK,
+    VM_WIFI_FAIR,
+    VM_WIFI_STRONG,
+    VM_WIFI_COUNT,
+} vm_wifi_t;
+
+typedef enum {
+    VM_BROKER_UNKNOWN = 0,
+    VM_BROKER_NONE,    // it does not answer, or there is none to ask
+    VM_BROKER_FAILED,  // the last report did not get through
+    VM_BROKER_SENT,    // ... did, and its session is over
+    VM_BROKER_ONLINE,  // a session
+    VM_BROKER_COUNT,
+} vm_broker_t;
 
 typedef struct {
-    const char *label;  // "CO2", "Temperature", ..., "IAQ" or "Gas"
-    const char *unit;   // "ppm", "C", "%", "hPa", "kOhm"; "" for IAQ, which has none
-    char text[VM_TEXT_MAX];
+    const char *name;        // "CO₂", "Temp.", ..., "IAQ" or "Gas"
+    const char *unit;        // "ppm", "°C", "%", "hPa", "kΩ"; "" for IAQ, which has none
+    char text[VM_TEXT_MAX];  // the number; "" without one, whose place `status` then takes
     value_status_t status;
     vm_mark_t mark;
-    bool has_value;  // false when `text` is a placeholder rather than a number
-
-    // The word for how good the air is by this quantity, "Good"; without a number
-    // CO2's is "--" and IAQ's "". NULL for a quantity that has none.
-    const char *band;
-    bool band_warns;  // CO2 at "Poor" or worse: the warning of requirements 9.2
+    const char *word;  // for how good the air is by this quantity; NULL for none
+    bool warns;        // the word is a warning (docs/requirements.md 9.2)
 } vm_field_view_t;
+
+// The battery's icon: its percentage and bars -- or, on USB, a bolt in the percentage's
+// place, for the cell's node then reads the charger
+// (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md), and the bars about as full as
+// the cell (core/app/power_status.h).
+typedef struct {
+    bool on_usb;
+    char percent[VM_PERCENT_TEXT_MAX];  // "87"; "" on USB and when it is not known
+    uint8_t bars;                       // 0 to BATTERY_BARS
+} vm_battery_t;
 
 typedef struct {
     vm_field_view_t fields[VM_FIELD_COUNT];
-    // The status bar's battery: its percentage -- or, on USB, nothing of the
-    // cell, whose node then reads the charger's float, a full cell's voltage
-    // with or without one (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
-    vm_field_view_t battery;
-    bool on_usb;  // the bar says "USB" in the battery's place
-
-    // The link (above): the held state and its word, "" for LINK_OFF and
-    // LINK_UNKNOWN. link_slot is false only without telemetry: the bar then
-    // keeps no place for a word.
-    link_status_t link;
-    const char *link_text;
-    bool link_slot;
-
-    bool touch;  // the sign that a touch is answered (above) is drawn
-
+    vm_battery_t battery;
+    vm_wifi_t wifi;
+    vm_broker_t broker;
+    bool touch;
+    usb_link_t usb;
     // When the screen's data was measured, in local time: "14:07", or
-    // "15.10 23:58" from an earlier day; "--:--", with has_updated false,
-    // when that is not known (above, "The updated line").
+    // "15.10 23:58" from an earlier day; "--:--" when that is not known.
     char updated_text[VM_UPDATED_TEXT_MAX];
-    bool has_updated;
-
-    uint8_t error_count;
-    uint8_t stale_count;
-    uint8_t warmup_count;
-    uint8_t low_accuracy_count;            // VAL_OK numbers with VM_MARK_LOW_ACCURACY
-    char status_text[VM_STATUS_TEXT_MAX];  // "2 sensor errors", "all sensors OK", ...
 } view_model_t;
 
 // The quantity a field shows of `air`: its own, but for gas resistance in IAQ's place
@@ -189,28 +181,13 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air);
 // time at the moment `reading->wall_time_ms` was read -- both loops read the
 // two together, after the poll -- so that a value measured at ts_ms was
 // measured at wall_time_ms - (now_ms - ts_ms). `zone` turns that into the
-// local time the "updated" line shows; it is the composition's
+// local time the bar shows; it is the composition's
 // (core/domain/civil_time.h), and required. Nothing here reads a clock.
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
                       const time_zone_t *zone);
 
-// The mark of a status.
-vm_mark_t view_model_mark_for(value_status_t status);
-
-// The CO2 band of docs/requirements.md 13.1. VM_LEVEL_UNKNOWN when the
-// measurement carries no number.
-vm_level_t view_model_co2_level(const measurement_f32_t *co2);
-// Its word: "Good", "Moderate", "Poor", "Very poor", and "--" for none.
-const char *view_model_level_text(vm_level_t level);
-
-// IAQ's word for its band: "Excellent", "Good", "Fair", "Moderate", "Poor",
-// and "" for IAQ_LEVEL_UNKNOWN.
-const char *view_model_iaq_level_text(iaq_level_t level);
-
-// The status bar's word for a link: "online", "no broker", "no Wi-Fi", and
-// "" for LINK_OFF and LINK_UNKNOWN. The bar keeps a place as wide as the
-// widest of them, so a change of word moves nothing else.
-const char *view_model_link_text(link_status_t link);
+// The word for a band, NULL for AIR_LEVEL_UNKNOWN.
+const char *view_model_word(air_level_t level);
 
 // A local time of day as the screens write it: "HH:MM", or "DD.MM HH:MM"
 // when `at_wall_ms` falls on an earlier local day than `now_wall_ms`; both

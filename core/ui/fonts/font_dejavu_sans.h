@@ -6,8 +6,8 @@
 // third_party/fonts/dejavu-sans/, and the dependency is recorded in
 // THIRD_PARTY_NOTICES.md.
 //
-// All cover the printable ASCII range 0x20-0x7E only. Regenerate with
-// apps/tools/font_gen/generate_fonts.py.
+// Which characters each has is in apps/tools/font_gen/generate_fonts.py, which
+// regenerates them.
 
 #ifndef HAC_CORE_UI_FONTS_FONT_DEJAVU_SANS_H
 #define HAC_CORE_UI_FONTS_FONT_DEJAVU_SANS_H
@@ -18,25 +18,18 @@
 extern "C" {
 #endif
 
-// Small: the slideshow's caption and the test card.
+// ASCII. Small: the slideshow's caption and the test card.
 extern const font_t font_dejavu_sans_16;
 
-// The grid's labels and units.
+// The screens' texts: ASCII, "°", "₂" and "Ω".
 extern const font_t font_dejavu_sans_32;
-
-// The status bar, the footer and the headline's label.
 extern const font_t font_dejavu_sans_40;
-
-// The CO2 unit and the CO2 band.
 extern const font_t font_dejavu_sans_48;
 
-// The grid's readings: the largest size at which the widest of them ("warm")
-// still fits a quarter of the 960px panel.
-extern const font_t font_dejavu_sans_72;
-
-// The headline CO2 reading, to be read from across the room: the largest
-// size at which "40000 ppm" still clears the band beside it.
-extern const font_t font_dejavu_sans_160;
+// Digits and what else a number is written with, alone: the battery's percentage, a cell's
+// reading, a headline's.
+extern const font_t font_dejavu_sans_digits_88;
+extern const font_t font_dejavu_sans_digits_200;
 
 #ifdef __cplusplus
 }

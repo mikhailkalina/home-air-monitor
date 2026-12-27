@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Which reading stands where on the home screen, and how large: a const table
-// (docs/adr/0056-themes-and-layouts-are-tables.md). The bar at the top and the footer are
-// every layout's (ui/screen_home.h); a layout has what is between them.
+// (docs/adr/0056-themes-and-layouts-are-tables.md). The bar at the top is every layout's
+// (ui/screen_home.h); a layout has what is under it.
 //
 // Places are in pixels of a 960x540 frame. A smaller one shows a part of it.
 
@@ -21,8 +21,8 @@ extern "C" {
 #endif
 
 typedef enum {
-    HOME_HEADLINE,  // the largest: its unit beside its name, its word in a frame at the right
-    HOME_CELL,      // its unit, or for a quantity without one its word, under the number
+    HOME_HEADLINE,  // the largest: its word in a frame at the right
+    HOME_CELL,      // its word under the number
 } home_widget_kind_t;
 
 typedef struct {

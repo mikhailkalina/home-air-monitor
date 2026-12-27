@@ -56,7 +56,7 @@ static void a_report_counts_or_its_time_does(void)
     energy_meter_reported(&m, &note, 31000u);
     HAC_CHECK_EQ_INT(m.use.reports, 0);
     HAC_CHECK_EQ_U64(m.use.failed_radio_ms, 30000u);
-    note.outcome = LINK_ONLINE;
+    note.outcome = LINK_SENT;
     energy_meter_reported(&m, &note, 40000u);
     HAC_CHECK_EQ_INT(m.use.reports, 1);
     HAC_CHECK_EQ_U64(m.use.failed_radio_ms, 30000u);

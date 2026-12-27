@@ -53,6 +53,14 @@ static void tap(void)
     event_loop_post_input();
 }
 
+static usb_link_t g_usb;
+
+static void facts(void *ctx, screen_inputs_t *in)
+{
+    (void)ctx;
+    in->usb = g_usb;
+}
+
 static void stand_still_for_a_minute(void)
 {
     vTaskDelay(pdMS_TO_TICKS(MINUTE_MS));
@@ -109,6 +117,7 @@ static void start_with(bool a_sensor)
     fake_finger_init(&g_finger);
     memset(&g_life, 0, sizeof(g_life));
     memset(&g_rest, 0, sizeof(g_rest));
+    g_usb = USB_LINK_NONE;
     g_zone = time_zone_eu(120);
 
     const port_clock_t *clock = fake_clock_port(&g_clock);
@@ -128,7 +137,7 @@ static void start_with(bool a_sensor)
         .glass_pixels_size = sizeof(g_glass_pixels),
         .storage = adp_storage_host_port(&g_storage),
         .sleep_room = &g_sleep_room,
-        .hooks = {.ctx = &g_panel, .around_redraw = fake_panel_supply},
+        .hooks = {.ctx = &g_panel, .facts = facts, .around_redraw = fake_panel_supply},
     };
     app_core_config_t cfg = app_core_config_default();
     HAC_CHECK_EQ_INT(app_core_init(&g_core, &core, &cfg), HAL_OK);
@@ -247,7 +256,7 @@ static void a_loop_that_stands_still_gives_none(void)
 
 // --- when the loop runs ------------------------------------------------------
 
-// The clock is set 200 ms before the sensor's next reading, and the footer's
+// The clock is set 200 ms before the sensor's next reading, and the bar's
 // time is due on the glass. The redraw waits for nothing; the reading, which
 // falls into it, is taken as soon as it is over.
 static void the_clock_set_wakes_the_loop_and_the_sensor_is_read_after_the_redraw(void)
@@ -278,6 +287,22 @@ static void a_tap_wakes_the_loop_at_once(void)
     tap();
     fake_rtos_run_until(due_ms + CYCLE_MS / 2u);
     HAC_CHECK_EQ_INT(g_panel.fulls, 2);
+    HAC_CHECK(g_panel.flush_ms[1] < due_ms - 200u + TICK_MS);
+    stop();
+}
+
+// Whoever holds the button sees the disk's icon before the next reading.
+static void the_card_lent_wakes_the_loop_at_once(void)
+{
+    start();
+    fake_rtos_run_until(MINUTE_MS);
+    const uint64_t due_ms = sensor_manager_slot(&g_sensors, 0u)->due_ms;
+    fake_rtos_run_until(due_ms - 200u);
+
+    g_usb = USB_LINK_DISK;
+    event_loop_post_usb();
+    fake_rtos_run_until(due_ms + CYCLE_MS / 2u);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
     HAC_CHECK(g_panel.flush_ms[1] < due_ms - 200u + TICK_MS);
     stop();
 }
@@ -407,6 +432,7 @@ int main(void)
     HAC_RUN(a_loop_that_stands_still_gives_none);
     HAC_RUN(the_clock_set_wakes_the_loop_and_the_sensor_is_read_after_the_redraw);
     HAC_RUN(a_tap_wakes_the_loop_at_once);
+    HAC_RUN(the_card_lent_wakes_the_loop_at_once);
     HAC_RUN(with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone);
     HAC_RUN(a_failing_panel_does_not_keep_the_loop_awake);
     HAC_RUN(a_wait_slept_through_is_not_waited_again);

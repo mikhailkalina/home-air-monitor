@@ -15,13 +15,12 @@
 // redraw per hold_ms.
 //
 // The first state too. Until the link has held a state for hold_ms since
-// start, the screen shows LINK_UNKNOWN -- nothing, in a place kept for the
-// word -- rather than "no Wi-Fi" for the seconds an association takes and a
-// minute after it is done. A link that is not configured, LINK_OFF, is shown
-// at once: it is the build's or the configuration's, and does not flap.
+// start, the screen shows LINK_UNKNOWN, rather than no Wi-Fi for the seconds an
+// association takes and a minute after it is done. A link that is not configured, LINK_OFF, is
+// shown at once: it is the build's or the configuration's, and does not flap.
 //
 // On a battery there is no link between two reports, and nothing to hold: what the
-// screen says is how far the last report got, shown at once (link_hold_report()). One
+// screen says is how the last report ended, shown at once (link_hold_report()). One
 // that fails is followed by the next no sooner than in five minutes
 // (REPORT_BATTERY_RETRY_FIRST_MS), which bounds the redraws as well as a hold does.
 //
@@ -47,7 +46,7 @@ extern "C" {
 // Long enough to cover what is over by itself -- a Wi-Fi reassociation (some
 // 7 s on the board), a broker restarting (a session again 15 s later), the
 // reporter's first attempts after a drop (at once, then 5 s and 10 s later:
-// REPORT_BACKOFF_FIRST_MS) -- and short enough that the bar says "no broker"
+// REPORT_BACKOFF_FIRST_MS) -- and short enough that the bar shows no broker
 // about when Home Assistant says the device is unavailable: its last will goes
 // out 30 to 90 s after the device fell silent (REPORT_KEEPALIVE_S). It bounds
 // what a link can cost the panel: one redraw per minute at most. The board
@@ -83,7 +82,7 @@ void link_hold_init(link_hold_t *h, const link_hold_config_t *cfg);
 // says whether this step changed the shown state.
 uint64_t link_hold_step(link_hold_t *h, link_status_t now, uint64_t now_ms, bool *changed);
 
-// The outcome of a report, on a battery, shown at once: how far it got. LINK_UNKNOWN,
+// The outcome of a report, on a battery, shown at once: how it ended. LINK_UNKNOWN,
 // before the first, leaves what is shown. The hold starts over when the link is kept
 // again.
 void link_hold_report(link_hold_t *h, link_status_t outcome, bool *changed);

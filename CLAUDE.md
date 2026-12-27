@@ -145,7 +145,7 @@ cmake --preset host-asan && cmake --build build/host-asan && ctest --test-dir bu
 cmake --preset host-bsec && cmake --build build/host-bsec && ctest --test-dir build/host-bsec
 HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC did
 
-# Run the simulator (--sensors fake-i2c: the real drivers over device models; the footer's
+# Run the simulator (--sensors fake-i2c: the real drivers over device models; the wall
 # clock starts at the PC's time, or --wall-time 2026-10-25T00:58:00Z, or --no-wall-time)
 ./build/host-debug/apps/simulator/simulator \
     --scenario-co2 scenarios/co2_spike_meeting.csv \
@@ -389,8 +389,9 @@ Home Assistant (ADR 0055), seen on USB, and, of 5f, the
 cut-off at an empty cell and the battery in Home Assistant, but for a cell run down (ADR 0054).
 
 Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each step of its "In this
-order". Done of it: the first two, the home screen drawn from a theme and a layout, both tables, and
-its redraws by what the layout shows (ADR 0056).
+order". Done of it: the first three, the home screen drawn from a theme and a layout, both tables,
+its redraws by what the layout shows (ADR 0056), and the home screen in icons, with fonts of any
+characters (ADR 0057).
 
 Next: the rest of phase 6. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open

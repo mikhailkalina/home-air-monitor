@@ -23,10 +23,12 @@ The owner's, 2026-12-26 and 27:
   grow. The footer goes, its room to the readings and what it said to the bar.
 - **The bar**: "Home Air", for now, and four icons, from the right edge: the battery; Wi-Fi with its
   last level; how the last exchange with the broker ended; touch, crossed out while it does not work.
-  **An icon is always there, in its place, and says how things are.**
-- **The battery has its charge inside twice**, as a percentage and as black bars, the digits with a
-  white outline over them. On USB a bolt takes the digits' place, and the bars say about how full the
-  cell is.
+  **An icon is always there, in its place, and says how things are.** A fifth joined them once the
+  screen was built, left of touch, and only while a PC is at the end of the cable: USB for the serial
+  port, a memory stick for the card lent as a disk.
+- **The battery has its charge inside twice**, as a percentage and as how much of it is black, the
+  digits white over the black. On USB a bolt takes the digits' place, and the black says about how
+  full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
 - **The menu**, as drawn below: "Home Air" opens it and closes it, every choice is one tap, and the
   diagnostics screen is its last line and opens from nowhere else.
 - **A tap on a reading opens its graph**, once there are graphs, and does nothing until then.
@@ -49,13 +51,15 @@ The owner's, 2026-12-26 and 27:
   Spanish, Italian, French, German. The log, the console, the names in Home Assistant and the
   diagnostics screen stay English. A native speaker reads each translation before it ships.
 
-`requirements.md` names graphs and a touch menu only, and `architecture.md` sends the reader here. This
-will change what ADR 0021, 0023, 0025, 0031 and 0043 say of the screen.
+`requirements.md` names graphs and a touch menu only, and `architecture.md` sends the reader here. What
+this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 
 ## The home screen, as drawn
 
 Mocks at the panel's size, agreed on with the owner on 2026-12-27, the icons' and marks' shapes with
-them. The words in other languages than English and Russian are drafts.
+them. The words in other languages than English and Russian are drafts. What was built since is in the
+golden frames, `tests/golden/screen_home_*.png`: the fifth icon, and the battery and Wi-Fi in other
+shapes than here.
 
 ![Each layout as it is on an ordinary day, and with its readings in other states](phase-6-home-screen.png)
 
@@ -80,8 +84,8 @@ them. The words in other languages than English and Russian are drafts.
   columns are not equal, each as wide as what it can say.
 - **What is left to translate is seven words**: three names -- "CO2" and "IAQ" are the same
   everywhere -- and four for how good the air is. The menu has six more, and the themes' names.
-- **Not drawn yet**: an image without BSEC, which has gas resistance in IAQ's place. Its four digits,
-  1,118 kOhm once, are wider than IAQ's three.
+- **An image without BSEC** has gas resistance in IAQ's place, in kOhm up to 999 and in MOhm from
+  there: 1,118 kOhm, seen once, is "1.1", and no wider than IAQ's three digits.
 
 **The units.** A reading is converted where its text is made, in the view model, and nowhere else: the
 deltas, the recordings, the log, the diagnostics screen and Home Assistant, which converts by itself,
@@ -98,26 +102,25 @@ stay in Celsius and hPa.
 
 **The battery on USB.** With USB in, the ESP32 reads the charger's voltage and not the cell's
 (ADR 0043), which is why there is no percentage. But that voltage creeps up as a cell fills. Four
-charges in the card's logs agree on how (`board_log.md`, "The battery gauge on the board"), so five bars
+charges in the card's logs agree on how (`board_log.md`, "The battery gauge on the board"), so four steps
 can be had, each an ESTIMATE from one tired cell:
 
-| Bars | 1 | 2 | 3 | 4 | 5 |
-|---|---|---|---|---|---|
-| From, V | 4.000 | 4.190 | 4.200 | 4.206 | 4.213 |
-| The charge there, % | 7-11 | 31-38 | 53-59 | 68-78 | 88-93 |
+| Bars | 1 | 2 | 3 | 4 |
+|---|---|---|---|---|
+| From, V | 4.000 | 4.190 | 4.202 | 4.213 |
+| The charge there, % | 7-11 | 31-38 | about 62 | 88-93 |
 
 - A better cell stays under 4.19 V until it is mostly full. So the bars start from the last percentage
   before the plug, where there is one, and the voltage only raises them.
-- They only rise while USB stays in: at most five redraws a charge, and none from the ADC's noise,
+- They only rise while USB stays in: at most four redraws a charge, and none from the ADC's noise,
   which took back 4 mV at the most.
-- **No cell at all reads as a full one**: bolt and five bars.
+- **No cell at all reads as a full one**: a bolt in a black battery.
 
 What the icons can and cannot say on this board:
 
 - **The bolt is "USB is in", not "charging"**: the charger's two signals reach its LEDs only.
 - **The battery is black and white alone**, so nothing in it is drawn on a grey, where this panel kept
-  residue. The outline is the digits drawn in white at each offset within 3 px, then in black: no
-  new primitive, but digits of their own at 30 px, for 32 leave slivers of the bars above them.
+  residue. Where it is full the digits are knocked out, and its black part never ends in a digit.
 - **The Wi-Fi's level asks for no redraw of its own**, or the panel would spend its partial refreshes
   on a trembling signal: it is brought up to date with the next one. Wi-Fi lost or found does ask, a
   minute later, as now (ADR 0031). On a battery the level is the last report's, one more thing to
@@ -161,8 +164,8 @@ The second showed three things:
 
 ## What is missing
 
-As the code was before the first step. Of it, the first two are done, and of the fifth a hidden quantity asks for
-nothing any more ("In this order").
+As the code was before the first step. Of it, the first two and the ninth are done, and of the fifth a hidden
+quantity asks for nothing any more ("In this order").
 
 1. **A theme.** Inks are macros of `view_model.h`, and the view model itself gives each field its
    ink; the typeface is named in each `screen_*.c`; the marks are `static` in `screen_home.c`.
@@ -290,7 +293,8 @@ In this order:
 1. The present screen as the first theme and layout, **the ten golden frames byte for byte**. *Done
    2026-12-27, ADR 0056.*
 2. The policy's deltas from the layout. *Done 2026-12-27, ADR 0056's amendment.*
-3. The fonts' format and UTF-8, the icons, the bar and the new home screen, still in English.
+3. The fonts' format and UTF-8, the icons, the bar and the new home screen, still in English. *Built
+   2026-12-27, ADR 0057, and accepted on the panel the same day.*
 4. The other two layouts, the units, the choice stored, and the menu.
 5. The languages.
 6. A second theme, by a designer: the test of whether the seam is in the right place.
@@ -303,7 +307,6 @@ The first two steps change nothing that is seen. What is seen changes in the thi
 ## Still open
 
 - A native speaker's reading of each translation.
-- How an image without BSEC shows its gas resistance, four digits in the place of IAQ's three.
 - With the graphs: how long a time they show, and where it is kept.
 
 ## Until then

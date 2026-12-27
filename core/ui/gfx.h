@@ -41,6 +41,12 @@ void gfx_fill_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h
 void gfx_blit_glyph1bpp(framebuffer_t *fb, int32_t x, int32_t y, const uint8_t *bits, uint8_t width,
                         uint8_t height, uint8_t value);
 
+// Under each set bit of such a bitmap, a pixel of the value `a` becomes `b` and one of `b`
+// becomes `a`; any other is left. What is drawn in one of them over the other so stays to
+// be read, half inside the bitmap and half outside.
+void gfx_swap_1bpp(framebuffer_t *fb, int32_t x, int32_t y, const uint8_t *bits, uint8_t width,
+                   uint8_t height, uint8_t a, uint8_t b);
+
 // Copies every pixel of `img` with its top-left corner at (x, y), clipped to
 // the buffer. Opaque: there is no transparent level, so the whole rectangle
 // is replaced. A GRAY4 picture placed at an even x copies whole bytes per
@@ -51,9 +57,9 @@ void gfx_blit_glyph1bpp(framebuffer_t *fb, int32_t x, int32_t y, const uint8_t *
 // which is the caller's decision, not a primitive's.
 void gfx_blit_image(framebuffer_t *fb, int32_t x, int32_t y, const image_t *img);
 
-// Draws `text` with (x, y) as the left end of its baseline. A codepoint
-// outside the font's covered range is skipped and does not move the cursor.
-// Returns the x coordinate one pixel past the last glyph advance, so callers
+// Draws `text`, which is UTF-8, with (x, y) as the left end of its baseline. A character
+// that the font lacks is an empty box, half a line high and wide: a text is never short of
+// one in silence. Returns the x coordinate one pixel past the last glyph advance, so callers
 // can chain further drawing after the text.
 int32_t gfx_draw_text(framebuffer_t *fb, int32_t x, int32_t y, const font_t *font, const char *text,
                       uint8_t value);

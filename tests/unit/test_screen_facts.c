@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The board's own devices in the core's words (apps/firmware_esp32/main/
-// screen_facts.c, compiled from where the firmware compiles it), for the
-// diagnostics screen.
+// screen_facts.c, compiled from where the firmware compiles it), for its
+// screens.
 
 #include "screen_facts.h"
 
@@ -74,11 +74,20 @@ static void its_drift_is_the_networks_to_know(void)
     HAC_CHECK_EQ_F32(r.drift_ppm, -20.8f, 0.001f);
 }
 
+static void the_other_end_of_the_usb_cable(void)
+{
+    HAC_CHECK_EQ_INT(screen_facts_usb(false, false), USB_LINK_NONE);
+    HAC_CHECK_EQ_INT(screen_facts_usb(false, true), USB_LINK_SERIAL);
+    HAC_CHECK_EQ_INT(screen_facts_usb(true, false), USB_LINK_DISK);
+    HAC_CHECK_EQ_INT(screen_facts_usb(true, true), USB_LINK_DISK);
+}
+
 int main(void)
 {
     HAC_RUN(each_clock_source_has_its_word);
     HAC_RUN(the_touch_controller);
     HAC_RUN(the_rtc);
     HAC_RUN(its_drift_is_the_networks_to_know);
+    HAC_RUN(the_other_end_of_the_usb_cable);
     return hac_test_summary();
 }

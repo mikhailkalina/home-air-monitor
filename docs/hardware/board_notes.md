@@ -248,7 +248,8 @@ so:
 - **With USB in, the battery's node reads the charger, not the cell**: its
   float, 4.22 V, with a full cell and with none, and up to that while one
   charges. No voltage limit tells them apart. G1 says that USB is in, and the
-  bar then shows no percentage.
+  bar then shows no percentage. The voltage creeps up as a cell fills, which is where the bar's quarters
+  on USB come from (`board_battery_charging_mv`, ADR 0057).
 - **As sold, nothing tells the ESP32 where its power comes from.** The charger's
   `CHRG` and `STDBY` drive only `LED1` and `LED2`, `VBUS` reaches no module pin,
   and USB-Serial-JTAG sees a host, never a charger. On this unit G1 brings
@@ -872,6 +873,17 @@ its entry.
 
 **The screens and the loop**
 
+- **The home screen in icons** (ADR 0057), accepted by eye on 2026-12-27; what an evening does not show ("The home
+  screen in icons" in the log):
+  - the trace that a changed digit leaves, barely to be seen on that evening: whether it grows over the ten partial
+    refreshes of the budget, and is gone after the full one;
+  - a stale number's grey beside the names', and what it leaves behind at the next partial refresh;
+  - USB's trident for hours on a PC's cable, `APP_CORE_PC_GONE_AFTER_MS`, 3 s, being a CHOICE;
+  - on USB: an empty battery for the first minute after a boot, then about how full the cell is, and never fewer while USB
+    stays in. `board_battery_charging_mv` is an ESTIMATE from one tired cell;
+  - on a battery: an outline cloud in the first frame after a power-on, a tick after the first report, and "!" after
+    one that failed, with Wi-Fi crossed out if that was why;
+  - from -67 and -75 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do.
 - **The diagnostics screen's device lines** by eye: `asleep` after
   `touch_sleep`, `no time` after `rtc_stop`. ("Touch, RTC and battery on the
   diagnostics screen")

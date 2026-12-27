@@ -14,10 +14,23 @@ void power_status_init(power_status_t *ps, port_power_t *power, const battery_ga
     battery_gauge_init(&ps->gauge, cfg);
 }
 
+static uint8_t bars_to_show(power_status_t *ps)
+{
+    if (ps->source != POWER_SOURCE_USB) {
+        return battery_gauge_bars(&ps->gauge);
+    }
+    const uint8_t bars = battery_gauge_charging_bars(&ps->gauge);
+    if (bars > ps->usb_bars) {
+        ps->usb_bars = bars;
+    }
+    return ps->usb_bars;
+}
+
 void power_status_step(power_status_t *ps, uint64_t now_ms, air_reading_t *reading)
 {
     const power_source_t source = ps->power->source(ps->power);
     if (source != ps->source) {
+        ps->usb_bars = battery_gauge_bars(&ps->gauge);  // the cell's, before the plug
         // battery_gauge_init() clears the gauge before it copies the
         // configuration, so the configuration is copied out first.
         const battery_gauge_config_t cfg = ps->gauge.cfg;
@@ -35,6 +48,7 @@ void power_status_step(power_status_t *ps, uint64_t now_ms, air_reading_t *readi
         battery_gauge_sample(&ps->gauge, ok, mv, now_ms);
     }
     battery_gauge_fill(&ps->gauge, now_ms, &reading->battery_percent, &reading->battery_mv);
+    reading->battery_bars = bars_to_show(ps);
 }
 
 void power_status_keep(const power_status_t *ps, power_status_kept_t *out)

@@ -151,7 +151,7 @@ typedef struct {
     hal_status_t refused;     // HAL_OK, or what refused the last message tried
     bool report_began;        // a session per report: one is under way from now
     bool report_ended;        // ... and over
-    link_status_t outcome;    // ... having got as far as this: LINK_ONLINE if all of it
+    link_status_t outcome;    // ... having got as far as this: LINK_SENT if all of it
 } reporter_note_t;
 
 // What the reporter and its network say now, as plain data for the
@@ -160,8 +160,9 @@ typedef struct {
     link_status_t link;  // reporter_link(): the link as it is now
     bool has_net;        // a network to ask; without one the next three say nothing
     net_state_t net;
-    int8_t rssi_dbm;      // PORT_NET_RSSI_NONE while the network is not up
-    net_info_t net_info;  // its name, and the address while up
+    int8_t rssi_dbm;       // PORT_NET_RSSI_NONE while the network is not up
+    int8_t last_rssi_dbm;  // when it was last up; PORT_NET_RSSI_NONE until it has been
+    net_info_t net_info;   // its name, and the address while up
     reporter_state_t state;
     uint32_t state_messages;     // since reporter_init(): the readings sent
     uint32_t refusals;           // messages the adapter refused (its queue full)
@@ -183,6 +184,7 @@ typedef struct {
     uint32_t refusals;
     bool published;
     uint64_t last_published_ms;
+    int8_t last_rssi_dbm;
 } reporter_kept_t;
 
 // Makes `asked` the device's settings, if it can: reporter_settings_are() says so then.
@@ -249,6 +251,7 @@ typedef struct {
     uint32_t refusals;
     bool published;  // a state message, and when the last one went
     uint64_t last_published_ms;
+    int8_t last_rssi_dbm;  // the network's, when it was last up
 } reporter_t;
 
 // REPORT_* of report_limits.h.
@@ -298,9 +301,10 @@ uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now
 
 // The link as it is now: LINK_NO_WIFI while the network is not up,
 // LINK_NO_BROKER while it is and there is no session, LINK_ONLINE with one.
-// Without a network port the network counts as up. With a session per report: how far
-// the last report got, LINK_UNKNOWN before the first is over. LINK_OFF for a NULL or
-// uninitialised reporter -- no telemetry.
+// Without a network port the network counts as up. With a session per report: how the
+// last report ended -- LINK_SENT, the broker has all of it; LINK_FAILED, a session that
+// did not get so far; LINK_NO_BROKER or LINK_NO_WIFI --, LINK_UNKNOWN before the first is
+// over. LINK_OFF for a NULL or uninitialised reporter -- no telemetry.
 link_status_t reporter_link(const reporter_t *r);
 
 // Fills `out` from the reporter and its network port (state(), rssi_dbm(),

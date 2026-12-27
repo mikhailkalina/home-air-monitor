@@ -34,6 +34,7 @@
 
 #include "sdkconfig.h"  // CONFIG_HAC_*: which display and which BME68x source
 
+#include "driver/usb_serial_jtag.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_err.h"
@@ -237,7 +238,7 @@ typedef bme68x_source_config_t bme68x_composed_config_t;
 #define BME68X_ACCURACY_CAPS 0
 #endif
 
-// CHOICE: the local time the footer and the console show is Vilnius's -- EET,
+// CHOICE: the local time the status bar and the console show is Vilnius's -- EET,
 // UTC+2, with the EU's summer time (core/domain/civil_time.h,
 // time_zone_eu()). The simulator shows the same (apps/simulator/main.c).
 #define LOCAL_ZONE_NAME "Vilnius"
@@ -688,7 +689,7 @@ static void compose_sensors(board_t *b)
 // hence the statics here rather than in board_t. After the sensors, whose
 // capabilities say which entities discovery announces.
 // NULL without telemetry; the core then runs without a reporter, and
-// the status bar says nothing about the link.
+// the status bar shows no broker, and a Wi-Fi of which nothing is known.
 static reporter_t *start_telemetry(board_t *b)
 {
     static adp_mqtt_t s_mqtt;
@@ -768,14 +769,15 @@ static reporter_t *start_telemetry(board_t *b)
 // The power source and the battery's gauge over it (docs/adr/0040, 0043).
 static void start_battery(board_t *b)
 {
-    // Without the ADC the gauge finds no good burst, and the bar says ERR once
-    // its silence is over; without the calibration, the same. adp_power logs it.
+    // Without the ADC the gauge finds no good burst, and the bar has no percentage;
+    // without the calibration, the same. adp_power logs it.
     (void)adp_power_init(&b->power_adapter, b->log);
     battery_gauge_config_t cfg = battery_gauge_config_default();
     cfg.curve = board_battery_curve;
     cfg.curve_points = board_battery_curve_points;
     cfg.lowest_cell_mv = BOARD_BATTERY_LOWEST_CELL_MV;
     cfg.highest_cell_mv = BOARD_BATTERY_HIGHEST_CELL_MV;
+    cfg.charging_mv = board_battery_charging_mv;
     cfg.source_id = BATTERY_SOURCE_ID;
     power_status_init(&b->power, adp_power_port(&b->power_adapter), &cfg);
 }
@@ -888,6 +890,7 @@ static void facts(void *ctx, screen_inputs_t *in)
         adp_input_health(&b->touch, &touch);
     }
     in->touch = screen_facts_touch(&touch);
+    in->usb = screen_facts_usb(card_writer_usb_disk(), usb_serial_jtag_is_connected());
     // The constant first, as in start_net_time(): without a network net_time is
     // not referenced at all.
     net_time_status_t net_time;
@@ -1211,6 +1214,7 @@ static void start_card(board_t *b)
         .recorder = rec,
         .log_file = log_file,
         .update_progress = show_update_progress,
+        .usb_disk_changed = event_loop_post_usb,
         .for_a_wake = b->lean,
     };
     (void)card_writer_start(&deps, CARD_WRITER_TASK_STACK_BYTES, CARD_WRITER_TASK_PRIORITY,

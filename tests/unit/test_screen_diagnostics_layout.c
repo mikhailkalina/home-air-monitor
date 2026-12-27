@@ -170,8 +170,8 @@ static int32_t widest_left_bearing(void)
 {
     const font_t *font = &font_dejavu_sans_32;
     int32_t widest = 0;
-    for (uint16_t i = 0u; i < font->glyph_count; ++i) {
-        const int32_t back = -(int32_t)font->glyphs[i].x_offset;
+    for (uint32_t ascii = ' '; ascii <= '~'; ++ascii) {
+        const int32_t back = -(int32_t)font_glyph(font, ascii)->x_offset;
         widest = (back > widest) ? back : widest;
     }
     return widest;

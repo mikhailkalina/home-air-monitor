@@ -50,7 +50,7 @@ void energy_meter_reported(energy_meter_t *m, const reporter_note_t *note, uint6
     if (note->report_began) {
         m->report_began_ms = now_ms;
     }
-    if (note->report_ended && note->outcome == LINK_ONLINE) {
+    if (note->report_ended && note->outcome == LINK_SENT) {
         m->use.reports++;
     } else if (note->report_ended) {
         m->use.failed_radio_ms += now_ms - m->report_began_ms;

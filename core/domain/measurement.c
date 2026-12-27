@@ -123,6 +123,10 @@ const char *link_status_name(link_status_t link)
             return "no-wifi";
         case LINK_NO_BROKER:
             return "no-broker";
+        case LINK_FAILED:
+            return "failed";
+        case LINK_SENT:
+            return "sent";
         case LINK_ONLINE:
             return "online";
     }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The MVP home screen of docs/requirements.md 14.4: CO2, temperature,
-// humidity, pressure, IAQ, battery and link status -- "online", "no broker",
-// "no Wi-Fi" or nothing (docs/adr/0031-the-network-on-the-screen.md) -- the
-// local time of the last update, and the sensor error / stale indicators.
+// The home screen of docs/requirements.md 14.4: CO2, temperature, humidity, pressure and
+// IAQ, each with its state, under a bar with the local time of the last update, what the
+// device is to a PC, whether touch works, the way to Home Assistant and the battery. The bar's
+// states are icons, each in its own place (docs/adr/0057-the-home-screen-in-icons.md).
 //
 // It draws a view_model_t where a layout says (ui/home_layout.h) and as a
 // theme says (ui/theme.h), and nothing else
@@ -23,29 +23,29 @@
 extern "C" {
 #endif
 
-// The fixed points of the bar and the footer, which are every layout's, for
-// the 960x540 panel. Public so that a test can check that nothing on the
+// The fixed points of the bar, which is every layout's, for the 960x540
+// panel. Public so that a test can check that nothing on the
 // screen runs into anything else (tests/unit/test_screen_home_layout.c);
 // nothing else should need them. Rules are SCREEN_HOME_RULE_PX thick, enough
 // to be seen at arm's length.
 #define SCREEN_HOME_MARGIN 20
 #define SCREEN_HOME_RULE_PX 3
-
 #define SCREEN_HOME_BAR_RULE_Y 58
-#define SCREEN_HOME_FOOT_RULE_Y 458
+#define SCREEN_HOME_BOTTOM 522  // nothing is drawn from here down
+
+#define SCREEN_HOME_TITLE "Home Air"
+// The arrow before the time, and the time: room for the title before them, and after them
+// for the longest time beside five icons.
+#define SCREEN_HOME_UPDATED_X 236
+#define SCREEN_HOME_TIME_X 276
+// Between two of the icons, which stand from the right margin: the battery, Wi-Fi, the
+// broker, touch, USB.
+#define SCREEN_HOME_ICON_GAP 22
 
 // A headline's frame for its word: SCREEN_HOME_WORD_W wide, at the right end
-// of the widget's place.
-#define SCREEN_HOME_WORD_W 270
-
-// The status bar's title, short to leave room for the sign after it: "Battery 100 %"
-// beside "no broker" takes the rest of the bar.
-#define SCREEN_HOME_TITLE "Home Air"
-
-// The sign that touch works (view_model.h), after the title, its middle that of the bar's
-// capitals.
-#define SCREEN_HOME_TOUCH_X 220
-#define SCREEN_HOME_TOUCH_Y 11
+// of the widget's place. The widest word of the languages to come is 222px
+// (docs/phase-6-ui.md).
+#define SCREEN_HOME_WORD_W 258
 
 // Repaints the whole of `fb`. Every primitive clips, so a buffer smaller than
 // the 960x540 a layout is made for renders a cropped screen rather than

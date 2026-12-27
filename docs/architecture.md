@@ -106,15 +106,15 @@ home-air-monitor/
 ├── ports/                          # ★ HEADERS ONLY. The platform contract (5)
 │
 ├── core/                           # ★ ALL BUSINESS LOGIC, in the order of 2.1, rule 6
-│   ├── domain/                     # what is measured, its status and age (4.1); IAQ's bands
-│   │                               #   (ADR 0021); date and local time without time.h (ADR 0023)
-│   ├── text/                       # text without stdio
+│   ├── domain/                     # what is measured, its status and age (4.1); CO2's and
+│   │                               #   IAQ's bands (ADR 0021); date and local time without time.h (ADR 0023)
+│   ├── text/                       # text without stdio; UTF-8, a character at a time
 │   ├── frame/                      # the framebuffer, port_display's too
 │   ├── config/                     # the owner's settings, over port_storage (ADR 0052)
 │   ├── ui/                         # view_model.c, diagnostics_view.c: what is said, decided;
 │   │                               #   theme_*.c, how the home screen looks, home_layouts.c, where
-│   │                               #   it stands (ADR 0056); screen_*.c: drawn, with gfx.c and
-│   │                               #   fonts/, which is generated
+│   │                               #   it stands (ADR 0056); screen_*.c: drawn, with gfx.c,
+│   │                               #   fonts/ and icons/, both generated (ADR 0057)
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
 │   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024)
 │   ├── reporting/                  # what goes over MQTT and when: reporter.c between port_net and
@@ -164,7 +164,7 @@ home-air-monitor/
 │   ├── simulator/                  # main.c, the composition and the wait loop; sim_*.c its parts
 │   ├── slideshow/, photo_frame/    # test apps: a picture a minute (ADR 0012). photo_frame's
 │   │                               #   photographs are private and gitignored
-│   └── tools/                      # font_gen, image_gen: generated files' generators
+│   └── tools/                      # font_gen, icon_gen, image_gen: generated files' generators
 │
 ├── tests/
 │   ├── unit/                       # one file per module; the firmware's tasks among them, over the
@@ -257,10 +257,13 @@ typedef struct {               /* what the device knows now, for its screens */
 
     measurement_f32_t battery_percent;
     measurement_f32_t battery_mv;
+    uint8_t           battery_bars;   /* quarters; on USB about how full the cell is (ADR 0057) */
     power_source_t    power_source;   /* USB, the battery, or unknown (ADR 0043) */
 
     bool touch_works;          /* a touch of the screen would be answered (ADR 0025) */
-    link_status_t link;        /* held a minute (ADR 0031) */
+    usb_link_t usb;            /* what it is to a PC: a serial port, a disk, nothing (ADR 0057) */
+    link_status_t link;        /* held a minute, or how the last report ended (ADR 0031) */
+    int8_t wifi_rssi_dbm;      /* when it was last up */
     uint64_t wall_time_ms;     /* real time, if synchronized */
 } air_reading_t;
 ```
@@ -354,7 +357,7 @@ the chip says its time is valid, at the console by `time_set`, and since phase 4
 Wi-Fi is up -- each answer, an hour apart, also measuring the RTC by its alarm's tick on INT,
 stamped in an interrupt, and writing it to the start of a second, in steps the event loop takes
 (`apps/firmware_esp32/main/net_time.c`, `rtc_sync.c`, ADR 0023's amendment); until then it is 0. The core turns it into local time itself (`core/domain/civil_time.h`), with a zone rule
-the composition passes in -- the footer's "updated HH:MM" (ADR 0023).
+the composition passes in -- the status bar's time of the last reading (ADR 0023, 0057).
 
 ### 5.3 The sensor abstraction (the seam that files plug into)
 
@@ -528,7 +531,7 @@ struct port_power_s {
 
 **The power port** (ADR 0043) has `source()` -- USB, the battery, or unknown on a board without a sense line -- and `battery_mv()`, the battery's node in millivolts, which the core turns into a percentage itself (`core/app/power_status.h`, ADR 0040's gauge); `power_source_t` lives in `core/domain/measurement.h`, beside the reading that carries it, and both are in the state message for Home Assistant (ADR 0054). The sleep is not a call of it: the core only says whether the device may sleep, and the composition does it, by the platform's own means (6.1, 7.3).
 
-**Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). What arrives is Home Assistant's birth, and its commands for the two settings of a battery, which it leaves at the broker for the next session (ADR 0055). On a battery there is a session per report instead: the reporter brings the network up, says what is due, waits for `settled()`, says goodbye and takes the network down (ADR 0052). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- `online`, `no broker` or `no Wi-Fi` once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end.
+**Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). What arrives is Home Assistant's birth, and its commands for the two settings of a battery, which it leaves at the broker for the next session (ADR 0055). On a battery there is a session per report instead: the reporter brings the network up, says what is due, waits for `settled()`, says goodbye and takes the network down (ADR 0052). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- a session, no broker or no Wi-Fi once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end. The signal is in that reading too and asks for no redraw (ADR 0057).
 
 **The board's network is a station with a task of its own** (phase 4e, ADR 0032): `platform/esp32_t5s3/adp_net.c` over ESP-IDF's Wi-Fi, its decisions -- a lost link sought at once, failed attempts after a backoff of 1 s doubling to 30 s, an attempt without an address given up at 30 s, refused credentials never given up -- in `adp_net_pure.c`, tested on the host. `up()` and `down()` record and wake the task; the driver is the task's alone. The network and its password come from a gitignored overlay, `sdkconfig.credentials`, and never reach NVS; without them the firmware sets no station up and links no Wi-Fi. The radio starts only once the boot's first redraw is over, away from the switched rail's inrush and from any panel drive (`app_core.h`'s `first_redraw_over`).
 

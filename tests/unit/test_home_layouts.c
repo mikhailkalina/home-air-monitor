@@ -6,10 +6,14 @@
 //
 //   - whatever a reading says -- its widest number, its stand-ins, each mark, each word --
 //     it says within its place, and no two places meet, nor a rule and a place;
-//   - every status can be told from the paper and from a fresh number;
+//   - every status can be told from the paper and from a fresh number, and what has no
+//     number has an icon; a state's icons are of one size, so that one gives way to another
+//     in its place;
+//   - no text has a character that its typeface lacks;
 //   - a reading changes nothing outside its place, so the word for how good the air is
 //     stands with its own quantity whatever the headline is.
 
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,8 +22,9 @@
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "text/utf8.h"
+#include "ui/fonts/font.h"
 #include "ui/home_layout.h"
-#include "ui/ink.h"
 #include "ui/screen_home.h"
 #include "ui/theme.h"
 #include "ui/view_model.h"
@@ -34,9 +39,9 @@
 // Temperature as the headline and CO2 in a cell: what no layout of the product has yet, and
 // what the word beside the headline once did not notice.
 static const home_widget_t k_temperature_large_widgets[] = {
-    {VM_FIELD_TEMPERATURE, HOME_HEADLINE, {.x = 20, .y = 61, .w = 920, .h = 205}},
-    {VM_FIELD_IAQ, HOME_CELL, {.x = 264, .y = 269, .w = 204, .h = 189}},
-    {VM_FIELD_CO2, HOME_CELL, {.x = 494, .y = 269, .w = 446, .h = 189}},
+    {VM_FIELD_TEMPERATURE, HOME_HEADLINE, {.x = 20, .y = 61, .w = 920, .h = 232}},
+    {VM_FIELD_IAQ, HOME_CELL, {.x = 264, .y = 312, .w = 204, .h = 210}},
+    {VM_FIELD_CO2, HOME_CELL, {.x = 494, .y = 312, .w = 446, .h = 210}},
 };
 static const home_layout_t k_temperature_large = {
     .widgets = k_temperature_large_widgets,
@@ -134,18 +139,15 @@ static void check_in_place(const char *what, const home_layout_t *layout, const 
 {
     view_model_t vm;
     build(&vm, r);
-    // The footer speaks of every reading: the same text on both sides.
-    vm.status_text[0] = '\0';
-    vm.error_count = 0u;
     render(&g_with, &vm, layout, theme);
 
     vm_field_view_t *f = &vm.fields[widget->field];
-    f->text[0] = '\0';
-    f->label = "";
+    f->name = "";
     f->unit = "";
+    f->text[0] = '\0';
+    f->status = VAL_OK;  // which has no icon in the number's place
     f->mark = VM_MARK_NONE;
-    f->band = (f->band != NULL) ? "" : NULL;
-    f->band_warns = false;
+    f->word = NULL;
     render(&g_without, &vm, layout, theme);
 
     rect_t drawn;
@@ -174,9 +176,13 @@ static void check_widget(const char *what, const home_layout_t *layout, const th
         check_in_place(what, layout, theme, widget, &r);
     }
     if (widget->field == VM_FIELD_IAQ) {  // or, without BSEC, the gas's resistance there
+        static const float k_ohm[] = {888000.0f, 8800000.0f, 88000000.0f};
         *m = measurement_unavailable();
-        r.air.gas_resistance_ohm = measurement_ok(9999000.0f, NOW_MS, SOURCE_ID);
-        check_in_place(what, layout, theme, widget, &r);
+        for (size_t i = 0u; i < COUNT_OF(k_ohm); ++i) {
+            r.air.gas_resistance_ohm = measurement_ok(k_ohm[i], NOW_MS, SOURCE_ID);
+            r.air.gas_resistance_ohm.status = VAL_STALE;  // its name with a mark after it
+            check_in_place(what, layout, theme, widget, &r);
+        }
     }
 }
 
@@ -194,17 +200,17 @@ static void every_reading_keeps_to_its_place(void)
 
 static void no_two_places_meet(void)
 {
-    const rect_t between = {.x = SCREEN_HOME_MARGIN,
-                            .y = SCREEN_HOME_BAR_RULE_Y + SCREEN_HOME_RULE_PX,
-                            .w = PANEL_W - 2 * SCREEN_HOME_MARGIN,
-                            .h = SCREEN_HOME_FOOT_RULE_Y - SCREEN_HOME_BAR_RULE_Y -
-                                 SCREEN_HOME_RULE_PX};
+    const rect_t under_the_bar = {.x = SCREEN_HOME_MARGIN,
+                                  .y = SCREEN_HOME_BAR_RULE_Y + SCREEN_HOME_RULE_PX,
+                                  .w = PANEL_W - 2 * SCREEN_HOME_MARGIN,
+                                  .h = SCREEN_HOME_BOTTOM - SCREEN_HOME_BAR_RULE_Y -
+                                       SCREEN_HOME_RULE_PX};
     for (size_t l = 0u; l < COUNT_OF(k_layouts); ++l) {
         const home_layout_t *layout = k_layouts[l].layout;
         for (size_t i = 0u; i < layout->widget_count; ++i) {
             const rect_t *place = &layout->widgets[i].place;
-            hac_test_check(within(place, &between), "between the bar and the footer",
-                           k_layouts[l].name, __LINE__);
+            hac_test_check(within(place, &under_the_bar), "under the bar", k_layouts[l].name,
+                           __LINE__);
             for (size_t j = i + 1u; j < layout->widget_count; ++j) {
                 hac_test_check(apart(place, &layout->widgets[j].place), "two places apart",
                                k_layouts[l].name, __LINE__);
@@ -217,28 +223,123 @@ static void no_two_places_meet(void)
     }
 }
 
+// `icons` are there, of one size, and no two of them alike.
+static void check_a_set(const icon_t *icons, size_t count, const char *what)
+{
+    for (size_t i = 0u; i < count; ++i) {
+        hac_test_check(icons[i].bits != NULL, "it is there", what, __LINE__);
+        hac_test_check(icons[i].width == icons[0].width && icons[i].height == icons[0].height,
+                       "of one size", what, __LINE__);
+        const size_t bytes = (((size_t)icons[i].width + 7u) / 8u) * icons[i].height;
+        for (size_t j = 0u; j < i; ++j) {
+            hac_test_check(memcmp(icons[i].bits, icons[j].bits, bytes) != 0, "unlike the others",
+                           what, __LINE__);
+        }
+    }
+}
+
+static void every_state_has_its_icon_in_every_theme(void)
+{
+    for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
+        const theme_icons_t *icon = k_themes[t]->icon;
+        check_a_set(&icon->mark[VM_MARK_NONE + 1u], VM_MARK_COUNT - 1u, "marks");
+        check_a_set(&icon->large_mark[VM_MARK_NONE + 1u], VM_MARK_COUNT - 1u, "large marks");
+        const icon_t states[] = {icon->state[VAL_UNAVAILABLE], icon->state[VAL_WARMUP],
+                                 icon->state[VAL_ERROR]};
+        const icon_t large[] = {icon->large_state[VAL_UNAVAILABLE], icon->large_state[VAL_WARMUP],
+                                icon->large_state[VAL_ERROR]};
+        check_a_set(states, COUNT_OF(states), "what stands for a number");
+        check_a_set(large, COUNT_OF(large), "what stands for a large number");
+        check_a_set(&icon->usb[USB_LINK_NONE + 1u], USB_LINK_COUNT - 1u, "USB's");
+        check_a_set(icon->touch, COUNT_OF(icon->touch), "touch");
+        check_a_set(icon->broker, VM_BROKER_COUNT, "the broker's");
+        check_a_set(icon->wifi, VM_WIFI_COUNT, "Wi-Fi's");
+        check_a_set(&icon->charge[1], BATTERY_BARS, "a battery's charge");
+        const icon_t over_the_battery[] = {icon->battery, icon->charge[1], icon->bolt,
+                                           icon->no_charge};
+        check_a_set(over_the_battery, COUNT_OF(over_the_battery), "over the battery's");
+        HAC_CHECK(icon->updated.bits != NULL);
+    }
+}
+
 static void every_status_is_seen_in_every_theme(void)
 {
     for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
         const theme_t *theme = k_themes[t];
-        const uint8_t inks[] = {theme->ink.text, theme->ink.quiet, theme->ink.faint};
-        for (size_t i = 0u; i < COUNT_OF(inks); ++i) {
-            HAC_CHECK(inks[i] != theme->ink.paper);
-        }
+        HAC_CHECK(theme->ink.text != theme->ink.paper);
+        HAC_CHECK(theme->ink.quiet != theme->ink.paper);
         for (unsigned s = 0u; s < VAL_STATUS_COUNT; ++s) {
             HAC_CHECK(theme->ink.number[s] != theme->ink.paper);
         }
         HAC_CHECK(theme->ink.number[VAL_STALE] != theme->ink.number[VAL_OK]);
-        for (unsigned m = 1u; m < (unsigned)VM_MARK_COUNT; ++m) {
-            HAC_CHECK(theme->mark[m].bits != NULL);
-            HAC_CHECK_EQ_INT(theme->mark[m].width, theme->mark[VM_MARK_STALE].width);
-            HAC_CHECK_EQ_INT(theme->mark[m].height, theme->mark[m].width);
-        }
-        HAC_CHECK(theme->touch.bits != NULL);
     }
 }
 
-// CO2 from "Good" to "Very poor" with temperature as the headline: only CO2's place changes.
+static void check_glyphs(const font_t *font, const char *text)
+{
+    const char *p = text;
+    for (uint32_t c = utf8_next(&p); c != 0u; c = utf8_next(&p)) {
+        hac_test_check(font_glyph(font, c) != NULL, text, font->name, __LINE__);
+    }
+}
+
+// Every text of a view in the typefaces that a theme may draw it with.
+static void check_glyphs_of(const view_model_t *vm, const theme_fonts_t *font)
+{
+    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
+        const vm_field_view_t *f = &vm->fields[i];
+        check_glyphs(font->name, f->name);
+        check_glyphs(font->large_name, f->name);
+        check_glyphs(font->name, f->unit);
+        check_glyphs(font->large_name, f->unit);
+        check_glyphs(font->number, f->text);
+        check_glyphs(font->large_number, f->text);
+        if (f->word != NULL) {
+            check_glyphs(font->word, f->word);
+            check_glyphs(font->large_word, f->word);
+        }
+    }
+    check_glyphs(font->battery, vm->battery.percent);
+    check_glyphs(font->bar, vm->updated_text);
+    check_glyphs(font->bar, SCREEN_HOME_TITLE);
+}
+
+// The numbers above, a name's every unit, and what a number out of all bounds becomes.
+static void no_text_lacks_a_character(void)
+{
+    for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
+        const theme_fonts_t *font = &k_themes[t]->font;
+        for (size_t i = 0u; i < NUMBERS_MAX; ++i) {
+            air_reading_t r = ordinary();
+            for (size_t field = 0u; field < (size_t)VM_FIELD_COUNT; ++field) {
+                measured(&r, (vm_field_t)field)->value =
+                    k_numbers[field].values[i % k_numbers[field].count];
+            }
+            r.battery_percent = measurement_ok((float)(12345u >> i) / 124.0f, NOW_MS, SOURCE_ID);
+            r.wall_time_ms = (i % 2u == 0u) ? 0u : NOW_MS;
+            view_model_t vm;
+            build(&vm, &r);
+            check_glyphs_of(&vm, font);
+        }
+        static const float k_wild[] = {1e30f, -1e30f, NAN, 5000.0f, 5e6f};
+        for (size_t i = 0u; i < COUNT_OF(k_wild); ++i) {
+            air_reading_t r = ordinary();
+            r.air.temperature_c.value = k_wild[i];
+            r.air.iaq = measurement_unavailable();
+            r.air.gas_resistance_ohm = measurement_ok(1.0f, NOW_MS, SOURCE_ID);
+            r.air.gas_resistance_ohm.value = k_wild[i];
+            view_model_t vm;
+            build(&vm, &r);
+            check_glyphs_of(&vm, font);
+        }
+        for (unsigned level = 1u; level < (unsigned)AIR_LEVEL_COUNT; ++level) {
+            check_glyphs(font->word, view_model_word((air_level_t)level));
+            check_glyphs(font->large_word, view_model_word((air_level_t)level));
+        }
+    }
+}
+
+// CO2 from "Good" to "Poor!" with temperature as the headline: only CO2's place changes.
 static void the_word_stands_with_its_own_quantity(void)
 {
     air_reading_t r = ordinary();
@@ -295,6 +396,8 @@ int main(void)
     HAC_RUN(every_reading_keeps_to_its_place);
     HAC_RUN(no_two_places_meet);
     HAC_RUN(every_status_is_seen_in_every_theme);
+    HAC_RUN(every_state_has_its_icon_in_every_theme);
+    HAC_RUN(no_text_lacks_a_character);
     HAC_RUN(the_word_stands_with_its_own_quantity);
     HAC_RUN(a_smaller_buffer_shows_a_part);
     free(g_with.pixels);

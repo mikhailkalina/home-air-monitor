@@ -97,7 +97,8 @@ typedef struct {
     log_file_t *log_file;       // log_file_init()-ed over adp_sd's port
     fw_update_progress_fn update_progress;
     void *update_progress_ctx;
-    bool for_a_wake;  // a battery's wake: nothing but card_writer_put_away()
+    void (*usb_disk_changed)(void);  // card_writer_usb_disk() has; may be NULL
+    bool for_a_wake;                 // a battery's wake: nothing but card_writer_put_away()
 } card_writer_deps_t;
 
 // Starts the task. `deps` is copied; what it points to is borrowed for the
@@ -192,6 +193,10 @@ bool card_writer_put_away(void);
 // From any task: whether the card's task has something under way that a deep sleep would
 // spoil: its first look at the card, an update being installed, the card lent. Never waits.
 bool card_writer_busy(void);
+
+// From any task: whether the USB cable is the card's now, a disk to whatever PC is there
+// (docs/adr/0036-the-card-as-a-usb-disk.md). Never waits.
+bool card_writer_usb_disk(void);
 
 // From any task: the recorder's state as the card's task last saw it --
 // at most CARD_WRITER_TICK_MS old -- for the diagnostics screen

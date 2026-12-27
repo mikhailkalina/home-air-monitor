@@ -47,6 +47,8 @@ set(HAC_UNIT_TESTS
     test_epd_model
     test_epd_glass
     test_text_append
+    test_utf8
+    test_font
     test_json_writer
     test_mqtt_topics
     test_mqtt_payload

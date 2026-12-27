@@ -93,7 +93,7 @@ if(n_policy LESS 20)
     message(FATAL_ERROR "only ${n_policy} redraw decisions without telemetry:\n${out_none}")
 endif()
 
-# The link on the screen: nothing without telemetry; with it, a place kept
+# The link on the screen: nothing without telemetry; with it, not known
 # from the first frame and "online" once the session has held a minute -- the
 # association 3 s, the session at once -- and in the outage "no-wifi" a minute
 # after the network went, "online" a minute after the session was back.
