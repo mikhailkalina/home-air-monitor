@@ -1275,5 +1275,5 @@ broker, before the board could be puzzled by it.
 
 On the host, and with the simulator on a battery against mosquitto, a command left at the broker is taken at the
 next report, answered, cleared, and the measurements go on at the new pace. The state message is some 30 bytes
-longer, and a session's start has eighteen messages where it had fifteen. The board and a Home Assistant have not seen
-it yet (`board_notes.md`, the open items).
+longer, and a session's start has eighteen messages where it had fifteen. On USB the board
+and a Home Assistant did all of it on 2026-12-27; on a battery it is still to be seen (`board_notes.md`, the open items).

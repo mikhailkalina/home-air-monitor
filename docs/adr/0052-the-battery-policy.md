@@ -110,6 +110,12 @@ usable mAh:
 | every 5 minutes | 296 | 297 | 0.46 % of the time | 110, 10 | 73 | 1.5 | 56, 48 to 63 |
 | **... and the looks, the default** | 867 | 326 | 0.18 % | 119, 11 | 77 | 1.7 | 49, 42 to 56 |
 | every 10 minutes | 301 | 158 | 1.53 % | 111, 11 | 74 | 1.4 | 61, 53 to 70 |
+| ... and the looks | 869 | 211 | 0.36 % | 121, 12 | 77 | 1.6 | 53, 45 to 60 |
+| every 2 minutes | 867 | 723 | 0.13 % | 128, 12 | 78 | 2.2 | 39, 35 to 42 |
+
+The last two were added on 2026-12-27, when Home Assistant could set them (ADR 0055); the others came out as
+before. Under two and a half minutes the dynamic mode changes nothing: the next measurement is always closer than
+a look and half its wait.
 
 Of the default's 42 mAh a day the sensors take 12, the reports and the deep sleep 10 each, the redraws and
 the wakes 4 each, the card 1. By the power probe's charges, before the firmware had been recorded, the

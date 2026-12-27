@@ -5,8 +5,8 @@ Date: 2026-12-27
 ## Status
 
 Accepted, phase 5e (`docs/phase-5-plan.md`). Verified on the host, and against mosquitto 2.0.22 with the
-simulator on a battery. Not yet seen on the board, nor in a Home Assistant: the open items of
-`docs/hardware/board_notes.md`.
+simulator on a battery. Seen on the board and in a Home Assistant on 2026-12-27, on USB; a command that waits
+for a battery's report is in the open items of `docs/hardware/board_notes.md`.
 
 ## Context
 
