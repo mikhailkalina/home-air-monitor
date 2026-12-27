@@ -1242,3 +1242,20 @@ charges. Each decision has a test on the host that failed without it; how `main.
 built. On the board since 2026-12-26, an hour and fifty minutes on a cell: the button, the log's lines and the
 ordinary cycle as they should be (`board_log.md`, "The battery mode on the board"). A panel that dies was not
 brought about, and stays with the host's tests.
+
+## Phase 6 decided on paper: the home screen, the units, the languages
+
+Documents only, 2026-12-25 to 27, at the owner's request ahead of the phase: `docs/phase-6-ui.md` has what was
+decided, the mocks, what the code has for it and what it lacks, and an order of work.
+
+Two trials on a copy of the tree said how flexible the screen is. White on black took six macros and broke the
+golden frames alone. Temperature as the headline took two lines, and left CO2's "Moderate" standing beside it
+with no test that minds: there is no layout to speak of, only the one screen.
+
+The mocks changed the plan more than the talk did. The first had no place for an old reading's mark where the
+temperature is large; so every reading now has the same four places in every layout. Units with decimals and that
+mark took 8 px from the small numbers, and a long word for the air would take 13 px from CO2's.
+
+On USB the bar can show about how full the cell is after all: the charger's voltage creeps up as it fills, by
+four charges in the card's logs. Those logs also have a cell that was empty in three hours, four times, some 0.4 Ah
+where every figure in days takes 2.5 (`board_log.md`, "The battery gauge on the board").
