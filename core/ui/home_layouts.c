@@ -4,6 +4,15 @@
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
+uint32_t home_layout_quantities(const home_layout_t *layout, const air_sample_t *air)
+{
+    uint32_t quantities = 0u;
+    for (size_t i = 0u; i < layout->widget_count; ++i) {
+        quantities |= 1u << view_model_quantity(layout->widgets[i].field, air);
+    }
+    return quantities;
+}
+
 // Every place is as wide as the widest thing its reading can say: the headline's number is
 // "40000", which must clear the word's frame beside it, a cell's "warm" or "-40.0"
 // (tests/unit/test_home_layouts.c). Each cell's text starts 14px right of its separator and

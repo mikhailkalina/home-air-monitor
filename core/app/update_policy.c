@@ -84,8 +84,30 @@ static bool wall_time_known(const air_reading_t *r)
     return r->wall_time_ms != 0u;
 }
 
-// Every status the home screen renders with its accuracy mark, the link in its
-// status bar, the sign that touch works and whether the wall time is known. Any
+// The quantities the home screen shows, a bit for each (home_layout_quantities()).
+typedef struct {
+    uint32_t now;    // with this reading
+    uint32_t drawn;  // ... and with the one on the glass
+} shown_t;
+
+static shown_t shown_quantities(const update_policy_t *p, const air_reading_t *reading,
+                                const home_layout_t *layout)
+{
+    const shown_t shown = {
+        .now = home_layout_quantities(layout, &reading->air),
+        .drawn = home_layout_quantities(layout, &p->kept.last_rendered.air),
+    };
+    return shown;
+}
+
+// A quantity compares only between two frames that both show it.
+static bool compares(shown_t shown, quantity_t q)
+{
+    return (shown.now & shown.drawn & (1u << q)) != 0u;
+}
+
+// Which quantities the home screen shows, the status of each with its accuracy mark, the
+// link in its status bar, the sign that touch works and whether the wall time is known. Any
 // of them changing must reach the glass even when no number moved:
 // docs/requirements.md 15.1 requires a sensor error to be visible on screen.
 //
@@ -94,10 +116,14 @@ static bool wall_time_known(const air_reading_t *r)
 // (docs/adr/0031-the-network-on-the-screen.md). The power source is drawn:
 // USB in the bar's battery place
 // (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
-static bool statuses_differ(const air_reading_t *a, const air_reading_t *b)
+static bool statuses_differ(const air_reading_t *a, const air_reading_t *b, shown_t shown)
 {
+    if (shown.now != shown.drawn) {
+        return true;
+    }
     for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
-        if (draws_another_status(&a->air.by_quantity[q], &b->air.by_quantity[q])) {
+        if (compares(shown, (quantity_t)q) &&
+            draws_another_status(&a->air.by_quantity[q], &b->air.by_quantity[q])) {
             return true;
         }
     }
@@ -121,36 +147,46 @@ typedef struct {
 
 // The readings with a delta, in a fixed order: the first that has moved gives
 // the reason, and the index of each is its slot in offset_held[] and
-// offset_since_ms[].
-static void delta_fields(const update_policy_t *p, const air_reading_t *r,
+// offset_since_ms[]. One that the two frames do not both show is the glass's
+// against itself: never off.
+static void delta_fields(const update_policy_t *p, const air_reading_t *r, shown_t shown,
                          delta_field_t out[UPDATE_POLICY_DELTA_FIELDS])
 {
-    const air_sample_t *now = &r->air;
-    const air_sample_t *drawn = &p->kept.last_rendered.air;
-    const measurement_f32_t *battery_drawn = &p->kept.last_rendered.battery_percent;
-    const delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS] = {
-        {UPDATE_REASON_CO2, &now->co2_ppm, &drawn->co2_ppm, p->cfg.co2_delta_ppm},
-        {UPDATE_REASON_TEMPERATURE, &now->temperature_c, &drawn->temperature_c,
-         p->cfg.temperature_delta_c},
-        {UPDATE_REASON_HUMIDITY, &now->humidity_rh, &drawn->humidity_rh, p->cfg.humidity_delta_rh},
-        {UPDATE_REASON_PRESSURE, &now->pressure_hpa, &drawn->pressure_hpa,
-         p->cfg.pressure_delta_hpa},
-        {UPDATE_REASON_IAQ, &now->iaq, &drawn->iaq, p->cfg.iaq_delta},
-        // The frame's against itself where it is not drawn: never off.
-        {UPDATE_REASON_BATTERY,
-         batteries_compare(r, &p->kept.last_rendered) ? &r->battery_percent : battery_drawn,
-         battery_drawn, p->cfg.battery_delta_percent},
+    const struct {
+        update_reason_t reason;
+        quantity_t quantity;
+        float delta;
+    } of_the_air[] = {
+        {UPDATE_REASON_CO2, QUANTITY_CO2, p->cfg.co2_delta_ppm},
+        {UPDATE_REASON_TEMPERATURE, QUANTITY_TEMPERATURE, p->cfg.temperature_delta_c},
+        {UPDATE_REASON_HUMIDITY, QUANTITY_HUMIDITY, p->cfg.humidity_delta_rh},
+        {UPDATE_REASON_PRESSURE, QUANTITY_PRESSURE, p->cfg.pressure_delta_hpa},
+        {UPDATE_REASON_IAQ, QUANTITY_IAQ, p->cfg.iaq_delta},
     };
-    memcpy(out, fields, sizeof(fields));
+    enum { BATTERY = sizeof(of_the_air) / sizeof(of_the_air[0]) };  // the last, after them
+    _Static_assert(BATTERY + 1u == UPDATE_POLICY_DELTA_FIELDS, "a slot for each delta");
+
+    const air_reading_t *glass = &p->kept.last_rendered;
+    for (size_t i = 0u; i < BATTERY; ++i) {
+        const quantity_t q = of_the_air[i].quantity;
+        const measurement_f32_t *drawn = &glass->air.by_quantity[q];
+        out[i].reason = of_the_air[i].reason;
+        out[i].now = compares(shown, q) ? &r->air.by_quantity[q] : drawn;
+        out[i].drawn = drawn;
+        out[i].delta = of_the_air[i].delta;
+    }
+    out[BATTERY].reason = UPDATE_REASON_BATTERY;
+    out[BATTERY].now = batteries_compare(r, glass) ? &r->battery_percent : &glass->battery_percent;
+    out[BATTERY].drawn = &glass->battery_percent;
+    out[BATTERY].delta = p->cfg.battery_delta_percent;
 }
 
 // Notes, per reading with a delta, since when it has been more than
 // UPDATE_POLICY_SETTLE_DELTA_FRACTION of its delta from the frame on the
 // glass. Without a break: a reading back within it starts over.
-static void observe_offsets(update_policy_t *p, const air_reading_t *reading, uint64_t now_ms)
+static void observe_offsets(update_policy_t *p,
+                            const delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS], uint64_t now_ms)
 {
-    delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS];
-    delta_fields(p, reading, fields);
     for (size_t i = 0u; i < UPDATE_POLICY_DELTA_FIELDS; ++i) {
         const bool off = p->kept.have_last_rendered &&
                          measurement_moved(fields[i].now, fields[i].drawn,
@@ -186,6 +222,8 @@ static uint64_t settle_at(const update_policy_t *p)
 }
 
 static update_reason_t due_reason(const update_policy_t *p, const air_reading_t *reading,
+                                  shown_t shown,
+                                  const delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS],
                                   uint64_t now_ms)
 {
     if (!p->kept.have_last_rendered) {
@@ -194,14 +232,12 @@ static update_reason_t due_reason(const update_policy_t *p, const air_reading_t 
     if (p->kept.requested) {
         return UPDATE_REASON_REQUEST;
     }
-    delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS];
-    delta_fields(p, reading, fields);
     for (size_t i = 0u; i < UPDATE_POLICY_DELTA_FIELDS; ++i) {
         if (measurement_moved(fields[i].now, fields[i].drawn, fields[i].delta)) {
             return fields[i].reason;
         }
     }
-    if (statuses_differ(reading, &p->kept.last_rendered)) {
+    if (statuses_differ(reading, &p->kept.last_rendered, shown)) {
         return UPDATE_REASON_STATUS;
     }
     if (settle_at(p) <= now_ms) {
@@ -337,11 +373,14 @@ static void decide(const update_policy_t *p, update_reason_t reason, redraw_kind
 }
 
 void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
-                            update_decision_t *out)
+                            const home_layout_t *layout, update_decision_t *out)
 {
     const uint64_t now_ms = p->clock->now_ms(p->clock);
-    observe_offsets(p, reading, now_ms);
-    decide(p, due_reason(p, reading, now_ms), REDRAW_READINGS, out);
+    const shown_t shown = shown_quantities(p, reading, layout);
+    delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS];
+    delta_fields(p, reading, shown, fields);
+    observe_offsets(p, fields, now_ms);
+    decide(p, due_reason(p, reading, shown, fields, now_ms), REDRAW_READINGS, out);
 
     // Nothing due: the next thing that can change the answer without new data
     // is an offset reaching settle_after_ms.

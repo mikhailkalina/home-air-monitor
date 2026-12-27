@@ -1288,3 +1288,16 @@ frames of four simulator runs with their logs, and the MQTT messages are the sam
 The new test draws every layout in every theme and holds each reading to its place, whatever it says. It was seen to
 fail for a cell too narrow, a rule through a place, a stale number as black as a fresh one, and for the fault that
 the trials had found, CO2's word beside another headline.
+
+## Phase 6, step 2: redraws by what the layout shows
+
+`update_policy_evaluate()` is given the layout and compares only the quantities that it shows (ADR 0056's
+amendment). Before, gas resistance changing its status beside a valid IAQ was a redraw that found its picture on
+the glass: no flush, but a rise of the switched rail, 5 mC. A layout without pressure would have redrawn for the
+weather all the same.
+
+Nothing that is seen has changed, and in the four simulator runs nothing that is logged either: they have no gas
+resistance that comes or goes beside an IAQ. The new cases of `test_update_policy.c` were seen to fail for a policy
+that compares everything, for one that takes no notice of IAQ's place passing to gas resistance, and for a delta
+bound to the wrong quantity. On the board such a redraw has not been seen yet (`board_notes.md`, open items, "A
+redraw that draws the same picture"), and now there is one reason less for it.

@@ -198,11 +198,18 @@ static void build_gas_field(vm_field_view_t *out, const measurement_f32_t *gas)
     build_field(out, &kohm, "Gas", "kOhm", decimals);
 }
 
-// What the IAQ cell shows: IAQ wherever something provides it, else raw gas
-// resistance if something provides that (view_model.h, "The IAQ cell").
-static bool iaq_cell_shows_gas(const air_sample_t *air)
+quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
 {
-    return air->iaq.status == VAL_UNAVAILABLE && air->gas_resistance_ohm.status != VAL_UNAVAILABLE;
+    static const quantity_t k_own[VM_FIELD_COUNT] = {
+        [VM_FIELD_CO2] = QUANTITY_CO2,           [VM_FIELD_TEMPERATURE] = QUANTITY_TEMPERATURE,
+        [VM_FIELD_HUMIDITY] = QUANTITY_HUMIDITY, [VM_FIELD_PRESSURE] = QUANTITY_PRESSURE,
+        [VM_FIELD_IAQ] = QUANTITY_IAQ,
+    };
+    if (field == VM_FIELD_IAQ && air->iaq.status == VAL_UNAVAILABLE &&
+        air->gas_resistance_ohm.status != VAL_UNAVAILABLE) {
+        return QUANTITY_GAS_RESISTANCE;
+    }
+    return k_own[field];
 }
 
 // --- CO2 band --------------------------------------------------------------
@@ -422,8 +429,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     build_field(&vm->fields[VM_FIELD_TEMPERATURE], &air->temperature_c, "Temperature", "C", 1u);
     build_field(&vm->fields[VM_FIELD_HUMIDITY], &air->humidity_rh, "Humidity", "%", 0u);
     build_field(&vm->fields[VM_FIELD_PRESSURE], &air->pressure_hpa, "Pressure", "hPa", 0u);
-    const bool gas_shown = iaq_cell_shows_gas(air);
-    if (gas_shown) {
+    if (view_model_quantity(VM_FIELD_IAQ, air) == QUANTITY_GAS_RESISTANCE) {
         build_gas_field(&vm->fields[VM_FIELD_IAQ], &air->gas_resistance_ohm);
     } else {
         build_iaq_field(&vm->fields[VM_FIELD_IAQ], &air->iaq);
@@ -439,13 +445,10 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
 
     // The measurement behind each cell, so that the "updated" line and the
     // fault counts below follow the screen.
-    const measurement_f32_t *shown[VM_FIELD_COUNT] = {
-        [VM_FIELD_CO2] = &air->co2_ppm,
-        [VM_FIELD_TEMPERATURE] = &air->temperature_c,
-        [VM_FIELD_HUMIDITY] = &air->humidity_rh,
-        [VM_FIELD_PRESSURE] = &air->pressure_hpa,
-        [VM_FIELD_IAQ] = gas_shown ? &air->gas_resistance_ohm : &air->iaq,
-    };
+    const measurement_f32_t *shown[VM_FIELD_COUNT];
+    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
+        shown[i] = &air->by_quantity[view_model_quantity((vm_field_t)i, air)];
+    }
 
     vm->link = reading->link;
     vm->link_text = view_model_link_text(reading->link);

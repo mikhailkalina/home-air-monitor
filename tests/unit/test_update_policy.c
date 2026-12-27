@@ -21,6 +21,13 @@ typedef struct {
     update_policy_t policy;
 } fixture_t;
 
+// In the layout that shows every quantity with a delta; what a layout leaves out has its
+// own cases below.
+static void evaluate(update_policy_t *p, const air_reading_t *reading, update_decision_t *out)
+{
+    update_policy_evaluate(p, reading, &home_layout_co2_large, out);
+}
+
 static void fixture_init(fixture_t *f, uint32_t min_full_interval_ms, uint32_t max_partials)
 {
     fake_clock_init(&f->clock);
@@ -54,9 +61,33 @@ static air_reading_t prime(fixture_t *f, float co2, float temperature, float hum
     air_reading_t r = reading_at(f, co2, temperature, humidity);
     update_decision_t d;
 
-    update_policy_evaluate(&f->policy, &r, &d);
+    evaluate(&f->policy, &r, &d);
     update_policy_commit(&f->policy, &r, &d);
     return r;
+}
+
+static air_reading_t with_iaq(fixture_t *f, float iaq, value_accuracy_t accuracy)
+{
+    air_reading_t r = reading_at(f, 620.0f, 22.0f, 45.0f);
+    r.air.iaq = measurement_ok(iaq, f->clock.now_ms, 2u);
+    r.air.iaq.accuracy = accuracy;
+    return r;
+}
+
+// Draws `r` as the frame on the glass.
+static void draw(fixture_t *f, const air_reading_t *r)
+{
+    update_decision_t d;
+    evaluate(&f->policy, r, &d);
+    update_policy_commit(&f->policy, r, &d);
+}
+
+// The decision's reason for `r` in `layout`, the frame on the glass staying as it is.
+static update_reason_t reason_for(fixture_t *f, const home_layout_t *layout, const air_reading_t *r)
+{
+    update_decision_t d;
+    update_policy_evaluate(&f->policy, r, layout, &d);
+    return d.reason;
 }
 
 static void first_frame_is_a_full_refresh(void)
@@ -66,7 +97,7 @@ static void first_frame_is_a_full_refresh(void)
 
     const air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
 
     // There is no previous image for a partial refresh to build on.
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
@@ -86,7 +117,7 @@ static void a_crossed_threshold_triggers_a_partial_refresh(void)
     // 620 -> 680 is 60 ppm, past the 50 ppm threshold of requirements 9.1.
     const air_reading_t r = reading_at(&f, 680.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
 
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
@@ -104,7 +135,7 @@ static void a_threshold_not_crossed_leaves_the_panel_alone(void)
     // Every quantity moves, none of them by enough: 20 ppm, 0.05 C, 0.4 %.
     air_reading_t r = reading_at(&f, 640.0f, 22.05f, 45.4f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
 
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
@@ -115,7 +146,7 @@ static void a_threshold_not_crossed_leaves_the_panel_alone(void)
     // 40 ppm is not enough to redraw either, but it is an offset: if it holds,
     // it is due in 15 minutes, and the loop is to wake for it.
     r = reading_at(&f, 660.0f, 22.05f, 45.4f);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, f.clock.now_ms + UPDATE_POLICY_DEFAULT_SETTLE_AFTER_MS);
 }
@@ -130,11 +161,11 @@ static void the_temperature_and_humidity_thresholds_apply_too(void)
     update_decision_t d;
 
     const air_reading_t warmer = reading_at(&f, 620.0f, 22.3f, 45.0f);
-    update_policy_evaluate(&f.policy, &warmer, &d);
+    evaluate(&f.policy, &warmer, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_TEMPERATURE);
 
     const air_reading_t damper = reading_at(&f, 620.0f, 22.0f, 46.5f);
-    update_policy_evaluate(&f.policy, &damper, &d);
+    evaluate(&f.policy, &damper, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_HUMIDITY);
 }
 
@@ -148,7 +179,7 @@ static void the_pressure_threshold_applies_too(void)
     air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
     r.air.pressure_hpa = measurement_ok(1006.0f, f.clock.now_ms, 2u);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     update_policy_commit(&f.policy, &r, &d);
     fake_clock_advance(&f.clock, 5000u);
 
@@ -160,7 +191,7 @@ static void the_pressure_threshold_applies_too(void)
     for (size_t i = 0u; i < 4u; ++i) {
         r = reading_at(&f, 620.0f, 22.0f, 45.0f);
         r.air.pressure_hpa = measurement_ok(pressures[i], f.clock.now_ms, 2u);
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.reason, want[i]);
     }
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
@@ -176,7 +207,7 @@ static void the_battery_threshold_applies_too(void)
     air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
     r.battery_percent = measurement_ok(80.0f, f.clock.now_ms, 3u);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     update_policy_commit(&f.policy, &r, &d);
     fake_clock_advance(&f.clock, 5000u);
 
@@ -188,7 +219,7 @@ static void the_battery_threshold_applies_too(void)
     for (size_t i = 0u; i < 4u; ++i) {
         r = reading_at(&f, 620.0f, 22.0f, 45.0f);
         r.battery_percent = measurement_ok(percents[i], f.clock.now_ms, 3u);
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.reason, want[i]);
     }
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
@@ -197,7 +228,7 @@ static void the_battery_threshold_applies_too(void)
     // The number gone: not a delta, a status.
     r = reading_at(&f, 620.0f, 22.0f, 45.0f);
     r.battery_percent = measurement_status(VAL_UNAVAILABLE, f.clock.now_ms, 3u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
 
@@ -213,12 +244,12 @@ static void on_usb_the_battery_redraws_nothing_but_the_source_does(void)
     r.battery_percent = measurement_ok(60.0f, f.clock.now_ms, 3u);
     r.power_source = POWER_SOURCE_BATTERY;
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     update_policy_commit(&f.policy, &r, &d);
     fake_clock_advance(&f.clock, 5000u);
 
     r.power_source = POWER_SOURCE_USB;  // plugged in
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
     update_policy_commit(&f.policy, &r, &d);
     fake_clock_advance(&f.clock, 5000u);
@@ -228,23 +259,23 @@ static void on_usb_the_battery_redraws_nothing_but_the_source_does(void)
     r = reading_at(&f, 620.0f, 22.0f, 45.0f);
     r.power_source = POWER_SOURCE_USB;
     r.battery_percent = measurement_ok(95.0f, f.clock.now_ms, 3u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
     r.battery_percent = measurement_status(VAL_UNAVAILABLE, f.clock.now_ms, 3u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
     r.battery_percent = measurement_ok(99.0f, f.clock.now_ms, 3u);
     r.battery_percent.accuracy = ACC_LOW;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
     // Nor does it settle: an hour of it, no redraw.
     fake_clock_advance(&f.clock, 3600000u);
     r.battery_percent = measurement_ok(99.0f, f.clock.now_ms, 3u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
 
     r.power_source = POWER_SOURCE_BATTERY;  // unplugged
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
 
@@ -272,16 +303,16 @@ static void a_reading_going_stale_redraws_once(void)
     fake_clock_advance(&f.clock, 31000u);
     const air_reading_t r = stale(fresh);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
     update_policy_commit(&f.policy, &r, &d);
 
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
     fake_clock_advance(&f.clock, 24u * 3600u * 1000u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
@@ -295,11 +326,11 @@ static void a_fresh_unchanged_reading_is_never_redrawn_on_a_timer(void)
     const air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
 
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 
     fake_clock_advance(&f.clock, 24u * 3600u * 1000u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
@@ -314,11 +345,11 @@ static void with_no_number_on_the_screen_there_is_no_timer(void)
     r.air.co2_ppm = measurement_status(VAL_ERROR, 0u, 1u);
     r.air.temperature_c = measurement_status(VAL_ERROR, 0u, 2u);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     update_policy_commit(&f.policy, &r, &d);
 
     fake_clock_advance(&f.clock, 24u * 3600u * 1000u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
@@ -335,14 +366,14 @@ static void the_wall_time_becoming_known_redraws_and_its_ticking_does_not(void)
     fake_clock_advance(&f.clock, 5000u);
     r.wall_time_ms = 1792890000000u;  // set at the console
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
     update_policy_commit(&f.policy, &r, &d);
 
     fake_clock_advance(&f.clock, 3600u * 1000u);
     r.wall_time_ms += 3600u * 1000u;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
@@ -360,34 +391,138 @@ static void a_status_change_alone_reaches_the_glass(void)
     faulted.air.co2_ppm = measurement_status(VAL_ERROR, f.clock.now_ms, 1u);
 
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &faulted, &d);
+    evaluate(&f.policy, &faulted, &d);
 
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
 
-// Of any quantity, the ones without a delta of their own among them.
-static void every_quantitys_status_and_accuracy_mark_redraws(void)
+// Of any quantity on the screen, gas resistance among them, which has no delta.
+static void every_shown_quantitys_status_and_accuracy_mark_redraws(void)
 {
     for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
         fixture_t f;
         fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
-        const air_reading_t shown = prime(&f, 620.0f, 22.0f, 45.0f);
+        air_reading_t shown = reading_at(&f, 620.0f, 22.0f, 45.0f);
+        shown.air.pressure_hpa = measurement_ok(1006.0f, f.clock.now_ms, 2u);
+        shown.air.by_quantity[q] = measurement_ok(50.0f, f.clock.now_ms, 2u);
+        draw(&f, &shown);
         fake_clock_advance(&f.clock, 5000u);
 
+        // Nothing here gives an IAQ, so gas resistance has its place.
+        const update_reason_t want =
+            (q == (unsigned)QUANTITY_VOC_INDEX) ? UPDATE_REASON_NONE : UPDATE_REASON_STATUS;
         air_reading_t r = shown;
         r.air.by_quantity[q].status = VAL_ERROR;
-        update_decision_t d;
-        update_policy_evaluate(&f.policy, &r, &d);
-        HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
+        HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &r), want);
 
         r = shown;
         r.air.by_quantity[q].accuracy = ACC_LOW;
-        update_policy_evaluate(&f.policy, &r, &d);
-        HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
+        HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &r), want);
 
-        update_policy_evaluate(&f.policy, &shown, &d);
-        HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
+        HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &shown), UPDATE_REASON_NONE);
+    }
+}
+
+// --- what the layout does not show ------------------------------------------------
+
+static const home_widget_t k_two_widgets[] = {
+    {.field = VM_FIELD_CO2, .kind = HOME_HEADLINE},
+    {.field = VM_FIELD_TEMPERATURE, .kind = HOME_CELL},
+};
+static const home_layout_t k_two = {.widgets = k_two_widgets, .widget_count = 2u};
+
+// An hour of a quantity that the layout leaves out: its number past its delta, settled
+// elsewhere, failing, uncalibrated. Not one redraw, and no time to wake for.
+static void a_quantity_that_is_not_shown_asks_for_nothing(void)
+{
+    static const quantity_t k_hidden[] = {QUANTITY_HUMIDITY, QUANTITY_PRESSURE, QUANTITY_IAQ,
+                                          QUANTITY_VOC_INDEX, QUANTITY_GAS_RESISTANCE};
+    for (size_t i = 0u; i < sizeof(k_hidden) / sizeof(k_hidden[0]); ++i) {
+        fixture_t f;
+        fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+        air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
+        measurement_f32_t *hidden = &r.air.by_quantity[k_hidden[i]];
+        *hidden = measurement_ok(50.0f, f.clock.now_ms, 2u);
+        update_decision_t d;
+        update_policy_evaluate(&f.policy, &r, &k_two, &d);
+        update_policy_commit(&f.policy, &r, &d);
+
+        hidden->value = 5000.0f;
+        for (unsigned minute = 0u; minute < 60u; ++minute) {
+            fake_clock_advance(&f.clock, 60000u);
+            update_policy_evaluate(&f.policy, &r, &k_two, &d);
+            HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
+            HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
+        }
+        hidden->accuracy = ACC_LOW;
+        HAC_CHECK_EQ_INT(reason_for(&f, &k_two, &r), UPDATE_REASON_NONE);
+        hidden->status = VAL_ERROR;
+        HAC_CHECK_EQ_INT(reason_for(&f, &k_two, &r), UPDATE_REASON_NONE);
+
+        // What it does show still redraws.
+        r.air.co2_ppm.value = 700.0f;
+        HAC_CHECK_EQ_INT(reason_for(&f, &k_two, &r), UPDATE_REASON_CO2);
+    }
+}
+
+// Gas resistance has a place only where nothing provides an IAQ. Beside one it warms up,
+// fails and moves unseen: every one of those was a redraw that found its picture on the
+// glass, with the rail raised for it.
+static void gas_resistance_beside_an_iaq_asks_for_nothing(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = with_iaq(&f, 50.0f, ACC_HIGH);
+    r.air.gas_resistance_ohm = measurement_status(VAL_WARMUP, f.clock.now_ms, 2u);
+    draw(&f, &r);
+    fake_clock_advance(&f.clock, 5000u);
+
+    r.air.gas_resistance_ohm = measurement_ok(180000.0f, f.clock.now_ms, 2u);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &r), UPDATE_REASON_NONE);
+    r.air.gas_resistance_ohm = measurement_unavailable();
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &r), UPDATE_REASON_NONE);
+}
+
+// IAQ's place passing to gas resistance, and back.
+static void another_quantity_on_the_screen_redraws(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t with = with_iaq(&f, 50.0f, ACC_HIGH);
+    with.air.gas_resistance_ohm = measurement_ok(180000.0f, f.clock.now_ms, 2u);
+    air_reading_t without = with;
+    without.air.iaq = measurement_unavailable();
+
+    draw(&f, &with);
+    fake_clock_advance(&f.clock, 5000u);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &without), UPDATE_REASON_STATUS);
+    draw(&f, &without);
+    fake_clock_advance(&f.clock, 5000u);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &without), UPDATE_REASON_NONE);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &with), UPDATE_REASON_STATUS);
+}
+
+// Whatever a layout can show has a delta of its own, or its number would stand still on the
+// glass -- but for gas resistance, which nothing but a build without BSEC shows.
+static void every_quantity_a_layout_can_show_has_a_delta(void)
+{
+    for (unsigned field = 0u; field < (unsigned)VM_FIELD_COUNT; ++field) {
+        fixture_t f;
+        fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+        const home_widget_t widget = {.field = (vm_field_t)field, .kind = HOME_CELL};
+        const home_layout_t alone = {.widgets = &widget, .widget_count = 1u};
+        air_reading_t r;
+        air_reading_init(&r);
+        measurement_f32_t *m = &r.air.by_quantity[view_model_quantity(widget.field, &r.air)];
+        *m = measurement_ok(500.0f, f.clock.now_ms, 1u);
+        update_decision_t d;
+        update_policy_evaluate(&f.policy, &r, &alone, &d);
+        update_policy_commit(&f.policy, &r, &d);
+        fake_clock_advance(&f.clock, 5000u);
+        m->value = 5000.0f;
+        const update_reason_t reason = reason_for(&f, &alone, &r);
+        HAC_CHECK(reason != UPDATE_REASON_NONE && reason != UPDATE_REASON_STATUS);
     }
 }
 
@@ -406,7 +541,7 @@ static void a_change_of_the_held_link_redraws(void)
     for (size_t i = 0u; i < sizeof(k_links) / sizeof(k_links[0]); ++i) {
         fake_clock_advance(&f.clock, 5000u);
         r.link = k_links[i];
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         hac_test_check(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS,
                        link_status_name(k_links[i]), __FILE__, __LINE__);
         update_policy_commit(&f.policy, &r, &d);
@@ -423,10 +558,10 @@ static void touch_coming_and_going_redraws(void)
     for (unsigned i = 0u; i < 2u; ++i) {
         fake_clock_advance(&f.clock, 5000u);
         r.touch_works = !r.touch_works;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS);
         update_policy_commit(&f.policy, &r, &d);
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT((int)d.action, (int)UPDATE_NONE);
     }
 }
@@ -446,7 +581,7 @@ static unsigned settles_over(fixture_t *f, const air_reading_t *r, uint64_t dura
     for (uint64_t t = 0u; t < duration_ms; t += 5000u) {
         fake_clock_advance(&f->clock, 5000u);
         update_decision_t d;
-        update_policy_evaluate(&f->policy, r, &d);
+        evaluate(&f->policy, r, &d);
         if (d.reason == UPDATE_REASON_SETTLE) {
             if (n++ == 0u) {
                 *first_ms = f->clock.now_ms;
@@ -468,7 +603,7 @@ static void a_small_offset_held_for_the_interval_redraws(void)
     const uint64_t since = f.clock.now_ms;
     const air_reading_t r = reading_at(&f, 650.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, since + SETTLE_MS);
 
@@ -476,7 +611,7 @@ static void a_small_offset_held_for_the_interval_redraws(void)
     (void)settles_over(&f, &r, SETTLE_MS, &first);
     HAC_CHECK_EQ_U64(first, since + SETTLE_MS);
 
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_SETTLE);
     HAC_CHECK(strcmp(update_policy_reason_name(d.reason), "settle") == 0);
@@ -484,7 +619,7 @@ static void a_small_offset_held_for_the_interval_redraws(void)
     // Drawn: the offset is gone, and with it the timer.
     update_policy_commit(&f.policy, &r, &d);
     fake_clock_advance(&f.clock, 5000u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
@@ -519,7 +654,7 @@ static void exactly_half_the_delta_is_no_offset(void)
     uint64_t first = 0u;
     HAC_CHECK_EQ_INT(settles_over(&f, &r, 4u * SETTLE_MS, &first), 0);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
 
@@ -534,7 +669,7 @@ static void each_reading_with_a_delta_settles(void)
         r.air.iaq = measurement_ok(50.0f, f.clock.now_ms, 2u);
         r.battery_percent = measurement_ok(80.0f, f.clock.now_ms, 3u);
         update_decision_t d;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         update_policy_commit(&f.policy, &r, &d);
 
         // Three quarters of the delta: an offset, not a redraw of its own.
@@ -578,7 +713,7 @@ static void a_redraw_for_anything_else_ends_the_offset(void)
 
     r = reading_at(&f, 650.0f, 22.3f, 45.0f);  // the temperature redraws
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_TEMPERATURE);
     update_policy_commit(&f.policy, &r, &d);
 
@@ -598,7 +733,7 @@ static void an_offset_right_after_a_redraw_is_timed_from_its_own_start(void)
     HAC_CHECK_EQ_INT(settles_over(&f, &r, SETTLE_MS - 60000u, &first), 0);
     r = reading_at(&f, 650.0f, 22.3f, 45.0f);  // the temperature redraws
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     update_policy_commit(&f.policy, &r, &d);
 
     const uint64_t since = f.clock.now_ms + 5000u;
@@ -625,7 +760,7 @@ static void a_redraw_already_on_the_glass_is_done_and_costs_nothing(void)
     update_policy_already_shown(&f.policy, &r);
     HAC_CHECK_EQ_INT(settles_over(&f, &r, 4u * SETTLE_MS, &first), 0);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
     HAC_CHECK_EQ_INT(update_policy_partials_since_full(&f.policy), 0);
 
@@ -637,7 +772,7 @@ static void a_redraw_already_on_the_glass_is_done_and_costs_nothing(void)
 
     update_policy_already_shown(&f.policy, &r);
     r = reading_at(&f, 700.0f, 22.0f, 45.6f);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
 }
@@ -654,34 +789,18 @@ static void a_settle_interval_of_zero_never_redraws(void)
     uint64_t first = 0u;
     HAC_CHECK_EQ_INT(settles_over(&f, &r, 4u * SETTLE_MS, &first), 0);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 }
 
 // --- IAQ: its delta, and the accuracy mark ------------------------------------
-
-static air_reading_t with_iaq(fixture_t *f, float iaq, value_accuracy_t accuracy)
-{
-    air_reading_t r = reading_at(f, 620.0f, 22.0f, 45.0f);
-    r.air.iaq = measurement_ok(iaq, f->clock.now_ms, 2u);
-    r.air.iaq.accuracy = accuracy;
-    return r;
-}
-
-// Draws `r` as the frame on the glass.
-static void draw(fixture_t *f, const air_reading_t *r)
-{
-    update_decision_t d;
-    update_policy_evaluate(&f->policy, r, &d);
-    update_policy_commit(&f->policy, r, &d);
-}
 
 // The decision's reason for `iaq`, the frame on the glass staying as it is.
 static update_reason_t iaq_reason(fixture_t *f, float iaq)
 {
     const air_reading_t r = with_iaq(f, iaq, ACC_HIGH);
     update_decision_t d;
-    update_policy_evaluate(&f->policy, &r, &d);
+    evaluate(&f->policy, &r, &d);
     return d.reason;
 }
 
@@ -700,7 +819,7 @@ static void an_iaq_moving_past_its_delta_redraws_whatever_its_band(void)
     const float within = 51.0f + UPDATE_POLICY_DEFAULT_IAQ_DELTA + 0.5f;
     update_decision_t d;
     r = with_iaq(&f, within, ACC_HIGH);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_IAQ);
     HAC_CHECK(strcmp(update_policy_reason_name(d.reason), "iaq") == 0);
@@ -784,7 +903,7 @@ static void a_slow_drift_redraws_each_time_it_passes_the_delta(void)
         fake_clock_advance(&f.clock, 5000u);
         r = with_iaq(&f, iaq, ACC_HIGH);
         update_decision_t d;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         const bool due = iaq - drawn > UPDATE_POLICY_DEFAULT_IAQ_DELTA;
         HAC_CHECK_EQ_INT(d.reason, due ? UPDATE_REASON_IAQ : UPDATE_REASON_NONE);
         if (d.action != UPDATE_NONE) {
@@ -845,7 +964,7 @@ static void another_fields_redraw_is_the_new_iaq_baseline(void)
     r = with_iaq(&f, 55.0f, ACC_HIGH);
     r.air.co2_ppm.value = 700.0f;
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
     update_policy_commit(&f.policy, &r, &d);
     fake_clock_advance(&f.clock, 5000u);
@@ -857,7 +976,7 @@ static void another_fields_redraw_is_the_new_iaq_baseline(void)
     for (size_t i = 0u; i < 3u; ++i) {
         r = with_iaq(&f, iaqs[i], ACC_HIGH);
         r.air.co2_ppm.value = 700.0f;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.reason, want[i]);
     }
 }
@@ -874,7 +993,7 @@ static void status_and_accuracy_changes_ignore_the_iaq_delta(void)
 
     update_decision_t d;
     r = with_iaq(&f, 51.0f, ACC_MEDIUM);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
     update_policy_commit(&f.policy, &r, &d);
@@ -882,7 +1001,7 @@ static void status_and_accuracy_changes_ignore_the_iaq_delta(void)
 
     r = with_iaq(&f, 50.0f, ACC_MEDIUM);
     r.air.iaq = measurement_status(VAL_ERROR, f.clock.now_ms, 2u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
 
@@ -921,7 +1040,7 @@ static void an_iaq_gaining_its_number_is_a_status_change(void)
 
     r = with_iaq(&f, 50.0f, ACC_LOW);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
@@ -939,23 +1058,23 @@ static void only_an_accuracy_change_the_screen_shows_redraws(void)
 
     update_decision_t d;
     r = with_iaq(&f, 60.0f, ACC_MEDIUM);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
     update_policy_commit(&f.policy, &r, &d);
     fake_clock_advance(&f.clock, 5000u);
 
     r = with_iaq(&f, 60.0f, ACC_HIGH);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     r = with_iaq(&f, 60.0f, ACC_MEDIUM);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
 
     // A source that gives no verdict and one that rates itself high draw the
     // same too.
     r = with_iaq(&f, 60.0f, ACC_NOT_REPORTED);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
 }
 
@@ -973,7 +1092,7 @@ static void the_partial_budget_forces_a_full_refresh(void)
 
         const air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
         update_decision_t d;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
         update_policy_commit(&f.policy, &r, &d);
     }
@@ -985,7 +1104,7 @@ static void the_partial_budget_forces_a_full_refresh(void)
     co2 += 100.0f;
     const air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
 
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
@@ -1015,7 +1134,7 @@ static void past_the_budget_it_refreshes_partially_until_a_full_refresh_is_allow
         co2 += 100.0f;
         const air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
         update_decision_t d;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
         HAC_CHECK(!d.partial_past_budget);
         update_policy_commit(&f.policy, &r, &d);
@@ -1027,7 +1146,7 @@ static void past_the_budget_it_refreshes_partially_until_a_full_refresh_is_allow
     co2 += 100.0f;
     air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
 
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK(d.partial_past_budget);
@@ -1040,14 +1159,14 @@ static void past_the_budget_it_refreshes_partially_until_a_full_refresh_is_allow
     // The interval elapses with nothing new to show: nothing is redrawn for
     // that alone, and with fresh data there is no timer to wait for.
     fake_clock_advance(&f.clock, TEST_MIN_FULL_INTERVAL_MS);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 
     // The next change comes out full.
     co2 += 100.0f;
     r = reading_at(&f, co2, 22.0f, 45.0f);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
     HAC_CHECK(d.full_forced_by_budget);
@@ -1070,16 +1189,16 @@ static void past_the_budget_data_going_stale_is_the_full_one(void)
         fake_clock_advance(&f.clock, 1000u);
         co2 += 100.0f;
         r = reading_at(&f, co2, 22.0f, 45.0f);
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         update_policy_commit(&f.policy, &r, &d);
     }
 
     fake_clock_advance(&f.clock, TEST_MIN_FULL_INTERVAL_MS);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
 
     r = stale(r);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
     HAC_CHECK(d.full_forced_by_budget);
@@ -1100,16 +1219,16 @@ static void past_the_budget_with_fresh_data_the_next_change_is_the_full_one(void
         fake_clock_advance(&f.clock, 1000u);
         co2 += 100.0f;
         r = reading_at(&f, co2, 22.0f, 45.0f);
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         update_policy_commit(&f.policy, &r, &d);
     }
 
     fake_clock_advance(&f.clock, 24u * 3600u * 1000u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
 
     r = reading_at(&f, co2 + 100.0f, 22.0f, 45.0f);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
 }
@@ -1128,7 +1247,7 @@ static void a_clock_that_starts_over_holds_nothing(void)
     f.clock.now_ms = 1000u;
     air_reading_t r = reading_at(&f, 680.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK(!d.held_for_redraw_interval);
     update_policy_commit(&f.policy, &r, &d);
@@ -1136,7 +1255,7 @@ static void a_clock_that_starts_over_holds_nothing(void)
     // Nor, the budget of one spent, for the panel's interval.
     fake_clock_advance(&f.clock, UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS);
     r = reading_at(&f, 740.0f, 22.0f, 45.0f);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK(d.full_forced_by_budget);
 }
@@ -1170,7 +1289,7 @@ static void at_the_firmwares_pace_the_budget_is_passed_by_one(void)
         co2 = (co2 > 1500.0f) ? 620.0f : co2 + 60.0f;  // past the 50 ppm threshold every time
         const air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
         update_decision_t d;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         if (d.action == UPDATE_NONE) {
             continue;
         }
@@ -1215,7 +1334,7 @@ static void past_the_budget_is_bounded_by_the_budget_again(void)
         co2 = (co2 > 1500.0f) ? 620.0f : co2 + 60.0f;
         const air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
         update_decision_t d;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         if (d.action == UPDATE_NONE) {
             continue;
         }
@@ -1246,21 +1365,21 @@ static void a_second_redraw_within_one_cycle_waits_for_the_cycle(void)
     fake_clock_advance(&f.clock, 5000u);
     air_reading_t r = reading_at(&f, 700.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     update_policy_commit(&f.policy, &r, &d);
     const uint64_t drawn_at = f.clock.now_ms;
 
     fake_clock_advance(&f.clock, 600u);
     r = reading_at(&f, 700.0f, 22.5f, 45.0f);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK(d.held_for_redraw_interval);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_TEMPERATURE);  // what was wanted, and why it waits
     HAC_CHECK_EQ_U64(d.next_deadline_ms, drawn_at + UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS);
 
     fake_clock_advance(&f.clock, d.next_deadline_ms - f.clock.now_ms);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK(!d.held_for_redraw_interval);
 }
@@ -1277,13 +1396,13 @@ static void a_status_change_waits_no_longer_than_one_cycle(void)
     fake_clock_advance(&f.clock, 1000u);
     r.air.co2_ppm = measurement_status(VAL_ERROR, f.clock.now_ms, 1u);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK(d.held_for_redraw_interval);
     HAC_CHECK(d.next_deadline_ms - f.clock.now_ms <= UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS);
 
     fake_clock_advance(&f.clock, d.next_deadline_ms - f.clock.now_ms);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
 }
@@ -1303,13 +1422,13 @@ static void a_budget_spent_exactly_waits_for_the_next_change(void)
         co2 += 100.0f;
         r = reading_at(&f, co2, 22.0f, 45.0f);
         update_decision_t d;
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         update_policy_commit(&f.policy, &r, &d);
     }
 
     fake_clock_advance(&f.clock, TEST_MIN_FULL_INTERVAL_MS);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
 }
 
@@ -1324,7 +1443,7 @@ static void a_panel_without_a_partial_mode_defers_until_a_full_refresh_is_allowe
     fake_clock_advance(&f.clock, 5000u);
     const air_reading_t r = reading_at(&f, 800.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
 
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK(d.deferred_by_min_interval);
@@ -1334,7 +1453,7 @@ static void a_panel_without_a_partial_mode_defers_until_a_full_refresh_is_allowe
     // reached the panel.
     update_policy_commit(&f.policy, &r, &d);
     fake_clock_advance(&f.clock, TEST_MIN_FULL_INTERVAL_MS);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
 }
@@ -1348,7 +1467,7 @@ static void a_panel_without_a_partial_mode_only_ever_refreshes_fully(void)
     fake_clock_advance(&f.clock, 5000u);
     const air_reading_t r = reading_at(&f, 800.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
 
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK(d.full_forced_by_budget);
@@ -1397,14 +1516,14 @@ static void a_request_goes_out_at_once_without_waiting_for_the_cycle(void)
     // A reading change this soon after the first frame waits for the cycle...
     const air_reading_t moved = reading_at(&f, 700.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &moved, &d);
+    evaluate(&f.policy, &moved, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK(d.held_for_redraw_interval);
 
     // ...a request does not, and is a full refresh -- a second after the
     // first frame, well inside the panel's minimum interval.
     update_policy_request(&f.policy);
-    update_policy_evaluate(&f.policy, &r0, &d);
+    evaluate(&f.policy, &r0, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     HAC_CHECK(!d.held_for_redraw_interval);
@@ -1415,7 +1534,7 @@ static void a_request_goes_out_at_once_without_waiting_for_the_cycle(void)
     // Answered by the commit, which starts the budget over.
     update_policy_commit(&f.policy, &r0, &d);
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&f.policy), 0);
-    update_policy_evaluate(&f.policy, &r0, &d);
+    evaluate(&f.policy, &r0, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
 }
 
@@ -1426,16 +1545,16 @@ static void a_request_stays_due_until_a_redraw_reaches_the_panel(void)
     const air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
     update_policy_request(&f.policy);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     // A flush that failed commits nothing: still due.
     fake_clock_advance(&f.clock, 1000u);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     // Nor does a picture that was there already answer it.
     update_policy_already_shown(&f.policy, &r);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
 }
 
@@ -1450,7 +1569,7 @@ static void requests_are_full_however_soon_after_a_full_refresh(void)
     for (uint32_t i = 0u; i < 3u * TEST_MAX_PARTIALS; ++i) {
         fake_clock_advance(&f.clock, 1000u);
         update_policy_request(&f.policy);
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
         HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
         HAC_CHECK(!d.deferred_by_min_interval);
@@ -1473,7 +1592,7 @@ static void a_request_past_the_budget_is_full_and_starts_the_budget_over(void)
         fake_clock_advance(&f.clock, 1000u);
         co2 += 60.0f;
         const air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
         update_policy_commit(&f.policy, &r, &d);
     }
@@ -1482,7 +1601,7 @@ static void a_request_past_the_budget_is_full_and_starts_the_budget_over(void)
     fake_clock_advance(&f.clock, 1000u);
     const air_reading_t r = reading_at(&f, co2, 22.0f, 45.0f);
     update_policy_request(&f.policy);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     HAC_CHECK(!d.partial_past_budget && !d.full_forced_by_budget);
@@ -1491,7 +1610,7 @@ static void a_request_past_the_budget_is_full_and_starts_the_budget_over(void)
 
     fake_clock_advance(&f.clock, 1000u);
     const air_reading_t moved = reading_at(&f, co2 + 60.0f, 22.0f, 45.0f);
-    update_policy_evaluate(&f.policy, &moved, &d);
+    evaluate(&f.policy, &moved, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
     HAC_CHECK(!d.partial_past_budget);
 }
@@ -1503,11 +1622,11 @@ static void a_request_before_the_first_frame_is_the_first_frame(void)
     update_policy_request(&f.policy);
     const air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
     update_decision_t d;
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_FIRST_FRAME);
     update_policy_commit(&f.policy, &r, &d);
-    update_policy_evaluate(&f.policy, &r, &d);
+    evaluate(&f.policy, &r, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);  // the first frame answered it
 }
 
@@ -1525,7 +1644,7 @@ static void past_the_budget_by_the_budget_again_a_redraw_waits(void)
     for (uint32_t i = 0u; i < most; ++i) {
         fake_clock_advance(&f.clock, 1200u);
         const air_reading_t r = reading_at(&f, (i % 2u == 0u) ? 700.0f : 620.0f, 22.0f, 45.0f);
-        update_policy_evaluate(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
         HAC_CHECK(d.partial_past_budget == (i >= TEST_MAX_PARTIALS));
         update_policy_commit(&f.policy, &r, &d);
@@ -1534,14 +1653,14 @@ static void past_the_budget_by_the_budget_again_a_redraw_waits(void)
 
     fake_clock_advance(&f.clock, 1200u);
     const air_reading_t moved = reading_at(&f, 900.0f, 22.0f, 45.0f);
-    update_policy_evaluate(&f.policy, &moved, &d);
+    evaluate(&f.policy, &moved, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK(d.deferred_by_min_interval);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_CO2);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, TEST_MIN_FULL_INTERVAL_MS);  // the first frame was at 0
 
     update_policy_request(&f.policy);
-    update_policy_evaluate(&f.policy, &moved, &d);
+    evaluate(&f.policy, &moved, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     HAC_CHECK(strcmp(update_policy_reason_name(d.reason), "request") == 0);
@@ -1693,7 +1812,11 @@ int main(void)
     HAC_RUN(with_no_number_on_the_screen_there_is_no_timer);
     HAC_RUN(the_wall_time_becoming_known_redraws_and_its_ticking_does_not);
     HAC_RUN(a_status_change_alone_reaches_the_glass);
-    HAC_RUN(every_quantitys_status_and_accuracy_mark_redraws);
+    HAC_RUN(every_shown_quantitys_status_and_accuracy_mark_redraws);
+    HAC_RUN(a_quantity_that_is_not_shown_asks_for_nothing);
+    HAC_RUN(gas_resistance_beside_an_iaq_asks_for_nothing);
+    HAC_RUN(another_quantity_on_the_screen_redraws);
+    HAC_RUN(every_quantity_a_layout_can_show_has_a_delta);
     HAC_RUN(a_change_of_the_held_link_redraws);
     HAC_RUN(touch_coming_and_going_redraws);
     HAC_RUN(an_iaq_moving_past_its_delta_redraws_whatever_its_band);

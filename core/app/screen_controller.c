@@ -12,6 +12,10 @@
 #include "ui/theme.h"
 #include "ui/view_model.h"
 
+// The home screen's, until there is a menu to choose them in.
+static const home_layout_t *const k_layout = &home_layout_co2_large;
+static const theme_t *const k_theme = &theme_ordinary;
+
 screen_controller_config_t screen_controller_config_default(void)
 {
     screen_controller_config_t cfg;
@@ -157,7 +161,7 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
         return;
     }
     if (sc->screen == SCREEN_HOME) {
-        update_policy_evaluate(policy, in->reading, out);
+        update_policy_evaluate(policy, in->reading, k_layout, out);
         return;
     }
     if (sc->screen == SCREEN_BATTERY_EMPTY) {
@@ -182,7 +186,7 @@ void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const 
     if (sc->screen == SCREEN_HOME) {
         view_model_t vm;
         view_model_build(&vm, in->reading, in->now_ms, in->zone);
-        screen_home_render(fb, &vm, &home_layout_co2_large, &theme_ordinary);
+        screen_home_render(fb, &vm, k_layout, k_theme);
         return;
     }
     if (sc->screen == SCREEN_BATTERY_EMPTY) {
