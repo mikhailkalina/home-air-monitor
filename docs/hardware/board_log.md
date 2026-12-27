@@ -1991,6 +1991,19 @@ battery near 100 % that is not there; only knowing that USB is in -- G1
 of the bench plan, decision 2 -- can say so. The gauge against the meter:
 within the meter's 10 mV at 4.23 V.
 
+**A cell emptied and charged four times, 2026-11-09 to 17**, read from the card's `log/` on
+2026-12-27, a sample a minute:
+- *Emptied*: from 4.23 V to 2.99, 3.51, 3.03 and 3.13 V in 3.1, 2.7, 2.9 and 2.8 hours, on the firmware
+  of the time. At the 133.8 mA measured of a like one on 2026-12-19 that is **some 0.4 Ah, an ESTIMATE,
+  and not the 2.5** that these notes take for a cell. Which of the owner's cells it was is not known.
+  One read 2.74 V when USB came back, far below what a cell should see; the cut-off came with 5f.
+- *Charged*: 4.19 V at the node after 13-17 minutes, then up to 4.220 V in some 45 to 60 more,
+  never falling back by more than 4 mV. If the charger gives its 0.5 A up to 4.19 V and after it in
+  proportion to what is missing to 4.222, the cell took 318-375 mAh, near what it had given. By that
+  model it held 7-11 % at 4.000 V, 31-38 at 4.190, 53-59 at 4.200, 68-78 at 4.206 and 88-93 at 4.213.
+  A better cell would stay under 4.19 V for longer. `docs/phase-6-ui.md` makes the bar's five steps of
+  these.
+
 ## `charging` in `update_policy`'s status trigger
 
 **Closed 2026-12-22** (`docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md`):

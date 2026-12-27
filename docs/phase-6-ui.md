@@ -1,0 +1,307 @@
+# Phase 6: themes and a home screen that its user arranges
+
+Written 2026-12-25, before the phase. It says what the code offers for the owner's vision, what is
+missing, and what the owner has decided since ("Decided"). "A shape for it" is a proposal.
+
+**The vision** (the owner's, 2026-12-25). The look is a theme that a designer replaces: an ordinary
+one, winter, digital, retro. Within any theme the user arranges the home screen: which quantity goes
+where, how large, and as what -- CO2 as the large field for one, temperature and humidity for
+another, pressure as a barometer's needle or as a number.
+
+## Decided
+
+The owner's, 2026-12-26 and 27:
+
+- **Themes and layouts are ready-made and chosen in a menu on the device**, and built into the
+  firmware: a new one comes with an update. No free arrangement.
+- **Readings are numbers only for now**: no needle, bar or picture. A barometer's dial waits.
+- **Three layouts**: CO2 large; temperature and humidity large; all five alike.
+- **States are icons, not words**, and what words are left stand alone, so that no language has to
+  bend them: no "ERR", "warm", "online", "USB" or "all sensors OK".
+- **The unit stands beside the quantity's name**, the name short enough for both, and the numbers
+  grow. The footer goes, its room to the readings and what it said to the bar.
+- **The bar**: "Home Air", for now, and four icons, from the right edge: the battery; Wi-Fi with its
+  last level; how the last exchange with the broker ended; touch, crossed out while it does not work.
+  **An icon is always there, in its place, and says how things are.**
+- **The battery has its charge inside twice**, as a percentage and as black bars, the digits with a
+  white outline over them. On USB a bolt takes the digits' place, and the bars say about how full the
+  cell is.
+- **The menu**, as drawn below: "Home Air" opens it and closes it, every choice is one tap, and the
+  diagnostics screen is its last line and opens from nowhere else.
+- **A tap on a reading opens its graph**, once there are graphs, and does nothing until then.
+- **The units are the user's choice**: Celsius or Fahrenheit; hPa, mmHg, inHg or kPa. Celsius and hPa
+  until another is chosen, whatever the language, and English until another language is.
+- **The time stays in the bar**, an arrow before it, with the date when it is of another day.
+- **Four words for the air, the same for CO2 and IAQ**, and the worst with "!"; white on black from
+  "Poor" on. None for temperature, humidity and pressure. The limits stay as they are:
+
+  | | Excellent | Good | Fair | Poor | Poor! |
+  |---|---|---|---|---|---|
+  | CO2, ppm | -- | under 800 | under 1200 | under 2000 | from 2000 |
+  | IAQ | to 50 | to 100 | to 150 | to 200 | over 200 |
+
+- **No icon for all the sensors together**: a failed one shows in its own place.
+- **The update and empty-cell screens** follow the same rule: icons, a percentage, words that stand
+  alone.
+- **When**: after what phase 5 still owes, on a branch for each step.
+- **The device speaks nine languages at least**: Russian, English, Belarusian, Lithuanian, Polish,
+  Spanish, Italian, French, German. The log, the console, the names in Home Assistant and the
+  diagnostics screen stay English. A native speaker reads each translation before it ships.
+
+`requirements.md` names graphs and a touch menu only, and `architecture.md` sends the reader here. This
+will change what ADR 0021, 0023, 0025, 0031 and 0043 say of the screen.
+
+## The home screen, as drawn
+
+Mocks at the panel's size, agreed on with the owner on 2026-12-27, the icons' and marks' shapes with
+them. The words in other languages than English and Russian are drafts.
+
+![Each layout as it is on an ordinary day, and with its readings in other states](phase-6-home-screen.png)
+
+**What stands where** is the same in all three layouts, so a state is looked for in one place:
+
+![The places of the bar and of a reading, what each can show, and the menu](phase-6-home-map.png)
+
+| Place | What it shows |
+|---|---|
+| Name and unit, above the number | always there, in every state |
+| Mark, right after the unit | nothing for a fresh reading; a clock for an old one, whose number is grey too; a question mark for one not calibrated yet |
+| Number | the number; or in its place, as large, an hourglass for warming up, a cross for a failure, a dash for no such sensor |
+| Word | CO2 and IAQ only, and only with a number: under it, or in a frame beside it where CO2 is large. White on black from "Poor" on |
+
+- **Temperature, humidity and pressure have no word**, large or small: there are no limits for them
+  in the requirements. Their marks and states are as every other reading's.
+- **It fits in all nine languages and every unit**, by the widest name, unit and word of any and by
+  "40000", "-40.0", "100", "29.92" and "500".
+- **The numbers grow** from 160 to 200 px and from 72 to 88 in the first layout. The second has 200
+  and 108, the third 116 for all five. It is the width that bounds them, not the height. The mark
+  beside the name and the units with decimals took 8 px of the 96 that the first mock had. The
+  columns are not equal, each as wide as what it can say.
+- **What is left to translate is seven words**: three names -- "CO2" and "IAQ" are the same
+  everywhere -- and four for how good the air is. The menu has six more, and the themes' names.
+- **Not drawn yet**: an image without BSEC, which has gas resistance in IAQ's place. Its four digits,
+  1,118 kOhm once, are wider than IAQ's three.
+
+**The units.** A reading is converted where its text is made, in the view model, and nowhere else: the
+deltas, the recordings, the log, the diagnostics screen and Home Assistant, which converts by itself,
+stay in Celsius and hPa.
+
+| | On the screen | A step of the last digit |
+|---|---|---|
+| Celsius | 23.4 | 0.1 C |
+| Fahrenheit | 74.1, and 104 from 100 on, or it would need a wider place | 0.06 C |
+| hPa | 1013; millibars are the same number | 1 hPa |
+| mmHg | 760; in Russian and Belarusian "мм" | 1.33 hPa |
+| inHg | 29.92 | 0.34 hPa |
+| kPa | 101.3 | 1 hPa |
+
+**The battery on USB.** With USB in, the ESP32 reads the charger's voltage and not the cell's
+(ADR 0043), which is why there is no percentage. But that voltage creeps up as a cell fills. Four
+charges in the card's logs agree on how (`board_log.md`, "The battery gauge on the board"), so five bars
+can be had, each an ESTIMATE from one tired cell:
+
+| Bars | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| From, V | 4.000 | 4.190 | 4.200 | 4.206 | 4.213 |
+| The charge there, % | 7-11 | 31-38 | 53-59 | 68-78 | 88-93 |
+
+- A better cell stays under 4.19 V until it is mostly full. So the bars start from the last percentage
+  before the plug, where there is one, and the voltage only raises them.
+- They only rise while USB stays in: at most five redraws a charge, and none from the ADC's noise,
+  which took back 4 mV at the most.
+- **No cell at all reads as a full one**: bolt and five bars.
+
+What the icons can and cannot say on this board:
+
+- **The bolt is "USB is in", not "charging"**: the charger's two signals reach its LEDs only.
+- **The battery is black and white alone**, so nothing in it is drawn on a grey, where this panel kept
+  residue. The outline is the digits drawn in white at each offset within 3 px, then in black: no
+  new primitive, but digits of their own at 30 px, for 32 leave slivers of the bars above them.
+- **The Wi-Fi's level asks for no redraw of its own**, or the panel would spend its partial refreshes
+  on a trembling signal: it is brought up to date with the next one. Wi-Fi lost or found does ask, a
+  minute later, as now (ADR 0031). On a battery the level is the last report's, one more thing to
+  keep through a sleep.
+- **"Sent" is new to the core**: `link_status_t` has online, no broker and no Wi-Fi.
+- **An outline alone is "not known yet"**, the cloud's and Wi-Fi's in the first minute after a start.
+- **On a battery touch is crossed out nearly always**: it works for the button's minute. It costs no
+  redraw more than the sign that comes and goes today.
+- **The time is of the last reading, not of now** (ADR 0023). In the footer the word "updated" said
+  so; in the bar a time alone would look like a clock that has stopped, hence the arrow before it.
+- **The time at the top costs next to nothing**: a partial refresh pays for the rows that changed,
+  and 0.2 ms for each one between them.
+
+## What holds already
+
+- **Meaning is apart from drawing.** `core/ui/view_model.c` decides, `screen_home.c` draws, and in
+  the product one place calls it, `screen_controller_render()`. No port, driver or adapter changes.
+- **A screen need not say what it changed.** Each redraw draws the whole frame, and
+  `framebuffer_diff_dirty_rect()` finds what differs from the glass. Any layout gets partial
+  refreshes without a line of its own.
+- **A change of theme or layout is a change of screen**: `update_policy_request()`, a full refresh.
+- **The quantities are one list** (`quantity_t`), each with its status and accuracy.
+- **A designer's assets have their tools**: `font_gen` for a typeface, `image_gen` for pictures in
+  the panel's greys, the simulator and its PNG frames for the result.
+- **There is room**: an image of 1.5 MB in a slot of 4, and the 7.9 MB partition `storage` unused.
+
+## Two trials, on a copy of the tree
+
+| Trial | What it took | What came of it |
+|---|---|---|
+| White on black | the six `VM_INK_*` | every screen turned over; 121 of 125 tests passed, and the four that failed were the golden frames |
+| Temperature as the headline, CO2 in its cell | two lines of `screen_home.c` | three tests failed: the golden frames, the layout's, and the core's bound on a partial refresh's area |
+
+The second showed three things:
+
+- the headline's band still said "Moderate", CO2's word, beside the temperature, and **no test
+  looks at that**;
+- "40000" at 72 px is 226 px wide, where a cell has 204;
+- CO2's number and its band, now at opposite corners, are flushed as one rectangle: there is one
+  bounding box for all that changed.
+
+## What is missing
+
+1. **A theme.** Inks are macros of `view_model.h`, and the view model itself gives each field its
+   ink; the typeface is named in each `screen_*.c`; the marks are `static` in `screen_home.c`.
+2. **A widget.** `draw_headline()` is CO2's, `draw_grid()` is four equal columns, and the places are
+   constants for 960x540.
+3. **The number.** `vm_field_view_t` has the text and not the value, so a needle has nothing to turn
+   by. Nor has it a range, or a band for any quantity but CO2 and IAQ. Not needed while readings are
+   numbers.
+4. **Primitives.** `gfx.h` has horizontal and vertical lines, rectangles, one-bit glyphs and opaque
+   pictures: no slanted line, circle, arc or filled polygon, no picture with a transparent level, and
+   nothing that keeps a widget's ink inside its place. The icons are bitmaps and need none of it; a
+   graph will.
+5. **A policy that knows what is on the screen.** `update_policy.c` has one delta for each of five
+   quantities and the battery, whatever is shown:
+   - a hidden quantity still asks for redraws. It does today: gas resistance changing its status
+     while the cell shows IAQ. Nothing is flushed, but the rail rises for it, 5 mC;
+   - the VOC index has no delta, so a widget of it would stand still;
+   - a style finer than the delta lags: humidity with a decimal, a long needle.
+6. **A place for the choice.** `settings_t` is two numbers, and a record of another size is taken for
+   none: a field added there loses what the owner has set. The theme, the layout, the language
+   and the two units want a key of their own.
+7. **A menu**, and touch by place for it. A tap anywhere changes the screen, though `tap_event_t` has
+   its x and y; for a graph, the layout says which reading is under the finger. On a battery touch
+   works for the button's minute only.
+8. **Words in one place.** They are literals in `view_model.c` and the `screen_*.c`.
+9. **Characters.** Fonts cover ASCII, `font_t` holds one run of codepoints that starts below 256, and
+   `gfx_draw_text()` takes a byte for a character. **One that a font lacks is skipped in silence**,
+   so a digits-only font would show a failed sensor as nothing, where 15.1 of the requirements asks
+   for the error.
+10. **History**, for the graphs. Nothing keeps any, and `port_files` does not read. What a deep sleep
+    is to leave must be kept through it, and the retained block has 5,008 of its 6,144 bytes taken
+    (as built on a PC).
+11. **Tests over combinations** of theme, layout and language. `test_screen_home_layout.c` knows this
+    one layout's coordinates.
+
+## What the panel asks of a theme
+
+- A changing value stands on plain white or black. Residue showed in greys and along fine patterns
+  (`board_log.md`, "Residue that survives full refreshes"), so a picture goes around the values, not
+  under them.
+- Whatever does not change stays where it is, whatever the reading's width (ADR 0021).
+- Greys 0 and 1 look alike, and the table of the others is of the old full refresh: measure it again
+  before choosing inks (`board_notes.md`, open items).
+- In a partial refresh a changed pixel goes through white (ADR 0035): on black, digits blink white.
+  Nobody has looked at a dark screen on this glass yet.
+
+## What nine languages ask
+
+Measured 2026-12-26 with `font_gen`'s own way of drawing DejaVu Sans, over **draft translations that
+no native speaker has read**.
+
+**The fonts cost nothing.** The nine alphabets, the degree sign, the subscript two and a few marks
+are 257 characters, 162 of them beyond ASCII, and DejaVu Sans has all.
+
+| Fonts of one theme | KB |
+|---|---|
+| Today: ASCII at 32, 40, 48, 72 and 160 px | 149 |
+| All 257 at 32, 40 and 48; digits and signs alone at 30, 88, 108, 116 and 200 | 115 |
+| All 257 at every size | 469 |
+
+The second is the one to take, and with icons for the states no word stands at a number's size. At
+200 px a digit is 148 px high, and `font_glyph_t`'s `y_offset` ends at 128: the format grows anyway.
+
+**The present screen is too narrow for them**, which the new one answers. In pixels:
+
+| Place | Room | What does not fit |
+|---|---|---|
+| A cell's label, 32 px | 204, the first cell 218 | "Temperature" fits the first cell alone, in English too, and in Russian (220) not even that; "Вільготнасць" 224 |
+| CO2's band, 48 px | 244 | "very poor" in six of the nine, up to 363; "moderate" in Lithuanian, 272 |
+| A word in a number's place, 72 px | 204 | "warm" in six of the nine, up to 304 |
+| The footer, 40 px | 920 | Russian 983, Belarusian 986; Spanish 918 |
+| The status bar, 40 px | 667 | all fit, Belarusian the widest at 651 |
+
+So:
+
+- a layout gives each word the room of the widest language;
+- **a phrase is not put together from pieces.** Russian, Belarusian, Polish and Lithuanian have more
+  than one plural, and an adjective follows its noun's gender: a word alone, or a number after it;
+- buffers count bytes, and a Cyrillic letter is two;
+- the decimal sign, a comma in all but English, and the date's order belong to the language;
+- **a theme's typeface must have all 257**, Belarusian's "ў" and Lithuanian's "ė" among them, and
+  many decorative ones do not. The digits may have a typeface of their own, seven segments for one.
+
+**The words for the air.** The Russian ones are the owner's choice; the others but English are drafts:
+
+| | Best (IAQ) | 2 | 3 | 4 | Worst | Others for the third |
+|---|---|---|---|---|---|---|
+| English | Excellent | Good | Fair | Poor | Poor! | Moderate |
+| Russian | Отлично | Хорошо | Терпимо | Плохо | Плохо! | |
+| Belarusian | Выдатна | Добра | Цярпіма | Дрэнна | Дрэнна! | Так сабе, Нармальна*, Прымальна* |
+| Lithuanian | Puiku | Gerai | Pusėtinai | Blogai | Blogai! | Neblogai, Vidutiniškai* |
+| Polish | Świetnie | Dobrze | Średnio | Źle | Źle! | Znośnie, Umiarkowanie*, Dostatecznie* |
+| Spanish | Excelente | Bien | Regular | Mal | ¡Mal! | Aceptable, Moderado |
+| Italian | Ottimo | Buono | Medio | Scarso | Scarso! | Discreto, Accettabile* |
+| French | Excellent | Bon | Moyen | Mauvais | Mauvais ! | Correct, Passable, Acceptable* |
+| German | Sehr gut | Gut | Mäßig | Schlecht | Schlecht! | Mittel, Akzeptabel* |
+
+**A word with a star is wide**: one of them, in one language, takes CO2's number from 200 px to
+between 192 and 167 in every language, for a layout has one size.
+
+## A shape for it
+
+Four things, each replaceable without the others:
+
+- **The view model** says for each quantity its value, status, band and text, and no longer an ink.
+- **A theme** is a `const` table: inks, fonts and icons by role, the frame and its pictures. All of
+  it is a designer's alone. A reading is a number in every theme; another kind of indicator, when
+  one is wanted, is code once, and every theme's afterwards.
+- **A layout** is a `const` table too: for each widget a quantity, a size and a place. The
+  combinations of theme, layout and language are finite, so a test draws every one at its widest and
+  holds each widget to its place. The status of a value is always drawn: no theme or layout turns it
+  off.
+- **A language** is a table of words by an enum, with its decimal sign and date order. A word
+  missing in one is a failed build or test, not a blank.
+
+What is stored is five numbers that never change their meaning: the theme, the layout, the language
+and the two units. One that the firmware does not know, after a step back to an older image, is the
+default.
+
+The policy then takes its deltas by `quantity_t` from the widgets on the screen, none for what is
+not there.
+
+In this order:
+
+1. The present screen as the first theme and layout, **the ten golden frames byte for byte**.
+2. The policy's deltas from the layout.
+3. The fonts' format and UTF-8, the icons, the bar and the new home screen, still in English.
+4. The other two layouts, the units, the choice stored, and the menu.
+5. The languages.
+6. A second theme, by a designer: the test of whether the seam is in the right place.
+7. History, and a graph for a tap on a reading.
+
+The update and empty-cell screens get the languages, and need no themes.
+
+The first two steps change nothing that is seen. What is seen changes in the third.
+
+## Still open
+
+- A native speaker's reading of each translation.
+- How an image without BSEC shows its gas resistance, four digits in the place of IAQ's three.
+- With the graphs: how long a time they show, and where it is kept.
+
+## Until then
+
+Nothing of phase 5 needs changing for this. Two things not to spend: the 1.1 KB left in the retained
+block, and `settings_t`, which is no place for the look.

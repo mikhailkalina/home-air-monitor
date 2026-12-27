@@ -188,7 +188,7 @@ Planned, with the phase of section 10 that brings it:
 | What | When |
 |---|---|
 | The battery's settings from Home Assistant | 5e, its rest |
-| A screen with graphs; a touch menu | 6 |
+| Themes, three layouts of the home screen, nine languages, units, a touch menu, then graphs: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 

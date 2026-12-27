@@ -789,6 +789,8 @@ its entry.
 
 - **The gauge's table**, an ESTIMATE until a cell is run down with the finished
   firmware: phase 5g. Its 0 % belongs at the cut-off, where today's has 3. ("The battery gauge on the board")
+- **What the owner's cells really hold.** One was empty after three hours in November, four times, so
+  some 0.4 Ah by an ESTIMATE; every figure in days here is for 2,500 mAh. ("The battery gauge on the board")
 - **Whether the 15 ms without PSRAM after a rise of the rail** are still needed
   since the rework (`BOARD_SWITCHED_3V3_INRUSH_MS`): nothing has run without
   them. ("A reboot loop when the switched `3V3` comes up")
