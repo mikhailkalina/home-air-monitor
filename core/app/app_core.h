@@ -17,7 +17,7 @@
 // On a battery (docs/adr/0052-the-battery-policy.md) it paces the sensors by the
 // owner's settings, reports once in a while, and lets the composition put the device to
 // sleep in between: app_core_prepare_sleep(). It does so only where the composition gave
-// it somewhere to keep its state, `storage` and `sleep_room`; without them a battery is
+// it room to put its state together in, `sleep_room`; without it a battery is
 // run down as USB is used, awake. A cell that is empty is left alone
 // (docs/adr/0054-the-cut-off.md): what was under way ends, nothing new begins, one last
 // frame says so, and the sleep after it has no end but USB.
@@ -43,6 +43,7 @@
 #include "app/power_status.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
+#include "config/look.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
@@ -94,6 +95,9 @@ typedef struct {
     // The settings are to be `asked`, by whoever asked: in force if `stored` is HAL_OK, else
     // as they were.
     void (*settings_asked)(void *ctx, const settings_t *asked, hal_status_t stored);
+    // A choice in the menu: `item` is `option` now, and will be after a restart if `stored` is
+    // HAL_OK.
+    void (*look_chosen)(void *ctx, look_item_t item, uint8_t option, hal_status_t stored);
     // On a battery, between two regular measurements: an extra one asked for, or a look
     // taken.
     void (*paced)(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms);
@@ -151,7 +155,8 @@ typedef enum {
     APP_SLEEP_NO_ROOM,      // the composition gave it nowhere to keep its state
     APP_SLEEP_ON_USB,       // or on a supply that is not known
     APP_SLEEP_NETWORK,      // a report is under way
-    APP_SLEEP_SCREEN,       // somebody is looking: another screen than home is up, or asked for
+    APP_SLEEP_SCREEN,       // somebody is looking: another screen than home is up, or asked for,
+                            // or was closed by a tap a moment ago (APP_CORE_AFTER_A_PERSON_MS)
     APP_SLEEP_TOO_SOON,     // something is due before a sleep pays (shortest_sleep_ms)
     APP_SLEEP_MEASURING,    // a sensor is; the next step collects it
     APP_SLEEP_TOUCH_SHOWN,  // the glass says that touch works: a step, now, takes that off it
@@ -174,11 +179,12 @@ typedef struct {
     uint8_t *glass_pixels;
     size_t glass_pixels_size;
 
-    // Where its state is kept through a deep sleep, and room to put it together in,
-    // of the composition's for the same reason; and the owner's settings
-    // (core/config/settings.h), read once, as the core is set up. Both NULL: never put to
-    // sleep, and no settings.
+    // Where the look is kept that the owner has chosen (core/config/look.h), read once, as
+    // the core is set up. NULL: a choice in the menu lasts until the next restart.
     port_storage_t *storage;
+    // Room to put together in what goes to `storage` before a deep sleep, of the
+    // composition's for the reason above. NULL: never put to sleep, and no settings of a
+    // battery (core/config/settings.h). Not without `storage`.
     persisted_state_t *sleep_room;
 
     app_observer_t observer;
@@ -202,6 +208,11 @@ typedef struct {
 // shown, that would be a redraw for nothing and one to put it right.
 #define APP_CORE_PC_GONE_AFTER_MS 3000u
 
+// CHOICE, the owner's of 2026-12-28: on a battery, how long touch goes on after somebody's tap has
+// put the home screen on the glass, before the device sleeps: time to look at a new layout and to
+// go back for another (docs/adr/0058-the-menu-and-the-look.md).
+#define APP_CORE_AFTER_A_PERSON_MS 10000u
+
 typedef struct {
     update_policy_config_t policy;
     screen_controller_config_t screens;
@@ -216,19 +227,22 @@ typedef struct {
     air_reading_t reading;
     update_policy_t policy;
     screen_controller_t screens;
+    look_t look;  // the owner's choices in the menu
     link_hold_t link;
     duty_cycle_t duty;
     reporter_status_t network;  // what the reporter and its network said last
     recorder_watch_t watch;
     recorder_event_t events[RECORDER_MAX_SOURCES];
-    framebuffer_t glass;     // what the last flush that succeeded put there
-    bool glass_known;        // `glass` holds it: not yet after a deep sleep
-    uint64_t rendered_ms;    // when what is there was drawn
-    uint64_t others_due_ms;  // what the last step returned but for the sensors' and ...
-    uint64_t report_due_ms;  // ... the reporter's
-    uint32_t sleeps;         // deep sleeps since the last cold start
-    bool about_to_sleep;     // the touch sign is to go: APP_SLEEP_TOUCH_SHOWN was said
-    bool pc_gone;            // the glass still says that there is one
+    framebuffer_t glass;       // what the last flush that succeeded put there
+    bool glass_known;          // `glass` holds it: not yet after a deep sleep
+    uint64_t rendered_ms;      // when what is there was drawn
+    uint64_t others_due_ms;    // what the last step returned but for the sensors' and ...
+    uint64_t report_due_ms;    // ... the reporter's
+    uint32_t sleeps;           // deep sleeps since the last cold start
+    bool about_to_sleep;       // the touch sign is to go: APP_SLEEP_TOUCH_SHOWN was said, or
+                               // nobody closed the last screen
+    uint64_t person_until_ms;  // somebody has just closed one, and may want it back
+    bool pc_gone;              // the glass still says that there is one
     uint64_t pc_gone_since_ms;
 
     uint32_t failures;              // redraws failed in a row
@@ -257,7 +271,8 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps,
 
 // Hands every event waiting in the input port to the screens. A step does so
 // itself; for a composition that looks at its input more often than it steps.
-// True: a tap has made a redraw due, so step now.
+// True: a tap has made a redraw due, so step now. What the menu's taps choose is in force and
+// stored here too.
 bool app_core_take_input(app_core_t *c);
 
 // A firmware update has got to `progress`: the next step tries to show it, past
@@ -268,8 +283,8 @@ void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *p
 // The owner's settings changed: stored, in force from the next step, and told to Home
 // Assistant with it. What Home Assistant asks for comes here too, within a step
 // (core/reporting/reporter.h). The storage's answer, the old ones staying in force if it is
-// not HAL_OK; HAL_ERR_UNSUPPORTED without a storage, HAL_ERR_INVALID_ARG for settings that
-// are not valid.
+// not HAL_OK; HAL_ERR_UNSUPPORTED without `sleep_room`, HAL_ERR_INVALID_ARG for settings
+// that are not valid.
 hal_status_t app_core_change_settings(app_core_t *c, const settings_t *settings);
 
 // Does what is due, and returns when to step again on the clock's now_ms():

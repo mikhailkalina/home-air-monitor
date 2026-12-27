@@ -17,7 +17,7 @@
 //   simulator --record out/rec --scenario-co2 ... --scenario-env ...
 //   simulator --recording card/data/2026-10-16_scd4x.csv
 //             --recording card/data/2026-10-16_bme68x.csv
-//   simulator --headless --taps "30:480,270;45:480,270" ...
+//   simulator --headless --taps "30:60,30;45:60,337" ...    (the menu, its last line)
 //   simulator --telemetry loopback --net-script "600:down;1200:up" ...
 //   simulator --telemetry stdout --device-id kitchen ...
 //   simulator --headless --duration 86400 --power battery:3900 --interval 300 --dynamic off ...
@@ -47,9 +47,9 @@
 //
 // Touch (docs/adr/0025-touch-input-gt911.md): the window's clicks, and with
 // --taps a script of taps for headless runs, go through port_input to
-// core/app/screen_controller.c, as the board's GT911 does -- a tap switches
-// between the home screen and the diagnostics screen, and a [screen] line says
-// how long the change took to reach the glass on the panel model.
+// core/app/screen_controller.c, as the board's GT911 does -- a tap on "Home Air" opens the
+// menu and closes it, and a [screen] line says how long the change took to reach the glass
+// on the panel model. What is chosen there (a [look] line) lasts until the run ends.
 //
 // Telemetry (docs/adr/0030-telemetry-ports-and-the-reporter.md): with
 // --telemetry, core/reporting/reporter.c publishes the readings over
@@ -341,7 +341,7 @@ static bool set_up_core(sim_t *s)
         .reporter = has_telemetry(s) ? &s->telemetry.reporter : NULL,
         .glass_pixels = s->glass_pixels,
         .glass_pixels_size = s->frame_bytes,
-        .storage = has_power(s) ? adp_storage_host_port(&s->storage) : NULL,
+        .storage = adp_storage_host_port(&s->storage),
         .sleep_room = has_power(s) ? &s->ram.sleep_room : NULL,
         .observer = sim_log_observer(&s->core_log),
         .hooks = {.ctx = s, .on_reading = on_reading, .facts = facts},

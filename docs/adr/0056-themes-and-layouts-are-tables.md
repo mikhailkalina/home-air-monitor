@@ -5,7 +5,8 @@ Date: 2026-12-27
 ## Status
 
 Accepted, phase 6 (`docs/phase-6-ui.md`, "A shape for it"). The first step of it: one theme and one layout, the
-screen as it was, byte for byte on the host. Amended the same day: the redraws too follow the layout, at the end.
+screen as it was, byte for byte on the host. Amended the same day: the redraws too follow the layout, at the end; and
+by ADR 0058, which has three layouts, chosen in a menu, and four kinds of widget with typefaces of their own.
 
 ## Context
 

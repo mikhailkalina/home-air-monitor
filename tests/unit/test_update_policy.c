@@ -25,7 +25,7 @@ typedef struct {
 // own cases below.
 static void evaluate(update_policy_t *p, const air_reading_t *reading, update_decision_t *out)
 {
-    update_policy_evaluate(p, reading, &home_layout_co2_large, out);
+    update_policy_evaluate(p, reading, &home_layouts[LAYOUT_CO2_LARGE], out);
 }
 
 static void fixture_init(fixture_t *f, uint32_t min_full_interval_ms, uint32_t max_partials)
@@ -414,13 +414,14 @@ static void every_shown_quantitys_status_and_accuracy_mark_redraws(void)
             (q == (unsigned)QUANTITY_VOC_INDEX) ? UPDATE_REASON_NONE : UPDATE_REASON_STATUS;
         air_reading_t r = shown;
         r.air.by_quantity[q].status = VAL_ERROR;
-        HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &r), want);
+        HAC_CHECK_EQ_INT(reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &r), want);
 
         r = shown;
         r.air.by_quantity[q].accuracy = ACC_LOW;
-        HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &r), want);
+        HAC_CHECK_EQ_INT(reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &r), want);
 
-        HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &shown), UPDATE_REASON_NONE);
+        HAC_CHECK_EQ_INT(reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &shown),
+                         UPDATE_REASON_NONE);
     }
 }
 
@@ -428,7 +429,7 @@ static void every_shown_quantitys_status_and_accuracy_mark_redraws(void)
 
 static const home_widget_t k_two_widgets[] = {
     {.field = VM_FIELD_CO2, .kind = HOME_HEADLINE},
-    {.field = VM_FIELD_TEMPERATURE, .kind = HOME_CELL},
+    {.field = VM_FIELD_TEMPERATURE, .kind = HOME_CELL_SMALL},
 };
 static const home_layout_t k_two = {.widgets = k_two_widgets, .widget_count = 2u};
 
@@ -479,9 +480,9 @@ static void gas_resistance_beside_an_iaq_asks_for_nothing(void)
     fake_clock_advance(&f.clock, 5000u);
 
     r.air.gas_resistance_ohm = measurement_ok(180000.0f, f.clock.now_ms, 2u);
-    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &r), UPDATE_REASON_NONE);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &r), UPDATE_REASON_NONE);
     r.air.gas_resistance_ohm = measurement_unavailable();
-    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &r), UPDATE_REASON_NONE);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &r), UPDATE_REASON_NONE);
 }
 
 // IAQ's place passing to gas resistance, and back.
@@ -496,11 +497,12 @@ static void another_quantity_on_the_screen_redraws(void)
 
     draw(&f, &with);
     fake_clock_advance(&f.clock, 5000u);
-    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &without), UPDATE_REASON_STATUS);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &without),
+                     UPDATE_REASON_STATUS);
     draw(&f, &without);
     fake_clock_advance(&f.clock, 5000u);
-    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &without), UPDATE_REASON_NONE);
-    HAC_CHECK_EQ_INT(reason_for(&f, &home_layout_co2_large, &with), UPDATE_REASON_STATUS);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &without), UPDATE_REASON_NONE);
+    HAC_CHECK_EQ_INT(reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &with), UPDATE_REASON_STATUS);
 }
 
 // Whatever a layout can show has a delta of its own, or its number would stand still on the
@@ -510,7 +512,7 @@ static void every_quantity_a_layout_can_show_has_a_delta(void)
     for (unsigned field = 0u; field < (unsigned)VM_FIELD_COUNT; ++field) {
         fixture_t f;
         fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
-        const home_widget_t widget = {.field = (vm_field_t)field, .kind = HOME_CELL};
+        const home_widget_t widget = {.field = (vm_field_t)field, .kind = HOME_CELL_SMALL};
         const home_layout_t alone = {.widgets = &widget, .widget_count = 1u};
         air_reading_t r;
         air_reading_init(&r);
@@ -556,7 +558,8 @@ static void the_wifis_signal_asks_for_no_redraw(void)
     air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
     r.wifi_rssi_dbm = -80;
     fake_clock_advance(&f.clock, 5000u);
-    HAC_CHECK_EQ_INT((int)reason_for(&f, &home_layout_co2_large, &r), (int)UPDATE_REASON_NONE);
+    HAC_CHECK_EQ_INT((int)reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &r),
+                     (int)UPDATE_REASON_NONE);
 }
 
 // A charging cell's bars rise a few times in hours, and nothing else says so. On a battery

@@ -14,6 +14,9 @@
 #ifndef HAC_CORE_UI_SCREEN_HOME_H
 #define HAC_CORE_UI_SCREEN_HOME_H
 
+#include <stdbool.h>
+#include <stdint.h>
+
 #include "frame/framebuffer.h"
 #include "ui/home_layout.h"
 #include "ui/theme.h"
@@ -46,6 +49,10 @@ extern "C" {
 // of the widget's place. The widest word of the languages to come is 222px
 // (docs/phase-6-ui.md).
 #define SCREEN_HOME_WORD_W 258
+
+// Whether a finger at (x, y) is on the title, a tap on which opens the menu
+// (ui/screen_menu.h): the title and what is empty around it.
+bool screen_home_on_title(uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb`. Every primitive clips, so a buffer smaller than
 // the 960x540 a layout is made for renders a cropped screen rather than

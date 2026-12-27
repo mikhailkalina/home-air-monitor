@@ -28,14 +28,14 @@ file(WRITE ${WORK}/env.csv
 # A tap ten minutes before the end: the screen still answers.
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 3600 --no-wall-time
-            --scenario-env ${WORK}/env.csv --taps "3000:480,270"
+            --scenario-env ${WORK}/env.csv --taps "3000:60,30"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run failed (${result}):\n${out}")
 endif()
 
 string(REGEX MATCHALL "reason=[a-z0-9-]+" reasons "${out}")
-# The tap's screen goes home by itself five minutes later.
+# The menu goes home by itself a minute later.
 set(expected "reason=first-frame;reason=settle;reason=request;reason=request")
 if(NOT reasons STREQUAL expected)
     list(LENGTH reasons n)

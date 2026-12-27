@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The screen controller (core/app/screen_controller.h) with the real update
-// policy on the fake clock: a tap switches the screen and its redraw goes out
-// at once, as a full refresh; the diagnostics screen redraws only
+// policy on the fake clock: a tap on the title or on a line of the menu switches the
+// screen and its redraw goes out at once, as a full refresh, and one on an option is the
+// caller's to carry out and a partial one; the diagnostics screen redraws only
 // when what it says changes, and then at once, is looked at every second
-// while it is up, goes home after its timeout -- kept up by any touch -- and
-// a redraw that carried a tap reports the latency from the finger's lift to
+// while it is up; it and the menu go home after their timeouts -- kept up by any touch --
+// and a redraw that carried a tap reports the latency from the finger's lift to
 // the end of the flush.
 
 #include <stdint.h>
@@ -15,16 +16,19 @@
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
 #include "fake_clock.h"
+#include "fingers.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
 
 #define PANEL_W 960u
 #define PANEL_H 540u
+#define FULL_MS 3300u
 
 static fake_clock_t g_clock;
 static update_policy_t g_policy;
 static screen_controller_t g_sc;
 static air_reading_t g_reading;
+static look_t g_look;
 static sensor_manager_t g_mgr;
 static sensor_source_t g_src = {.name = "scd4x", .id = 1u};
 static time_zone_t g_zone;
@@ -38,6 +42,7 @@ static screen_inputs_t inputs(void)
     in.reading = &g_reading;
     in.now_ms = g_clock.now_ms;
     in.zone = &g_zone;
+    in.look = &g_look;
     in.sensors = &g_mgr;
     return in;
 }
@@ -53,6 +58,7 @@ static void setup(void)
     const screen_controller_config_t sc_cfg = screen_controller_config_default();
     screen_controller_init(&g_sc, &sc_cfg);
     air_reading_init(&g_reading);
+    g_look = look_default();
     g_reading.air.co2_ppm = measurement_ok(700.0f, g_clock.now_ms, 1u);
     memset(&g_mgr, 0, sizeof(g_mgr));
     g_mgr.count = 1u;
@@ -81,13 +87,28 @@ static update_decision_t pass(uint64_t flush_ms, screen_redraw_note_t *note)
     return d;
 }
 
-static void tap_at(uint16_t x, uint16_t y)
+#define TAP_MS 100u
+
+static screen_tap_t tap(finger_at_t at)
 {
-    const input_event_t down = {.kind = INPUT_TOUCH_DOWN, .x = x, .y = y, .ts_ms = g_clock.now_ms};
-    (void)screen_controller_input(&g_sc, &g_policy, &down);
-    fake_clock_advance(&g_clock, 100u);
-    const input_event_t up = {.kind = INPUT_TOUCH_UP, .x = x, .y = y, .ts_ms = g_clock.now_ms};
-    (void)screen_controller_input(&g_sc, &g_policy, &up);
+    const input_event_t down = {
+        .kind = INPUT_TOUCH_DOWN, .x = at.x, .y = at.y, .ts_ms = g_clock.now_ms};
+    HAC_CHECK_EQ_INT(screen_controller_input(&g_sc, &g_policy, &down).kind, SCREEN_TAP_NOTHING);
+    fake_clock_advance(&g_clock, TAP_MS);
+    const input_event_t up = {
+        .kind = INPUT_TOUCH_UP, .x = at.x, .y = at.y, .ts_ms = g_clock.now_ms};
+    return screen_controller_input(&g_sc, &g_policy, &up);
+}
+
+// Through the menu, as a person goes; its last redraw is still to come.
+static void ask_for_the_diagnostics(void)
+{
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);
+    (void)pass(FULL_MS, &note);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_MENU);
+    HAC_CHECK_EQ_INT(tap(on_diagnostics()).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
 }
 
 static void a_tap_switches_the_screen_at_once_as_a_full_refresh(void)
@@ -105,18 +126,18 @@ static void a_tap_switches_the_screen_at_once_as_a_full_refresh(void)
     // A second after the first frame -- inside the 5 s cycle a reading would
     // wait out -- a tap.
     fake_clock_advance(&g_clock, 1000u);
-    const uint64_t lifted = g_clock.now_ms + 100u;
-    tap_at(480u, 270u);
-    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
-    d = pass(3300u, &note);
+    const uint64_t lifted = g_clock.now_ms + TAP_MS;
+    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+    d = pass(FULL_MS, &note);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);  // a second after the first frame's
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&g_policy), 0);
     HAC_CHECK(note.screen_changed);
     HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TAP);
-    HAC_CHECK_EQ_INT(note.screen, SCREEN_DIAGNOSTICS);
-    HAC_CHECK_EQ_U64(note.latency_ms, 3300u);  // the lift to the end of the flush
-    HAC_CHECK_EQ_U64(g_clock.now_ms - lifted, 3300u);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_MENU);
+    HAC_CHECK_EQ_U64(note.latency_ms, FULL_MS);  // the lift to the end of the flush
+    HAC_CHECK_EQ_U64(g_clock.now_ms - lifted, FULL_MS);
     HAC_CHECK(memcmp(home, g_pixels, sizeof(g_pixels)) != 0);  // another picture
 
     // Nothing it shows has changed: no redraw.
@@ -126,9 +147,9 @@ static void a_tap_switches_the_screen_at_once_as_a_full_refresh(void)
     d = pass(0u, &note);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
 
-    // A tap goes home, the home screen drawn afresh -- fully, the budget
+    // The same place goes home, the home screen drawn afresh -- fully, the budget
     // started over.
-    tap_at(10u, 10u);
+    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);
     d = pass(3300u, &note);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
@@ -144,7 +165,7 @@ static void the_diagnostics_screen_redraws_when_what_it_says_changes(void)
     screen_redraw_note_t note;
     (void)pass(3300u, &note);
     fake_clock_advance(&g_clock, 6000u);
-    tap_at(480u, 270u);
+    ask_for_the_diagnostics();
     (void)pass(1200u, &note);
 
     // A source fails a second after the screen came: a partial redraw at
@@ -177,7 +198,7 @@ static void the_diagnostics_screen_goes_home_untouched_and_touches_keep_it(void)
     (void)pass(3300u, &note);
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
                      SCREEN_CONTROLLER_NO_DEADLINE);
-    tap_at(480u, 270u);
+    ask_for_the_diagnostics();
     const uint64_t lifted = g_clock.now_ms;
     (void)pass(1200u, &note);
 
@@ -197,7 +218,7 @@ static void the_diagnostics_screen_goes_home_untouched_and_touches_keep_it(void)
     ev.x = 400u;
     (void)screen_controller_input(&g_sc, &g_policy, &ev);
     ev.kind = INPUT_TOUCH_UP;
-    HAC_CHECK(!screen_controller_input(&g_sc, &g_policy, &ev));
+    HAC_CHECK_EQ_INT(screen_controller_input(&g_sc, &g_policy, &ev).kind, SCREEN_TAP_NOTHING);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
     const uint64_t due = g_clock.now_ms + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS;
 
@@ -226,14 +247,13 @@ static void the_diagnostics_screen_goes_home_untouched_and_touches_keep_it(void)
 static void taps_before_the_first_frame_are_part_of_it(void)
 {
     setup();
-    tap_at(480u, 270u);
+    (void)tap(on_title());
     screen_redraw_note_t note;
     const update_decision_t d = pass(3300u, &note);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_FIRST_FRAME);
     HAC_CHECK(note.screen_changed);
-    HAC_CHECK_EQ_INT(note.screen, SCREEN_DIAGNOSTICS);
-    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_DIAGNOSTICS), "diagnostics") == 0);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_MENU);
 }
 
 static void firmware_update_locks_touch_and_shows_each_stage_without_waiting_for_a_cycle(void)
@@ -241,7 +261,7 @@ static void firmware_update_locks_touch_and_shows_each_stage_without_waiting_for
     setup();
     screen_redraw_note_t note;
     (void)pass(3300u, &note);
-    tap_at(480u, 270u);
+    ask_for_the_diagnostics();
     (void)pass(3300u, &note);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
     const uint32_t taps_before = g_sc.taps;
@@ -261,7 +281,7 @@ static void firmware_update_locks_touch_and_shows_each_stage_without_waiting_for
     // Both a queued lift and fresh complete taps are ignored. The ordinary
     // diagnostics timeout cannot replace the update, however long it takes.
     input_event_t up = {.kind = INPUT_TOUCH_UP, .x = 10u, .y = 10u, .ts_ms = g_clock.now_ms + 1u};
-    HAC_CHECK(!screen_controller_input(&g_sc, &g_policy, &up));
+    HAC_CHECK_EQ_INT(screen_controller_input(&g_sc, &g_policy, &up).kind, SCREEN_TAP_NOTHING);
     fake_clock_advance(&g_clock, SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS + 1u);
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
                      SCREEN_CONTROLLER_NO_DEADLINE);
@@ -276,7 +296,7 @@ static void firmware_update_locks_touch_and_shows_each_stage_without_waiting_for
         d = pass(0u, &note);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
         HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
-        tap_at(10u, 10u);
+        HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_NOTHING);
         HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_FIRMWARE_UPDATE);
         HAC_CHECK_EQ_INT((int)g_sc.taps, (int)taps_before);
         d = pass(0u, &note);
@@ -296,7 +316,7 @@ static void firmware_update_errors_unlock_touch_without_replaying_old_gestures(v
         update_decision_t d = pass(0u, &note);
         HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
         HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_FIRST_FRAME);
-        tap_at(10u, 10u);
+        (void)tap(on_title());
         const uint64_t old_touch_ms = g_clock.now_ms;
         fake_clock_advance(&g_clock, 1u);
         progress.stage = errors[i];
@@ -307,15 +327,15 @@ static void firmware_update_errors_unlock_touch_without_replaying_old_gestures(v
         // A whole queued tap from while the update was active, and an orphan
         // lift after it, must not dismiss the failure or switch to diagnostics.
         input_event_t ev = {.kind = INPUT_TOUCH_DOWN, .ts_ms = old_touch_ms - 50u};
-        HAC_CHECK(!screen_controller_input(&g_sc, &g_policy, &ev));
+        HAC_CHECK_EQ_INT(screen_controller_input(&g_sc, &g_policy, &ev).kind, SCREEN_TAP_NOTHING);
         ev.kind = INPUT_TOUCH_UP;
         ev.ts_ms = old_touch_ms;
-        HAC_CHECK(!screen_controller_input(&g_sc, &g_policy, &ev));
+        HAC_CHECK_EQ_INT(screen_controller_input(&g_sc, &g_policy, &ev).kind, SCREEN_TAP_NOTHING);
         ev.ts_ms = g_clock.now_ms + 1u;
-        HAC_CHECK(!screen_controller_input(&g_sc, &g_policy, &ev));
+        HAC_CHECK_EQ_INT(screen_controller_input(&g_sc, &g_policy, &ev).kind, SCREEN_TAP_NOTHING);
         HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_FIRMWARE_UPDATE);
         fake_clock_advance(&g_clock, 2u);
-        tap_at(10u, 10u);
+        HAC_CHECK_EQ_INT(tap(on_a_reading()).kind, SCREEN_TAP_CHANGES);  // anywhere
         d = pass(0u, &note);
         HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
         HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_HOME);
@@ -351,7 +371,7 @@ static void firmware_update_failure_times_out_and_full_only_panels_show_progress
 static void the_diagnostics_screen_gets_all_it_is_given(void)
 {
     setup();
-    tap_at(480u, 270u);
+    ask_for_the_diagnostics();
     g_reading.wall_time_ms = 1792148862000u;  // 2026-10-16T11:07:42Z, summer time in g_zone
     reporter_status_t network;
     memset(&network, 0, sizeof(network));
@@ -396,7 +416,7 @@ static void on_an_empty_cell_its_screen_takes_homes_place(void)
     HAC_CHECK(screen_controller_at_rest(&g_sc));  // it was not: nothing changes
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
 
-    tap_at(480u, 270u);
+    ask_for_the_diagnostics();
     (void)pass(3300u, &note);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
     screen_controller_cell_empty(&g_sc, &g_policy, true, g_clock.now_ms);
@@ -418,7 +438,7 @@ static void on_an_empty_cell_its_screen_takes_homes_place(void)
                      SCREEN_CONTROLLER_NO_DEADLINE);
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
     const uint32_t taps = g_sc.taps;
-    tap_at(480u, 270u);
+    (void)tap(on_title());
     HAC_CHECK_EQ_INT(g_sc.taps, taps);
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
 
@@ -441,7 +461,7 @@ static void an_update_is_over_before_the_empty_cells_screen(void)
         HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_FIRMWARE_UPDATE);
         HAC_CHECK(!screen_controller_at_rest(&g_sc));
         if (by_tap != 0u) {
-            tap_at(480u, 270u);
+            (void)tap(on_title());
         } else {
             fake_clock_advance(&g_clock, SCREEN_CONTROLLER_UPDATE_ERROR_TIMEOUT_MS);
             (void)screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms);
@@ -471,13 +491,144 @@ static void after_a_sleep_the_screen_is_the_one_on_the_glass(void)
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_HOME);
 }
 
+// --- the menu ----------------------------------------------------------------------
+
+// On the home screen the title alone answers: a reading is to have a graph one day.
+static void a_tap_on_a_reading_does_nothing(void)
+{
+    setup();
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    HAC_CHECK_EQ_INT(tap(on_a_reading()).kind, SCREEN_TAP_NOTHING);
+    HAC_CHECK_EQ_INT(tap(on_diagnostics()).kind, SCREEN_TAP_NOTHING);  // the menu's, not home's
+    HAC_CHECK_EQ_INT((int)g_sc.taps, 2);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_HOME);
+    HAC_CHECK(screen_controller_at_rest(&g_sc));
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+}
+
+static void open_the_menu(void)
+{
+    screen_redraw_note_t note;
+    setup();
+    (void)pass(FULL_MS, &note);
+    (void)tap(on_title());
+    (void)pass(FULL_MS, &note);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+}
+
+// What the controller hands back is the caller's to put in force; the menu then shows it with
+// a partial refresh, the way home with a full one.
+static void a_choice_is_handed_back_and_shown_at_once(void)
+{
+    open_the_menu();
+    screen_redraw_note_t note;
+    const screen_tap_t t = tap(on_option(LOOK_PRESSURE, PRESSURE_INHG));
+    HAC_CHECK_EQ_INT(t.kind, SCREEN_TAP_CHOOSES);
+    HAC_CHECK_EQ_INT(t.item, LOOK_PRESSURE);
+    HAC_CHECK_EQ_INT(t.option, PRESSURE_INHG);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);  // not in force yet
+
+    // As many in a row as there are: none is held, none counts against the budget.
+    for (unsigned i = 0u; i < 30u; ++i) {
+        g_look.chosen[LOOK_PRESSURE] = (uint8_t)(i % 2u);
+        g_look.chosen[LOOK_LAYOUT] = (uint8_t)(1u + i % 2u);
+        const update_decision_t d = pass(250u, &note);
+        HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
+        HAC_CHECK(!note.screen_changed);
+        HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+    }
+    // The readings meanwhile draw nothing.
+    g_reading.air.co2_ppm = measurement_ok(1900.0f, g_clock.now_ms, 1u);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+
+    (void)tap(on_title());
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
+    HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&g_policy), 0);
+}
+
+// The home screen in the look that was handed in: another picture for each layout.
+static void the_home_screen_is_drawn_in_the_look_it_is_given(void)
+{
+    static uint8_t pictures[LAYOUT_COUNT][PANEL_W / 2u * PANEL_H];
+    setup();
+    for (uint8_t layout = 0u; layout < LAYOUT_COUNT; ++layout) {
+        g_look.chosen[LOOK_LAYOUT] = layout;
+        const screen_inputs_t in = inputs();
+        screen_controller_render(&g_sc, &g_fb, &in);
+        memcpy(pictures[layout], g_pixels, sizeof(g_pixels));
+        for (uint8_t other = 0u; other < layout; ++other) {
+            HAC_CHECK(memcmp(pictures[layout], pictures[other], sizeof(g_pixels)) != 0);
+        }
+    }
+}
+
+static void a_tap_beside_the_options_does_nothing(void)
+{
+    open_the_menu();
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(tap(on_a_reading()).kind, SCREEN_TAP_NOTHING);
+    HAC_CHECK_EQ_INT(tap(on_option(LOOK_TEMPERATURE, TEMPERATURE_UNIT_COUNT)).kind,
+                     SCREEN_TAP_NOTHING);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+}
+
+static void the_menu_goes_home_a_minute_after_the_last_touch(void)
+{
+    open_the_menu();
+    screen_redraw_note_t note;
+    fake_clock_advance(&g_clock, 50000u);
+    (void)tap(on_option(LOOK_LAYOUT, LAYOUT_ALL_ALIKE));
+    const uint64_t due = g_clock.now_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
+    fake_clock_advance(&g_clock, SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS - 1u);
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+    fake_clock_advance(&g_clock, 1u);
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
+                     SCREEN_CONTROLLER_NO_DEADLINE);
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
+    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TIMEOUT);
+}
+
+// A full refresh takes two seconds, and a finger is quicker: what it touches then it chose
+// from a screen that is gone, or from one that it has not seen yet.
+static void a_tap_before_the_new_screen_has_come_counts_for_neither(void)
+{
+    setup();
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    (void)tap(on_title());
+    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_NOTHING);  // twice, for it seems dead
+    const uint64_t flush_began = g_clock.now_ms;
+    (void)pass(FULL_MS, &note);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_MENU);
+
+    // Touched while the panel was driven, and polled after it.
+    input_event_t ev = {.kind = INPUT_TOUCH_DOWN, .x = on_title().x, .y = on_title().y};
+    ev.ts_ms = flush_began + 500u;
+    HAC_CHECK_EQ_INT(screen_controller_input(&g_sc, &g_policy, &ev).kind, SCREEN_TAP_NOTHING);
+    ev.kind = INPUT_TOUCH_UP;
+    ev.ts_ms = flush_began + 600u;
+    HAC_CHECK_EQ_INT(screen_controller_input(&g_sc, &g_policy, &ev).kind, SCREEN_TAP_NOTHING);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+    HAC_CHECK_EQ_INT((int)g_sc.taps, 1);
+
+    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);  // the first that saw it
+}
+
 static void every_screen_has_a_name(void)
 {
     for (int i = (int)SCREEN_HOME; i <= (int)SCREEN_BATTERY_EMPTY; ++i) {
         HAC_CHECK(screen_controller_screen_name((screen_id_t)i)[0] != '?');
     }
-    HAC_CHECK_EQ_INT(strcmp(screen_controller_screen_name(SCREEN_BATTERY_EMPTY), "battery_empty"),
-                     0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_MENU), "menu") == 0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_DIAGNOSTICS), "diagnostics") == 0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_BATTERY_EMPTY), "battery_empty") == 0);
 }
 
 int main(void)
@@ -493,6 +644,12 @@ int main(void)
     HAC_RUN(on_an_empty_cell_its_screen_takes_homes_place);
     HAC_RUN(an_update_is_over_before_the_empty_cells_screen);
     HAC_RUN(after_a_sleep_the_screen_is_the_one_on_the_glass);
+    HAC_RUN(a_tap_on_a_reading_does_nothing);
+    HAC_RUN(a_choice_is_handed_back_and_shown_at_once);
+    HAC_RUN(the_home_screen_is_drawn_in_the_look_it_is_given);
+    HAC_RUN(a_tap_beside_the_options_does_nothing);
+    HAC_RUN(the_menu_goes_home_a_minute_after_the_last_touch);
+    HAC_RUN(a_tap_before_the_new_screen_has_come_counts_for_neither);
     HAC_RUN(every_screen_has_a_name);
     return hac_test_summary();
 }

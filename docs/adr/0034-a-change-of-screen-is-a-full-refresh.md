@@ -18,7 +18,9 @@ vendor's, about 1.9 s by estimate rather than 3.3 s, so "about 3.3 s" below
 reads about 2 s. **Amended 2026-10-23 by ADR 0038** for the diagnostics
 screen: its content redraws are partial without a count limit; it stays up
 five minutes and redraws for its network lines. Both changes of screen stay
-full.
+full. **Amended 2026-12-27 by ADR 0058**: so are the menu's, and a choice in it,
+which changes no screen, is a partial refresh. A tap made before the new screen
+has come counts for neither.
 
 ## Context
 

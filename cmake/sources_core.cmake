@@ -28,6 +28,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/app/screen_controller.c
     ${HAC_ROOT}/core/app/tap.c
     ${HAC_ROOT}/core/app/update_policy.c
+    ${HAC_ROOT}/core/config/look.c
     ${HAC_ROOT}/core/config/settings.c
     ${HAC_ROOT}/core/frame/framebuffer.c
     ${HAC_ROOT}/core/recording/log_file.c
@@ -53,6 +54,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/screen_diagnostics.c
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c
+    ${HAC_ROOT}/core/ui/screen_menu.c
     ${HAC_ROOT}/core/ui/theme_ordinary.c
     ${HAC_ROOT}/core/ui/fonts/font.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_16.generated.c
@@ -60,6 +62,8 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_40.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_48.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_88.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_108.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_116.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_200.generated.c
     ${HAC_ROOT}/core/ui/icons/icons_ordinary.generated.c
 )

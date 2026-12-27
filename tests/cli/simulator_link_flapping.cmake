@@ -152,13 +152,13 @@ message(STATUS "slow: ${changes} changes of the link, ${n_policy_slow} redraws "
 
 # --- the diagnostics screen up while the held link changes ------------------------------
 
-# A tap at 130 s brings the diagnostics screen; the network went at 100 s, so
+# Taps at 125 and 130 s bring the diagnostics screen, through the menu; the network went at 100 s, so
 # the bar's link changes at 160 s while it is up; the check ends at 190 s, the
 # screen still up. Its own states -- "joining", "offline" -- hold throughout.
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 230 --wall-time 2026-10-16T12:00:00Z
             --scenario-env ${SCENARIOS}/normal_day.csv --telemetry loopback
-            --net-script "100:down" --taps "130:480,270"
+            --net-script "100:down" --taps "125:60,30;130:60,337"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the diagnostics run failed (${result}):\n${out}")
@@ -184,7 +184,7 @@ message(STATUS "diagnostics: no redraw for the link's change, none skipped")
 
 # --- the diagnostics screen up while the network goes and comes back --------------------
 
-# A tap at 130 s brings the screen; the network goes at 150 s and is back at
+# Taps at 125 and 130 s bring the screen; the network goes at 150 s and is back at
 # 200 s (the simulated link associating for a few seconds), both while it is
 # up -- for five minutes since 2026-10-23. Its Wi-Fi and MQTT states are
 # drawn, so each change is a redraw, partial, at once -- not held to a sensor
@@ -195,7 +195,7 @@ message(STATUS "diagnostics: no redraw for the link's change, none skipped")
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 260 --wall-time 2026-10-16T12:00:00Z
             --scenario-env ${SCENARIOS}/normal_day.csv --telemetry loopback
-            --net-script "150:down;200:up" --taps "130:480,270"
+            --net-script "150:down;200:up" --taps "125:60,30;130:60,337"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the outage run failed (${result}):\n${out}")

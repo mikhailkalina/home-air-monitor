@@ -26,9 +26,11 @@ extern const font_t font_dejavu_sans_32;
 extern const font_t font_dejavu_sans_40;
 extern const font_t font_dejavu_sans_48;
 
-// Digits and what else a number is written with, alone: the battery's percentage, a cell's
-// reading, a headline's.
+// Digits and what else a number is written with, alone: a cell's reading, in each layout of
+// the home screen (core/ui/home_layout.h), and a headline's.
 extern const font_t font_dejavu_sans_digits_88;
+extern const font_t font_dejavu_sans_digits_108;
+extern const font_t font_dejavu_sans_digits_116;
 extern const font_t font_dejavu_sans_digits_200;
 
 #ifdef __cplusplus

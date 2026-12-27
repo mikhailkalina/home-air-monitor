@@ -14,6 +14,10 @@ say is in the open items of `docs/hardware/board_notes.md`.
 not lend the card while USB is out, and an update whose panel stays dark does not keep the board awake for
 good. The first two seen on the board on 2026-12-26, the third on the host alone.
 
+**Amended 2026-12-28 by ADR 0058**: a menu or diagnostics screen that is up keeps the device awake past the
+button's minute, a tap that closes it leaves ten seconds more, and one that nobody closed goes home without
+the sign that touch works, so that it takes no redraw to take it off.
+
 ## Context
 
 ADR 0051 has what outlives a deep sleep, ADR 0052 what a battery's device does between two of

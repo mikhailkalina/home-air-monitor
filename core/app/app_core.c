@@ -30,12 +30,18 @@ app_core_config_t app_core_config_default(void)
     return cfg;
 }
 
+// Whether it may ever be put to sleep on a battery, and so has a battery's settings.
+static bool can_sleep(const app_core_t *c)
+{
+    return c->deps.sleep_room != NULL;
+}
+
 // The state the last deep sleep left, if one did, into the modules just set up.
 static void go_on_after_a_sleep(app_core_t *c)
 {
     port_storage_t *storage = c->deps.storage;
     const persisted_state_t *was = c->deps.sleep_room;
-    if (storage == NULL ||
+    if (!can_sleep(c) ||
         storage->retained_get(storage, c->deps.sleep_room, sizeof(*was)) != HAL_OK ||
         !persisted_state_valid(was, c->deps.clock->now_ms(c->deps.clock))) {
         return;
@@ -52,6 +58,7 @@ static void go_on_after_a_sleep(app_core_t *c)
     link_hold_resume(&c->link, was->link_shown);
     c->reading.link = was->link_shown;
     c->reading.wifi_rssi_dbm = was->reporter.last_rssi_dbm;
+    c->look = was->look;
     c->policy.kept = was->policy;
     c->watch = was->watch;
     c->rendered_ms = was->rendered_ms;
@@ -76,7 +83,7 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
     }
     const port_display_t *d = deps->display;
     if (deps->glass_pixels_size < framebuffer_required_size(d->width, d->height, d->format) ||
-        (deps->storage != NULL) != (deps->sleep_room != NULL)) {
+        (deps->sleep_room != NULL && deps->storage == NULL)) {
         return HAL_ERR_INVALID_ARG;
     }
     memset(c, 0, sizeof(*c));
@@ -93,10 +100,10 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
     c->reading.link = (deps->reporter != NULL) ? LINK_UNKNOWN : LINK_OFF;
     recorder_watch_init(&c->watch);
     c->shortest_sleep_ms = cfg->shortest_sleep_ms;
-    const settings_t settings =
-        (deps->storage != NULL) ? settings_load(deps->storage) : settings_default();
+    const settings_t settings = can_sleep(c) ? settings_load(deps->storage) : settings_default();
     duty_cycle_init(&c->duty, deps->sensors, &settings);
-    if (deps->storage != NULL && deps->reporter != NULL) {
+    c->look = (deps->storage != NULL) ? look_load(deps->storage) : look_default();
+    if (can_sleep(c) && deps->reporter != NULL) {
         reporter_offer_settings(deps->reporter, &settings, change_settings, c);
     }
     go_on_after_a_sleep(c);
@@ -109,7 +116,7 @@ static uint64_t earlier(uint64_t a, uint64_t b)
 }
 
 // Whether the battery's pace applies now, sleeps and reports included. Never without
-// `storage`: step_supply() leaves the mode at USB's then.
+// `sleep_room`: step_supply() leaves the mode at USB's then.
 static bool on_battery(const app_core_t *c)
 {
     return c->duty.policy.kept.mode != POWER_MODE_USB;
@@ -123,6 +130,30 @@ static bool on_an_empty_cell(const app_core_t *c)
 
 // --- input ---------------------------------------------------------------------
 
+// A choice in the menu. One that cannot be stored is in force all the same, for whoever made
+// it sees it. False if it was chosen already.
+static bool choose(app_core_t *c, look_item_t item, uint8_t option)
+{
+    if (c->look.chosen[item] == option) {
+        return false;
+    }
+    c->look.chosen[item] = option;
+    const hal_status_t stored = (c->deps.storage != NULL)
+                                    ? look_save(c->deps.storage, &c->look, item)
+                                    : HAL_ERR_UNSUPPORTED;
+    if (c->deps.observer.look_chosen != NULL) {
+        c->deps.observer.look_chosen(c->deps.observer.ctx, item, option, stored);
+    }
+    return true;
+}
+
+static void tell_tapped(const app_core_t *c, const input_event_t *up)
+{
+    if (c->deps.observer.tapped != NULL) {
+        c->deps.observer.tapped(c->deps.observer.ctx, up, screen_controller_screen(&c->screens));
+    }
+}
+
 bool app_core_take_input(app_core_t *c)
 {
     if (c->deps.input == NULL) {
@@ -131,13 +162,13 @@ bool app_core_take_input(app_core_t *c)
     bool due = false;
     input_event_t ev;
     while (c->deps.input->poll(c->deps.input, &ev)) {
-        if (!screen_controller_input(&c->screens, &c->policy, &ev)) {
-            continue;
-        }
-        due = true;
-        if (c->deps.observer.tapped != NULL) {
-            c->deps.observer.tapped(c->deps.observer.ctx, &ev,
-                                    screen_controller_screen(&c->screens));
+        const screen_tap_t tap = screen_controller_input(&c->screens, &c->policy, &ev);
+        if (tap.kind == SCREEN_TAP_CHANGES) {
+            tell_tapped(c, &ev);
+            c->about_to_sleep = false;  // there is somebody again
+            due = true;
+        } else if (tap.kind == SCREEN_TAP_CHOOSES) {
+            due = choose(c, tap.item, tap.option) || due;
         }
     }
     return due;
@@ -154,7 +185,7 @@ void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *p
 
 hal_status_t app_core_change_settings(app_core_t *c, const settings_t *settings)
 {
-    if (c->deps.storage == NULL) {
+    if (!can_sleep(c)) {
         return HAL_ERR_UNSUPPORTED;
     }
     const hal_status_t status = settings_save(c->deps.storage, settings);
@@ -181,6 +212,7 @@ static screen_inputs_t screen_inputs(const app_core_t *c, uint64_t now_ms)
     in.reading = &c->reading;
     in.now_ms = now_ms;
     in.zone = c->deps.zone;
+    in.look = &c->look;
     in.sensors = c->deps.sensors;
     in.network = (c->deps.reporter != NULL) ? &c->network : NULL;
     if (c->deps.hooks.facts != NULL) {
@@ -265,7 +297,12 @@ static app_redraw_result_t draw_and_tell(app_core_t *c, const update_decision_t 
     } else {
         c->failures = 0u;
         c->deferral_told = false;
-        screen_controller_committed(&c->screens, c->deps.clock->now_ms(c->deps.clock), &r.screen);
+        const uint64_t shown_ms = c->deps.clock->now_ms(c->deps.clock);
+        screen_controller_committed(&c->screens, shown_ms, &r.screen);
+        if (r.screen.screen_changed && r.screen.by == SCREEN_BY_TAP &&
+            r.screen.screen == SCREEN_HOME) {
+            c->person_until_ms = shown_ms + APP_CORE_AFTER_A_PERSON_MS;
+        }
     }
     r.failures = c->failures;
     r.partials = update_policy_partials_since_full(&c->policy);
@@ -390,7 +427,7 @@ static void step_supply(app_core_t *c)
     }
     const uint64_t now_ms = c->deps.clock->now_ms(c->deps.clock);
     power_status_step(c->deps.power, now_ms, &c->reading);
-    if (c->deps.storage == NULL) {
+    if (!can_sleep(c)) {
         return;
     }
     const app_observer_t *o = &c->deps.observer;
@@ -464,12 +501,15 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
 }
 
 // Whether the glass is to say that touch works: while the controller answers, but not on
-// into a deep sleep, in which the device hears nothing and the glass goes on showing it.
+// into a deep sleep, in which the device hears nothing and the glass goes on showing it: a
+// screen that nobody closed gives way to one without it, and the sleep needs no redraw more.
 // An empty cell answers none.
 static bool touch_to_show(app_core_t *c, diag_device_state_t state)
 {
     if (!on_battery(c)) {
         c->about_to_sleep = false;
+    } else if (screen_controller_left_alone(&c->screens)) {
+        c->about_to_sleep = true;
     }
     return state == DIAG_DEVICE_RUNNING && !c->about_to_sleep && !on_an_empty_cell(c);
 }
@@ -573,6 +613,13 @@ static uint64_t step_outputs(app_core_t *c, uint64_t sensors_due_ms, uint64_t no
                          : step_redraw(c, now_ms);
 }
 
+// When a battery's device may sleep though somebody has just closed a screen.
+static uint64_t person_gone_at(const app_core_t *c, uint64_t now_ms)
+{
+    return (on_battery(c) && now_ms < c->person_until_ms) ? c->person_until_ms
+                                                          : APP_CORE_NO_DEADLINE;
+}
+
 uint64_t app_core_step(app_core_t *c)
 {
     (void)app_core_take_input(c);
@@ -583,7 +630,8 @@ uint64_t app_core_step(app_core_t *c)
     // sensors' command times inside it, and a reading stamped later than the
     // time it is held against is of unknown age (sensor_manager_poll()).
     const uint64_t now_ms = c->deps.clock->now_ms(c->deps.clock);
-    uint64_t due = complete_reading(c, now_ms);
+    uint64_t due = screen_controller_tick(&c->screens, &c->policy, now_ms);
+    due = earlier(due, complete_reading(c, now_ms));  // after it: whether anybody is there
     sensors_due = earlier(sensors_due, duty_cycle_next_ms(&c->duty, now_ms));
 
     if (!on_battery(c)) {
@@ -592,8 +640,8 @@ uint64_t app_core_step(app_core_t *c)
     if (c->deps.hooks.work != NULL) {
         due = earlier(due, c->deps.hooks.work(c->deps.hooks.ctx, now_ms));
     }
-    due = earlier(due, screen_controller_tick(&c->screens, &c->policy, now_ms));
-    c->others_due_ms = earlier(due, step_outputs(c, sensors_due, now_ms));
+    due = earlier(due, step_outputs(c, sensors_due, now_ms));
+    c->others_due_ms = earlier(due, person_gone_at(c, now_ms));
     return earlier(earlier(sensors_due, c->others_due_ms), c->report_due_ms);
 }
 
@@ -623,7 +671,7 @@ bool app_core_panel_given_up(const app_core_t *c)
 // Whether anything but the sensors and the storage is in the way.
 static app_sleep_t may_sleep(const app_core_t *c, uint64_t now_ms, uint64_t wake_ms)
 {
-    if (c->deps.storage == NULL) {
+    if (!can_sleep(c)) {
         return APP_SLEEP_NO_ROOM;
     }
     if (c->duty.policy.kept.mode == POWER_MODE_USB) {
@@ -635,6 +683,9 @@ static app_sleep_t may_sleep(const app_core_t *c, uint64_t now_ms, uint64_t wake
     if (!screen_controller_at_rest(&c->screens) && !app_core_panel_given_up(c)) {
         return APP_SLEEP_SCREEN;
     }
+    if (now_ms < c->person_until_ms) {
+        return APP_SLEEP_SCREEN;
+    }
     if (wake_ms < now_ms + c->shortest_sleep_ms) {
         return APP_SLEEP_TOO_SOON;
     }
@@ -644,6 +695,7 @@ static app_sleep_t may_sleep(const app_core_t *c, uint64_t now_ms, uint64_t wake
 static void keep(const app_core_t *c, persisted_state_t *s)
 {
     s->sleeps = c->sleeps + 1u;
+    s->look = c->look;
     s->policy = c->policy.kept;
     s->rendered_ms = c->rendered_ms;
     s->failures = c->failures;

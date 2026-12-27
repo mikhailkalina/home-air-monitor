@@ -27,6 +27,7 @@ set(HAC_UNIT_TESTS
     test_power_policy
     test_duty_cycle
     test_settings
+    test_look
     test_energy_model
     test_energy_meter
     test_power_profile
@@ -40,6 +41,7 @@ set(HAC_UNIT_TESTS
     test_diagnostics_facts
     test_home_layouts
     test_screen_home_layout
+    test_screen_menu
     test_screen_diagnostics_layout
     test_adp_clock_virtual
     test_replay_source
@@ -69,6 +71,7 @@ endforeach()
 target_link_libraries(test_adp_clock_virtual PRIVATE hac_platform_host)
 target_link_libraries(test_power_status PRIVATE hac_platform_host)
 target_link_libraries(test_settings PRIVATE hac_platform_host)
+target_link_libraries(test_look PRIVATE hac_platform_host)
 target_link_libraries(test_energy_model PRIVATE hac_platform_host)
 target_link_libraries(test_energy_meter PRIVATE hac_platform_host)
 target_link_libraries(test_power_profile PRIVATE hac_platform_host)
@@ -519,7 +522,7 @@ add_test(NAME simulator_record_replay
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/simulator_record_replay
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_record_replay.cmake)
 
-# Taps through both screens from the simulator's command line
+# Taps through the menu to every screen from the simulator's command line
 # (tests/cli/simulator_taps.cmake, docs/adr/0025-touch-input-gt911.md).
 add_test(NAME simulator_taps
     COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>

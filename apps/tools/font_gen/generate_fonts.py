@@ -33,15 +33,18 @@ SCREENS = ASCII + ["\u00b0", "\u2082", "\u03a9"]
 NUMBERS = list("0123456789-.+?")
 
 # (name, size, characters). 16 for the slideshow's caption and the test card. The home
-# screen's (core/ui/theme_ordinary.c): 32 for a cell's name and word, 40 for the bar and a
-# headline's name, 48 for the word beside it; digits alone at 30 in the battery, 88 in a cell,
-# 200 in a headline. The other screens are in 32, 40 and 48.
+# screen's (core/ui/theme_ordinary.c): 32 for a cell's name and word and the battery's
+# percentage, 40 for the bar and a headline's name, 48 for the word beside it; digits alone at
+# 88, 108 and 116 in the cells of its three layouts, 200 in a headline. The other screens are in
+# 32, 40 and 48.
 FONTS = (
     ("font_dejavu_sans_16", 16, ASCII),
     ("font_dejavu_sans_32", 32, SCREENS),
     ("font_dejavu_sans_40", 40, SCREENS),
     ("font_dejavu_sans_48", 48, SCREENS),
     ("font_dejavu_sans_digits_88", 88, NUMBERS),
+    ("font_dejavu_sans_digits_108", 108, NUMBERS),
+    ("font_dejavu_sans_digits_116", 116, NUMBERS),
     ("font_dejavu_sans_digits_200", 200, NUMBERS),
 )
 

@@ -3,8 +3,8 @@
 // The home screen at the panel's real 960x540, byte-compared against
 // tests/golden/screen_home_*.bin.
 //
-// Thirteen readings, chosen because they are the ones the requirements care
-// about and the ones a rendering change is most likely to break
+// Thirteen readings in the first layout, chosen because they are the ones the requirements
+// care about and the ones a rendering change is most likely to break
 // (docs/adr/0057-the-home-screen-in-icons.md has what each icon says):
 //
 //   normal   every quantity fresh, on a battery, a session with the broker -- CO2 938,
@@ -36,6 +36,10 @@
 //   touch    on a battery after a press of the button: a touch is answered
 //            (docs/adr/0025-touch-input-gt911.md), and the last report is with the broker,
 //            its session over (docs/adr/0052-the-battery-policy.md)
+//
+// And the look that the menu can choose (docs/adr/0058-the-menu-and-the-look.md): the first
+// layout in Fahrenheit and inches of mercury, and each of the other two with a settled room
+// and with a word, a mark, a warning and an icon in a number's place in one frame.
 //
 // Run with UPDATE_GOLDEN=1 to adopt an intentional rendering change:
 //   UPDATE_GOLDEN=1 ./build/host-debug/tests/golden/test_golden_screen_home
@@ -81,18 +85,25 @@
 static uint8_t g_pixels[PANEL_STRIDE * PANEL_HEIGHT];
 
 // `render_ts_ms` is the monotonic time the reading's wall time was read at.
-static void render_at_and_check(const air_reading_t *reading, uint64_t render_ts_ms,
-                                const char *name)
+static void render_look_and_check(const air_reading_t *reading, uint64_t render_ts_ms,
+                                  const look_t *look, const char *name)
 {
     framebuffer_t fb;
     framebuffer_init(&fb, g_pixels, sizeof(g_pixels), PANEL_WIDTH, PANEL_HEIGHT, PIXFMT_GRAY4);
 
     const time_zone_t vilnius = time_zone_eu(VILNIUS_STANDARD_MIN);
     view_model_t vm;
-    view_model_build(&vm, reading, render_ts_ms, &vilnius);
-    screen_home_render(&fb, &vm, &home_layout_co2_large, &theme_ordinary);
+    view_model_build(&vm, reading, render_ts_ms, &vilnius, look);
+    screen_home_render(&fb, &vm, home_layout_of(look), &theme_ordinary);
 
     HAC_CHECK(golden_check_framebuffer(&fb, HAC_GOLDEN_DIR, HAC_DUMP_DIR, name));
+}
+
+static void render_at_and_check(const air_reading_t *reading, uint64_t render_ts_ms,
+                                const char *name)
+{
+    const look_t look = look_default();
+    render_look_and_check(reading, render_ts_ms, &look, name);
 }
 
 static void render_and_check(const air_reading_t *reading, const char *name)
@@ -251,6 +262,48 @@ static void everything_warming_up(void)
     render_and_check(&r, "screen_home_warmup");
 }
 
+static look_t look_of(layout_id_t layout, temperature_unit_t temperature, pressure_unit_t pressure)
+{
+    look_t look = look_default();
+    look.chosen[LOOK_LAYOUT] = (uint8_t)layout;
+    look.chosen[LOOK_TEMPERATURE] = (uint8_t)temperature;
+    look.chosen[LOOK_PRESSURE] = (uint8_t)pressure;
+    return look;
+}
+
+static void in_fahrenheit_and_inches(void)
+{
+    const air_reading_t r = base_reading();
+    const look_t look = look_of(LAYOUT_CO2_LARGE, TEMPERATURE_FAHRENHEIT, PRESSURE_INHG);
+    render_look_and_check(&r, RENDER_TS_MS, &look, "screen_home_fahrenheit_inhg");
+}
+
+// A number that is old, one on a scale not calibrated yet, one that warns, a sensor that
+// warms up, and pressure's failure.
+static air_reading_t troubled_reading(void)
+{
+    air_reading_t r = base_reading();
+    r.air.co2_ppm = measurement_ok(2050.0f, SAMPLE_TS_MS, 1u);
+    r.air.temperature_c.status = VAL_STALE;
+    r.air.humidity_rh = measurement_status(VAL_WARMUP, SAMPLE_TS_MS, 2u);
+    r.air.pressure_hpa = measurement_status(VAL_ERROR, SAMPLE_TS_MS, 2u);
+    r.air.iaq = measurement_ok(128.0f, SAMPLE_TS_MS, 2u);
+    r.air.iaq.accuracy = ACC_LOW;
+    return r;
+}
+
+static void the_other_layouts(void)
+{
+    const air_reading_t settled = base_reading();
+    const air_reading_t troubled = troubled_reading();
+    look_t look = look_of(LAYOUT_CLIMATE_LARGE, TEMPERATURE_CELSIUS, PRESSURE_MMHG);
+    render_look_and_check(&settled, RENDER_TS_MS, &look, "screen_home_climate");
+    render_look_and_check(&troubled, RENDER_TS_MS, &look, "screen_home_climate_trouble");
+    look = look_of(LAYOUT_ALL_ALIKE, TEMPERATURE_CELSIUS, PRESSURE_KPA);
+    render_look_and_check(&settled, RENDER_TS_MS, &look, "screen_home_alike");
+    render_look_and_check(&troubled, RENDER_TS_MS, &look, "screen_home_alike_trouble");
+}
+
 int main(void)
 {
     HAC_RUN(normal_reading);
@@ -266,5 +319,7 @@ int main(void)
     HAC_RUN(on_usb);
     HAC_RUN(the_card_is_a_usb_disk);
     HAC_RUN(touch_works);
+    HAC_RUN(in_fahrenheit_and_inches);
+    HAC_RUN(the_other_layouts);
     return hac_test_summary();
 }

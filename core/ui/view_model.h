@@ -23,6 +23,12 @@
 // States are icons and not words, for the device is to speak more than one
 // language. Names and units are always there.
 //
+// Temperature and pressure are in the units that the owner has chosen (config/look.h), and
+// this is the one place that converts them: what is measured stays in Celsius and
+// hectopascals wherever else it goes. A unit has as many decimals as say what the sensors
+// do: "23.4" °C or "74.1" °F, and "104" from a hundred on, which so takes no wider a place;
+// "1013" hPa, "760" mmHg, "29.92" inHg, "101.3" kPa.
+//
 // A VAL_OK number whose source rates it ACC_LOW or ACC_UNRELIABLE
 // (measurement_low_accuracy()) has a mark of its own, a reading on a scale its
 // source has not yet calibrated. An old one has the stale mark, which says
@@ -84,6 +90,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "config/look.h"
 #include "domain/air_quality.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
@@ -143,7 +150,7 @@ typedef enum {
 
 typedef struct {
     const char *name;        // "CO₂", "Temp.", ..., "IAQ" or "Gas"
-    const char *unit;        // "ppm", "°C", "%", "hPa", "kΩ"; "" for IAQ, which has none
+    const char *unit;        // "ppm", "°C", "%", "hPa", "kΩ"...; "" for IAQ, which has none
     char text[VM_TEXT_MAX];  // the number; "" without one, whose place `status` then takes
     value_status_t status;
     vm_mark_t mark;
@@ -182,9 +189,14 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air);
 // two together, after the poll -- so that a value measured at ts_ms was
 // measured at wall_time_ms - (now_ms - ts_ms). `zone` turns that into the
 // local time the bar shows; it is the composition's
-// (core/domain/civil_time.h), and required. Nothing here reads a clock.
+// (core/domain/civil_time.h), and required. `look` has the units, and is required too.
+// Nothing here reads a clock.
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
-                      const time_zone_t *zone);
+                      const time_zone_t *zone, const look_t *look);
+
+// A unit as the screens write it, "°F" or "mmHg".
+const char *view_model_temperature_unit(temperature_unit_t unit);
+const char *view_model_pressure_unit(pressure_unit_t unit);
 
 // The word for a band, NULL for AIR_LEVEL_UNKNOWN.
 const char *view_model_word(air_level_t level);

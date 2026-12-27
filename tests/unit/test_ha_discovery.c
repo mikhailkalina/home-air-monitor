@@ -505,8 +505,8 @@ static unsigned precision_in(const char *config)
     return (key == NULL) ? 99u : (unsigned)atoi(key + strlen("\"suggested_display_precision\":"));
 }
 
-// HA is told the home screen's decimals (core/ui/view_model.c): its cards
-// show what the glass shows.
+// HA is told the home screen's decimals (core/ui/view_model.c), in the units that are
+// published: its cards show what the glass shows unless the owner has chosen others.
 static void the_display_precision_is_the_screens(void)
 {
     air_reading_t r;
@@ -518,7 +518,8 @@ static void the_display_precision_is_the_screens(void)
     r.air.iaq = measurement_ok(51.2345f, TS, 2u);
     view_model_t vm;
     const time_zone_t utc = time_zone_fixed(0);
-    view_model_build(&vm, &r, TS, &utc);
+    const look_t look = look_default();
+    view_model_build(&vm, &r, TS, &utc, &look);
 
     static const struct {
         ha_entity_t entity;

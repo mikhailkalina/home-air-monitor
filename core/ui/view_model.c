@@ -140,6 +140,48 @@ static void build_gas_field(vm_field_view_t *out, const measurement_f32_t *gas)
     build_field(out, &scaled, "Gas", unit, (scaled.value < ONE_DECIMAL_BELOW) ? 1u : 0u);
 }
 
+// What a measurement in Celsius or in hectopascals becomes: `value * scale + offset`.
+typedef struct {
+    const char *name;
+    float scale;
+    float offset;
+    unsigned decimals;
+    float whole_from;  // no decimals from here on
+} unit_t;
+
+static const unit_t k_temperature_units[TEMPERATURE_UNIT_COUNT] = {
+    [TEMPERATURE_CELSIUS] = {"°C", 1.0f, 0.0f, 1u, INFINITY},
+    [TEMPERATURE_FAHRENHEIT] = {"°F", 1.8f, 32.0f, 1u, 99.95f},  // which would read "100.0"
+};
+
+// The conventional millimetre and inch of mercury, 133.322 and 3386.39 Pa.
+static const unit_t k_pressure_units[PRESSURE_UNIT_COUNT] = {
+    [PRESSURE_HPA] = {"hPa", 1.0f, 0.0f, 0u, INFINITY},
+    [PRESSURE_MMHG] = {"mmHg", 0.750062f, 0.0f, 0u, INFINITY},
+    [PRESSURE_INHG] = {"inHg", 0.0295300f, 0.0f, 2u, INFINITY},
+    [PRESSURE_KPA] = {"kPa", 0.1f, 0.0f, 1u, INFINITY},
+};
+
+const char *view_model_temperature_unit(temperature_unit_t unit)
+{
+    return k_temperature_units[unit].name;
+}
+
+const char *view_model_pressure_unit(pressure_unit_t unit)
+{
+    return k_pressure_units[unit].name;
+}
+
+// Only the number is converted; status, time and source are the measurement's own.
+static void build_field_in(vm_field_view_t *out, const measurement_f32_t *m, const char *name,
+                           const unit_t *unit)
+{
+    measurement_f32_t converted = *m;
+    converted.value = m->value * unit->scale + unit->offset;
+    build_field(out, &converted, name, unit->name,
+                (converted.value >= unit->whole_from) ? 0u : unit->decimals);
+}
+
 quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
 {
     static const quantity_t k_own[VM_FIELD_COUNT] = {
@@ -154,13 +196,16 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
     return k_own[field];
 }
 
-static void build_fields(vm_field_view_t fields[VM_FIELD_COUNT], const air_sample_t *air)
+static void build_fields(vm_field_view_t fields[VM_FIELD_COUNT], const air_sample_t *air,
+                         const look_t *look)
 {
     build_field(&fields[VM_FIELD_CO2], &air->co2_ppm, "CO₂", "ppm", 0u);
     build_word(&fields[VM_FIELD_CO2], air_quality_co2_level(&air->co2_ppm));
-    build_field(&fields[VM_FIELD_TEMPERATURE], &air->temperature_c, "Temp.", "°C", 1u);
+    build_field_in(&fields[VM_FIELD_TEMPERATURE], &air->temperature_c, "Temp.",
+                   &k_temperature_units[look->chosen[LOOK_TEMPERATURE]]);
     build_field(&fields[VM_FIELD_HUMIDITY], &air->humidity_rh, "Humid.", "%", 0u);
-    build_field(&fields[VM_FIELD_PRESSURE], &air->pressure_hpa, "Press.", "hPa", 0u);
+    build_field_in(&fields[VM_FIELD_PRESSURE], &air->pressure_hpa, "Press.",
+                   &k_pressure_units[look->chosen[LOOK_PRESSURE]]);
     if (view_model_quantity(VM_FIELD_IAQ, air) == QUANTITY_GAS_RESISTANCE) {
         build_gas_field(&fields[VM_FIELD_IAQ], &air->gas_resistance_ohm);
     } else {
@@ -307,10 +352,10 @@ static uint64_t youngest_age_ms(const vm_field_view_t fields[VM_FIELD_COUNT],
 // --- assembly --------------------------------------------------------------
 
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
-                      const time_zone_t *zone)
+                      const time_zone_t *zone, const look_t *look)
 {
     memset(vm, 0, sizeof(*vm));
-    build_fields(vm->fields, &reading->air);
+    build_fields(vm->fields, &reading->air, look);
     build_battery(&vm->battery, reading);
     vm->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
     vm->broker = broker_of(reading->link);

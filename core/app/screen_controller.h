@@ -5,11 +5,20 @@
 // it as it calls sensor_manager_poll() and update_policy, and it says when it
 // next wants to be called.
 //
-// Two ordinary screens: home (core/ui/screen_home.h) and diagnostics
-// (core/ui/screen_diagnostics.h). A tap anywhere (core/app/tap.h) switches
-// between them; the diagnostics screen goes back home on its own once
-// nothing has touched the panel for diagnostics_timeout_ms -- a screen left
-// up would otherwise hide the readings the device exists to show.
+// Three ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h) and
+// diagnostics (core/ui/screen_diagnostics.h). A tap (core/app/tap.h) on the home screen's
+// title opens the menu, and on the menu's closes it; the menu's last line opens the
+// diagnostics, from which a tap anywhere goes home. A tap on nothing does nothing. The menu
+// and the diagnostics go back home on their own once nothing has touched the panel for a
+// while -- a screen left up would otherwise hide the readings the device exists to show
+// (docs/adr/0058-the-menu-and-the-look.md).
+//
+// A choice in the menu is the caller's to carry out: screen_controller_input() says which,
+// and the look that is then in force comes back with screen_inputs_t. The menu shows it with
+// a partial refresh, the home screen, drawn anew, with its full one.
+//
+// A tap counts for the screen that was on the glass under it: one made before a new screen
+// has come is for neither.
 //
 // A change of screen is a redraw a person asked for: update_policy_request()
 // makes it due at once, and always as a full refresh -- a whole new screen
@@ -23,7 +32,8 @@
 // While a screen is up, what makes it redraw is that screen's own business:
 // the home screen's is update_policy_evaluate() over the reading; the
 // diagnostics screen compares the view it would draw with the one it drew
-// (diag_view_equal()) and asks update_policy_evaluate_partial_content().
+// (diag_view_equal()), the menu the look, and each asks
+// update_policy_evaluate_partial_content().
 //
 // A firmware update is modal (ui/screen_firmware_update.h): milestones
 // redraw immediately, while touch and the diagnostics timeout are ignored.
@@ -43,6 +53,7 @@
 
 #include "app/tap.h"
 #include "app/update_policy.h"
+#include "config/look.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
@@ -66,6 +77,10 @@ extern "C" {
 // (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
 #define SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS 300000u
 
+// CHOICE: the menu goes home after this long untouched. Long enough to look from one line to
+// the next, and nothing is lost by it: each choice is in force already.
+#define SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS 60000u
+
 // CHOICE: while the diagnostics screen is up, the loop looks at what it would
 // say at least this often, so a change no event announces -- the signal the
 // network adapter reads on its own task, the card's state, the RTC written at
@@ -81,6 +96,7 @@ extern "C" {
 
 typedef enum {
     SCREEN_HOME = 0,
+    SCREEN_MENU,
     SCREEN_DIAGNOSTICS,
     SCREEN_FIRMWARE_UPDATE,
     SCREEN_BATTERY_EMPTY,
@@ -97,7 +113,21 @@ typedef enum {
 typedef struct {
     tap_config_t tap;
     uint32_t diagnostics_timeout_ms;
+    uint32_t menu_timeout_ms;
 } screen_controller_config_t;
+
+// What an event from port_input came to.
+typedef enum {
+    SCREEN_TAP_NOTHING = 0,  // no tap yet, or nothing there to tap
+    SCREEN_TAP_CHANGES,      // another screen: its redraw is asked for
+    SCREEN_TAP_CHOOSES,      // `item` is to be `option`, which may be what it is
+} screen_tap_kind_t;
+
+typedef struct {
+    screen_tap_kind_t kind;
+    look_item_t item;
+    uint8_t option;
+} screen_tap_t;
 
 // What the recorder says, if there is one: on the board the card's task
 // owns it, and hands this over (apps/firmware_esp32/main/card_writer.h).
@@ -113,6 +143,7 @@ typedef struct {
     // (view_model_build()).
     uint64_t now_ms;
     const time_zone_t *zone;          // required: the home screen's local time
+    const look_t *look;               // required: the owner's choices, as they are now
     const sensor_manager_t *sensors;  // may be NULL
     screen_recorder_t recorder;
     const char *clock_source;  // may be NULL (diagnostics_view.h)
@@ -152,10 +183,14 @@ typedef struct {
     bool have_shown_diag;
     diag_view_t pending_diag;
 
+    // The same for the menu.
+    look_t shown_look;
+    look_t pending_look;
+
     firmware_update_progress_t update;
     bool update_changed;
     uint64_t update_error_since_ms;
-    uint64_t input_after_ms;  // discard queued touches from before an update ended
+    uint64_t input_from_ms;  // what was touched before is not for the screen on the glass
 
     uint32_t taps;
     uint32_t timeouts;
@@ -182,16 +217,19 @@ void screen_controller_cell_empty(screen_controller_t *sc, update_policy_t *poli
 // to show: that one, and no redraw asked for but what `policy` still remembers.
 void screen_controller_resume(screen_controller_t *sc, bool cell_empty);
 
-// One event from port_input. A tap switches the screen and asks `policy` for
-// the redraw; returns true when it did.
-bool screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
-                             const input_event_t *ev);
+// One event from port_input. A tap that switches the screen asks `policy` for the redraw.
+screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
+                                     const input_event_t *ev);
 
-// At `now_ms`: the diagnostics screen's timeout. Returns when it next needs
+// At `now_ms`: the menu's and the diagnostics screen's timeouts. Returns when it next needs
 // calling without an event -- on the diagnostics screen the next look
-// (SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS) or the timeout, whichever comes
-// first; SCREEN_CONTROLLER_NO_DEADLINE on the home and the battery-empty screen.
+// (SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS) if that comes before the timeout;
+// SCREEN_CONTROLLER_NO_DEADLINE on the home and the battery-empty screen.
 uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy, uint64_t now_ms);
+
+// Whether the screen to show has yet to be drawn and is the way home from one that nobody
+// touched any more: there is nobody to touch this one either.
+bool screen_controller_left_alone(const screen_controller_t *sc);
 
 // Whether the screen to show is to be redrawn now, and how: `policy`'s
 // decision for that screen.
@@ -213,7 +251,7 @@ screen_id_t screen_controller_screen(const screen_controller_t *sc);
 // another: nothing of the screens is lost if they start from it again.
 bool screen_controller_at_rest(const screen_controller_t *sc);
 
-// "home", "diagnostics", "firmware_update", "battery_empty"; never NULL.
+// "home", "menu", "diagnostics", "firmware_update", "battery_empty"; never NULL.
 const char *screen_controller_screen_name(screen_id_t screen);
 
 // "tap", "timeout", "firmware", "supply"; never NULL.

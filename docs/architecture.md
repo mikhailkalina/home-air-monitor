@@ -110,11 +110,13 @@ home-air-monitor/
 │   │                               #   IAQ's bands (ADR 0021); date and local time without time.h (ADR 0023)
 │   ├── text/                       # text without stdio; UTF-8, a character at a time
 │   ├── frame/                      # the framebuffer, port_display's too
-│   ├── config/                     # the owner's settings, over port_storage (ADR 0052)
+│   ├── config/                     # over port_storage: the battery's settings (ADR 0052), and the look,
+│   │                               #   which layout and units the home screen has (ADR 0058)
 │   ├── ui/                         # view_model.c, diagnostics_view.c: what is said, decided;
 │   │                               #   theme_*.c, how the home screen looks, home_layouts.c, where
 │   │                               #   it stands (ADR 0056); screen_*.c: drawn, with gfx.c,
-│   │                               #   fonts/ and icons/, both generated (ADR 0057)
+│   │                               #   fonts/ and icons/, both generated (ADR 0057); screen_menu.c
+│   │                               #   also says what is under a finger (ADR 0058)
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
 │   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024)
 │   ├── reporting/                  # what goes over MQTT and when: reporter.c between port_net and
@@ -189,7 +191,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| Themes, three layouts of the home screen, nine languages, units, a touch menu, then graphs: `docs/phase-6-ui.md` | 6 |
+| More themes than one, nine languages, then graphs: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 
@@ -614,8 +616,8 @@ typedef struct {
     reporter_t         *reporter;    /* set up over port_net and port_telemetry, or NULL */
     uint8_t            *glass_pixels;    /* a second frame, in whichever memory has the room */
     size_t              glass_pixels_size;
-    port_storage_t     *storage;     /* where its state goes through a deep sleep, and room to put */
-    persisted_state_t  *sleep_room;  /*   it together in; both NULL: never put to sleep */
+    port_storage_t     *storage;     /* keeps the look, and the state through a deep sleep; or NULL */
+    persisted_state_t  *sleep_room;  /* where that state is put together; NULL: never put to sleep */
     app_observer_t      observer;    /* told what happened: the log's words are the composition's */
     app_hooks_t         hooks;       /* what the composition does within a step */
 } app_core_deps_t;

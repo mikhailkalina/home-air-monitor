@@ -172,11 +172,12 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-co2 scenarios/co2_spike_meeting.csv \
     --scenario-env scenarios/normal_day.csv --time-scale 60 --duration 600
 
-# Taps without a window (ADR 0025): "<seconds>:<x>,<y>;..." in panel pixels -- a tap
-# switches between the home and diagnostics screens; the window's clicks do the same
+# Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
+# title, which opens the menu, mmHg, and the title again; Diagnostics is at 60,337. The window's
+# clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --taps "30:480,270;45:480,270"
+    --taps "30:60,30;40:502,258;50:60,30"
 
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump
@@ -389,9 +390,10 @@ Home Assistant (ADR 0055), seen on USB, and, of 5f, the
 cut-off at an empty cell and the battery in Home Assistant, but for a cell run down (ADR 0054).
 
 Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each step of its "In this
-order". Done of it: the first three, the home screen drawn from a theme and a layout, both tables,
-its redraws by what the layout shows (ADR 0056), and the home screen in icons, with fonts of any
-characters (ADR 0057).
+order". Done of it: the first four, the home screen drawn from a theme and a layout, both tables,
+its redraws by what the layout shows (ADR 0056), the home screen in icons, with fonts of any
+characters (ADR 0057), and three layouts and units, chosen in the menu that "Home Air" opens (ADR
+0058).
 
 Next: the rest of phase 6. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open

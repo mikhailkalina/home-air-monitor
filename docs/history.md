@@ -1335,3 +1335,29 @@ more or one fewer, nor another reason for any. The panel is driven 7 to 10 % lon
 redraw: larger digits have more rows, and the time, now at the top, is far from what changes with it. On the board
 the first run had 42 refreshes and no error, and the owner accepted the second image by eye (`board_log.md`, "The home
 screen in icons"); what an evening does not show is in `board_notes.md`, open items, under the same name.
+
+## Phase 6, step 4: two more layouts, units, and the menu
+
+What the home screen shows is chosen on the device (ADR 0058): "Home Air" opens a menu with a line for the layout and
+one for each unit, every choice is one tap, and the diagnostics screen opens from its last line and from nowhere else.
+The theme and the language get their lines with the steps that bring them.
+
+What came up on the way:
+
+- **A board as sold would have forgotten its look at each restart.** The core got its storage only together with the
+  room for a deep sleep's state, which a board that never sleeps does not give. The two are apart now.
+- **A tap made while the panel was driven** was taken for one on the screen that came after it. It had been so since
+  phase 3g and hardly mattered, with two screens and a tap anywhere; in a menu it would have chosen something that
+  nobody had seen. A tap counts for the screen that was on the glass when the finger came down.
+- **"mmHg" touched the frame of its option** at 110 px, which the golden frame showed and no test did: options are
+  130 px wide, and a test holds every word to its frame.
+- **What a menu does on a battery** was the owner's question at the first image on the board. Left alone, it went home
+  with the sign that touch works, and five seconds later a second redraw took that off; closed by a tap, it left the
+  same five seconds for another, by accident. The first is one redraw now, and the second ten seconds by rule.
+- **Each choice has a key of its own in the flash**, not a record of all of them: the theme and the language are still
+  to come, and an older firmware is to read what it knows.
+
+On the host: the thirteen golden frames of the home screen are the same bytes, and there are seven new ones, two
+layouts, each with and without trouble, other units, and the menu before and after a choice. A simulator run without
+a tap logs and publishes the same as before the core had its storage. Twenty-five faults were put in on purpose, and each was
+found. On the board on 2026-12-27, by its log: `board_log.md`, "The menu, on USB and on a battery".

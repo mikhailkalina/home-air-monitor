@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include "fake_clock.h"
+#include "fingers.h"
 #include "frame/framebuffer.h"
 #include "port_display.h"
 #include "port_input.h"
@@ -104,7 +105,8 @@ typedef struct {
 
 void fake_finger_init(fake_finger_t *f);
 
-// Down and up again, lifted at `now_ms`; in the port until it is polled.
-void fake_finger_tap(fake_finger_t *f, uint64_t now_ms);
+// Down and up again at one place (fingers.h), lifted at `now_ms`; in the port until it is
+// polled.
+void fake_finger_tap(fake_finger_t *f, finger_at_t at, uint64_t now_ms);
 
 #endif  // HAC_TESTS_FAKE_DEVICE_H

@@ -42,6 +42,10 @@ nothing at the sensors' pace.
 **Amended 2026-12-27 by ADR 0057**: the sign that touch works is always there,
 crossed out while it does not.
 
+**Amended 2026-12-27 by ADR 0058**: a tap counts by its place. On the home
+screen the title opens the menu and nothing else answers; the diagnostics
+screen opens from the menu.
+
 **Amended 2026-10-21 by ADR 0031** (phase 4d): the diagnostics screen has
 two lines on the network -- the Wi-Fi link's state, name, signal and address;
 the MQTT session's state, messages sent and refused, and the local time of

@@ -52,6 +52,13 @@ static void mode_changed(void *ctx, power_mode_t mode, const measurement_f32_t *
            (unsigned long long)now_ms);
 }
 
+static void look_chosen(void *ctx, look_item_t item, uint8_t option, hal_status_t stored)
+{
+    (void)ctx;
+    printf("[look] %s: %s, stored: %s\n", look_item_name(item), look_option_name(item, option),
+           hal_status_name(stored));
+}
+
 static void settings_asked(void *ctx, const settings_t *asked, hal_status_t stored)
 {
     (void)ctx;
@@ -156,6 +163,7 @@ app_observer_t sim_log_observer(sim_log_t *l)
         .reported = reported,
         .mode_changed = mode_changed,
         .settings_asked = settings_asked,
+        .look_chosen = look_chosen,
         .paced = paced,
         .link_changed = link_changed,
         .redraw_begins = redraw_begins,
