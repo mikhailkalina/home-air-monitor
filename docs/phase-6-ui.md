@@ -161,6 +161,9 @@ The second showed three things:
 
 ## What is missing
 
+As the code was before the first step. Of it, the first two are done, and of the fifth a hidden quantity asks for
+nothing any more ("In this order").
+
 1. **A theme.** Inks are macros of `view_model.h`, and the view model itself gives each field its
    ink; the typeface is named in each `screen_*.c`; the marks are `static` in `screen_home.c`.
 2. **A widget.** `draw_headline()` is CO2's, `draw_grid()` is four equal columns, and the places are
@@ -286,7 +289,7 @@ In this order:
 
 1. The present screen as the first theme and layout, **the ten golden frames byte for byte**. *Done
    2026-12-27, ADR 0056.*
-2. The policy's deltas from the layout.
+2. The policy's deltas from the layout. *Done 2026-12-27, ADR 0056's amendment.*
 3. The fonts' format and UTF-8, the icons, the bar and the new home screen, still in English.
 4. The other two layouts, the units, the choice stored, and the menu.
 5. The languages.

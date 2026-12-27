@@ -181,6 +181,10 @@ typedef struct {
     char status_text[VM_STATUS_TEXT_MAX];  // "2 sensor errors", "all sensors OK", ...
 } view_model_t;
 
+// The quantity a field shows of `air`: its own, but for gas resistance in IAQ's place
+// (above, "The IAQ cell").
+quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air);
+
 // Builds the whole view from one reading. `now_ms` is port_clock's monotonic
 // time at the moment `reading->wall_time_ms` was read -- both loops read the
 // two together, after the poll -- so that a value measured at ts_ms was

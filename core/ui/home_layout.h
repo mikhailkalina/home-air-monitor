@@ -10,7 +10,9 @@
 #define HAC_CORE_UI_HOME_LAYOUT_H
 
 #include <stddef.h>
+#include <stdint.h>
 
+#include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "ui/view_model.h"
 
@@ -35,6 +37,9 @@ typedef struct {
     const rect_t *rules;  // the lines between the widgets
     size_t rule_count;
 } home_layout_t;
+
+// What the layout shows of `air`, a bit `1u << quantity_t` for each.
+uint32_t home_layout_quantities(const home_layout_t *layout, const air_sample_t *air);
 
 // CO2 as the headline, the other four in a row under it.
 extern const home_layout_t home_layout_co2_large;

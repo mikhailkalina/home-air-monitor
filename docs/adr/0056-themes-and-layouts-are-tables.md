@@ -5,7 +5,7 @@ Date: 2026-12-27
 ## Status
 
 Accepted, phase 6 (`docs/phase-6-ui.md`, "A shape for it"). The first step of it: one theme and one layout, the
-screen as it was, byte for byte on the host.
+screen as it was, byte for byte on the host. Amended the same day: the redraws too follow the layout, at the end.
 
 ## Context
 
@@ -53,3 +53,23 @@ the grey of a one-bit buffer was written out four times.
 - The two tables are chosen where the screen is drawn, `screen_controller_render()`, until there is a menu.
 - `quantity_t` is not what a widget names: IAQ's place shows gas resistance in a build without BSEC, and that is the
   view model's to decide (`vm_field_t`).
+
+## Amendment, 2026-12-27: what is not shown asks for no redraw
+
+`update_policy.c` compared every quantity with the frame on the glass, whatever the screen showed. Gas resistance
+warming up beside a valid IAQ was a redraw. It found its picture on the glass and flushed nothing, but the switched
+rail had risen for it, 5 mC. With a layout that leaves out pressure every hPa of weather would have been another.
+
+**`update_policy_evaluate()` is given the layout** and compares the quantities that it shows, each with the delta
+its quantity has (`home_layout_quantities()`). One that either frame does not show is never off and has no status.
+
+**A change of which quantities are shown is a change of status**: IAQ's place passing to gas resistance or back.
+Both frames are asked by the same layout. A change of layout itself is a change of screen, drawn whatever the
+readings say.
+
+**Nothing is added to what outlives a sleep.** What the glass shows follows from the reading that was drawn and
+the layout.
+
+The deltas stay the policy's and are not a layout's: 50 ppm is what the owner wants to see moving, wherever CO2
+stands. A style that shows more than its delta moves, humidity with a decimal, would need that decided again.
+Gas resistance still has none, and a test asks one of everything else that a layout can show.

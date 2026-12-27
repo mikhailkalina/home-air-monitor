@@ -24,6 +24,12 @@
 //     panel reports different numbers through the same port and this logic is
 //     unchanged.
 //
+// What the home screen does not show asks for nothing: update_policy_evaluate() is given
+// the layout, and compares only the quantities it shows. Which those are changes with the
+// layout, and with the readings: IAQ's place shows gas resistance where nothing provides
+// an IAQ (core/ui/view_model.h). Gas resistance has no delta, so its number is carried
+// along by whatever else redraws (docs/adr/0056-themes-and-layouts-are-tables.md).
+//
 // Nothing is redrawn because time passed. Nothing on the screen changes with
 // time alone -- the footer says when the values on it were measured, not how
 // long ago (core/ui/view_model.h) -- so a redraw on a timer would draw the
@@ -65,6 +71,7 @@
 #include "domain/measurement.h"
 #include "port_clock.h"
 #include "port_display.h"
+#include "ui/home_layout.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -173,9 +180,10 @@ typedef enum {
     UPDATE_REASON_IAQ,
     UPDATE_REASON_BATTERY,
     UPDATE_REASON_SETTLE,  // an offset of more than half a delta held settle_after_ms
-    // A value_status_t, the accuracy mark, the link the bar shows, its sign
-    // that touch works, or whether the wall time is known, changed -- or, on a
-    // screen that compares its own content, that content.
+    // Of what is on the screen, a value_status_t, an accuracy mark, the link the bar
+    // shows, its sign that touch works, or whether the wall time is known, changed; or
+    // which quantities are on it -- or, on a screen that compares its own content, that
+    // content.
     UPDATE_REASON_STATUS,
     UPDATE_REASON_REQUEST,  // update_policy_request(): a change of screen, a failed flush
 } update_reason_t;
@@ -255,16 +263,19 @@ update_policy_limits_t update_policy_limits_from_display(const port_display_t *d
 void update_policy_init(update_policy_t *p, const port_clock_t *clock,
                         const update_policy_config_t *cfg, const update_policy_limits_t *limits);
 
-// Decides what to do with `reading` at the clock's current time. The only
-// thing it records is what it saw: which readings have been off the frame on
-// the glass by more than half their delta, and since when. Nothing about the
-// redraw itself -- the caller draws first and reports how that ended
+// Decides what to do with `reading`, drawn in `layout`, at the clock's current time. The
+// layout of the frame on the glass is taken for the same one: a change of it is a change
+// of screen, update_policy_request().
+//
+// The only thing it records is what it saw: which readings have been off the
+// frame on the glass by more than half their delta, and since when. Nothing
+// about the redraw itself -- the caller draws first and reports how that ended
 // (docs/adr/0044-how-a-redraw-ends.md): update_policy_commit() when the frame
 // reached the glass, update_policy_already_shown() when it was there already,
 // update_policy_request() when the flush failed.
 // Calling it again at the same time with the same reading changes nothing.
 void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
-                            update_decision_t *out);
+                            const home_layout_t *layout, update_decision_t *out);
 
 // The same decision for a screen that compares what it would draw with what it
 // drew itself: `changed` is a redraw due for UPDATE_REASON_STATUS. Its content
