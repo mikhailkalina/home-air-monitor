@@ -393,7 +393,7 @@ can:
 - **The button's interactive minute**, with a sign on the glass while touch works; USB plugged in
   returns to the continuous mode.
 - **The settings from Home Assistant** (2026-12-27, ADR 0055): a number and a switch, whose commands the
-  broker keeps until the device's next session. On the board not seen yet.
+  broker keeps until the device's next session. Seen on the board on USB the same day; on a battery not yet.
 
 **Still to build**, after the first run on the board:
 

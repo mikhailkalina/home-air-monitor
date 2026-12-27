@@ -128,23 +128,6 @@ vm_mark_t view_model_mark_for(value_status_t status)
     return VM_MARK_UNAVAILABLE;
 }
 
-uint8_t view_model_ink_for(value_status_t status)
-{
-    switch (status) {
-        case VAL_OK:
-            return VM_INK_PRIMARY;
-        case VAL_STALE:
-            return VM_INK_STALE;
-        case VAL_ERROR:
-            return VM_INK_PRIMARY;  // an error shouts; the mark carries the alarm
-        case VAL_WARMUP:
-            return VM_INK_WARMUP;
-        case VAL_UNAVAILABLE:
-            break;
-    }
-    return VM_INK_UNAVAILABLE;
-}
-
 // The text shown in place of a number. Never empty: a blank field is
 // indistinguishable from a rendering bug.
 static const char *placeholder_for(value_status_t status)
@@ -180,7 +163,6 @@ static void build_field(vm_field_view_t *out, const measurement_f32_t *m, const 
     out->unit = unit;
     out->status = m->status;
     out->mark = shows_low_accuracy(m) ? VM_MARK_LOW_ACCURACY : view_model_mark_for(m->status);
-    out->ink = view_model_ink_for(m->status);
     out->has_value = measurement_has_value(m);
 
     if (out->has_value) {
@@ -188,6 +170,20 @@ static void build_field(vm_field_view_t *out, const measurement_f32_t *m, const 
     } else {
         (void)str_append(out->text, sizeof(out->text), 0u, placeholder_for(m->status));
     }
+}
+
+static void build_co2_field(vm_field_view_t *out, const measurement_f32_t *co2)
+{
+    const vm_level_t level = view_model_co2_level(co2);
+    build_field(out, co2, "CO2", "ppm", 0u);
+    out->band = view_model_level_text(level);
+    out->band_warns = (level == VM_LEVEL_POOR || level == VM_LEVEL_VERY_POOR);
+}
+
+static void build_iaq_field(vm_field_view_t *out, const measurement_f32_t *iaq)
+{
+    build_field(out, iaq, "IAQ", "", 0u);
+    out->band = view_model_iaq_level_text(air_quality_iaq_level(iaq));
 }
 
 // Raw gas resistance, in kOhm, for the IAQ cell (view_model.h). Only the
@@ -282,13 +278,6 @@ const char *view_model_link_text(link_status_t link)
             break;
     }
     return "";
-}
-
-// Online is the claim the bar makes in black; the two ways of being offline
-// are a weaker one.
-static uint8_t link_ink(link_status_t link)
-{
-    return (link == LINK_ONLINE) ? VM_INK_PRIMARY : VM_INK_STALE;
 }
 
 // --- the time of the last update --------------------------------------------
@@ -428,7 +417,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     memset(vm, 0, sizeof(*vm));
     const air_sample_t *air = &reading->air;
 
-    build_field(&vm->fields[VM_FIELD_CO2], &air->co2_ppm, "CO2", "ppm", 0u);
+    build_co2_field(&vm->fields[VM_FIELD_CO2], &air->co2_ppm);
     // No degree sign: the generated fonts cover printable ASCII only.
     build_field(&vm->fields[VM_FIELD_TEMPERATURE], &air->temperature_c, "Temperature", "C", 1u);
     build_field(&vm->fields[VM_FIELD_HUMIDITY], &air->humidity_rh, "Humidity", "%", 0u);
@@ -437,9 +426,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     if (gas_shown) {
         build_gas_field(&vm->fields[VM_FIELD_IAQ], &air->gas_resistance_ohm);
     } else {
-        vm->iaq_level = air_quality_iaq_level(&air->iaq);
-        build_field(&vm->fields[VM_FIELD_IAQ], &air->iaq, "IAQ",
-                    view_model_iaq_level_text(vm->iaq_level), 0u);
+        build_iaq_field(&vm->fields[VM_FIELD_IAQ], &air->iaq);
     }
     build_field(&vm->battery, &reading->battery_percent, "Battery", "%", 0u);
     if (reading->power_source == POWER_SOURCE_USB) {
@@ -447,7 +434,6 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
         vm->battery.text[0] = '\0';
         vm->battery.has_value = false;
         vm->battery.mark = VM_MARK_NONE;
-        vm->battery.ink = VM_INK_PRIMARY;
         vm->battery.status = VAL_OK;
     }
 
@@ -461,13 +447,8 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
         [VM_FIELD_IAQ] = gas_shown ? &air->gas_resistance_ohm : &air->iaq,
     };
 
-    vm->co2_level = view_model_co2_level(&air->co2_ppm);
-    vm->co2_level_text = view_model_level_text(vm->co2_level);
-    vm->co2_warning = (vm->co2_level == VM_LEVEL_POOR || vm->co2_level == VM_LEVEL_VERY_POOR);
-
     vm->link = reading->link;
     vm->link_text = view_model_link_text(reading->link);
-    vm->link_ink = link_ink(reading->link);
     vm->link_slot = reading->link != LINK_OFF;
     vm->touch = reading->touch_works;
 

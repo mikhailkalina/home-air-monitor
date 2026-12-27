@@ -5,9 +5,11 @@
 #include <string.h>
 
 #include "app/diagnostics_facts.h"
+#include "ui/home_layout.h"
 #include "ui/screen_battery_empty.h"
 #include "ui/screen_diagnostics.h"
 #include "ui/screen_home.h"
+#include "ui/theme.h"
 #include "ui/view_model.h"
 
 screen_controller_config_t screen_controller_config_default(void)
@@ -180,7 +182,7 @@ void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const 
     if (sc->screen == SCREEN_HOME) {
         view_model_t vm;
         view_model_build(&vm, in->reading, in->now_ms, in->zone);
-        screen_home_render(fb, &vm);
+        screen_home_render(fb, &vm, &home_layout_co2_large, &theme_ordinary);
         return;
     }
     if (sc->screen == SCREEN_BATTERY_EMPTY) {

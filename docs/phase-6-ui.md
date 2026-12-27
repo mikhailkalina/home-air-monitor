@@ -1,7 +1,8 @@
 # Phase 6: themes and a home screen that its user arranges
 
 Written 2026-12-25, before the phase. It says what the code offers for the owner's vision, what is
-missing, and what the owner has decided since ("Decided"). "A shape for it" is a proposal.
+missing, and what the owner has decided since ("Decided"). "A shape for it" has the order of work, begun on
+2026-12-27, and how far it has come; "What is missing" and the trials are of the code before it.
 
 **The vision** (the owner's, 2026-12-25). The look is a theme that a designer replaces: an ordinary
 one, winter, digital, retro. Within any theme the user arranges the home screen: which quantity goes
@@ -43,7 +44,7 @@ The owner's, 2026-12-26 and 27:
 - **No icon for all the sensors together**: a failed one shows in its own place.
 - **The update and empty-cell screens** follow the same rule: icons, a percentage, words that stand
   alone.
-- **When**: after what phase 5 still owes, on a branch for each step.
+- **When**: from 2026-12-27, on a branch for each step.
 - **The device speaks nine languages at least**: Russian, English, Belarusian, Lithuanian, Polish,
   Spanish, Italian, French, German. The log, the console, the names in Home Assistant and the
   diagnostics screen stay English. A native speaker reads each translation before it ships.
@@ -283,7 +284,8 @@ not there.
 
 In this order:
 
-1. The present screen as the first theme and layout, **the ten golden frames byte for byte**.
+1. The present screen as the first theme and layout, **the ten golden frames byte for byte**. *Done
+   2026-12-27, ADR 0056.*
 2. The policy's deltas from the layout.
 3. The fonts' format and UTF-8, the icons, the bar and the new home screen, still in English.
 4. The other two layouts, the units, the choice stored, and the menu.

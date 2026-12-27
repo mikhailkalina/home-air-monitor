@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Which reading stands where on the home screen, and how large: a const table
+// (docs/adr/0056-themes-and-layouts-are-tables.md). The bar at the top and the footer are
+// every layout's (ui/screen_home.h); a layout has what is between them.
+//
+// Places are in pixels of a 960x540 frame. A smaller one shows a part of it.
+
+#ifndef HAC_CORE_UI_HOME_LAYOUT_H
+#define HAC_CORE_UI_HOME_LAYOUT_H
+
+#include <stddef.h>
+
+#include "frame/framebuffer.h"
+#include "ui/view_model.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    HOME_HEADLINE,  // the largest: its unit beside its name, its word in a frame at the right
+    HOME_CELL,      // its unit, or for a quantity without one its word, under the number
+} home_widget_kind_t;
+
+typedef struct {
+    vm_field_t field;
+    home_widget_kind_t kind;
+    rect_t place;  // whatever the reading says is drawn within it
+} home_widget_t;
+
+typedef struct {
+    const home_widget_t *widgets;
+    size_t widget_count;
+    const rect_t *rules;  // the lines between the widgets
+    size_t rule_count;
+} home_layout_t;
+
+// CO2 as the headline, the other four in a row under it.
+extern const home_layout_t home_layout_co2_large;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // HAC_CORE_UI_HOME_LAYOUT_H

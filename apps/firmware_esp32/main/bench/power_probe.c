@@ -53,7 +53,7 @@
 #include "scd4x_source.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
-#include "ui/view_model.h"
+#include "ui/ink.h"
 
 #define TAG "probe"
 
@@ -877,7 +877,7 @@ static void draw_number(framebuffer_t *fb, int32_t x, int32_t y, const font_t *f
         text[i] = rev[len - 1u - i];
     }
     text[len] = '\0';
-    (void)gfx_draw_text(fb, x, y, font, text, VM_INK_PRIMARY);
+    (void)gfx_draw_text(fb, x, y, font, text, INK_PRIMARY);
 }
 
 // The number the panel shows: the survey's step numbers, which its plan and
@@ -897,18 +897,18 @@ static void show(probe_t *p, probe_step_t step, const char *note)
     if (fb == NULL) {
         return;
     }
-    framebuffer_clear(fb, VM_INK_BACKGROUND);
-    (void)gfx_draw_text(fb, TEXT_X, TITLE_Y, &font_dejavu_sans_40, "Power probe", VM_INK_PRIMARY);
+    framebuffer_clear(fb, INK_BACKGROUND);
+    (void)gfx_draw_text(fb, TEXT_X, TITLE_Y, &font_dejavu_sans_40, "Power probe", INK_PRIMARY);
     const int32_t x =
-        gfx_draw_text(fb, TEXT_X, STEP_Y, &font_dejavu_sans_32, "Step ", VM_INK_SECONDARY);
+        gfx_draw_text(fb, TEXT_X, STEP_Y, &font_dejavu_sans_32, "Step ", INK_SECONDARY);
     draw_number(fb, x, STEP_Y, &font_dejavu_sans_32, (uint64_t)step_number(step));
     (void)gfx_draw_text(fb, TEXT_X, NAME_Y, &font_dejavu_sans_48, probe_plan_step(step)->title,
-                        VM_INK_PRIMARY);
+                        INK_PRIMARY);
     if (note != NULL) {
-        (void)gfx_draw_text(fb, TEXT_X, NOTE_Y, &font_dejavu_sans_32, note, VM_INK_PRIMARY);
+        (void)gfx_draw_text(fb, TEXT_X, NOTE_Y, &font_dejavu_sans_32, note, INK_PRIMARY);
     }
     (void)gfx_draw_text(fb, TEXT_X, FOOT_Y, &font_dejavu_sans_32, "USB out: the PPK2 is the supply",
-                        VM_INK_SECONDARY);
+                        INK_SECONDARY);
     (void)p->d.display->flush(p->d.display, NULL, REFRESH_FULL);
 }
 
@@ -1151,7 +1151,7 @@ static hal_status_t act_full_refresh(probe_t *p)
         return HAL_ERR_NOT_READY;
     }
     // Black and white in turn: every pixel changes, as a change of screen.
-    framebuffer_clear(fb, ((p->frame++ & 1u) == 0u) ? VM_INK_PRIMARY : VM_INK_BACKGROUND);
+    framebuffer_clear(fb, ((p->frame++ & 1u) == 0u) ? INK_PRIMARY : INK_BACKGROUND);
     return p->d.display->flush(p->d.display, NULL, REFRESH_FULL);
 }
 
@@ -1162,8 +1162,7 @@ static hal_status_t act_partial_refresh(probe_t *p)
         return HAL_ERR_NOT_READY;
     }
     // A number in a box, as a reading's redraw.
-    gfx_fill_rect(fb, COUNTER_X, COUNTER_Y - COUNTER_H + 20, COUNTER_W, COUNTER_H,
-                  VM_INK_BACKGROUND);
+    gfx_fill_rect(fb, COUNTER_X, COUNTER_Y - COUNTER_H + 20, COUNTER_W, COUNTER_H, INK_BACKGROUND);
     draw_number(fb, COUNTER_X, COUNTER_Y, &font_dejavu_sans_72, (uint64_t)(++p->frame) * 137u);
     const rect_t area = {(uint16_t)COUNTER_X, (uint16_t)(COUNTER_Y - COUNTER_H + 20),
                          (uint16_t)COUNTER_W, (uint16_t)COUNTER_H};
@@ -1224,7 +1223,7 @@ static void step_actions(probe_t *p, probe_step_t step)
     // The partials over a white panel, as the home screen's.
     framebuffer_t *fb = fb_of(p);
     if (fb != NULL) {
-        framebuffer_clear(fb, VM_INK_BACKGROUND);
+        framebuffer_clear(fb, INK_BACKGROUND);
         (void)p->d.display->flush(p->d.display, NULL, REFRESH_FULL);
         wait_ms(ACTION_GAP_MS);
     }

@@ -111,8 +111,10 @@ home-air-monitor/
 │   ├── text/                       # text without stdio
 │   ├── frame/                      # the framebuffer, port_display's too
 │   ├── config/                     # the owner's settings, over port_storage (ADR 0052)
-│   ├── ui/                         # view_model.c, diagnostics_view.c: what is drawn, decided;
-│   │                               #   screen_*.c: drawn, with gfx.c and fonts/, which is generated
+│   ├── ui/                         # view_model.c, diagnostics_view.c: what is said, decided;
+│   │                               #   theme_*.c, how the home screen looks, home_layouts.c, where
+│   │                               #   it stands (ADR 0056); screen_*.c: drawn, with gfx.c and
+│   │                               #   fonts/, which is generated
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
 │   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024)
 │   ├── reporting/                  # what goes over MQTT and when: reporter.c between port_net and

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// air_reading_t turned into exactly what the home screen draws: strings,
-// marks and grey levels, and nothing that still needs a decision.
+// air_reading_t turned into what the home screen says: strings, marks and
+// states. How it looks is a theme's (ui/theme.h), where it stands a layout's
+// (ui/home_layout.h); neither decides what is said
+// (docs/adr/0056-themes-and-layouts-are-tables.md).
 //
 // The split exists so that "what does the user see when the SCD41 fails" is a
 // unit test over plain data rather than a pixel comparison. screen_home.c does
@@ -9,23 +11,21 @@
 // not apply it.
 //
 // Every value_status_t reaches the glass as a distinct treatment -- distinct
-// text, a distinct mark and a distinct ink -- so that a field is never
-// silently blank (docs/requirements.md 9.2, 14.4, 15.1):
+// text and a distinct mark here, an ink of its own in each theme -- so that a
+// field is never silently blank (docs/requirements.md 9.2, 14.4, 15.1):
 //
-//   VAL_OK           the number                black,       no mark
-//   VAL_STALE        the number, still shown   mid grey,    clock mark
-//   VAL_ERROR        "ERR"                     black,       cross mark
-//   VAL_WARMUP       "warm"                    light grey,  hourglass mark
-//   VAL_UNAVAILABLE  "n/a"                     lighter grey, dashes mark
+//   VAL_OK           the number                no mark
+//   VAL_STALE        the number, still shown   clock mark
+//   VAL_ERROR        "ERR"                     cross mark
+//   VAL_WARMUP       "warm"                    hourglass mark
+//   VAL_UNAVAILABLE  "n/a"                     dashes mark
 //
 // A VAL_OK number whose source rates it ACC_LOW or ACC_UNRELIABLE
-// (measurement_low_accuracy()) keeps its black ink and gets a question mark
-// instead of no mark: a reading, on a scale its source has not yet
-// calibrated. Any other status keeps its own mark, which says more. The
-// footer names it when nothing worse is wrong, "IAQ not calibrated", or
-// counts them, "2 not calibrated"
-// (docs/adr/0021-measurement-accuracy-and-iaq-levels.md; the shorter forms
-// since docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md).
+// (measurement_low_accuracy()) gets a question mark instead of no mark: a
+// reading, on a scale its source has not yet calibrated. Any other status keeps its own mark, which
+// says more. The footer names it when nothing worse is wrong, "IAQ not calibrated", or counts them,
+// "2 not calibrated" (docs/adr/0021-measurement-accuracy-and-iaq-levels.md; the shorter forms since
+// docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md).
 //
 // The IAQ cell. An index of air quality needs Bosch's BSEC library, which a
 // build links only on request (docs/adr/0020-bsec-iaq.md); without it the
@@ -49,18 +49,19 @@
 // is shown. Freshness is the stale marks' job
 // (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md).
 //
-// Under an IAQ number, where the other cells have their unit, goes its band
-// (core/domain/air_quality.h), in a word that fits the cell at 32px beside a
-// mark: "Excellent", "Good", "Fair" for lightly polluted -- Bosch's own
-// "Lightly polluted" is half again too wide -- "Moderate" and "Poor".
+// CO2 and IAQ have a band, a word for how good the air is by that quantity
+// (docs/requirements.md 13.1, core/domain/air_quality.h). It is a part of the
+// reading, so it goes wherever a layout puts it and never stands beside
+// another quantity. IAQ's have to fit a cell at 32px beside a mark:
+// "Excellent", "Good", "Fair" for lightly polluted -- Bosch's own "Lightly
+// polluted" is half again too wide -- "Moderate" and "Poor".
 //
 // The status bar's link (docs/adr/0031-the-network-on-the-screen.md) says
 // where the readings go, in the held state the reading carries
 // (core/app/link_hold.h): "online" -- an MQTT session, the readings
-// published, Home Assistant's word for the device being there -- in black;
-// "no broker" -- the Wi-Fi up, no session -- and "no Wi-Fi" in the stale
-// grey, a weaker claim, as before; and nothing at all without telemetry
-// (LINK_OFF) or before a state has held (LINK_UNKNOWN). The words replace
+// published, Home Assistant's word for the device being there; "no broker" --
+// the Wi-Fi up, no session -- and "no Wi-Fi"; and nothing at all without
+// telemetry (LINK_OFF) or before a state has held (LINK_UNKNOWN). The words replace
 // requirements 9.2's "Connected / Offline", which cannot tell the two ways of
 // being offline apart.
 //
@@ -90,16 +91,6 @@ extern "C" {
 #define VM_STATUS_TEXT_MAX 32
 // "DD.MM HH:MM", the longest "updated" text.
 #define VM_UPDATED_TEXT_MAX 12
-
-// Grey levels in the PIXFMT_GRAY4 range, 0 = black, 15 = white. The screen
-// draws on a white ground, so a lighter ink reads as a weaker claim: a stale
-// number is visibly fainter than a fresh one before anything is read.
-#define VM_INK_PRIMARY 0u
-#define VM_INK_SECONDARY 4u
-#define VM_INK_STALE 6u
-#define VM_INK_WARMUP 9u
-#define VM_INK_UNAVAILABLE 11u
-#define VM_INK_BACKGROUND 15u
 
 // The CO2 bands of docs/requirements.md 13.1.
 #define VM_CO2_GOOD_MAX_PPM 800.0f
@@ -135,6 +126,7 @@ typedef enum {
     VM_MARK_WARMUP,
     VM_MARK_UNAVAILABLE,
     VM_MARK_LOW_ACCURACY,  // VAL_OK, measurement_low_accuracy()
+    VM_MARK_COUNT,
 } vm_mark_t;
 
 typedef enum {
@@ -147,15 +139,16 @@ typedef enum {
 
 typedef struct {
     const char *label;  // "CO2", "Temperature", ..., "IAQ" or "Gas"
-    // The line under the number: its unit -- "ppm", "C", "%", "hPa", "kOhm" --
-    // or, for an IAQ number, its band ("Good"); "" for an IAQ without one.
-    // Never NULL.
-    const char *unit;
+    const char *unit;   // "ppm", "C", "%", "hPa", "kOhm"; "" for IAQ, which has none
     char text[VM_TEXT_MAX];
     value_status_t status;
     vm_mark_t mark;
-    uint8_t ink;
     bool has_value;  // false when `text` is a placeholder rather than a number
+
+    // The word for how good the air is by this quantity, "Good"; without a number
+    // CO2's is "--" and IAQ's "". NULL for a quantity that has none.
+    const char *band;
+    bool band_warns;  // CO2 at "Poor" or worse: the warning of requirements 9.2
 } vm_field_view_t;
 
 typedef struct {
@@ -166,22 +159,11 @@ typedef struct {
     vm_field_view_t battery;
     bool on_usb;  // the bar says "USB" in the battery's place
 
-    // Derived from CO2 only. The IAQ field carries its own number; this band
-    // is what drives the headline and the high-CO2 warning of 9.2.
-    vm_level_t co2_level;
-    const char *co2_level_text;  // "Good", "Moderate", "Poor", "Very poor", "--"
-    bool co2_warning;            // VM_LEVEL_POOR or worse
-
-    // The IAQ's band, IAQ_LEVEL_UNKNOWN while the cell shows no IAQ number --
-    // gas resistance in its place included. Its text is the IAQ field's unit.
-    iaq_level_t iaq_level;
-
-    // The link (above): the held state, its word -- "" for LINK_OFF and
-    // LINK_UNKNOWN -- and its ink. link_slot is false only without
-    // telemetry: the bar then keeps no place for a word.
+    // The link (above): the held state and its word, "" for LINK_OFF and
+    // LINK_UNKNOWN. link_slot is false only without telemetry: the bar then
+    // keeps no place for a word.
     link_status_t link;
     const char *link_text;
-    uint8_t link_ink;
     bool link_slot;
 
     bool touch;  // the sign that a touch is answered (above) is drawn
@@ -208,18 +190,17 @@ typedef struct {
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
                       const time_zone_t *zone);
 
-// The per-status treatments, exposed so that a test can assert them directly
-// and so that any later screen renders a status the same way this one does.
+// The mark of a status.
 vm_mark_t view_model_mark_for(value_status_t status);
-uint8_t view_model_ink_for(value_status_t status);
 
 // The CO2 band of docs/requirements.md 13.1. VM_LEVEL_UNKNOWN when the
 // measurement carries no number.
 vm_level_t view_model_co2_level(const measurement_f32_t *co2);
+// Its word: "Good", "Moderate", "Poor", "Very poor", and "--" for none.
 const char *view_model_level_text(vm_level_t level);
 
-// What the IAQ cell says under its number: "Excellent", "Good", "Fair",
-// "Moderate", "Poor", and "" for IAQ_LEVEL_UNKNOWN.
+// IAQ's word for its band: "Excellent", "Good", "Fair", "Moderate", "Poor",
+// and "" for IAQ_LEVEL_UNKNOWN.
 const char *view_model_iaq_level_text(iaq_level_t level);
 
 // The status bar's word for a link: "online", "no broker", "no Wi-Fi", and

@@ -18,7 +18,7 @@ void epd_test_pattern_run(port_display_t *display, const port_clock_t *clock, co
         return;
     }
 
-    framebuffer_clear(fb, 0x00u);  // VM_INK_PRIMARY -- black
+    framebuffer_clear(fb, 0x00u);  // INK_PRIMARY -- black
     const hal_status_t status = display->flush(display, NULL, REFRESH_FULL);
     const log_field_t fields[] = {log_i64("status", (int64_t)status)};
     port_log_write(log, LOG_LEVEL_INFO, "main",

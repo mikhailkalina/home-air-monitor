@@ -388,8 +388,11 @@ could be built without the board (ADR 0053), with what a wake costs measured the
 Home Assistant (ADR 0055), seen on USB, and, of 5f, the
 cut-off at an empty cell and the battery in Home Assistant, but for a cell run down (ADR 0054).
 
-Next: what the plan leaves to build of 5e, after its hour, night and day on a battery; then 5f's
-runs on the board, an empty cell and the next USB plug. What the board still owes is in the open
+Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each step of its "In this
+order". Done of it: the first, the home screen drawn from a theme and a layout, both tables (ADR 0056).
+
+Next: the rest of phase 6. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
+runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open
 items of `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over
 unattended days, which are the acceptance of requirements 16, "Phase 3", and the sensors'
 temperature against a reference beside the device.

@@ -31,7 +31,10 @@
 #include "hac_test.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
+#include "ui/home_layout.h"
+#include "ui/ink.h"
 #include "ui/screen_home.h"
+#include "ui/theme.h"
 #include "ui/view_model.h"
 
 #define PANEL_W 960
@@ -49,6 +52,11 @@
 #define HEAD_CLEARANCE 14
 #define RULE_CLEARANCE 3
 #define HALVES_CLEARANCE 24
+// home_layout_co2_large's own coordinates (core/ui/home_layouts.c).
+#define HEAD_RULE_Y 266
+#define GRID_COLUMNS 4
+#define CELL_PAD 14
+#define CELL_GAP 12
 #define SIGN_CLEARANCE 12  // the touch sign from the title before it
 #define LINE_CLEARANCE 4
 
@@ -74,12 +82,12 @@ static void render(const air_reading_t *r)
 {
     view_model_t vm;
     build(&vm, r);
-    screen_home_render(&g_fb, &vm);
+    screen_home_render(&g_fb, &vm, &home_layout_co2_large, &theme_ordinary);
 }
 
 static bool inked(int32_t x, int32_t y)
 {
-    return framebuffer_get_pixel(&g_fb, x, y) != VM_INK_BACKGROUND;
+    return framebuffer_get_pixel(&g_fb, x, y) != INK_BACKGROUND;
 }
 
 // True when no pixel of the rectangle carries ink.
@@ -151,8 +159,7 @@ static void check_layout(const char *what)
                    what, __LINE__);
 
     // Text clears every rule above and below.
-    const int32_t rules[] = {SCREEN_HOME_BAR_RULE_Y, SCREEN_HOME_HEAD_RULE_Y,
-                             SCREEN_HOME_FOOT_RULE_Y};
+    const int32_t rules[] = {SCREEN_HOME_BAR_RULE_Y, HEAD_RULE_Y, SCREEN_HOME_FOOT_RULE_Y};
     for (size_t i = 0u; i < sizeof(rules) / sizeof(rules[0]); ++i) {
         ok = clear(m, rules[i] - RULE_CLEARANCE, PANEL_W - m - 1, rules[i] - 1) &&
              clear(m, rules[i] + rule, PANEL_W - m - 1, rules[i] + rule + RULE_CLEARANCE - 1);
@@ -160,35 +167,34 @@ static void check_layout(const char *what)
     }
 
     // The CO2 reading, its unit and mark clear the band.
-    const int32_t banner_x = PANEL_W - m - SCREEN_HOME_BANNER_W;
+    const int32_t banner_x = PANEL_W - m - SCREEN_HOME_WORD_W;
     ok = clear(banner_x - HEAD_CLEARANCE, SCREEN_HOME_BAR_RULE_Y + rule, banner_x - 1,
-               SCREEN_HOME_HEAD_RULE_Y - 1);
+               HEAD_RULE_Y - 1);
     hac_test_check(ok, "the CO2 reading clears the band", what, __LINE__);
 
     // Each cell's text keeps off the separators on both sides.
-    const int32_t column_w = (PANEL_W - 2 * m) / SCREEN_HOME_GRID_COLUMNS;
-    for (int32_t k = 1; k < SCREEN_HOME_GRID_COLUMNS; ++k) {
+    const int32_t column_w = (PANEL_W - 2 * m) / GRID_COLUMNS;
+    for (int32_t k = 1; k < GRID_COLUMNS; ++k) {
         const int32_t sep = m + k * column_w;
         const int32_t sep_left = sep - rule / 2;
         const int32_t sep_right = sep_left + rule - 1;
-        ok = clear(sep - SCREEN_HOME_CELL_GAP, SCREEN_HOME_HEAD_RULE_Y + rule, sep_left - 1,
-                   SCREEN_HOME_FOOT_RULE_Y - 1) &&
-             clear(sep_right + 1, SCREEN_HOME_HEAD_RULE_Y + rule, sep + SCREEN_HOME_CELL_PAD - 1,
+        ok = clear(sep - CELL_GAP, HEAD_RULE_Y + rule, sep_left - 1, SCREEN_HOME_FOOT_RULE_Y - 1) &&
+             clear(sep_right + 1, HEAD_RULE_Y + rule, sep + CELL_PAD - 1,
                    SCREEN_HOME_FOOT_RULE_Y - 1);
         hac_test_check(ok, "grid text keeps off the separators", what, __LINE__);
     }
 
     // Within a cell: the label, the number and the unit line stay three
     // lines. Within the headline: the label stays clear of the number.
-    for (int32_t k = 0; k < SCREEN_HOME_GRID_COLUMNS; ++k) {
+    for (int32_t k = 0; k < GRID_COLUMNS; ++k) {
         const int32_t x0 = m + k * column_w + rule;
         const int32_t x1 = m + (k + 1) * column_w - rule;
-        hac_test_check(count_bands(x0, SCREEN_HOME_HEAD_RULE_Y + rule, x1,
-                                   SCREEN_HOME_FOOT_RULE_Y - 1, LINE_CLEARANCE) == 3,
+        hac_test_check(count_bands(x0, HEAD_RULE_Y + rule, x1, SCREEN_HOME_FOOT_RULE_Y - 1,
+                                   LINE_CLEARANCE) == 3,
                        "a cell's label, number and unit stay apart", what, __LINE__);
     }
-    hac_test_check(count_bands(m, SCREEN_HOME_BAR_RULE_Y + rule, banner_x - 1,
-                               SCREEN_HOME_HEAD_RULE_Y - 1, LINE_CLEARANCE) == 2,
+    hac_test_check(count_bands(m, SCREEN_HOME_BAR_RULE_Y + rule, banner_x - 1, HEAD_RULE_Y - 1,
+                               LINE_CLEARANCE) == 2,
                    "the CO2 label stays clear of the reading", what, __LINE__);
 
     // The two halves of the status bar and of the footer stay apart -- in the
@@ -196,7 +202,7 @@ static void check_layout(const char *what)
     // place may hold a wider gap of its own.
     hac_test_check(widest_gap(0, SCREEN_HOME_BAR_RULE_Y - 1) >= HALVES_CLEARANCE,
                    "the status bar's halves stay apart", what, __LINE__);
-    const int32_t sign_end = SCREEN_HOME_TOUCH_X + SCREEN_HOME_TOUCH_W;
+    const int32_t sign_end = SCREEN_HOME_TOUCH_X + theme_ordinary.touch.width;
     hac_test_check(clear(sign_end, 0, sign_end + HALVES_CLEARANCE - 1, SCREEN_HOME_BAR_RULE_Y - 1),
                    "the touch sign's place and the battery stay apart", what, __LINE__);
     hac_test_check(widest_gap(SCREEN_HOME_FOOT_RULE_Y + rule, PANEL_H - 1) >= HALVES_CLEARANCE,
@@ -478,7 +484,7 @@ static void every_link_word_fits_and_moves_nothing_else(void)
 
 #define HEAD_TOP (SCREEN_HOME_BAR_RULE_Y + SCREEN_HOME_RULE_PX)
 #define HEAD_LEFT SCREEN_HOME_MARGIN
-#define HEAD_RIGHT (PANEL_W - SCREEN_HOME_MARGIN - SCREEN_HOME_BANNER_W)
+#define HEAD_RIGHT (PANEL_W - SCREEN_HOME_MARGIN - SCREEN_HOME_WORD_W)
 
 static uint8_t g_full[PANEL_H][PANEL_W];
 static bool g_reading_ink[PANEL_H][PANEL_W];  // any reading's, so far
@@ -488,15 +494,15 @@ static void render_headline_parts(const air_reading_t *r, bool record_rest, bool
 {
     view_model_t vm;
     build(&vm, r);
-    screen_home_render(&g_fb, &vm);
-    for (int32_t y = HEAD_TOP; y < SCREEN_HOME_HEAD_RULE_Y; ++y) {
+    screen_home_render(&g_fb, &vm, &home_layout_co2_large, &theme_ordinary);
+    for (int32_t y = HEAD_TOP; y < HEAD_RULE_Y; ++y) {
         for (int32_t x = HEAD_LEFT; x < HEAD_RIGHT; ++x) {
             g_full[y][x] = framebuffer_get_pixel(&g_fb, x, y);
         }
     }
     vm.fields[VM_FIELD_CO2].text[0] = '\0';
-    screen_home_render(&g_fb, &vm);
-    for (int32_t y = HEAD_TOP; y < SCREEN_HOME_HEAD_RULE_Y; ++y) {
+    screen_home_render(&g_fb, &vm, &home_layout_co2_large, &theme_ordinary);
+    for (int32_t y = HEAD_TOP; y < HEAD_RULE_Y; ++y) {
         for (int32_t x = HEAD_LEFT; x < HEAD_RIGHT; ++x) {
             const uint8_t rest = framebuffer_get_pixel(&g_fb, x, y);
             if (g_full[y][x] != rest) {
@@ -542,8 +548,8 @@ static void the_co2_unit_and_mark_stay_off_every_reading(void)
         view_model_t vm;
         build(&vm, &r);
         vm.fields[VM_FIELD_CO2].text[0] = '\0';
-        screen_home_render(&g_fb, &vm);
-        for (int32_t y = HEAD_TOP; y < SCREEN_HOME_HEAD_RULE_Y; ++y) {
+        screen_home_render(&g_fb, &vm, &home_layout_co2_large, &theme_ordinary);
+        for (int32_t y = HEAD_TOP; y < HEAD_RULE_Y; ++y) {
             for (int32_t x = HEAD_LEFT; x < HEAD_RIGHT; ++x) {
                 if (g_reading_ink[y][x] && inked(x, y)) {
                     apart = false;
@@ -573,9 +579,9 @@ static void the_touch_sign_keeps_to_its_place(void)
     HAC_CHECK(framebuffer_diff_dirty_rect(&g_fb, &before, &changed));
     // A changed rectangle covers whole bytes, two pixels each.
     HAC_CHECK_EQ_INT(changed.x, SCREEN_HOME_TOUCH_X / 2 * 2);
-    HAC_CHECK_EQ_INT(changed.w, (SCREEN_HOME_TOUCH_W + 1) / 2 * 2);
+    HAC_CHECK_EQ_INT(changed.w, (theme_ordinary.touch.width + 1) / 2 * 2);
     HAC_CHECK_EQ_INT(changed.y, SCREEN_HOME_TOUCH_Y);
-    HAC_CHECK_EQ_INT(changed.h, SCREEN_HOME_TOUCH_H);
+    HAC_CHECK_EQ_INT(changed.h, theme_ordinary.touch.height);
     HAC_CHECK(clear(SCREEN_HOME_TOUCH_X - SIGN_CLEARANCE, 0, SCREEN_HOME_TOUCH_X - 1,
                     SCREEN_HOME_BAR_RULE_Y - 1));
 }

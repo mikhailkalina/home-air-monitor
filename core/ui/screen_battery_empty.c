@@ -7,6 +7,7 @@
 #include "text/text_append.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
+#include "ui/ink.h"
 #include "ui/view_model.h"
 
 // Layout in pixels, centred in the same landscape frame as the other screens.
@@ -40,8 +41,8 @@ static void draw_cell(framebuffer_t *fb, uint8_t ink, uint8_t background)
 
 void screen_battery_empty_render(framebuffer_t *fb, uint64_t since_wall_ms, const time_zone_t *zone)
 {
-    const uint8_t background = fb->format == PIXFMT_MONO1 ? 0u : VM_INK_BACKGROUND;
-    const uint8_t primary = fb->format == PIXFMT_MONO1 ? 1u : VM_INK_PRIMARY;
+    const uint8_t background = ink_in(fb, INK_BACKGROUND);
+    const uint8_t primary = ink_in(fb, INK_PRIMARY);
     framebuffer_clear(fb, background);
     draw_cell(fb, primary, background);
     gfx_draw_text_centred(fb, EMPTY_TITLE_Y, &font_dejavu_sans_48, "Battery empty", primary);

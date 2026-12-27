@@ -5,7 +5,7 @@
 #include "text/text_append.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
-#include "ui/view_model.h"
+#include "ui/ink.h"
 
 // Layout in pixels, centred in the same landscape frame as the other screens.
 #define UPDATE_MARGIN 80
@@ -68,8 +68,8 @@ const char *firmware_update_stage_name(firmware_update_stage_t stage)
 
 void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_progress_t *progress)
 {
-    const uint8_t background = fb->format == PIXFMT_MONO1 ? 0u : VM_INK_BACKGROUND;
-    const uint8_t primary = fb->format == PIXFMT_MONO1 ? 1u : VM_INK_PRIMARY;
+    const uint8_t background = ink_in(fb, INK_BACKGROUND);
+    const uint8_t primary = ink_in(fb, INK_PRIMARY);
     framebuffer_clear(fb, background);
     gfx_draw_text_centred(fb, UPDATE_TITLE_Y, &font_dejavu_sans_48, "Firmware update", primary);
     gfx_draw_text_centred(fb, UPDATE_STAGE_Y, &font_dejavu_sans_32,
