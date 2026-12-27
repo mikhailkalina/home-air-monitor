@@ -60,20 +60,21 @@ few percent of self-discharge over two months):
 
 | Term | Average |
 |---|---|
-| Deep sleep's floor, the SCD41 idle (2026-12-24; 0.81 before) | 0.42 mA |
-| A measurement every 300 s, 93 mC | 0.31 mA |
-| A heartbeat report every hour, 325 mC | 0.09 mA |
-| Reports at once for changes, and the SCD41's bursts (a few events a day) | 0.03-0.08 mA |
-| The card written at every wake, 11 mC | 0.04 mA |
-| Redraws, some 50-100 a day: rise, partial, EPDiy's start after deep sleep (not measured) | 0.03-0.17 mA |
-| BSEC's ULP measurement every 300 s: the heater for about 2 s (Bosch: under 0.1 mA in all) | up to 0.1 mA |
-| The wake itself, 4.7 mC (2026-12-24; 44-47 mC and 0.16 mA with the boot before) | 0.02 mA |
-| ... with the looks, 864 wakes and 2.4 mC a look | 0.06 mA |
-| **Total** | **0.9-1.3 mA: 10-13 weeks** |
+| Deep sleep's floor, the SCD41 idle | 0.42 mA |
+| CO2 measured every 300 s, 88 mC | 0.29 mA |
+| ... and the BME680 with it, 44 mC | 0.15 mA |
+| A heartbeat report every hour, 475 mC | 0.13 mA |
+| Reports at once for changes, some 50 a day | 0.27 mA |
+| Redraws, 100 partial and 10 full a day, 122 and 253 mC | 0.17 mA |
+| The card written at every wake that measures, 11 mC | 0.04 mA |
+| The wake itself, 17.2 mC, the board laid down again included | 0.06 mA |
+| ... with the looks, two more wakes in 300 s and 2.4 mC a look | 0.13 mA more |
+| **Total** | **1.5 mA, 1.7 with the looks: 8 and 7 weeks** |
 
-By the simulator over the owner's recordings, whose reports are 85 a day and not the 24 and a few of
-this table (ADR 0052): **68 days, 64 with the looks**. The floor and the measurements are half of it, the
-reports a quarter.
+The charges are the battery firmware's own, 2026-12-24 (`board_log.md`, "The battery mode on the board"), and
+`test_energy_model.c` holds the simulator's model to this table. Before that recording it had the power
+probe's, and came to 10-13 weeks. By the simulator over the owner's recordings (ADR 0052): **56 days, 49 with
+the looks**. The floor and the reports are a quarter of it each, the measurements a little more.
 
 The wake's cost is read from the third probe recording: the first 0.8-0.85 s of two boots
 after a deep sleep. Two parts of it are ESP-IDF's and need not run at every wake: the
@@ -367,7 +368,7 @@ recordings:
   0.12-0.17, and so 49 days with a lean wake and 46 with the looks (63 and 60 since the fourth
   recording). ADR 0052 has what wider deltas would give. The owner doubled IAQ's on 2026-12-24: 85 a
   day, and 68 and 64 days; then CO2's, with what the extra measurements take for a move: 74, and 72 and
-  67 days.
+  67 days. By the charges measured since, 56 and 49.
 - **On the board:** nothing yet; this is the model the board is then held to.
 
 ### 5e: the battery mode on the board
@@ -405,10 +406,11 @@ can:
 1. The fourth recording (`docs/hardware/phase-5-bench-plan.md`): **done 2026-12-24**, 7.1 mC a wake with
    a look, so the dynamic mode is on by default.
 2. The battery firmware on USB for an evening: nothing changed there.
-3. The battery firmware on the cell for an hour with the card: the items of `board_notes.md`, "Power".
-   **Tried 2026-12-24 for five minutes**: every sleep ended at once by the button's pad, fixed since
-   (`board_log.md`, "The battery mode on the board"). To do again.
-4. A PPK2 recording of it for an hour against 5d's prediction, term by term.
+3. The battery firmware on the cell for an hour with the card: **done 2026-12-24**, 72 minutes and 48 wakes,
+   after a first try whose every sleep the button's pad ended at once, and a night of six hours, 227 wakes, on
+   2026-12-25 (`board_log.md`, "The battery mode on the board").
+4. A PPK2 recording of it for an hour against 5d's prediction, term by term: **done with 3**. A wake, a redraw
+   and a report cost more than predicted, and the model has their charges since.
 5. A day on the cell with the card: wakes, reports, redraws and IAQ's accuracy with BSEC in ULP; the
    SCD41's temperature against the BME680's in this mode, and at a change between USB and battery;
    `now_ms()` against SNTP and the BM8563; the time the lease takes. **Done 2026-12-26**, 29 hours with

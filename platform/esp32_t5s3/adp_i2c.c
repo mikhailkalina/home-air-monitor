@@ -527,6 +527,8 @@ hal_status_t adp_i2c_init(adp_i2c_t *a, const port_log_t *log)
     }
     a->lock = xSemaphoreCreateMutex();
     if (a->lock == NULL) {
+        vSemaphoreDelete((SemaphoreHandle_t)a->turn);
+        a->turn = NULL;
         return HAL_ERR_NO_MEM;
     }
 

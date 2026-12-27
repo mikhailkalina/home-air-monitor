@@ -182,17 +182,16 @@ typedef struct {
     app_hooks_t hooks;
 } app_core_deps_t;
 
-// ESTIMATE, and a cautious one: a deep sleep shorter than this costs more than it saves. A
-// bare wake is 4.7 mC, two seconds of the 2.5 mA that light sleep draws more
-// (docs/hardware/board_notes.md, "What it draws"); what the firmware does in each wake
-// comes on top. To replace: the battery firmware's own recording, phase 5e.
+// CHOICE: a deep sleep shorter than this is not worth its wake, by a wide margin. A wake of the
+// battery firmware is some 17 mC, laying the board down included: seven seconds of the 2.5 mA
+// that light sleep draws more (docs/hardware/board_notes.md, "What it draws").
 #define APP_CORE_DEFAULT_SHORTEST_SLEEP_MS 20000u
 
-// CHOICE: how often an empty cell's last frame is tried before the device sleeps without
-// it. The panel's failures that clear themselves are over by then, 3 s after the first,
-// and one that does not must not hold up the sleep that protects the cell. The next wake,
-// by the button, tries again.
-#define APP_CORE_LAST_FRAME_TRIES 3u
+// CHOICE: how often a battery's device tries the frame it is to leave on the glass, an empty
+// cell's last one or the home screen after another, before it sleeps without it. The
+// panel's failures that clear themselves are over by then, 3 s after the first, and one
+// that does not must not hold up the sleep. A later wake tries again.
+#define APP_CORE_FRAME_TRIES 3u
 
 typedef struct {
     update_policy_config_t policy;
@@ -276,6 +275,12 @@ uint64_t app_core_step(app_core_t *c);
 // does the sleeping: it is one platform's, and does not return
 // (docs/adr/0051-what-survives-a-deep-sleep.md).
 app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms);
+
+// Whether the panel has failed APP_CORE_FRAME_TRIES times in a row at the frame that a sleep
+// is to leave on the glass, so that no sleep waits for it any longer: neither this core's nor
+// one that the composition holds up for its own first frame. The tries go on, an hour apart on
+// a battery, and `first_frame_shown` comes with the one that succeeds, sleeps in between or not.
+bool app_core_panel_given_up(const app_core_t *c);
 
 // "ready", "no_room", "on_usb"..., for logs; never NULL.
 const char *app_sleep_name(app_sleep_t sleep);

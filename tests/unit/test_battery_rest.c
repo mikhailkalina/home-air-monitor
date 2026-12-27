@@ -26,14 +26,19 @@ static struct {
     bool kept_awake;
     bool light_ok;
     uint32_t oversleeps_ms;
+    bool button_held;
 
     char asked[16];
     uint64_t deep_ms;
+    bool button_wakes;
     uint32_t light_ms;
     uint32_t usb_came;
 } g_b;
 
 static uint32_t g_errors;
+
+// In RTC memory on the board: what the last sleep left.
+static bool g_button_was_held;
 
 static void note(char what)
 {
@@ -66,11 +71,18 @@ static void lay_down(void *ctx)
     g_clock.now_ms += LAYING_DOWN_MS;
 }
 
-static void deep_sleep(void *ctx, uint64_t ms)
+static bool button_held(void *ctx)
+{
+    (void)ctx;
+    return g_b.button_held;
+}
+
+static void deep_sleep(void *ctx, uint64_t ms, bool button_wakes)
 {
     (void)ctx;
     note('d');
     g_b.deep_ms = ms;
+    g_b.button_wakes = button_wakes;
 }
 
 static bool light_sleep(void *ctx, uint32_t ms)
@@ -119,9 +131,12 @@ static void boot(app_sleep_t core, bool lean, uint64_t awake_until_ms)
         .prepare_core = prepare_core,
         .kept_awake = kept_awake,
         .lay_down = lay_down,
+        .button_held = button_held,
         .deep_sleep = deep_sleep,
-        .light_sleep = lean ? light_sleep : NULL,
-        .usb_came = lean ? usb_came : NULL,
+        .light_sleep = light_sleep,
+        .usb_came = usb_came,
+        .lean = lean,
+        .button_was_held = &g_button_was_held,
         .awake_until_ms = awake_until_ms,
     };
     battery_rest_init(&g_rest, &deps);
@@ -237,6 +252,41 @@ static void usb_in_a_lean_wake_is_told(void)
     boot(APP_SLEEP_TOO_SOON, true, 0u);
     (void)battery_rest(&g_rest, 5000u);
     HAC_CHECK_EQ_INT(g_b.usb_came, 0);
+    // A boot that has everything goes on with it.
+    boot(APP_SLEEP_ON_USB, false, 0u);
+    (void)battery_rest(&g_rest, 5000u);
+    HAC_CHECK_EQ_INT(g_b.usb_came, 0);
+}
+
+// Whether the sleep a boot goes into now ends at the button.
+static bool ends_at_the_button(bool lean, bool held)
+{
+    boot(APP_SLEEP_READY, lean, 0u);
+    g_b.button_held = held;
+    (void)battery_rest(&g_rest, 5000u);
+    HAC_CHECK(strncmp(g_b.asked, "cld", 3u) == 0);  // which on the board returns nowhere
+    return g_b.button_wakes;
+}
+
+// A lean wake cannot answer a press; the boot that ends its sleep at once can.
+static void a_press_during_a_lean_wake_is_answered(void)
+{
+    g_button_was_held = false;
+    HAC_CHECK(ends_at_the_button(true, false));
+    HAC_CHECK(ends_at_the_button(true, true));
+}
+
+// Held on, or with something lying on it, the button has had its answer: otherwise it would
+// end each sleep at once, a whole boot and a minute awake every time.
+static void a_button_held_on_has_one_answer(void)
+{
+    g_button_was_held = false;
+    HAC_CHECK(ends_at_the_button(true, true));    // the lean wake
+    HAC_CHECK(!ends_at_the_button(false, true));  // the button's own boot, after its minute
+    HAC_CHECK(!ends_at_the_button(true, true));
+    HAC_CHECK(!ends_at_the_button(true, true));
+    HAC_CHECK(ends_at_the_button(true, false));  // let go
+    HAC_CHECK(ends_at_the_button(true, true));   // and pressed anew
 }
 
 static void a_state_that_cannot_be_stored_is_said_once(void)
@@ -261,6 +311,8 @@ int main(void)
     HAC_RUN(a_lean_wake_waits_for_its_sensors_in_light_sleep);
     HAC_RUN(a_sign_to_be_taken_off_is_not_waited_for);
     HAC_RUN(usb_in_a_lean_wake_is_told);
+    HAC_RUN(a_press_during_a_lean_wake_is_answered);
+    HAC_RUN(a_button_held_on_has_one_answer);
     HAC_RUN(a_state_that_cannot_be_stored_is_said_once);
     return hac_test_summary();
 }

@@ -78,7 +78,7 @@ own:
 
 | Firmware (`apps/firmware_esp32/main/`) | |
 |---|---|
-| `loop_log.c` | what the loop says in the log, and the minute's samples |
+| `loop_log.c` | what the loop says in the log, and the samples: the minute's, and on a battery each as it comes |
 | `screen_facts.c` | the touch controller's and the RTC's state in the screen's words, pure |
 | `boot_report.c` | the boot's lines: the reset's reason, memory, the contract suites, the stack |
 | `boot_clock.c` | the RTC read at boot, its CLKOUT switched off |

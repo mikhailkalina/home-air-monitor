@@ -4,16 +4,20 @@
 
 #include <string.h>
 
-// The wait after a redraw that failed. Without one a failing panel is driven
-// again at every step: the redraw stays due, since nothing reached the glass.
-// That is what the board's first flash with EPDiy did, several hundred failing
-// full refreshes a minute. Doubling from a second to a minute: a failure that
-// clears itself is over within a second, and one that does not leaves the
-// sensors and the reporter their time -- it is a point before which no redraw
-// is tried, not a longer sleep.
+// CHOICE: the wait after a redraw that failed. Without one a failing panel is
+// driven again at every step: the redraw stays due, since nothing reached the
+// glass. That is what the board's first flash with EPDiy did, several hundred
+// failing full refreshes a minute. Doubling from a second to a minute: a
+// failure that clears itself is over within a second, and one that does not
+// leaves the sensors and the reporter their time -- it is a point before which
+// no redraw is tried, not a longer sleep.
 #define BACKOFF_FIRST_MS 1000u
 #define BACKOFF_MAX_MS 60000u
-#define BACKOFF_MAX_SHIFT 6u
+
+// CHOICE: on a battery, up to an hour, as for a report without a network
+// (REPORT_BATTERY_RETRY_MAX_MS). There every try is a wake of its own and a
+// drive of the panel: one a minute halved the cell's life.
+#define BACKOFF_MAX_ON_BATTERY_MS 3600000u
 
 app_core_config_t app_core_config_default(void)
 {
@@ -90,6 +94,19 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
 static uint64_t earlier(uint64_t a, uint64_t b)
 {
     return (a < b) ? a : b;
+}
+
+// Whether the battery's pace applies now, sleeps and reports included. Never without
+// `storage`: step_supply() leaves the mode at USB's then.
+static bool on_battery(const app_core_t *c)
+{
+    return c->duty.policy.kept.mode != POWER_MODE_USB;
+}
+
+// Whether the cell is not to be drained any further.
+static bool on_an_empty_cell(const app_core_t *c)
+{
+    return c->duty.policy.kept.mode == POWER_MODE_CRITICAL;
 }
 
 // --- input ---------------------------------------------------------------------
@@ -240,16 +257,25 @@ static app_redraw_result_t draw_and_tell(app_core_t *c, const update_decision_t 
     return r.result;
 }
 
-// 0 while things are working, then BACKOFF_FIRST_MS doubling to BACKOFF_MAX_MS.
-static uint32_t backoff_ms(uint32_t failures)
+// 0 while things are working, then BACKOFF_FIRST_MS doubling to `max_ms`.
+static uint32_t backoff_ms(uint32_t failures, uint32_t max_ms)
 {
     if (failures == 0u) {
         return 0u;
     }
-    const uint32_t shift =
-        ((failures - 1u) < BACKOFF_MAX_SHIFT) ? (failures - 1u) : BACKOFF_MAX_SHIFT;
-    const uint32_t ms = BACKOFF_FIRST_MS << shift;
-    return (ms < BACKOFF_MAX_MS) ? ms : BACKOFF_MAX_MS;
+    uint32_t ms = BACKOFF_FIRST_MS;
+    for (uint32_t i = 1u; i < failures && ms < max_ms; ++i) {
+        ms *= 2u;
+    }
+    return (ms < max_ms) ? ms : max_ms;
+}
+
+// The panel is to be tried at once again, whatever it did before: there is somebody to see
+// it, or another supply to drive it with.
+static void start_the_tries_over(app_core_t *c)
+{
+    c->failures = 0u;
+    c->redraw_not_before_ms = 0u;
 }
 
 // The composition's two once-only hooks, after a redraw and with the panel idle.
@@ -284,9 +310,10 @@ static void redraw(app_core_t *c, const update_decision_t *d, uint64_t now_ms)
     if (h->around_redraw != NULL) {
         h->around_redraw(h->ctx, false);
     }
-    c->redraw_not_before_ms = (result == APP_REDRAW_FAILED)
-                                  ? c->deps.clock->now_ms(c->deps.clock) + backoff_ms(c->failures)
-                                  : 0u;
+    const uint32_t max_ms = on_battery(c) ? BACKOFF_MAX_ON_BATTERY_MS : BACKOFF_MAX_MS;
+    c->redraw_not_before_ms = (result == APP_REDRAW_FAILED) ? c->deps.clock->now_ms(c->deps.clock) +
+                                                                  backoff_ms(c->failures, max_ms)
+                                                            : 0u;
     tell_first_redraw(c, result);
 }
 
@@ -322,19 +349,6 @@ static uint64_t step_redraw(app_core_t *c, uint64_t now_ms)
 
 // --- the step ------------------------------------------------------------------
 
-// Whether the battery's pace applies now, sleeps and reports included. Never without
-// `storage`: step_supply() leaves the mode at USB's then.
-static bool on_battery(const app_core_t *c)
-{
-    return c->duty.policy.kept.mode != POWER_MODE_USB;
-}
-
-// Whether the cell is not to be drained any further.
-static bool on_an_empty_cell(const app_core_t *c)
-{
-    return c->duty.policy.kept.mode == POWER_MODE_CRITICAL;
-}
-
 static reporter_pace_t reports_at(power_mode_t mode)
 {
     switch (mode) {
@@ -365,8 +379,11 @@ static void step_supply(app_core_t *c)
     const power_mode_t was = c->duty.policy.kept.mode;
     const power_mode_t mode =
         duty_cycle_supply(&c->duty, c->reading.power_source, &c->reading.battery_mv, now_ms);
-    if (mode != was && o->mode_changed != NULL) {
-        o->mode_changed(o->ctx, mode, &c->reading.battery_mv, now_ms);
+    if (mode != was) {
+        start_the_tries_over(c);
+        if (o->mode_changed != NULL) {
+            o->mode_changed(o->ctx, mode, &c->reading.battery_mv, now_ms);
+        }
     }
     if (c->deps.reporter != NULL) {
         reporter_set_pace(c->deps.reporter, reports_at(mode), now_ms);
@@ -442,7 +459,11 @@ static bool touch_to_show(app_core_t *c, uint64_t now_ms)
 // The rest of the reading after the poll, and the composition's look at it.
 static void complete_reading(app_core_t *c, uint64_t now_ms)
 {
+    const bool touch_worked = c->reading.touch_works;
     c->reading.touch_works = touch_to_show(c, now_ms);
+    if (on_battery(c) && c->reading.touch_works && !touch_worked) {
+        start_the_tries_over(c);  // on a battery touch works for whoever pressed the button
+    }
     // The wall clock at the same moment, so that a value's wall time is the
     // reading's minus its age (view_model_build()).
     c->reading.wall_time_ms = c->deps.clock->wall_ms(c->deps.clock);
@@ -549,11 +570,12 @@ static uint64_t wake_for(const app_core_t *c, uint64_t now_ms)
     return earlier(earlier(duty_cycle_wake_ms(&c->duty, now_ms), report_ms), c->others_due_ms);
 }
 
-// Whether the last frame has been tried often enough: the cell matters more.
-static bool last_frame_given_up(const app_core_t *c)
+// The way back to the screen that a sleep leaves on the glass: the cell matters more.
+bool app_core_panel_given_up(const app_core_t *c)
 {
-    return screen_controller_screen(&c->screens) == SCREEN_BATTERY_EMPTY &&
-           c->failures >= APP_CORE_LAST_FRAME_TRIES;
+    const screen_id_t screen = screen_controller_screen(&c->screens);
+    return (screen == SCREEN_HOME || screen == SCREEN_BATTERY_EMPTY) &&
+           c->failures >= APP_CORE_FRAME_TRIES;
 }
 
 // Whether anything but the sensors and the storage is in the way.
@@ -568,7 +590,7 @@ static app_sleep_t may_sleep(const app_core_t *c, uint64_t now_ms, uint64_t wake
     if (reporter_busy(c->deps.reporter)) {
         return APP_SLEEP_NETWORK;
     }
-    if (!screen_controller_at_rest(&c->screens) && !last_frame_given_up(c)) {
+    if (!screen_controller_at_rest(&c->screens) && !app_core_panel_given_up(c)) {
         return APP_SLEEP_SCREEN;
     }
     if (wake_ms < now_ms + c->shortest_sleep_ms) {

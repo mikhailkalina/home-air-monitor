@@ -35,6 +35,7 @@
 #include "sdkconfig.h"  // CONFIG_HAC_*: which display and which BME68x source
 
 #include "esp_app_desc.h"
+#include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
@@ -306,6 +307,9 @@ typedef struct {
 } board_t;
 
 static board_t s_board;
+
+// battery_rest_deps_t's, in RTC memory: at every boot but a wake loaded false from the image.
+static RTC_DATA_ATTR bool s_button_was_held;
 
 static void log_status(const port_log_t *log, const char *what, int64_t status)
 {
@@ -969,14 +973,16 @@ static app_sleep_t prepare_core(void *ctx, uint64_t *wake_ms)
 }
 
 // An image that has not confirmed itself is to run on to its first frame, or to be rolled
-// back by a reset, which a wake from deep sleep is not. Nor is the RTC left in the middle of being
-// set (net_time_busy()).
+// back by a reset, which a wake from deep sleep is not. But not for a panel that shows nothing,
+// awake until the cell is empty and beyond: the tries go on between sleeps, and so does the
+// wait for a reset. Nor is the RTC left in the middle of being set (net_time_busy()).
 static bool kept_awake(void *ctx)
 {
     const board_t *b = ctx;
+    const bool first_frame_due = b->unconfirmed && !app_core_panel_given_up(&b->core);
     // The constant first, as in start_net_time().
     const bool rtc_busy = CONFIG_HAC_WIFI_SSID[0] != '\0' && b->net_time && net_time_busy();
-    return !b->boot_over || b->unconfirmed || rtc_busy || card_writer_busy();
+    return !b->boot_over || first_frame_due || rtc_busy || card_writer_busy();
 }
 
 static void wait_for_the_radio(board_t *b)
@@ -1004,10 +1010,16 @@ static void lay_down(void *ctx)
     (void)card_writer_put_away();
 }
 
-static void deep_sleep(void *ctx, uint64_t ms)
+static bool button_held(void *ctx)
+{
+    (void)ctx;
+    return board_button_pressed();
+}
+
+static void deep_sleep(void *ctx, uint64_t ms, bool button_wakes)
 {
     const board_t *b = ctx;
-    board_sleep_for(ms, b->log);
+    board_sleep_for(ms, button_wakes, b->log);
 }
 
 // Every task stands still in it, so only with nothing on but the sensors.
@@ -1040,9 +1052,12 @@ static void set_up_rest(board_t *b)
         .prepare_core = prepare_core,
         .kept_awake = kept_awake,
         .lay_down = lay_down,
+        .button_held = button_held,
         .deep_sleep = deep_sleep,
-        .light_sleep = b->lean ? light_sleep : NULL,
-        .usb_came = b->lean ? usb_came : NULL,
+        .light_sleep = light_sleep,
+        .usb_came = usb_came,
+        .lean = b->lean,
+        .button_was_held = &s_button_was_held,
         .awake_until_ms = battery_rest_awake_until(b->wake == BOARD_WAKE_BUTTON,
                                                    b->core.duty.policy.kept.mode, now_ms),
     };
@@ -1113,7 +1128,7 @@ static app_core_deps_t core_deps(board_t *b)
 static bool start_loop(board_t *b)
 {
     loop_log_init(&b->loop_log, b->log, &b->sensors, &b->power,
-                  adp_power_last_burst(&b->power_adapter));
+                  adp_power_last_burst(&b->power_adapter), b->clock->now_ms(b->clock));
     const app_core_deps_t deps = core_deps(b);
     const app_core_config_t cfg = app_core_config_default();
     const hal_status_t st = app_core_init(&b->core, &deps, &cfg);
@@ -1192,6 +1207,7 @@ static void start_card(board_t *b)
         .clock = b->clock,
         .log = b->log,
         .sd = &b->sd,
+        .power = adp_power_port(&b->power_adapter),
         .recorder = rec,
         .log_file = log_file,
         .update_progress = show_update_progress,

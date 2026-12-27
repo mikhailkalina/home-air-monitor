@@ -11,7 +11,7 @@ whole `port_i2c` contract, forced hang and stall included (see
 **Amended 2026-12-25** (`board_log.md`, "The SCD41's start that failed at a USB plug"): "Several
 callers on one bus", at the end. A lock that comes after the deadline is `HAL_ERR_BUSY`, whoever
 waits for the bus gets it before the one that has just had it, and the drivers share a limit on a
-transfer's length and one deadline. On the host; its run on the board is still to come.
+transfer's length and one deadline. On the host, and on the board the same day.
 
 ## Context
 

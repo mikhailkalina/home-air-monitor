@@ -121,6 +121,10 @@ brownout in that first boot -- this board's known one, at `PWR_EN`'s rise
 software reset, which keeps `PWR_EN` up, so that brownout is not expected
 there.
 
+On a battery the board stays awake for the first frame, but not for a panel that
+has failed three times in a row: from then on it sleeps with the update
+unconfirmed (ADR 0044, amended).
+
 An image flashed by esptool with `ota_data_initial.bin` boots from `ota_0` and
 needs no confirmation: the bootloader, finding `otadata` empty and no factory
 slot, writes an entry for `ota_0` itself, `valid` -- what the board's first boot

@@ -421,6 +421,40 @@ static void a_night_without_wifi_costs_a_few_attempts(void)
     battery_rig_end();
 }
 
+// --- the panel ----------------------------------------------------------------------------
+
+static uint32_t redraws_that(app_redraw_result_t ended)
+{
+    uint32_t n = 0u;
+    for (size_t i = 0u; i < g_day.redraw_count; ++i) {
+        n += (g_day.redraws[i].result == ended) ? 1u : 0u;
+    }
+    return n;
+}
+
+// A panel that takes nothing for a day: a try an hour once the first dozen have failed. The
+// rest of the day is any other's, and the cell's six weeks are still there.
+static void a_day_with_a_dead_panel_is_a_day_like_any_other(void)
+{
+    begin(still_air, REGULAR);
+    battery_rig_break_panel(true);
+    battery_rig_run_until(DAY_MS);
+    const double days = report("... with a dead panel");
+    HAC_CHECK_EQ_INT(redraws_that(APP_REDRAW_SHOWN), 0);
+    HAC_CHECK(redraws_that(APP_REDRAW_FAILED) >= 24u);
+    HAC_CHECK(redraws_that(APP_REDRAW_FAILED) <= 12u + 24u);
+    HAC_CHECK(g_day.meter.use.wakes <= WAKES_A_DAY + 12u + 24u);
+    HAC_CHECK(g_day.meter.use.co2_measurements >= WAKES_A_DAY - 1u);
+    HAC_CHECK(g_day.meter.use.co2_measurements <= WAKES_A_DAY + 2u);
+    HAC_CHECK(g_day.meter.use.reports >= 23u);
+    HAC_CHECK(days > DAYS_ASKED_FOR);
+
+    battery_rig_break_panel(false);
+    battery_rig_run_until(DAY_MS + HOUR_MS + INTERVAL_MS);
+    HAC_CHECK(redraws_that(APP_REDRAW_SHOWN) >= 1u);
+    battery_rig_end();
+}
+
 int main(void)
 {
     HAC_RUN(still_air_is_a_wake_in_five_minutes_and_a_report_an_hour);
@@ -435,5 +469,6 @@ int main(void)
     HAC_RUN(a_low_cell_reports_an_hour_and_looks_no_more);
     HAC_RUN(an_empty_cell_is_left_alone_until_usb_comes);
     HAC_RUN(a_night_without_wifi_costs_a_few_attempts);
+    HAC_RUN(a_day_with_a_dead_panel_is_a_day_like_any_other);
     return hac_test_summary();
 }

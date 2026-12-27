@@ -96,6 +96,7 @@ static const battery_curve_point_t CURVE[] = {{3300u, 0u}, {4220u, 100u}};
 static air_reading_t setup(void)
 {
     fake_clock_init(&g_clock);
+    fake_clock_advance(&g_clock, 800u);  // as long as a boot takes: no sensor is read at 0
     const port_clock_t *clock = fake_clock_port(&g_clock);
     const sensor_manager_config_t cfg = sensor_manager_config_default();
     sensor_manager_init(&g_sensors, clock, NULL, &cfg);
@@ -116,7 +117,7 @@ static air_reading_t setup(void)
     power_status_step(&g_power, 0u, &reading);
     g_burst = (board_battery_burst_t){.battery_mv = 4214u, .refused = 0u, .took_us = 1267u};
 
-    loop_log_init(&g_log, adp_log_port(&g_adp_log), &g_sensors, &g_power, &g_burst);
+    loop_log_init(&g_log, adp_log_port(&g_adp_log), &g_sensors, &g_power, &g_burst, 0u);
     g_core_says = loop_log_observer(&g_log);
     fake_esp_log_keep();
     return reading;
@@ -184,6 +185,73 @@ static void whose_number_is_shown_is_logged_when_it_changes(void)
     fake_esp_log_expect(
         "I event_loop: shown t_c=n/a t_from=- t_follow=none rh=52.189 rh_from=scd4x "
         "rh_follow=none\n");
+}
+
+// A boot at `at_ms` that ends a deep sleep: the sensors' last readings are there, the log's
+// own memory is not.
+static void boot_after_a_sleep(uint64_t at_ms)
+{
+    fake_clock_advance(&g_clock, at_ms - g_clock.now_ms);
+    loop_log_init(&g_log, adp_log_port(&g_adp_log), &g_sensors, &g_power, &g_burst, at_ms);
+}
+
+#define WAKE_MS 300000u
+
+// On a battery each reading has a line, when it is taken: the line's time is the reading's.
+// What a wake finds from before the sleep had its own then.
+static void on_a_battery_a_reading_is_logged_once_and_when_it_comes(void)
+{
+    air_reading_t reading = setup();
+    reading.power_source = POWER_SOURCE_BATTERY;
+    boot_after_a_sleep(WAKE_MS);
+    loop_log_reading(&g_log, &reading, WAKE_MS + 20u);
+    fake_esp_log_expect(
+        "I battery: power source from=unknown to=battery\n"
+        "I battery: sample source=battery state=cell percent=100.000 median_mv=4220.000 "
+        "burst_mv=4214 refused=0 took_us=1267\n"
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=52.189 "
+        "rh_from=scd4x rh_follow=measured\n");
+
+    // The BME680 is not due yet; the SCD41's reading comes 5 s after the wake.
+    fake_clock_advance(&g_clock, 5000u);
+    g_sensors.slots[1].due_ms = UINT64_MAX;
+    sensor_manager_measure_now(&g_sensors, g_scd4x.id);
+    (void)sensor_manager_poll(&g_sensors, &reading.air);
+    loop_log_reading(&g_log, &reading, WAKE_MS + 5020u);
+    fake_esp_log_expect("I scd4x: sample state=idle co2_ppm=1293.000 t_c=23.705 rh=52.189\n"
+                        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=waits rh=52.189 "
+                        "rh_from=scd4x rh_follow=waits\n");
+    loop_log_reading(&g_log, &reading, WAKE_MS + 6000u);
+    fake_esp_log_expect("");
+    // Awake for the button's minute: nothing measured since, nothing said of a sensor.
+    loop_log_reading(&g_log, &reading, WAKE_MS + 20u + MINUTE_MS);
+    fake_esp_log_expect(
+        "I battery: sample source=battery state=cell percent=100.000 median_mv=4220.000 "
+        "burst_mv=4214 refused=0 took_us=1267\n"
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=waits rh=52.189 "
+        "rh_from=scd4x rh_follow=waits\n");
+}
+
+// USB ends the sleep: the minute's lines wait for a reading of this boot.
+static void a_wake_by_usb_logs_no_reading_from_before_the_sleep(void)
+{
+    air_reading_t reading = setup();
+    boot_after_a_sleep(WAKE_MS);
+    loop_log_reading(&g_log, &reading, WAKE_MS + 20u);
+    fake_esp_log_expect(
+        "I battery: power source from=unknown to=usb\n"
+        "I battery: sample source=usb state=cell percent=100.000 median_mv=4220.000 "
+        "burst_mv=4214 refused=0 took_us=1267\n"
+        "I event_loop: shown t_c=23.705 t_from=scd4x t_follow=measured rh=52.189 "
+        "rh_from=scd4x rh_follow=measured\n");
+    fake_clock_advance(&g_clock, 5000u);
+    (void)sensor_manager_poll(&g_sensors, &reading.air);
+    loop_log_reading(&g_log, &reading, WAKE_MS + 5020u);
+    fake_esp_log_keep();
+    loop_log_reading(&g_log, &reading, WAKE_MS + 20u + MINUTE_MS);
+    fake_esp_log_expect(
+        "I battery: sample source=usb state=cell percent=100.000 median_mv=4220.000 "
+        "burst_mv=4214 refused=0 took_us=1267\n" A_MINUTES_SAMPLES);
 }
 
 static void a_change_of_the_supply_is_logged_when_it_comes(void)
@@ -389,6 +457,8 @@ int main(void)
     adp_log_init(&g_adp_log);
     HAC_RUN(once_a_minute_the_battery_and_each_source);
     HAC_RUN(whose_number_is_shown_is_logged_when_it_changes);
+    HAC_RUN(on_a_battery_a_reading_is_logged_once_and_when_it_comes);
+    HAC_RUN(a_wake_by_usb_logs_no_reading_from_before_the_sleep);
     HAC_RUN(a_change_of_the_supply_is_logged_when_it_comes);
     HAC_RUN(what_the_supply_asks_is_logged_with_what_decided_it);
     HAC_RUN(a_redraw_and_how_it_ended);

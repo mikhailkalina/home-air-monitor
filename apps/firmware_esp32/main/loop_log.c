@@ -32,7 +32,7 @@
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
 void loop_log_init(loop_log_t *l, const port_log_t *log, const sensor_manager_t *sensors,
-                   const power_status_t *power, const board_battery_burst_t *burst)
+                   const power_status_t *power, const board_battery_burst_t *burst, uint64_t now_ms)
 {
     memset(l, 0, sizeof(*l));
     l->log = log;
@@ -40,6 +40,10 @@ void loop_log_init(loop_log_t *l, const port_log_t *log, const sensor_manager_t 
     l->power = power;
     l->burst = burst;
     l->source = POWER_SOURCE_UNKNOWN;
+    l->booted_ms = now_ms;
+    for (size_t i = 0u; i < COUNT_OF(l->logged_ms); ++i) {
+        l->logged_ms[i] = now_ms;
+    }
 }
 
 static const char *status_text(value_status_t status)
@@ -94,7 +98,8 @@ static loop_log_counts_t counts_of(const reporter_t *r)
 
 // The hour's publishing: state messages, of them heartbeats, discovery configs,
 // sessions begun and lost, messages the adapter refused. The first line comes
-// an hour after boot.
+// an hour after boot, so a battery's boots, each a wake, have none: there every
+// report has its own "published" line.
 static void log_hour(loop_log_t *l, const reporter_t *r, uint64_t now_ms)
 {
     const loop_log_counts_t now = counts_of(r);
@@ -300,27 +305,61 @@ static const struct {
     {QUANTITY_PRESSURE, "p_hpa"}, {QUANTITY_GAS_RESISTANCE, "gas_ohm"}, {QUANTITY_IAQ, "iaq"},
 };
 
+// When `slot` was read last, or failed; 0 for never.
+static uint64_t taken_ms(const sensor_manager_slot_t *slot)
+{
+    uint64_t newest_ms = 0u;
+    for (size_t q = 0u; q < (size_t)QUANTITY_COUNT; ++q) {
+        const uint64_t ts_ms = slot->sample.by_quantity[q].ts_ms;
+        newest_ms = (ts_ms > newest_ms) ? ts_ms : newest_ms;
+    }
+    return newest_ms;
+}
+
+// Whether the source's sample has a line now. On USB every minute, whatever it says, but not
+// one from before the deep sleep that this boot ended: it would pass for a reading of now.
+// On a battery, where a wake is seconds, each one as it comes and once.
+static bool sample_due(const loop_log_t *l, size_t index, uint64_t at_ms, bool minute_over)
+{
+    if (l->source == POWER_SOURCE_BATTERY) {
+        return at_ms > l->logged_ms[index];
+    }
+    return minute_over && (at_ms == 0u || at_ms >= l->booted_ms);
+}
+
+static void log_sample(const loop_log_t *l, const sensor_manager_slot_t *slot)
+{
+    log_field_t fields[LOG_FIELDS_MAX];
+    size_t n = 0u;
+    fields[n++] = log_str("state", sensor_manager_slot_state_name(slot->state));
+    for (size_t v = 0u; v < COUNT_OF(LOGGED) && n < LOG_FIELDS_MAX; ++v) {
+        const quantity_t q = LOGGED[v].quantity;
+        if (sensor_caps_have(slot->source->caps, q)) {
+            fields[n++] = value_field(LOGGED[v].key, &slot->sample.by_quantity[q]);
+        }
+    }
+    port_log_write(l->log, LOG_LEVEL_INFO, slot->source->name, "sample", fields, n);
+}
+
 // One line per source: its own latest sample, whichever field the merge took
 // from it -- so the SCD41's temperature shows beside the BME68x's even while
-// the BME68x's is the one on the screen.
-static void log_samples(const loop_log_t *l)
+// the BME68x's is the one on the screen. True if there was one.
+static bool log_samples(loop_log_t *l, bool minute_over)
 {
+    bool any = false;
     for (size_t i = 0u; i < SENSOR_MANAGER_MAX_SOURCES; ++i) {
         const sensor_manager_slot_t *slot = sensor_manager_slot(l->sensors, i);
         if (slot == NULL) {
-            return;
+            break;
         }
-        log_field_t fields[LOG_FIELDS_MAX];
-        size_t n = 0u;
-        fields[n++] = log_str("state", sensor_manager_slot_state_name(slot->state));
-        for (size_t v = 0u; v < COUNT_OF(LOGGED) && n < LOG_FIELDS_MAX; ++v) {
-            const quantity_t q = LOGGED[v].quantity;
-            if (sensor_caps_have(slot->source->caps, q)) {
-                fields[n++] = value_field(LOGGED[v].key, &slot->sample.by_quantity[q]);
-            }
+        const uint64_t at_ms = taken_ms(slot);
+        if (sample_due(l, i, at_ms, minute_over)) {
+            log_sample(l, slot);
+            l->logged_ms[i] = at_ms;
+            any = true;
         }
-        port_log_write(l->log, LOG_LEVEL_INFO, slot->source->name, "sample", fields, n);
     }
+    return any;
 }
 
 static const char *source_name(const loop_log_t *l, uint8_t id)
@@ -349,8 +388,8 @@ static bool same_origin(const loop_log_origin_t *a, const loop_log_origin_t *b)
 }
 
 // The two numbers that are not one sensor's sample: with BSEC, the BME680's of up to five
-// minutes ago, moved by the SCD41's. A line when it is `due`, each minute, and at every change of
-// whose they are or how they go on: on USB two at each reading of the BME680's.
+// minutes ago, moved by the SCD41's. A line when it is `due`, each minute and with a sample, and at
+// every change of whose they are or how they go on: on USB two at each reading of the BME680's.
 static void log_shown(loop_log_t *l, const air_reading_t *reading, bool due)
 {
     const loop_log_origin_t t = origin_of(l, reading, QUANTITY_TEMPERATURE);
@@ -408,9 +447,9 @@ void loop_log_reading(loop_log_t *l, const air_reading_t *reading, uint64_t now_
     if (minute_over) {
         l->next_sample_ms = now_ms + SAMPLE_INTERVAL_MS;
         log_battery(l, reading);
-        log_samples(l);
     }
-    log_shown(l, reading, minute_over);
+    const bool sampled = log_samples(l, minute_over);
+    log_shown(l, reading, minute_over || sampled);
 }
 
 void loop_log_first_frame(const loop_log_t *l, bool shown, uint64_t now_ms)

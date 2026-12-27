@@ -29,6 +29,17 @@ static uint64_t until(uint64_t then, uint64_t now)
     return (then > now) ? then - now : 1u;
 }
 
+// Whether the button ends the sleep that begins now. One that is down ends it at once, which
+// is how a press in a lean wake gets its answer, the whole boot that follows. One that was
+// down for the last sleep too, or for a whole boot, has had it.
+static bool button_wakes(const battery_rest_t *r)
+{
+    const bool held = r->deps.button_held(r->deps.ctx);
+    const bool answered = !r->deps.lean || *r->deps.button_was_held;
+    *r->deps.button_was_held = held;
+    return !held || !answered;
+}
+
 static void go_to_sleep(battery_rest_t *r, uint64_t wake_ms)
 {
     const bool timed = wake_ms != APP_CORE_NO_DEADLINE;
@@ -41,7 +52,9 @@ static void go_to_sleep(battery_rest_t *r, uint64_t wake_ms)
     port_log_write(r->deps.log, LOG_LEVEL_INFO, TAG, "to deep sleep", fields,
                    sizeof(fields) / sizeof(fields[0]));
     r->deps.lay_down(r->deps.ctx);
-    r->deps.deep_sleep(r->deps.ctx, timed ? until(wake_ms, now_ms(r)) : BATTERY_REST_NO_TIMER);
+    const bool button = button_wakes(r);
+    r->deps.deep_sleep(r->deps.ctx, timed ? until(wake_ms, now_ms(r)) : BATTERY_REST_NO_TIMER,
+                       button);
 }
 
 // A device that cannot store its state stays awake for good: said once.
@@ -66,7 +79,7 @@ static bool try_deep_sleep(battery_rest_t *r)
             go_to_sleep(r, wake_ms);
             break;
         case APP_SLEEP_ON_USB:
-            if (r->deps.usb_came != NULL) {
+            if (r->deps.lean) {
                 r->deps.usb_came(r->deps.ctx);
             }
             break;
@@ -92,7 +105,7 @@ uint32_t battery_rest(void *ctx, uint32_t wait_ms)
     if (try_deep_sleep(r)) {
         return 0u;
     }
-    if (r->deps.light_sleep == NULL || wait_ms < BATTERY_REST_SHORTEST_LIGHT_MS ||
+    if (!r->deps.lean || wait_ms < BATTERY_REST_SHORTEST_LIGHT_MS ||
         !r->deps.light_sleep(r->deps.ctx, wait_ms)) {
         return wait_ms;
     }

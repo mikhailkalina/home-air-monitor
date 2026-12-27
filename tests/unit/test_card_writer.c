@@ -303,6 +303,7 @@ static struct {
 } g_usb;
 
 static bool g_button;
+static power_source_t g_source;
 static fw_update_result_t g_update;
 static uint32_t g_update_ms;  // how long the look for one takes
 
@@ -356,6 +357,14 @@ bool board_button_pressed(void)
     return g_button;
 }
 
+static power_source_t source(const port_power_t *self)
+{
+    (void)self;
+    return g_source;
+}
+
+static const port_power_t g_power = {.source = source};
+
 fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progress_fn progress,
                                        void *progress_ctx)
 {
@@ -406,6 +415,7 @@ static void begin(void)
     memset(&g_said, 0, sizeof(g_said));
     memset(&g_status, 0, sizeof(g_status));
     g_button = false;
+    g_source = POWER_SOURCE_USB;
     g_update = FW_UPDATE_RESULT_NONE;
     g_update_ms = 0u;
     g_said.port.write = said_write;
@@ -438,17 +448,23 @@ static void boot(bool wall_clock, bool card)
     begin();
 }
 
-static void start_as(bool for_a_wake)
+static bool try_start(bool for_a_wake)
 {
     const card_writer_deps_t deps = {
         .clock = fake_clock_port(&g_clock),
         .log = &g_said.port,
         .sd = &g_sd,
+        .power = &g_power,
         .recorder = &g_recorder,
         .log_file = &g_log_file,
         .for_a_wake = for_a_wake,
     };
-    HAC_CHECK(card_writer_start(&deps, 6144u, 3, 0));
+    return card_writer_start(&deps, 6144u, 3, 0);
+}
+
+static void start_as(bool for_a_wake)
+{
+    HAC_CHECK(try_start(for_a_wake));
 }
 
 static void start(void)
@@ -721,6 +737,30 @@ static void the_button_held_lends_the_card_and_a_press_ends_it(void)
     fake_rtos_stop();
 }
 
+// Nobody is at the other end of the cable, and the card would be away for the half minute
+// that a host is waited for, the board awake with it.
+static void on_a_battery_the_button_held_lends_the_card_to_nobody(void)
+{
+    boot(true, true);
+    start();
+    g_source = POWER_SOURCE_BATTERY;
+    after(SECOND_MS);
+    g_button = true;
+    after(USB_DISK_BUTTON_HOLD_MS + 5u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_sd.state, ADP_SD_MOUNTED);
+    HAC_CHECK(!card_writer_busy());
+    HAC_CHECK_EQ_INT(said("USB is out: the button lends the card to nobody"), 1);
+
+    // A board that cannot tell has to believe whoever holds the button.
+    g_button = false;
+    g_source = POWER_SOURCE_UNKNOWN;
+    after(SECOND_MS);
+    g_button = true;
+    after(USB_DISK_BUTTON_HOLD_MS + SECOND_MS);
+    HAC_CHECK(g_usb.active);
+    fake_rtos_stop();
+}
+
 // --- firmware from the card (docs/adr/0037) --------------------------------------------------
 
 static void an_installed_update_leaves_its_lines_on_the_card_and_restarts(void)
@@ -897,6 +937,22 @@ static void a_card_that_does_not_answer_holds_the_sleep_up_for_so_long(void)
     fake_rtos_stop();
 }
 
+// Without the card's task, and that must not keep the rest of the board awake or waiting.
+static void a_task_that_cannot_be_made_is_in_nobodys_way(void)
+{
+    boot(true, true);
+    fake_rtos_set_memory(false);
+    HAC_CHECK(!try_start(false));
+    HAC_CHECK(!card_writer_busy());
+    const uint64_t asked_ms = g_clock.now_ms;
+    post_reading(700.0f);
+    HAC_CHECK(!card_writer_put_away());
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_STATUS), HAL_ERR_NOT_READY);
+    HAC_CHECK_EQ_U64(g_clock.now_ms, asked_ms);
+    fake_rtos_set_memory(true);
+    fake_rtos_stop();
+}
+
 // The last: what it leaves in RTC memory holds the next wakes off the slot for an hour.
 static void without_a_card_a_wake_looks_for_one_once_an_hour(void)
 {
@@ -936,6 +992,7 @@ int main(void)
     HAC_RUN(a_late_answer_is_not_taken_for_the_next_requests);
     HAC_RUN(a_card_lent_to_usb_comes_back);
     HAC_RUN(the_button_held_lends_the_card_and_a_press_ends_it);
+    HAC_RUN(on_a_battery_the_button_held_lends_the_card_to_nobody);
     HAC_RUN(an_installed_update_leaves_its_lines_on_the_card_and_restarts);
     HAC_RUN(before_a_deep_sleep_the_card_has_everything_and_is_let_go);
     HAC_RUN(a_wake_touches_the_card_once_and_goes_on_in_its_files);
@@ -943,6 +1000,7 @@ int main(void)
     HAC_RUN(the_first_look_at_the_card_and_a_lent_one_keep_the_board_awake);
     HAC_RUN(without_the_clock_a_wake_goes_on_in_the_undated_files);
     HAC_RUN(a_card_that_does_not_answer_holds_the_sleep_up_for_so_long);
+    HAC_RUN(a_task_that_cannot_be_made_is_in_nobodys_way);
     HAC_RUN(without_a_card_a_wake_looks_for_one_once_an_hour);
     return hac_test_summary();
 }

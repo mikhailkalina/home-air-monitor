@@ -92,10 +92,11 @@ void battery_rig_run_until(uint64_t end_ms);
 void battery_rig_end(void);
 
 // Between two runs: the supply, which wakes a sleeping device when it is USB; the
-// network; the bus stuck, so that no sensor answers.
+// network; the bus stuck, so that no sensor answers; the panel, every flush of which fails.
 void battery_rig_set_supply(power_source_t source, uint16_t cell_mv);
 void battery_rig_set_network(bool present);
 void battery_rig_hold_bus(bool held);
+void battery_rig_break_panel(bool broken);
 
 // The button, which wakes a sleeping device now, whatever it waits for; nothing of an awake
 // one.

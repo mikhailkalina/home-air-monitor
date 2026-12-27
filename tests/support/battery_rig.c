@@ -124,7 +124,7 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
 static void redraw_ended(void *ctx, const app_redraw_t *r)
 {
     (void)ctx;
-    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    HAC_CHECK(r->result == APP_REDRAW_FAILED || fake_panel_shows_the_last_frame(&g_panel));
     energy_meter_redrawn(&g_day->meter, r);
     HAC_CHECK(g_day->redraw_count < BATTERY_RIG_REDRAWS_MAX);
     if (g_day->redraw_count < BATTERY_RIG_REDRAWS_MAX) {
@@ -475,6 +475,11 @@ void battery_rig_set_network(bool present)
 void battery_rig_hold_bus(bool held)
 {
     adp_i2c_fake_hold_scl(&g_bus, held);
+}
+
+void battery_rig_break_panel(bool broken)
+{
+    g_panel.failures_left = broken ? FAKE_PANEL_FAILS_FOR_EVER : 0u;
 }
 
 void battery_rig_press_button(void)
