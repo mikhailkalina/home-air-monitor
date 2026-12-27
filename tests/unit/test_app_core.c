@@ -98,6 +98,9 @@ static struct {
     float mode_mv;
     uint32_t paced[POWER_EXTRA_LOOK + 1];
     uint64_t paced_at_ms;
+    uint32_t settings_asked;  // changes of the settings, and what came of the last
+    settings_t settings;
+    hal_status_t settings_stored;
     uint64_t work_due_ms;
     uint32_t works;
 } g_told;
@@ -126,6 +129,14 @@ static void reported(void *ctx, const reporter_t *r, const reporter_note_t *note
         g_told.states++;
         g_told.state_co2_ppm = g_core.reading.air.co2_ppm.value;
     }
+}
+
+static void settings_asked(void *ctx, const settings_t *asked, hal_status_t stored)
+{
+    (void)ctx;
+    g_told.settings_asked++;
+    g_told.settings = *asked;
+    g_told.settings_stored = stored;
 }
 
 static void mode_changed(void *ctx, power_mode_t mode, const measurement_f32_t *battery_mv,
@@ -182,6 +193,7 @@ static const app_observer_t OBSERVER = {
     .tapped = tapped,
     .reported = reported,
     .mode_changed = mode_changed,
+    .settings_asked = settings_asked,
     .paced = paced,
     .link_changed = link_changed,
     .redraw_begins = redraw_begins,
@@ -1360,7 +1372,10 @@ static void changed_settings_are_stored_and_in_force_at_once(void)
     HAC_CHECK_EQ_U64(wake_ms, 600u * SECOND_MS);  // from the measurement at 0
 
     settings.interval_s = 5u;
+    HAC_CHECK_EQ_INT(g_told.settings_stored, HAL_OK);
     HAC_CHECK_EQ_INT(app_core_change_settings(&g_core, &settings), HAL_ERR_INVALID_ARG);
+    HAC_CHECK_EQ_INT(g_told.settings_stored, HAL_ERR_INVALID_ARG);
+    HAC_CHECK_EQ_INT(g_told.settings_asked, 2);
     HAC_CHECK_EQ_INT(g_core.duty.settings.interval_s, 600);
     HAC_CHECK_EQ_INT(settings_load(adp_storage_host_port(&g_storage)).interval_s, 600);
 
@@ -1369,6 +1384,88 @@ static void changed_settings_are_stored_and_in_force_at_once(void)
     init_core(&deps);
     settings.interval_s = 60u;
     HAC_CHECK_EQ_INT(app_core_change_settings(&g_core, &settings), HAL_ERR_UNSUPPORTED);
+}
+
+static const loopback_message_t *kept_by_the_broker(const char *topic)
+{
+    return loopback_broker_retained(&g_broker, topic);
+}
+
+// The state that the broker keeps says `what`.
+static bool the_state_says(const char *what)
+{
+    const loopback_message_t *m = kept_by_the_broker(g_topics.state);
+    char state[MQTT_PAYLOAD_STATE_MAX];
+    if (m == NULL || m->len >= sizeof(state)) {
+        return false;
+    }
+    memcpy(state, m->payload, m->len);
+    state[m->len] = '\0';
+    return strstr(state, what) != NULL;
+}
+
+// Published while the device was asleep, and kept for its next report.
+static void a_setting_from_home_assistant_is_in_force_after_the_report(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS);
+    HAC_CHECK(the_state_says("\"interval\":300,\"dynamic\":\"off\"}"));
+
+    adp_telemetry_loopback_t ha;
+    HAC_CHECK_EQ_INT(adp_telemetry_loopback_init(&ha, &g_broker), HAL_OK);
+    port_telemetry_t *port = adp_telemetry_loopback_port(&ha);
+    const telemetry_session_t session = {.client_id = "home-assistant"};
+    HAC_CHECK_EQ_INT(port->connect(port, &session), HAL_OK);
+    HAC_CHECK_EQ_INT(
+        port->publish(port, "homeair/test/interval/set", (const uint8_t *)"600", 3u, 1u, true),
+        HAL_OK);
+
+    fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
+    g_room.humidity_rh += 5.0f;  // worth a report
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS + 600u * SECOND_MS);
+    HAC_CHECK_EQ_INT(settings_load(adp_storage_host_port(&g_storage)).interval_s, 600);
+    HAC_CHECK(the_state_says("\"interval\":600,\"dynamic\":\"off\"}"));
+    HAC_CHECK(kept_by_the_broker("homeair/test/interval/set") == NULL);
+    HAC_CHECK_EQ_INT(g_told.settings_asked, 1);
+    HAC_CHECK_EQ_INT(g_told.settings.interval_s, 600);
+    HAC_CHECK_EQ_INT(g_told.settings_stored, HAL_OK);
+    HAC_CHECK_EQ_INT(port->disconnect(port), HAL_OK);
+}
+
+// By the console, which the core hears of the same way.
+static void a_setting_changed_here_reaches_home_assistant(void)
+{
+    start_reporting_on_battery();
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 4200u);
+    join();
+    while (g_clock.now_ms < 30u * SECOND_MS) {  // the network wakes no loop here
+        (void)app_core_step(&g_core);
+        fake_clock_advance(&g_clock, 50u);
+    }
+    const uint32_t states = g_told.states;
+    HAC_CHECK(states > 0u);
+    const settings_t settings = {.interval_s = 120u, .dynamic = true};
+    HAC_CHECK_EQ_INT(app_core_change_settings(&g_core, &settings), HAL_OK);
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_told.states, states + 1u);
+    HAC_CHECK(the_state_says("\"interval\":120,\"dynamic\":\"on\"}"));
+}
+
+// Without a storage there is nothing to set, and Home Assistant is offered nothing.
+static void without_a_storage_there_are_no_settings_to_offer(void)
+{
+    make_device();
+    make_reporter();
+    join();
+    app_core_deps_t deps = usual_deps();
+    deps.reporter = &g_reporter;
+    init_core(&deps);
+    run_until(30u * SECOND_MS);
+    HAC_CHECK(the_state_says("\"interval\":null,\"dynamic\":null}"));
+    HAC_CHECK(kept_by_the_broker("homeassistant/number/test/interval/config") == NULL);
 }
 
 static void co2_on_the_move_is_measured_again_and_told(void)
@@ -1968,6 +2065,9 @@ int main(void)
     HAC_RUN(nobody_need_be_told);
     HAC_RUN(it_measures_by_the_settings_it_finds);
     HAC_RUN(changed_settings_are_stored_and_in_force_at_once);
+    HAC_RUN(a_setting_from_home_assistant_is_in_force_after_the_report);
+    HAC_RUN(a_setting_changed_here_reaches_home_assistant);
+    HAC_RUN(without_a_storage_there_are_no_settings_to_offer);
     HAC_RUN(co2_on_the_move_is_measured_again_and_told);
     HAC_RUN(an_empty_cell_is_left_alone);
     HAC_RUN(the_button_starts_nothing_on_an_empty_cell);

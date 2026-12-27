@@ -4,8 +4,9 @@
 // model and the simulated network: the first connection, a network outage and
 // the reconnection, a session dropped with the network up, soon and late, two
 // clients with one id, Home Assistant restarting, a refused publish, refused
-// and unanswered attempts, the heartbeat, a day's count of state messages, and a
-// session per report on a battery (docs/adr/0052-the-battery-policy.md).
+// and unanswered attempts, the heartbeat, a day's count of state messages, a session
+// per report on a battery (docs/adr/0052-the-battery-policy.md), and the settings that
+// Home Assistant asks for (docs/adr/0055-settings-from-home-assistant.md).
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,6 +63,12 @@ static struct {
     power_source_t power_source;
     bool woken;
     unsigned subscriptions;  // counted_subscribe()'s
+    settings_t settings;     // the device's, once a test offers them ...
+    unsigned asked;          // ... how often others were asked for ...
+    bool keeps_its_own;      // ... and whether it then keeps those it has
+    bool ha_is_there;
+    unsigned refuse_clears;  // clearing_refused()'s: how many more
+    bool asks_at_the_end;    // settled_and_asked()'s, once
 } g;
 
 static bool ends_with(const char *s, const char *tail)
@@ -271,13 +278,13 @@ static void the_first_session_sends_online_every_config_and_the_state(void)
               strcmp(g.seen[1].payload, "online") == 0 && g.seen[1].retain);
     for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
         char topic[MQTT_TOPIC_MAX];
-        snprintf(topic, sizeof(topic), "homeassistant/sensor/test-device/%s/config",
-                 ha_entity_object_id((ha_entity_t)e));
+        (void)ha_discovery_topic(topic, sizeof(topic), &g.rep.discovery, (ha_entity_t)e);
         const seen_t *s = &g.seen[2u + e];
         hac_test_check(strcmp(s->topic, topic) == 0 && s->retain, topic, __FILE__, __LINE__);
-        // No BSEC in this build: IAQ and its accuracy get the empty config
-        // that removes them.
-        const bool empty = (e == HA_ENTITY_IAQ || e == HA_ENTITY_IAQ_ACCURACY);
+        // No BSEC in this build, and no settings: IAQ, its accuracy and the settings get
+        // the empty config that removes them.
+        const bool empty = (e == HA_ENTITY_IAQ || e == HA_ENTITY_IAQ_ACCURACY ||
+                            e == HA_ENTITY_INTERVAL || e == HA_ENTITY_DYNAMIC);
         hac_test_check(empty == (s->len == 0u), topic, __FILE__, __LINE__);
     }
     const seen_t *state = &g.seen[2u + HA_ENTITY_COUNT];
@@ -289,7 +296,7 @@ static void the_first_session_sends_online_every_config_and_the_state(void)
     const loopback_message_t *status =
         loopback_broker_retained(&g.broker, "homeair/test-device/status");
     HAC_CHECK(status != NULL && status->len == 6u && memcmp(status->payload, "online", 6u) == 0);
-    HAC_CHECK_EQ_INT((int)g.broker.retained_count, 2 + HA_ENTITY_COUNT - 2);
+    HAC_CHECK_EQ_INT((int)g.broker.retained_count, 2 + HA_ENTITY_COUNT - 4);
     // The session's last will is "offline" on the status topic, retained.
     HAC_CHECK(g.device.has_will && strcmp(g.device.will.topic, "homeair/test-device/status") == 0 &&
               g.device.will.len == 7u && g.device.will.retain);
@@ -308,7 +315,7 @@ static void the_heartbeat_sends_the_state_every_minute(void)
     HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_HEARTBEAT], 10);
     // Each with the uptime of its own moment.
     char uptime[32];
-    snprintf(uptime, sizeof(uptime), "\"uptime\":%llu}", (unsigned long long)(now() / 1000u));
+    snprintf(uptime, sizeof(uptime), "\"uptime\":%llu,", (unsigned long long)(now() / 1000u));
     HAC_CHECK(strstr(g.last_state, uptime) != NULL);
 }
 
@@ -1331,6 +1338,295 @@ static void its_waits_go_on_growing_through_a_sleep(void)
     HAC_CHECK_EQ_INT((int)g.rep.report_retry_ms, 2 * REPORT_BATTERY_RETRY_FIRST_MS);
 }
 
+// --- the settings that Home Assistant asks for (ADR 0055) ---------------------------------
+
+static void change_settings(void *ctx, const settings_t *asked)
+{
+    (void)ctx;
+    g.asked++;
+    if (!g.keeps_its_own) {
+        g.settings = *asked;
+        reporter_settings_are(&g.rep, asked);
+    }
+}
+
+static void offer_settings(void)
+{
+    g.settings = settings_default();
+    reporter_offer_settings(&g.rep, &g.settings, change_settings, NULL);
+}
+
+// Home Assistant publishes `value` for `setting`, for the broker to keep.
+static void ha_asks(const char *setting, const char *value)
+{
+    port_telemetry_t *ha = adp_telemetry_loopback_port(&g.ha);
+    if (!g.ha_is_there) {
+        const telemetry_session_t s = {.client_id = "home-assistant"};
+        HAC_CHECK_EQ_INT(ha->connect(ha, &s), HAL_OK);
+        g.ha_is_there = true;
+    }
+    char topic[MQTT_TOPIC_MAX];
+    snprintf(topic, sizeof(topic), "homeair/test-device/%s/set", setting);
+    HAC_CHECK_EQ_INT(ha->publish(ha, topic, (const uint8_t *)value, strlen(value), 1u, true),
+                     HAL_OK);
+}
+
+static bool still_asked(const char *setting)
+{
+    char topic[MQTT_TOPIC_MAX];
+    snprintf(topic, sizeof(topic), "homeair/test-device/%s/set", setting);
+    return loopback_broker_retained(&g.broker, topic) != NULL;
+}
+
+static bool last_state_says(const char *settings)
+{
+    return strstr(g.last_state, settings) != NULL;
+}
+
+static bool config_has(const char *topic, const char *what)
+{
+    const loopback_message_t *m = loopback_broker_retained(&g.broker, topic);
+    if (m == NULL) {
+        return false;
+    }
+    char config[HA_DISCOVERY_CONFIG_MAX + 1u];
+    memcpy(config, m->payload, m->len);
+    config[m->len] = '\0';
+    return strstr(config, what) != NULL;
+}
+
+#define INTERVAL_CONFIG "homeassistant/number/test-device/interval/config"
+#define DYNAMIC_CONFIG "homeassistant/switch/test-device/dynamic/config"
+
+static void a_device_with_settings_says_so_and_what_they_are(void)
+{
+    rig_up(true);
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    HAC_CHECK(last_state_says("\"interval\":null,\"dynamic\":null}"));
+    HAC_CHECK(loopback_broker_retained(&g.broker, INTERVAL_CONFIG) == NULL);
+
+    rig_up(true);
+    offer_settings();
+    connect_now(&r);
+    HAC_CHECK(last_state_says("\"interval\":300,\"dynamic\":\"on\"}"));
+    HAC_CHECK_EQ_INT((int)g.states, 1);
+    HAC_CHECK(config_has(INTERVAL_CONFIG, "\"command_topic\":\"~/interval/set\""));
+    HAC_CHECK(config_has(DYNAMIC_CONFIG, "\"command_topic\":\"~/dynamic/set\""));
+    HAC_CHECK(!config_has(INTERVAL_CONFIG, "optimistic"));
+}
+
+static void a_command_is_carried_out_answered_and_cleared(void)
+{
+    rig_up(true);
+    offer_settings();
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    g.woken = false;
+    ha_asks("interval", "120");
+    HAC_CHECK(g.woken);
+    HAC_CHECK(still_asked("interval"));
+
+    // At once, though a state has only just gone out.
+    reporter_note_t note;
+    (void)step(&r, &note);
+    HAC_CHECK_EQ_INT((int)g.settings.interval_s, 120);
+    HAC_CHECK(g.settings.dynamic);
+    HAC_CHECK(note.state_published);
+    HAC_CHECK_EQ_INT(note.reason, PUBLISH_REASON_SETTINGS);
+    HAC_CHECK(last_state_says("\"interval\":120,\"dynamic\":\"on\"}"));
+    HAC_CHECK(!still_asked("interval"));
+
+    // The clearing comes back to the device, and is no command.
+    HAC_CHECK(step(&r, &note) > now());
+    HAC_CHECK(!note.state_published);
+    HAC_CHECK_EQ_INT((int)g.asked, 1);
+
+    ha_asks("dynamic", "off");
+    (void)step(&r, NULL);
+    HAC_CHECK(!g.settings.dynamic);
+    HAC_CHECK(last_state_says("\"interval\":120,\"dynamic\":\"off\"}"));
+}
+
+// Whatever comes of a command, Home Assistant is told what the device has.
+static void what_cannot_be_is_answered_with_what_is(void)
+{
+    static const char *const wrong[][2] = {
+        {"interval", "59"},
+        {"interval", "601"},
+        {"interval", "on"},
+        {"dynamic", "ON"},
+    };
+    rig_up(true);
+    offer_settings();
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    for (size_t i = 0u; i < sizeof(wrong) / sizeof(wrong[0]); ++i) {
+        const unsigned states = g.states;
+        ha_asks(wrong[i][0], wrong[i][1]);
+        (void)step(&r, NULL);
+        HAC_CHECK_EQ_INT((int)g.states, (int)states + 1);
+        HAC_CHECK(last_state_says("\"interval\":300,\"dynamic\":\"on\"}"));
+        HAC_CHECK(!still_asked(wrong[i][0]));
+    }
+    // Longer than what is received whole: its beginning alone would be a valid one.
+    char longer[PORT_TELEMETRY_RX_PAYLOAD_MAX + 2u];
+    memset(longer, '1', sizeof(longer) - 1u);
+    longer[sizeof(longer) - 1u] = '\0';
+    ha_asks("interval", longer);
+    (void)step(&r, NULL);
+    HAC_CHECK(!still_asked("interval"));
+    HAC_CHECK_EQ_INT((int)g.asked, 0);
+
+    // One the device could not take on: asked for, and answered no less.
+    g.keeps_its_own = true;
+    const unsigned states = g.states;
+    ha_asks("interval", "120");
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT((int)g.asked, 1);
+    HAC_CHECK_EQ_INT((int)g.states, (int)states + 1);
+    HAC_CHECK(last_state_says("\"interval\":300,"));
+    HAC_CHECK(!still_asked("interval"));
+}
+
+static void a_setting_the_device_does_not_have_is_left_alone(void)
+{
+    rig_up(true);
+    offer_settings();
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    ha_asks("brightness", "7");
+    reporter_note_t note;
+    (void)step(&r, &note);
+    HAC_CHECK(!note.state_published);
+    HAC_CHECK(still_asked("brightness"));
+    HAC_CHECK_EQ_INT((int)g.asked, 0);
+}
+
+static void what_was_asked_while_it_was_away_waits_for_it(void)
+{
+    rig_up(true);
+    offer_settings();
+    ha_asks("interval", "60");
+    ha_asks("interval", "600");  // of two the later
+    ha_asks("dynamic", "off");
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT((int)g.settings.interval_s, 600);
+    HAC_CHECK(!g.settings.dynamic);
+    HAC_CHECK(last_state_says("\"interval\":600,\"dynamic\":\"off\"}"));
+    HAC_CHECK(!still_asked("interval") && !still_asked("dynamic"));
+}
+
+static void settings_changed_at_the_device_are_told_at_once(void)
+{
+    rig_up(true);
+    offer_settings();
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    const unsigned states = g.states;
+    settings_t changed = g.settings;
+    reporter_settings_are(&g.rep, &changed);  // the same: no news
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT((int)g.states, (int)states);
+    changed.dynamic = false;
+    reporter_settings_are(&g.rep, &changed);
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT((int)g.states, (int)states + 1);
+    HAC_CHECK(last_state_says("\"interval\":300,\"dynamic\":\"off\"}"));
+}
+
+static hal_status_t clearing_refused(port_telemetry_t *self, const char *topic,
+                                     const uint8_t *payload, size_t len, uint8_t qos, bool retain)
+{
+    if (len == 0u && ends_with(topic, "/set") && g.refuse_clears > 0u) {
+        g.refuse_clears--;
+        return HAL_ERR_NO_MEM;
+    }
+    return g.ha.port.publish(self, topic, payload, len, qos, retain);  // the adapter's own
+}
+
+static void a_clearing_that_is_refused_is_tried_again(void)
+{
+    rig_up(true);
+    offer_settings();
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    g.device.port.publish = clearing_refused;
+    g.refuse_clears = 1u;
+    ha_asks("interval", "120");
+    HAC_CHECK_EQ_U64(step(&r, NULL), now() + REPORT_RETRY_MS);
+    HAC_CHECK(still_asked("interval"));
+    drive(now() + REPORT_RETRY_MS, NULL, &r);
+    (void)step(&r, NULL);
+    HAC_CHECK(!still_asked("interval"));
+    HAC_CHECK(last_state_says("\"interval\":120,"));
+    HAC_CHECK_EQ_INT((int)g.asked, 1);
+}
+
+static void a_battery_listens_for_commands_at_each_report(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    offer_settings();
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    // The answer may take an hour: Home Assistant shows what it asked for meanwhile.
+    HAC_CHECK(config_has(INTERVAL_CONFIG, "\"optimistic\":true"));
+    HAC_CHECK(config_has(DYNAMIC_CONFIG, "\"optimistic\":true"));
+
+    ha_asks("interval", "600");
+    ha_asks("dynamic", "off");
+    const unsigned states = g.states;
+    drive(now() + HOUR_MS / 2u, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.asked, 0);
+    drive(now() + HOUR_MS / 2u, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.settings.interval_s, 600);
+    HAC_CHECK(!g.settings.dynamic);
+    HAC_CHECK(!still_asked("interval") && !still_asked("dynamic"));
+    HAC_CHECK(!reporter_busy(&g.rep));
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_ONLINE);
+    // The state the report was for, and the answer to both; then nothing until the next.
+    HAC_CHECK_EQ_INT((int)g.states, (int)states + 2);
+    HAC_CHECK(last_state_says("\"interval\":600,\"dynamic\":\"off\"}"));
+    HAC_CHECK_EQ_INT(g.seen[g.n_seen - 1u].event, LOOPBACK_EVENT_DISCONNECTED);
+
+    // Plugged in, it answers at once again, and says so.
+    reporter_set_pace(&g.rep, REPORTER_CONTINUOUS, now());
+    drive(now() + 2u * REPORT_CONNECT_TIMEOUT_MS, NULL, &r);
+    HAC_CHECK(!config_has(INTERVAL_CONFIG, "optimistic"));
+    ha_asks("interval", "60");
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT((int)g.settings.interval_s, 60);
+}
+
+static bool settled_and_asked(const port_telemetry_t *self)
+{
+    const bool settled = g.ha.port.settled(self);
+    if (settled && g.asks_at_the_end) {
+        g.asks_at_the_end = false;
+        ha_asks("interval", "600");
+    }
+    return settled;
+}
+
+// One that comes with the broker's last answer is no reason to leave without it.
+static void a_command_at_the_end_of_a_report_is_still_answered(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    offer_settings();
+    g.device.port.settled = settled_and_asked;
+    g.asks_at_the_end = true;
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT((int)g.settings.interval_s, 600);
+    HAC_CHECK(last_state_says("\"interval\":600,"));
+    HAC_CHECK(!still_asked("interval"));
+    HAC_CHECK_EQ_INT((int)g.states, 2);
+}
+
 static void init_refuses_what_could_never_be_published(void)
 {
     rig_up(true);
@@ -1426,6 +1722,15 @@ int main(void)
     HAC_RUN(plugged_in_during_a_report_its_session_is_the_one_kept);
     HAC_RUN(a_reporter_set_up_again_goes_on_with_what_was_kept);
     HAC_RUN(its_waits_go_on_growing_through_a_sleep);
+    HAC_RUN(a_device_with_settings_says_so_and_what_they_are);
+    HAC_RUN(a_command_is_carried_out_answered_and_cleared);
+    HAC_RUN(what_cannot_be_is_answered_with_what_is);
+    HAC_RUN(a_setting_the_device_does_not_have_is_left_alone);
+    HAC_RUN(what_was_asked_while_it_was_away_waits_for_it);
+    HAC_RUN(settings_changed_at_the_device_are_told_at_once);
+    HAC_RUN(a_clearing_that_is_refused_is_tried_again);
+    HAC_RUN(a_battery_listens_for_commands_at_each_report);
+    HAC_RUN(a_command_at_the_end_of_a_report_is_still_answered);
     HAC_RUN(init_refuses_what_could_never_be_published);
     return hac_test_summary();
 }

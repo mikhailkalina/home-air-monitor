@@ -7,6 +7,7 @@
 #include "app/power_policy.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
+#include "config/settings.h"
 #include "hal_status.h"
 #include "reporting/publish_policy.h"
 
@@ -49,6 +50,14 @@ static void mode_changed(void *ctx, power_mode_t mode, const measurement_f32_t *
     (void)ctx;
     printf("[power] %s, %.0f mV now_ms=%llu\n", power_mode_name(mode), (double)battery_mv->value,
            (unsigned long long)now_ms);
+}
+
+static void settings_asked(void *ctx, const settings_t *asked, hal_status_t stored)
+{
+    (void)ctx;
+    printf("[settings] every %u s, dynamic %s: %s\n", (unsigned)asked->interval_s,
+           settings_on_off(asked->dynamic),
+           (stored == HAL_OK) ? "stored" : hal_status_name(stored));
 }
 
 static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
@@ -146,6 +155,7 @@ app_observer_t sim_log_observer(sim_log_t *l)
         .tapped = tapped,
         .reported = reported,
         .mode_changed = mode_changed,
+        .settings_asked = settings_asked,
         .paced = paced,
         .link_changed = link_changed,
         .redraw_begins = redraw_begins,

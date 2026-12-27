@@ -86,6 +86,17 @@ static void put_supply(json_writer_t *w, const mqtt_state_t *state)
     }
 }
 
+static void put_settings(json_writer_t *w, const mqtt_state_t *state)
+{
+    if (state->has_settings) {
+        json_member_u64(w, SETTING_INTERVAL_NAME, state->settings.interval_s);
+        json_member_string(w, SETTING_DYNAMIC_NAME, settings_on_off(state->settings.dynamic));
+    } else {
+        json_member_null(w, SETTING_INTERVAL_NAME);
+        json_member_null(w, SETTING_DYNAMIC_NAME);
+    }
+}
+
 size_t mqtt_payload_state(char *dst, size_t cap, const mqtt_state_t *state)
 {
     json_writer_t w;
@@ -107,6 +118,7 @@ size_t mqtt_payload_state(char *dst, size_t cap, const mqtt_state_t *state)
         json_member_null(&w, MQTT_PAYLOAD_RSSI_KEY);
     }
     json_member_u64(&w, MQTT_PAYLOAD_UPTIME_KEY, state->uptime_s);
+    put_settings(&w, state);
     json_object_close(&w);
 
     const size_t len = json_end(&w);

@@ -4393,6 +4393,30 @@ card's log: 76 wakes, each by `deep_sleep`, 16 reports, no error, no restart.
   just answered: the board stayed awake for 102 s, until the RTC was set and seen to have landed and the BME680,
   due 15 s later, was read. That is what ADR 0053 has keep it awake.
 
+**The night after it, 2026-12-27** (the same firmware, left alone on the cell from 00:19 to 11:57 UTC; the card's
+log): 427 wakes, all by the timer, no error, no restart but the sleeps'.
+- 247 of them only looked, 20 of the night's 270 looks found the room changed, and 17 times CO2 was on the move.
+  The SCD41 was measured every five minutes at the latest, the BME680 every 299 to 300 s.
+- Awake 3.1 % of the time, light sleep in it. No wake lasted longer than 12.8 s: none waited awake for a
+  measurement due soon.
+- 95 redraws, 59 of them for CO2 and 23 for IAQ, 9 of them full; CO2 between 713 and 1,411 ppm.
+- 30 reports, 5 to 58 minutes apart, each at the first attempt: an address after 4.2 s, 5.7 to 6.8 s of the CPU.
+- The cell from 4.162 to 4.140 V. By the charges of `board_notes.md` 1.8 mA, 48 days of the 2,060 mAh that ADR 0052
+  reckons with, an ESTIMATE.
+- IAQ's accuracy stayed `high`, but for ten minutes of `medium` at 11:20.
+- USB plugged in 97 s into a sleep: the board awake by it, an address after 6.7 s, a session, the SCD41 in its
+  periodic mode, no error.
+
+**The settings from Home Assistant, on USB, 2026-12-27** (ADR 0055; `f45c782`, ELF `da97bd1f8...`, with BSEC,
+Wi-Fi and MQTT; the console's log, and the owner at Home Assistant):
+- The broker's ACL first, `homeassistant/+/%c/#`, then a restart: 14 configs, all acknowledged, and both entities
+  in Home Assistant, at 300 s and on.
+- 120 s, off, on and 600 s, set there at 14:09:20, :36, :43 and :51 local by its own times: four `asked for a setting ...
+  understood=true kept=false`, each with `settings stored=ok` within 25 ms, and Home Assistant showing the answer
+  within the second. Nothing went back.
+- Eight messages received: the four commands, and the four empty ones that cleared them.
+- 300 s at the console afterwards: `stored=ok`, the dynamic mode left as it was.
+
 **Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)

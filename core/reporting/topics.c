@@ -77,7 +77,8 @@ hal_status_t mqtt_topics_init(mqtt_topics_t *out, const char *prefix, const char
         join(out->base, sizeof(out->base), prefix, device_id) &&
         join(out->state, sizeof(out->state), out->base, MQTT_TOPIC_STATE) &&
         join(out->status, sizeof(out->status), out->base, MQTT_TOPIC_STATUS) &&
-        join(out->ha_status, sizeof(out->ha_status), discovery_prefix, MQTT_TOPIC_STATUS);
+        join(out->ha_status, sizeof(out->ha_status), discovery_prefix, MQTT_TOPIC_STATUS) &&
+        join(out->commands, sizeof(out->commands), out->base, "+/" MQTT_TOPIC_SET);
     if (!built) {
         memset(out, 0, sizeof(*out));
         return HAL_ERR_INVALID_ARG;
@@ -103,6 +104,21 @@ size_t mqtt_topics_discovery(const mqtt_topics_t *t, const char *component, cons
     len = text_append_char(dst, cap, len, '/');
     len = text_append_str(dst, cap, len, object_id);
     len = text_append_str(dst, cap, len, "/config");
+    return text_overflowed(len, cap) ? 0u : len;
+}
+
+size_t mqtt_topics_command(const mqtt_topics_t *t, const char *setting, char *dst, size_t cap)
+{
+    if (!mqtt_topic_level_valid(setting, MQTT_OBJECT_ID_MAX) || t->base[0] == '\0') {
+        if (cap > 0u) {
+            dst[0] = '\0';
+        }
+        return 0u;
+    }
+    size_t len = text_append_str(dst, cap, 0u, t->base);
+    len = text_append_char(dst, cap, len, '/');
+    len = text_append_str(dst, cap, len, setting);
+    len = text_append_str(dst, cap, len, "/" MQTT_TOPIC_SET);
     return text_overflowed(len, cap) ? 0u : len;
 }
 

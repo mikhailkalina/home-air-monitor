@@ -1259,3 +1259,21 @@ mark took 8 px from the small numbers, and a long word for the air would take 13
 On USB the bar can show about how full the cell is after all: the charger's voltage creeps up as it fills, by
 four charges in the card's logs. Those logs also have a cell that was empty in three hours, four times, some 0.4 Ah
 where every figure in days takes 2.5 (`board_log.md`, "The battery gauge on the board").
+
+## Phase 5e, its rest: the settings from Home Assistant
+
+The interval between measurements and the dynamic mode, as a number and a switch in Home Assistant (ADR 0055). A
+command waits at the broker until the device's next session, and the device answers it with its state and takes
+it off the broker.
+
+Three things came up on the way. The console kept its own copy of the settings from the boot, so a change there
+would have undone Home Assistant's; it hands over the one it changes now. What the broker keeps for a
+subscription comes before its acknowledgement of anything published later, which MQTT does not promise and
+a report's end depends on: `port_telemetry` promises it now, and its contract checks it. And mosquitto drops the
+two new configs under the boards' ACL as it was, and acknowledges them: found by trying the ACL on a private
+broker, before the board could be puzzled by it.
+
+On the host, and with the simulator on a battery against mosquitto, a command left at the broker is taken at the
+next report, answered, cleared, and the measurements go on at the new pace. The state message is some 30 bytes
+longer, and a session's start has eighteen messages where it had fifteen. On USB the board
+and a Home Assistant did all of it on 2026-12-27; on a battery it is still to be seen (`board_notes.md`, the open items).

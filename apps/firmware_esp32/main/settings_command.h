@@ -19,13 +19,13 @@ extern "C" {
 
 typedef enum {
     SETTINGS_COMMAND_SHOW = 0,  // nothing asked for but to see them
-    SETTINGS_COMMAND_CHANGED,   // `s` as asked for: to be stored
+    SETTINGS_COMMAND_CHANGED,   // `s` as asked for: `which` is to be stored
     SETTINGS_COMMAND_REFUSED,   // neither of the forms above, or out of range: `s` as it was
 } settings_command_t;
 
 // `argv` as the console gives it, the command's own name first. `s` holds the settings as
-// they are.
-settings_command_t settings_command(int argc, char *const *argv, settings_t *s);
+// they are. `*which` is the one changed, to argv[2]; left alone by the other answers.
+settings_command_t settings_command(int argc, char *const *argv, settings_t *s, setting_t *which);
 
 #ifdef __cplusplus
 }

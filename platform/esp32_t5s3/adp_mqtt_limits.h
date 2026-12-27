@@ -17,20 +17,20 @@
 #define ADP_MQTT_HOST_MAX 64u
 
 // CHOICE: messages and subscriptions accepted and not yet handed to esp-mqtt.
-// A session's start is fifteen -- the subscription, "online", twelve discovery
-// configs and the state, all accepted in one reporter step -- so sixteen
-// hold it whole; one more entity, and apps/firmware_esp32/main/main.c does not
+// A session's start is eighteen -- two subscriptions, "online", fourteen discovery
+// configs and the state, all accepted in one reporter step -- so twenty
+// hold it whole; past two more entities apps/firmware_esp32/main/main.c does not
 // build until this is raised. Each slot is a topic and a payload at their longest, about
 // 1.2 KB, in PSRAM. publish() says HAL_ERR_NO_MEM past these.
-#define ADP_MQTT_OUT_SLOTS 16u
+#define ADP_MQTT_OUT_SLOTS 20u
 
 // CHOICE: received messages kept until polled: the port's minimum
 // (PORT_TELEMETRY_MIN_INBOX). What the device subscribes to is Home
-// Assistant's status, a word a restart.
+// Assistant's status, a word a restart, and the commands for its two settings.
 #define ADP_MQTT_INBOX_SLOTS 8u
 
 // CHOICE: distinct filters in one session, twice the port's minimum
-// (PORT_TELEMETRY_MIN_SUBSCRIPTIONS). The reporter needs one.
+// (PORT_TELEMETRY_MIN_SUBSCRIPTIONS). The reporter needs two.
 #define ADP_MQTT_MAX_SUBSCRIPTIONS 8u
 
 // CHOICE: what esp-mqtt's own outbox may hold, in bytes (its outbox.limit):
@@ -46,7 +46,7 @@
 // CHOICES: esp-mqtt's buffers. Out holds the longest message whole -- a
 // fixed header of 5 bytes, a topic of up to 127 and its length, a packet id,
 // a payload of up to 1023 -- so nothing is sent in fragments; in holds what
-// the device receives, Home Assistant's status, and a longer message arrives
+// the device receives, a word at a time, and a longer message arrives
 // in pieces the adapter puts together.
 #define ADP_MQTT_OUT_BUFFER_BYTES 1280u
 #define ADP_MQTT_IN_BUFFER_BYTES 512u

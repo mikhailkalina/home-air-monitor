@@ -170,7 +170,7 @@ static bool take_headless(sim_args_t *a, const char *text)
 
 static bool take_interval(sim_args_t *a, const char *text)
 {
-    if (!host_arg_u32(text, &a->settings.interval_s) || !settings_valid(&a->settings)) {
+    if (!settings_set(&a->settings, SETTING_INTERVAL, text, strlen(text))) {
         fprintf(stderr, "--interval must be %u to %u whole seconds, not %s\n",
                 SETTINGS_INTERVAL_MIN_S, SETTINGS_INTERVAL_MAX_S, text);
         return false;
@@ -181,8 +181,7 @@ static bool take_interval(sim_args_t *a, const char *text)
 
 static bool take_dynamic(sim_args_t *a, const char *text)
 {
-    a->settings.dynamic = strcmp(text, "on") == 0;
-    if (!a->settings.dynamic && strcmp(text, "off") != 0) {
+    if (!settings_set(&a->settings, SETTING_DYNAMIC, text, strlen(text))) {
         fprintf(stderr, "--dynamic must be on or off, not %s\n", text);
         return false;
     }

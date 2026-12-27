@@ -61,6 +61,12 @@ static void go_on_after_a_sleep(app_core_t *c)
     c->sleeps = was->sleeps;
 }
 
+// For the reporter. What came of it, its reporter_settings_are() tells.
+static void change_settings(void *ctx, const settings_t *asked)
+{
+    (void)app_core_change_settings((app_core_t *)ctx, asked);
+}
+
 hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app_core_config_t *cfg)
 {
     if (c == NULL || deps == NULL || cfg == NULL || deps->clock == NULL || deps->display == NULL ||
@@ -87,6 +93,9 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
     const settings_t settings =
         (deps->storage != NULL) ? settings_load(deps->storage) : settings_default();
     duty_cycle_init(&c->duty, deps->sensors, &settings);
+    if (deps->storage != NULL && deps->reporter != NULL) {
+        reporter_offer_settings(deps->reporter, &settings, change_settings, c);
+    }
     go_on_after_a_sleep(c);
     return HAL_OK;
 }
@@ -148,6 +157,12 @@ hal_status_t app_core_change_settings(app_core_t *c, const settings_t *settings)
     const hal_status_t status = settings_save(c->deps.storage, settings);
     if (status == HAL_OK) {
         duty_cycle_change_settings(&c->duty, settings);
+        if (c->deps.reporter != NULL) {
+            reporter_settings_are(c->deps.reporter, settings);
+        }
+    }
+    if (c->deps.observer.settings_asked != NULL) {
+        c->deps.observer.settings_asked(c->deps.observer.ctx, settings, status);
     }
     return status;
 }

@@ -674,8 +674,10 @@ model made of these).
 ## The broker's ACL
 
 The Pi's `/etc/mosquitto/acl` gives the boards' user, `hac-board`, `pattern
-readwrite homeair/%c/#` and `homeassistant/sensor/%c/#`, `%c` being the client id,
-which is the device id. **So a new board needs nothing at the broker**: the same
+readwrite homeair/%c/#` and `homeassistant/+/%c/#`, `%c` being the client id,
+which is the device id. The second was `homeassistant/sensor/%c/#` until 2026-12-27:
+with it mosquitto drops the configs of the settings' two entities (ADR 0055), acknowledges
+them all the same, and Home Assistant shows neither. **So a new board needs nothing at the broker**: the same
 image, the same user, topics of its own. mosquitto applies a `pattern` to every
 user, so any of them could write a board's topics by connecting with its id.
 Left so on purpose, the owner's decision of 2026-12-26: lines naming each board
@@ -823,7 +825,7 @@ its entry.
 - **A panel that fails on a battery** (ADR 0044 and 0053, amended): tries an hour apart, and an update that sleeps
   unconfirmed. On the host alone, and not to be brought about on purpose. ("The battery mode on the board")
 - **A wake that has drawn and waits for a measurement due within 20 s stays awake for it**, without light sleep: 15 s
-  and some 0.5 C, twice in 1,450 wakes. A button held then waits as long for its sign. Left as it is while it is that
+  and some 0.5 C, twice in 1,877 wakes. A button held then waits as long for its sign. Left as it is while it is that
   rare. ("The battery mode on the board")
 - **The cut-off on a cell run down** (ADR 0054): the last frame at 3.5 V for ten minutes, `power mode
   mode=critical`, `source powered down source=scd4x status=ok` and `to deep sleep timer=false` in the card's
@@ -834,6 +836,10 @@ its entry.
   cut-off on a bench supply")
 - **A boot after a brownout on a battery that reads low**, taken for an empty cell at once, against a worn
   cell's reboots (ADR 0054): the owner waits for the run on a cell, which shows how far it sags.
+- **The settings from Home Assistant** (ADR 0055), seen on USB on 2026-12-27 ("The battery mode on the board"): on
+  a battery a command left for the next report: `asked for a setting ... kept=true` and `settings stored=ok` in the
+  card's log, the slider staying where it was put, the measurements at the new pace after it, and the command
+  gone from the broker. And how much longer such a report is than its 7 s.
 - **The battery's policy** (ADR 0052):
   - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
     line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's

@@ -15,6 +15,10 @@ Amended 2026-12-25 (phase 5f, ADR 0054): the state message has `battery`,
 `battery_mv` and `power_source`, with an entity each. The keys and the table
 below have them; there are twelve configs, not nine.
 
+Amended 2026-12-27 (phase 5e, ADR 0055): the state message ends with `interval` and
+`dynamic`, a battery's settings, and each has an entity that is no sensor, a `number` and
+a `switch`, and a topic for its command, `<prefix>/<device id>/<setting>/set`. Fourteen configs.
+
 ## Context
 
 Phase 4 (`docs/architecture.md` section 10) puts the device into Home

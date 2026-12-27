@@ -20,6 +20,11 @@ held, as `air_reading_t.link` -- and an outage longer than a minute redraws
 twice. `telemetry_connected` is gone; `net_connected` and the signal stay the
 state message's. "Not decided here: the status bar", below, is decided there.
 
+**Amended 2026-12-27 by ADR 0055** (phase 5e, the settings from Home Assistant): a
+session starts with a subscription to the settings' commands too, on a device that has
+them; what they ask for is carried out and answered in the state; and `settled()` also
+says that what the broker kept for a subscription has come.
+
 **Amended 2026-10-20, phase 4c** (branch `phase-4c-simulator-mqtt`; "Amendment
 (phase 4c): the simulator on a real broker", at the end): the simulator
 reaches a real broker over libmosquitto, verified against mosquitto on the

@@ -184,9 +184,7 @@ no storage, and a battery is used as USB is.
   reset still checks it.
 - **On a battery the RTC chip keeps the time alone**: 1.8 s lost a day (`board_notes.md`, "The RTC"),
   until USB, the button or a power-on brings SNTP back.
-- Not built: the settings from Home Assistant, two retained commands the reporter would read at each
-  session. `app_core_change_settings()` is what they would call. They need the board's sessions seen
-  working first (`docs/phase-5-plan.md`, 5e).
+- The settings from Home Assistant, left out here, came on 2026-12-27 (ADR 0055).
 - RTC slow memory holds 6,464 of its 8,192 bytes, the core's block the most of them. The linker
   refuses more than there is.
 - A crash during a wake is an ordinary reset: the block is gone with the RTC memory, and the device

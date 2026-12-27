@@ -167,7 +167,9 @@ the contract of eight before, and in none of 32 after.
   buffers. A session's start is twelve: the subscription, "online", nine
   discovery configs and the state, accepted in one reporter step. Past 16,
   `publish()` says `HAL_ERR_NO_MEM`, and the reporter tries again a second
-  later (`REPORT_RETRY_MS`).
+  later (`REPORT_RETRY_MS`). *Since 2026-12-27* (ADR 0055) a start is eighteen,
+  two subscriptions and fourteen configs among them, and the ring has 20 slots,
+  5 KB more.
 - **esp-mqtt's outbox**: 4 KB (`outbox.limit`, `ADP_MQTT_OUTBOX_LIMIT_BYTES`,
   CHOICE), in internal RAM, where QoS 1 messages wait for their PUBACK. When it
   is full the task leaves the rest in the ring and goes on at the next

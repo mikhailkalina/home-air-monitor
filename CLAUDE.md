@@ -384,7 +384,8 @@ clock, the card, touch, MQTT into Home Assistant -- and, of phase 5 (`docs/phase
 5a, USB sensed and the rail down when idle, 5b, the loop in the core, 5c, BSEC every 300 s
 and what it has learnt kept across restarts, 5d, the battery's cycle in the simulator: the deep
 sleep, the policy, the settings and the energy model, and, of 5e, the battery mode on the board, what
-could be built without the board (ADR 0053), with what a wake costs measured there, and, of 5f, the
+could be built without the board (ADR 0053), with what a wake costs measured there, and its settings from
+Home Assistant (ADR 0055), seen on USB, and, of 5f, the
 cut-off at an empty cell and the battery in Home Assistant, but for a cell run down (ADR 0054).
 
 Next: what the plan leaves to build of 5e, after its hour, night and day on a battery; then 5f's
