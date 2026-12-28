@@ -771,8 +771,8 @@ its entry.
 - **A boot with nothing in the RTC**: `rtc_stop`, then all power off, and no
   `time_set` after. ("The RTC on the board", "Time from the network on the
   board")
-- **`now_ms()` across a deep sleep** in a cold room and a warm one: at 24 C it runs 0.2 % fast, 0.6 s in
-  BSEC's 300, of the 18.75 that it allows (2026-12-24). ("The battery mode on the board")
+- **`now_ms()` across a deep sleep** in a cold room and a warm one: at 21-24 C it runs 0.2 % fast, 0.6 s in
+  BSEC's 300, of the 18.75 that it allows (2026-12-24, 28). ("The battery mode on the board")
 - **The RTC alone on a battery**, 1.8 s a day behind until SNTP is asked again: 2.3 s after 30 hours, seen.
 
 **The panel**
@@ -840,8 +840,12 @@ its entry.
 - **A connection that the broker's host refuses at once still costs both attempts their 6 s**, 12 s of radio and some
   1.2 C by an ESTIMATE: `port_telemetry` says only that there is no session yet, not that an attempt is over. Whether
   that is worth a word more in the port is the owner's. ("The battery mode on the board")
-- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: three of three so
-  far; over a day, none later than 15 s after a measurement of it. ("The battery mode on the board")
+- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: 16 of 16 so
+  far, a night among them; over a day with people about, none later than 15 s after a measurement of it. ("The battery
+  mode on the board")
+- **CO2's scatter from shot to shot**, some 30 ppm where the periodic mode has 5 to 14: in a quiet night it asked for most of
+  the 41 redraws and for two of the 13 reports. Sensirion says to average several shots where noise matters; whether one
+  shot more, 57 mC each, or a mean of the last ones is worth it is the owner's. ("The battery mode on the board")
 - **The battery's policy** (ADR 0052):
   - the first week's lowest CO2, which should be fresh air's
     (ADR 0053): 345 ppm once in the first two days, 425 and more in every later airing. Whether its looks count as
@@ -883,8 +887,10 @@ its entry.
     stays in. `board_battery_charging_mv` is an ESTIMATE from one tired cell;
   - on a battery: an outline cloud in the first frame after a power-on, a tick after the first report, and "!" after
     one that failed, with Wi-Fi crossed out if that was why;
-  - on a battery: a redraw that brings the tick back after three dots with no number changed, which has not come yet,
-    and how many of them a day has: 15 by the recorded days, an ESTIMATE;
+  - on a battery: how many redraws a day bring the tick back with no number changed: 15 by the recorded days, an
+    ESTIMATE, and 2 in a night of six hours;
+  - on a battery: whether three dots still say something when they stand most of the time, 71 % of that night. The
+    owner's;
   - from -67 and -75 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do.
 - **The diagnostics screen's device lines** by eye: `asleep` after
   `touch_sleep`, `no time` after `rtc_stop`. ("Touch, RTC and battery on the
