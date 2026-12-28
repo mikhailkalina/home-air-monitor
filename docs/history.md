@@ -1382,4 +1382,5 @@ and the SCD41's self-calibration told of each change.
   composition compares the two when it is built, so that nobody changes the one without the other.
 
 On the host the golden frames are the same bytes, and the MQTT messages but for `interval`, `dynamic` and the two
-configs. A session's start is fifteen messages again.
+configs. A session's start is fifteen messages again. On the board the same night: 24 minutes on a battery at the new
+pace, an opened window among them (`board_log.md`, "The battery mode on the board").

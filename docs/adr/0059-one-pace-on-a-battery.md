@@ -5,8 +5,8 @@ Date: 2026-12-28
 ## Status
 
 Accepted, phase 5e (`docs/phase-5-plan.md`). Supersedes ADR 0055, the battery's settings from Home Assistant, and
-the paragraph "Two settings of the owner's" of ADR 0052. Verified on the host; the board has still to go back to
-this pace from the ten minutes it was left at.
+the paragraph "Two settings of the owner's" of ADR 0052. Verified on the host, and seen on the
+board on 2026-12-28 (`docs/hardware/board_log.md`, "The battery mode on the board").
 
 ## Context
 
