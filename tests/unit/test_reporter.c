@@ -1143,19 +1143,128 @@ static void without_wifi_a_report_is_given_up_and_the_next_is_later_each_time(vo
     HAC_CHECK_EQ_INT((int)g.rep.report_retry_ms, 0);
 }
 
-static void a_broker_that_refuses_or_says_nothing_fails_the_report(void)
+static const struct {
+    loopback_refusal_t how;
+    uint32_t unanswered_ms;  // until the reporter knows
+} k_no_session[] = {{LOOPBACK_REFUSE, 0u}, {LOOPBACK_SILENT, REPORT_BATTERY_CONNECT_TIMEOUT_MS}};
+
+#define NO_SESSION_KINDS (sizeof(k_no_session) / sizeof(k_no_session[0]))
+
+// Over the same network: joining it is most of what a report costs.
+static void a_broker_that_does_not_answer_is_asked_once_more(void)
 {
-    const loopback_refusal_t how[] = {LOOPBACK_REFUSE, LOOPBACK_SILENT};
-    for (size_t i = 0u; i < sizeof(how) / sizeof(how[0]); ++i) {
+    for (size_t i = 0u; i < NO_SESSION_KINDS; ++i) {
         on_battery(true, REPORTER_ON_CHANGE);
-        loopback_broker_refuse(&g.broker, how[i], 1u);
+        loopback_broker_refuse(&g.broker, k_no_session[i].how, 1u);
         const air_sample_t r = reading(800.0f);
         (void)step(&r, NULL);
-        (void)finish_the_report(&r);
+        const uint32_t before_ms = ADP_NET_SIM_CONNECT_MS + k_no_session[i].unanswered_ms +
+                                   REPORT_BATTERY_RECONNECT_PAUSE_MS;
+        drive(before_ms - 1u, NULL, &r);
+        HAC_CHECK(reporter_busy(&g.rep) && network_wanted());
+        HAC_CHECK_EQ_INT((int)g.rep.attempts, 1);
+        HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_UNKNOWN);  // not told of the first
+        HAC_CHECK(finish_the_report(&r) < 500u);
+        HAC_CHECK_EQ_INT((int)g.rep.attempts, 2);
+        HAC_CHECK_EQ_INT((int)g.rep.attempts_failed, 1);
+        HAC_CHECK_EQ_INT((int)g.net.ups, 1);
+        HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
+        HAC_CHECK_EQ_INT((int)g.states, 1);
+        HAC_CHECK_EQ_INT((int)g.rep.report_retry_ms, 0);
+    }
+}
+
+static void a_broker_that_refuses_or_says_nothing_twice_fails_the_report(void)
+{
+    for (size_t i = 0u; i < NO_SESSION_KINDS; ++i) {
+        on_battery(true, REPORTER_ON_CHANGE);
+        loopback_broker_refuse(&g.broker, k_no_session[i].how, 2u);
+        const air_sample_t r = reading(800.0f);
+        (void)step(&r, NULL);
+        const uint32_t all_ms = ADP_NET_SIM_CONNECT_MS + 2u * k_no_session[i].unanswered_ms +
+                                REPORT_BATTERY_RECONNECT_PAUSE_MS;
+        HAC_CHECK(finish_the_report(&r) <= all_ms + 50u);
+        HAC_CHECK(now() >= all_ms);
+        HAC_CHECK_EQ_INT((int)g.rep.attempts, 2);
         HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_BROKER);
         HAC_CHECK(!network_wanted());
         HAC_CHECK_EQ_INT((int)g.states, 0);
+        HAC_CHECK_EQ_INT((int)g.rep.report_retry_ms, REPORT_BATTERY_RETRY_FIRST_MS);
+
+        drive(now() + REPORT_BATTERY_RETRY_FIRST_MS + 60000u, NULL, &r);
+        HAC_CHECK_EQ_INT((int)g.rep.attempts, 3);  // the next report's has the first again
+        HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
     }
+}
+
+// Between the two nothing polls: the step says when the second is due.
+static void the_wait_before_the_second_attempt_is_a_deadline(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    loopback_broker_refuse(&g.broker, LOOPBACK_SILENT, 2u);
+    const air_sample_t r = reading(800.0f);
+    reporter_note_t note;
+    (void)step(&r, NULL);
+    fake_clock_advance(&g.clock, ADP_NET_SIM_CONNECT_MS);
+    const uint64_t given_up_ms = step(&r, &note);
+    HAC_CHECK(note.attempted);
+    HAC_CHECK_EQ_U64(given_up_ms, now() + REPORT_BATTERY_CONNECT_TIMEOUT_MS);
+    fake_clock_advance(&g.clock, given_up_ms - now());
+    const uint64_t again_ms = step(&r, &note);
+    HAC_CHECK(note.attempt_given_up && !note.attempted && !note.report_ended);
+    HAC_CHECK_EQ_U64(again_ms, now() + REPORT_BATTERY_RECONNECT_PAUSE_MS);
+    HAC_CHECK_EQ_U64(step(&r, &note), again_ms);  // a step too early changes nothing
+    HAC_CHECK(!note.attempted);
+    fake_clock_advance(&g.clock, again_ms - now());
+    HAC_CHECK_EQ_U64(step(&r, &note), now() + REPORT_BATTERY_CONNECT_TIMEOUT_MS);
+    HAC_CHECK(note.attempted);
+}
+
+// The network gone between the two, and a report that its network left little time.
+static void no_second_attempt_outlasts_its_report(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    loopback_broker_refuse(&g.broker, LOOPBACK_SILENT, 1u);
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    drive(ADP_NET_SIM_CONNECT_MS + REPORT_BATTERY_CONNECT_TIMEOUT_MS + 500u, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.rep.attempts_failed, 1);
+    adp_net_sim_set_link(&g.net, false);
+    reporter_note_t note;
+    (void)step(&r, &note);
+    HAC_CHECK(note.report_ended);
+    HAC_CHECK_EQ_INT(note.outcome, LINK_NO_WIFI);
+
+    on_battery(true, REPORTER_ON_CHANGE);
+    adp_net_sim_set_link(&g.net, false);
+    loopback_broker_refuse(&g.broker, LOOPBACK_SILENT, 2u);
+    (void)step(&r, NULL);
+    // The network up in time for the first attempt, the pause and half of the second.
+    drive(REPORT_BATTERY_TIMEOUT_MS - REPORT_BATTERY_CONNECT_TIMEOUT_MS * 3u / 2u -
+              REPORT_BATTERY_RECONNECT_PAUSE_MS - ADP_NET_SIM_CONNECT_MS,
+          NULL, &r);
+    adp_net_sim_set_link(&g.net, true);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT((int)g.rep.attempts, 2);
+    HAC_CHECK(now() <= REPORT_BATTERY_TIMEOUT_MS + 50u);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_NO_BROKER);
+}
+
+// USB pulled out while the session that it keeps is being asked for: that attempt is the
+// report's first, with a battery's time from here on.
+static void unplugged_while_connecting_the_attempt_is_the_reports_first(void)
+{
+    rig_up(true);
+    (void)g.net.port.up(&g.net.port);
+    loopback_broker_refuse(&g.broker, LOOPBACK_SILENT, 1u);
+    const air_sample_t r = reading(800.0f);
+    drive(ADP_NET_SIM_CONNECT_MS + 500u, NULL, &r);
+    HAC_CHECK_EQ_INT(g.rep.state, REPORTER_CONNECTING);
+    reporter_set_pace(&g.rep, REPORTER_ON_CHANGE, now());
+    HAC_CHECK_EQ_U64(step(&r, NULL), now() + REPORT_BATTERY_CONNECT_TIMEOUT_MS);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT((int)g.rep.attempts, 2);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
 }
 
 // What the adapter took is not what the broker has: the report counts only once the
@@ -1169,6 +1278,7 @@ static void a_report_the_broker_never_took_is_said_again_whole(void)
     loopback_broker_stall(&g.broker, true);
     HAC_CHECK(finish_the_report(&r) >= REPORT_BATTERY_TIMEOUT_MS - ADP_NET_SIM_CONNECT_MS);
     HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_FAILED);
+    HAC_CHECK_EQ_INT((int)g.rep.attempts, 1);        // there was a session
     HAC_CHECK_EQ_INT((int)g.rep.state_messages, 1);  // once, however long it waits
     loopback_broker_stall(&g.broker, false);
     const unsigned configs = g.configs;
@@ -1230,6 +1340,7 @@ static void what_cannot_get_through_ends_at_once(void)
     g.device.port.publish = session_gone;
     (void)step(&r, NULL);
     HAC_CHECK(finish_the_report(&r) < ADP_NET_SIM_CONNECT_MS + 500u);
+    HAC_CHECK_EQ_INT((int)g.rep.attempts, 1);
     HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_FAILED);
     HAC_CHECK(!network_wanted());
 }
@@ -1493,7 +1604,11 @@ int main(void)
     HAC_RUN(co2_and_iaq_have_to_move_further_for_a_batterys_report);
     HAC_RUN(a_low_battery_reports_statuses_and_the_hour_alone);
     HAC_RUN(without_wifi_a_report_is_given_up_and_the_next_is_later_each_time);
-    HAC_RUN(a_broker_that_refuses_or_says_nothing_fails_the_report);
+    HAC_RUN(a_broker_that_does_not_answer_is_asked_once_more);
+    HAC_RUN(a_broker_that_refuses_or_says_nothing_twice_fails_the_report);
+    HAC_RUN(the_wait_before_the_second_attempt_is_a_deadline);
+    HAC_RUN(no_second_attempt_outlasts_its_report);
+    HAC_RUN(unplugged_while_connecting_the_attempt_is_the_reports_first);
     HAC_RUN(a_report_the_broker_never_took_is_said_again_whole);
     HAC_RUN(the_network_lost_in_a_report_ends_it);
     HAC_RUN(what_cannot_get_through_ends_at_once);

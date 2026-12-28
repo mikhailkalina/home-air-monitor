@@ -109,6 +109,15 @@
 // 7 s on the board; the radio costs 100 mA all that time.
 #define REPORT_BATTERY_TIMEOUT_MS 30000u
 
+// CHOICE, the owner's of 2026-12-28: how long the broker has to answer, how many times a
+// report asks it over the same network, and how long after an attempt nobody answered. The
+// first attempt of 264 sessions on the board took 2.7 s at the most and 0.23 as a rule
+// (MEASURED). An attempt outlasts the client's own wait for the network,
+// ADP_MQTT_NETWORK_TIMEOUT_MS there, and the pause what it takes to clear the client away.
+#define REPORT_BATTERY_CONNECT_TIMEOUT_MS 6000u
+#define REPORT_BATTERY_ATTEMPTS 2u
+#define REPORT_BATTERY_RECONNECT_PAUSE_MS 1000u
+
 // CHOICE: after a report that failed, the next is this far away, doubling to an hour
 // while they keep failing: a night without Wi-Fi costs some twelve attempts.
 #define REPORT_BATTERY_RETRY_FIRST_MS 300000u

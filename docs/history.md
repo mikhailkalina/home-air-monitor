@@ -1384,3 +1384,29 @@ and the SCD41's self-calibration told of each change.
 On the host the golden frames are the same bytes, and the MQTT messages but for `interval`, `dynamic` and the two
 configs. A session's start is fifteen messages again. On the board the same night: 24 minutes on a battery at the new
 pace, an opened window among them (`board_log.md`, "The battery mode on the board").
+
+## Phase 6, before its fifth step: what the cloud says, and what a report carries
+
+Three small things that a battery's evening on the glass had shown, one after the other (ADR 0052 and 0057, amended):
+
+- **A report follows a CO2 measurement.** One that had been held for its four minutes went out at the next wake,
+  whatever that was for, and one in ten carried CO2 100 to 200 s old. It now waits for the measurement, five minutes
+  at the most, and the first one on a battery does not.
+- **Three dots in the cloud** say that a number on the screen is newer than the last report's. The tick had stood
+  beside numbers that Home Assistant did not have. A session on USB is drawn with the tick too: it says the same,
+  and the full cloud went.
+- **A broker that does not answer is asked once more**, 6 s for each attempt, over the network that the report has
+  joined already. It had cost the rest of the 30 s with the radio on, and then nothing until the next report.
+
+What came up on the way:
+
+- **The step has to know, before it draws, whether a report will follow**, or each report would be two redraws, the
+  dots and the tick. `reporter_sends()` asks the reporter's own rule, the one that begins a report.
+- **A flag that a sleep forgets costs a redraw at each wake**, and no flush shows it: the frame is the same as the
+  one on the glass, so the count of flushes stays right. The test counts the redraws begun.
+
+On the host, over the owner's 32 recorded days: 77 reports a day before and 76 after, none with CO2 older than 15 s
+where one in ten had been, Home Assistant as near to the room as it was; 119 redraws a day and 134 with the dots, and
+1.74 mA and 1.76. A simulator run on USB logs and publishes the same bytes but for what the panel is driven for. The
+home screen's golden frames change in the cloud's 40 x 26 px and nowhere else. On the board the same night, on USB and
+18 minutes on a battery with the broker stopped on the way: `board_log.md`, "The battery mode on the board".

@@ -32,7 +32,9 @@
 // carry is there (reporter_wait_until()), the network is asked for, a session begun,
 // "online", whatever discovery is owed and the state sent, the broker's acknowledgements
 // waited for, and the session and the network ended; all within reports.timeout_ms, or the
-// report has failed and the next is later each time. The will is not published by a session
+// report has failed and the next is later each time. A broker that does not answer is asked
+// again after a moment, over the same network, reports.attempts times in all; a session that
+// ends before its time is not begun again. The will is not published by a session
 // that ends so, and Home Assistant's expire_after follows the heartbeat. Nobody listens
 // between two reports, so Home Assistant's birth is not subscribed to: the broker keeps the
 // discovery for it.
@@ -95,7 +97,10 @@ typedef enum {
 typedef struct {
     publish_policy_config_t policy;  // its heartbeat is what discovery announces
     uint32_t early_ms;               // a heartbeat goes out this much sooner than that
-    uint32_t timeout_ms;
+    uint32_t timeout_ms;             // of a report, whatever it waits for
+    uint32_t attempts;               // to get a session, in one report ...
+    uint32_t connect_timeout_ms;     // ... each given up after this ...
+    uint32_t reconnect_pause_ms;     // ... and the next so much later
     uint32_t retry_first_ms;
     uint32_t retry_max_ms;
     uint32_t discovery_ms;  // discovery again after this long
@@ -128,7 +133,7 @@ typedef struct {
 typedef struct {
     bool attempted;               // a connection attempt began
     hal_status_t attempt_status;  // connect()'s answer, when attempted
-    bool attempt_given_up;        // an attempt reached connect_timeout_ms
+    bool attempt_given_up;        // an attempt got no answer in its connect_timeout_ms
     bool session_started;         // a session began
     bool session_ended;           // one ended: dropped, or the network went
     bool network_lost;            // ... because the network is not up
@@ -197,6 +202,7 @@ typedef struct {
     reporter_pace_t pace;
     bool reporting;            // one is under way ...
     publish_reason_t why;      // ... for this
+    uint32_t report_attempts;  // ... having asked for a session so many times
     uint64_t report_until_ms;  // ... given up at
     bool state_sent;           // ... its state accepted by the adapter
     bool saying_goodbye;       // ... its session ended, the broker being told

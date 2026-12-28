@@ -38,6 +38,9 @@ reporter_config_t reporter_config_default(void)
     cfg.reports.policy.iaq_delta = REPORT_BATTERY_IAQ_DELTA;
     cfg.reports.early_ms = REPORT_BATTERY_EARLY_MS;
     cfg.reports.timeout_ms = REPORT_BATTERY_TIMEOUT_MS;
+    cfg.reports.attempts = REPORT_BATTERY_ATTEMPTS;
+    cfg.reports.connect_timeout_ms = REPORT_BATTERY_CONNECT_TIMEOUT_MS;
+    cfg.reports.reconnect_pause_ms = REPORT_BATTERY_RECONNECT_PAUSE_MS;
     cfg.reports.retry_first_ms = REPORT_BATTERY_RETRY_FIRST_MS;
     cfg.reports.retry_max_ms = REPORT_BATTERY_RETRY_MAX_MS;
     cfg.reports.discovery_ms = REPORT_BATTERY_DISCOVERY_MS;
@@ -327,8 +330,12 @@ static void begin_report(reporter_t *r, publish_reason_t why, uint64_t now_ms,
     if (now_ms - r->discovery_at_ms >= r->cfg.reports.discovery_ms) {
         r->owed_discovery = ALL_DISCOVERY;
     }
+    r->report_attempts = 0u;
     if (r->state == REPORTER_ONLINE) {  // the session that was kept until now
         r->need_discovery = r->owed_discovery;
+    } else if (r->state == REPORTER_CONNECTING) {  // ... or was to be
+        r->report_attempts = 1u;
+        r->attempt_deadline_ms = now_ms + r->cfg.reports.connect_timeout_ms;
     }
     note->report_began = true;
     if (r->net != NULL) {
@@ -565,6 +572,37 @@ static uint64_t next_deadline(const reporter_t *r, uint64_t now_ms)
     return d.next_deadline_ms;
 }
 
+// The broker has not answered: it is asked again over the same network, or that is as far as
+// the report gets. The adapter needs the pause to clear away what the attempt leaves.
+static void unanswered(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    (void)r->telemetry->disconnect(r->telemetry);
+    r->state = REPORTER_OFFLINE;
+    r->attempts_failed++;
+    if (r->report_attempts >= r->cfg.reports.attempts) {
+        end_report(r, got_to(r), now_ms, note);
+        return;
+    }
+    r->retry_at_ms = now_ms + r->cfg.reports.reconnect_pause_ms;
+    const log_field_t fields[] = {
+        log_u64("attempt", r->report_attempts),
+        log_u64("again_in_ms", r->cfg.reports.reconnect_pause_ms),
+    };
+    port_log_write(r->log, LOG_LEVEL_WARN, REPORTER_TAG, "the broker did not answer", fields,
+                   sizeof(fields) / sizeof(fields[0]));
+}
+
+static void attempt_for_a_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    r->report_attempts++;
+    if (ask_for_a_session(r, note) != HAL_OK) {
+        unanswered(r, now_ms, note);
+        return;
+    }
+    r->state = REPORTER_CONNECTING;
+    r->attempt_deadline_ms = now_ms + r->cfg.reports.connect_timeout_ms;
+}
+
 // The session of the report under way, as far as it gets in this step.
 static void advance_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
 {
@@ -576,22 +614,22 @@ static void advance_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note
         return;
     }
     const bool link = network_up(r);
-    const bool lost = r->state != REPORTER_OFFLINE && !link;
+    const bool lost = !link && (r->state != REPORTER_OFFLINE || r->report_attempts > 0u);
     const bool dropped = r->state == REPORTER_ONLINE && !r->telemetry->is_connected(r->telemetry);
     if (late || lost || dropped || (r->net != NULL && r->net->state(r->net) == NET_FAILED)) {
         end_report(r, got_to(r), now_ms, note);
         return;
     }
-    if (r->state == REPORTER_OFFLINE && link) {
-        if (ask_for_a_session(r, note) != HAL_OK) {
-            end_report(r, got_to(r), now_ms, note);
-            return;
-        }
-        r->state = REPORTER_CONNECTING;
-        r->attempt_deadline_ms = r->report_until_ms;
+    if (r->state == REPORTER_OFFLINE && link && now_ms >= r->retry_at_ms) {
+        attempt_for_a_report(r, now_ms, note);
     }
-    if (r->state == REPORTER_CONNECTING && r->telemetry->is_connected(r->telemetry)) {
-        begin_session(r, now_ms, note);
+    if (r->state == REPORTER_CONNECTING) {
+        if (r->telemetry->is_connected(r->telemetry)) {
+            begin_session(r, now_ms, note);
+        } else if (now_ms >= r->attempt_deadline_ms) {
+            note->attempt_given_up = true;
+            unanswered(r, now_ms, note);
+        }
     }
     if (r->state != REPORTER_ONLINE) {
         return;
@@ -600,6 +638,20 @@ static void advance_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note
     if (r->reporting && r->state_sent && r->telemetry->settled(r->telemetry)) {
         say_goodbye(r, now_ms);
     }
+}
+
+// When the report under way goes on without anything arriving.
+static uint64_t report_goes_on_ms(const reporter_t *r, uint64_t now_ms)
+{
+    uint64_t at_ms = r->report_until_ms;  // the network, whose adapter wakes the loop
+    if (r->state == REPORTER_ONLINE || r->saying_goodbye) {
+        at_ms = now_ms + REPORT_SETTLE_POLL_MS;
+    } else if (r->state == REPORTER_CONNECTING) {
+        at_ms = r->attempt_deadline_ms;
+    } else if (r->report_attempts > 0u) {
+        at_ms = r->retry_at_ms;
+    }
+    return (at_ms < r->report_until_ms) ? at_ms : r->report_until_ms;
 }
 
 // Before this none begins: the next try after a failure, and a measurement worth waiting for,
@@ -630,8 +682,7 @@ static uint64_t step_reports(reporter_t *r, uint64_t now_ms, reporter_note_t *no
         advance_report(r, now_ms, note);
     }
     if (r->reporting) {
-        const bool soon = r->state == REPORTER_ONLINE || r->saying_goodbye;
-        return soon ? now_ms + REPORT_SETTLE_POLL_MS : r->report_until_ms;
+        return report_goes_on_ms(r, now_ms);
     }
     publish_decision_t d;
     publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);

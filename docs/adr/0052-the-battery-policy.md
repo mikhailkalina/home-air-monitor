@@ -15,7 +15,8 @@ hour's charges since 2026-12-25, and the days in the tables below are by them.
 **Amended 2026-12-28 by ADR 0059**: the two settings are gone. CO2 is measured every 5 minutes, and the looks, the
 "dynamic mode" below, are always on, but for a low battery. The tables keep the other intervals, as what was weighed.
 
-**Amended 2026-12-28**: a report follows a CO2 measurement ("A report follows a CO2 measurement" below).
+**Amended 2026-12-28**: a report follows a CO2 measurement, and a broker that does not answer is asked once more
+("A report follows a CO2 measurement" and "A second attempt at the broker" below).
 
 ## Context
 
@@ -81,7 +82,8 @@ goodbye, so that the will is not published; and takes the network down.
 - **`port_telemetry` gained `settled()`**: nothing accepted is still on its way. `publish()`
   returning `HAL_OK` says only that the adapter's queue took it, and the radio must not go off
   over a queue.
-- **30 s at most**, 7 of which the board needs. What fails is owed whole, and tried again
+- **30 s at most**, 7 of which the board needs, and 6 for each of two attempts at the broker ("A second attempt at
+  the broker" below). What fails is owed whole, and tried again
   after 5 minutes, 10, 20, 40, then every hour: a night without Wi-Fi costs some twelve
   attempts.
 - **Discovery** goes out in the first report, when the supply changes -- `expire_after` is
@@ -125,6 +127,31 @@ failure alike.
 On the owner's 32 recorded days, before and after: CO2 older than 15 s went from one report in ten to none;
 77 reports a day and 76; 1.74 mA and 1.73; Home Assistant more than 100 ppm off 1.54 % of the time in
 both. What a held report loses by waiting it gains by what it then carries.
+
+## A second attempt at the broker
+
+Amended 2026-12-28. A broker that did not answer cost a report its whole 30 s with the radio on, though esp-mqtt gives
+up after 5: on the board, once in 44 reports, 18 s of radio for nothing, some 1.4 C by an ESTIMATE. The next report
+then had to join the network again, which is most of what one costs.
+
+**The broker has 6 s to answer. If it does not, the reporter lets go, waits a second and asks once more over the same
+network**; after the second time the report has failed as before, and the next is 5 minutes away, then 10, 20, 40, an
+hour.
+
+- **Only for a broker that did not answer or refused.** A session that was there and broke is a failure at once:
+  how much of the report arrived is not known, and the next one says all of it.
+- **6 s is what the measurements leave room for**: the first attempt of 264 sessions on the board took 2.7 s at the
+  most and 0.23 as a rule. It is more than esp-mqtt's own 5, so its client is idle when it is stopped.
+- **The pause is a deadline of the step's**, not a wait in the core. It is there for the adapter, which stops the old
+  client first and starts the next one after it; what the broker still says to the old one counts for nothing
+  (`adp_mqtt_pure.h`).
+- **30 s stay the bound of the whole report**, whatever its network left of them.
+- **The screen is told once**, how the report ended. The log has both attempts.
+- **On USB nothing changes**: there the session is sought for as long as it takes, at growing waits (ADR 0030).
+
+A broker that is away costs 13 s of radio after the join at each try, where it was the rest of the 30: seen on the
+board the same day. It costs as much when the broker's host refuses the connection at once, for the port says only
+that there is no session.
 
 ## What it costs
 
@@ -196,7 +223,8 @@ beside people the gain is larger: of the 38 steps of the first hour on the board
   the first few. A person comes in: seen within three minutes with looks and at the next
   measurement without. CO2 that rises alone, which no look can see. A night without Wi-Fi,
   USB in and out, a cell run empty. The charge is held to bounds, six weeks (P8) among them.
-- **`tests/unit/test_app_core.c`** has the report that waits, through a deep sleep too, and those that do not.
+- **`tests/unit/test_app_core.c`** has the report that waits, through a deep sleep too, and those that do not;
+  **`tests/unit/test_reporter.c`** a broker that answers the second time, and one that never does.
 - **The day of ADR 0051**, awake and asleep to the same bit, now has the reporter in it.
 - **The contracts** of `port_sensor` and `port_telemetry` have the new calls, on the host and
   on the board.

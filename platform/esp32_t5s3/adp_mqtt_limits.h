@@ -53,10 +53,16 @@
 
 // CHOICE: how long esp-mqtt waits for the network in one step -- the TCP
 // handshake, the broker's CONNACK, a write. A LAN broker answers in
-// milliseconds; half the reporter's 10 s for an attempt
-// (REPORT_CONNECT_TIMEOUT_MS), so that an attempt esp-mqtt gives up is over
-// before the reporter gives up on it. The adapter's task, never the event
-// loop, is what waits.
+// milliseconds. Less than the reporter gives an attempt, 10 s on USB
+// (REPORT_CONNECT_TIMEOUT_MS) and 6 on a battery
+// (REPORT_BATTERY_CONNECT_TIMEOUT_MS), so that an attempt esp-mqtt gives up is
+// over before the reporter gives up on it, and its client stops within half
+// ADP_MQTT_IDLE_POLL_MS: before a battery's next attempt, a second later. Only
+// a handshake that took more than a second and then no CONNACK make the two steps
+// longer than an attempt. Then the client that is stopped holds the next one up by
+// 3 s at most, and what the broker still says to it counts for nothing
+// (adp_mqtt_pure.h's generations). The adapter's task, never the event loop, is
+// what waits.
 #define ADP_MQTT_NETWORK_TIMEOUT_MS 5000u
 
 // CHOICE: when esp-mqtt sends a QoS 1 message again for want of its PUBACK:
