@@ -678,11 +678,11 @@ static void the_bar_says_whether_touch_works(void)
 {
     view_model_t vm;
     air_reading_t r = normal_reading(0u);
-    view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(!vm.touch);
-    r.touch_works = true;
-    view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(vm.touch);
+    for (unsigned t = 0u; t < TOUCH_STATUS_COUNT; ++t) {
+        r.touch = (touch_status_t)t;
+        view_model_build(&vm, &r, 0u, &k_utc, &k_look);
+        HAC_CHECK_EQ_INT(vm.touch, t);
+    }
 }
 
 static void the_bar_says_what_the_device_is_to_a_pc(void)

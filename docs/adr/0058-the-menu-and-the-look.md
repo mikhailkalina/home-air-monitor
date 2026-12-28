@@ -51,7 +51,7 @@ Any touch begins the minute again, and so does one of the diagnostics screen's f
 be. Closed after that minute, it left five seconds in which touch still worked, and only by accident: the sign that
 touch works had to be taken off, and two redraws are five seconds apart. Whoever has just chosen a layout wants to look
 at it and perhaps go back. So the ten seconds are a rule now, counted from when home is on the glass, and touch works
-until the later of the two ends. **A screen that nobody closed leaves none**: home is drawn with the sign crossed out
+until the later of the two ends. **A screen that nobody closed leaves none**: home is drawn with the sign grey
 already, in one redraw, and the sleep follows at once. A tap before the sleep, whatever was said by then, brings the
 sign back.
 

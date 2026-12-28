@@ -4959,3 +4959,26 @@ arcs, 5 px and then 6 px thick by the owner's choice. The second was looked over
 at the broker in 17 s after two failed attempts at the Wi-Fi, -54 dBm, all four devices on the bus, the card written to,
 SNTP and the RTC, no message refused, and BSEC's IAQ with its second reading. Of its five redraws the log has four, a
 full one and three partial, without an error; 3,460 bytes of the event loop's stack left.
+
+**The bar's icons in black over grey**, 22:34 UTC (`3cddfdb-dirty`, built 22:26): what is off or out of the signal's reach in
+level 11, the signs of one width. On USB, at the broker in 18 s after two failed attempts at the Wi-Fi, -62 dBm. In the
+first 78 s a full redraw and five partial ones, three of them with the bar in their rectangle, without an error, and 3,460
+bytes of the event loop's stack left. Eight minutes after the boot `touch_sleep` crossed the hand out by a partial
+refresh, 0.9 s from the command to the glass, `rect` 32,14 660x483. What the grey looks like there, and what it leaves
+when it turns black again, the log does not say.
+
+**The bar as the owner drew it**, 23:13 UTC (`3cddfdb-dirty`; `fw` names an older build time, for ESP-IDF renews it only when
+that file is compiled again): the new hand, USB, memory stick and battery (`docs/status-bar/`). On USB, an MQTT session at the
+first attempt, all four devices on the bus, the GT911 at `0x14`. In the first 70 s the owner's finger opened the menu and
+closed it, 1.77 and 1.97 s from the tap to the finished screen, and a partial refresh of the bar and the readings followed,
+none with an error. *By the owner*: the menu's stripes are not of one weight, and a touch that is broken cannot be told from
+one that is asleep. In between, by the card's log, they had it on a battery and asleep, and lent the card by the button three
+times, each time ended by the button and each with its redraw: all without an error.
+
+**The hand with three states and the menu's stripes alike**, 23:25 UTC: at the broker in 18 s after two failed attempts at the
+Wi-Fi, -59 dBm. In the first 40 s a tap opened the menu, another chose the lines (`stored=ok`) and a third closed it, 1.77 and
+1.86 s from the tap to the finished screen, without an error. The line across the hand has not been on the glass: it takes a
+controller that does not answer.
+
+**The cloud without its thorns**, 23:35 UTC: the owner saw a sharp corner inside it, beside the tick. At the broker in 18 s after
+two failed attempts at the Wi-Fi, all four devices on the bus, its first two redraws without an error.

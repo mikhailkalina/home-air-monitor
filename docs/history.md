@@ -1457,3 +1457,31 @@ signal is mostly -60 dBm and a limit there would have changed the icon from one 
 the weak end, where a link is about to go. That thin line is in place of a hollow arc: three of those were a ripple of
 lines. The same branch settles what the board's log could not say of the third image of ADR 0060: the touch panel's flex
 had come out of its socket.
+
+**Then the thin line went too, for a grey** (ADR 0057, amended 2026-12-29). An icon crossed out was as dark as one that
+works, or nearly, with a line more, and Wi-Fi with a weak signal a drawing of its own. Now the cloud and Wi-Fi are always
+drawn whole in a light grey, and over it in black what there is: the arcs that the signal reaches, or the line across. The
+generator no longer cuts a white margin around that line, and the pictures of "not known" are gone, for the grey one
+alone says it. With that the signs came to one width, 58 px, and stand evenly, so every line across has one slant; the
+hand is drawn anew as an outline like the cloud's, the arrow before the time as a ring about the bar's middle, and one half
+of the bolt is the other turned about, where one side had come out ragged. Tests hold each of these: the width and the
+spacing, black that grows with the signal over a whole that does not change, what is off mostly grey, and the bolt.
+
+**And the owner drew the rest of the bar**, on a page with every point and radius. The hand has four strokes about its
+tip and is not crossed out: it turns grey with the menu's stripes, for on a battery it is off nearly always and nothing
+is wrong. USB's trident has curved arms, and the memory stick is an outline. The battery's line is 5 px as its neighbours'
+are, its digits and bolt a little smaller, and what is charged is round at both ends at every step, where it had been a full one
+cut off. On the host the new bar was the page's pictures to the pixel, and the cloud's and Wi-Fi's pictures the bytes they had
+been. A curve at one bit is as good as its place on the grid: the trident's lower arm came out a pixel thinner in every
+other row than the upper, for it began on the shaft's middle, half a pixel off the line about which the arms mirror.
+
+**On the glass the owner saw two things more**, the same night. The menu's middle stripe was heavier than the other two: 5 px
+between two of 4, for a line of 4.6 px falls on four rows or five by where it begins. All three are 5 px now, as the bar's
+other lines, and a test holds them alike. And a hand that is asleep was not told from one that is broken: the core knew
+which, and gave the screen one bit of it. The hand has three states now, and the line across is the fault's (ADR 0025,
+amended). It stays through the sleeps of a battery, whose wakes do not ask the controller.
+
+Then the cloud: a thorn stood inside it beside the tick. The cloud was three circles, and its white the same three a line's
+width smaller, which meet in a point where the line should bend. Both edges go round there now, about one middle.
+
+The owner's page of the bar is in the repository as `docs/status-bar/`, in English and as the bar is, without the steps to it.

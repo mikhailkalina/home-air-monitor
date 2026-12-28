@@ -106,6 +106,15 @@ typedef enum {
     USB_LINK_COUNT,
 } usb_link_t;
 
+// What a touch of the screen finds (docs/adr/0025-touch-input-gt911.md). OFF is the zero value:
+// a controller asleep, not looked for yet, or none.
+typedef enum {
+    TOUCH_OFF = 0,
+    TOUCH_WORKS,   // it would be answered now
+    TOUCH_FAILED,  // the controller does not answer where it should
+    TOUCH_STATUS_COUNT,
+} touch_status_t;
+
 typedef struct {
     float value;
     value_status_t status;
@@ -166,8 +175,7 @@ typedef struct {
     // (docs/adr/0043).
     power_source_t power_source;
 
-    // Drawn: a touch of the screen would be answered now (docs/adr/0025-touch-input-gt911.md).
-    bool touch_works;
+    touch_status_t touch;  // drawn
 
     usb_link_t usb;  // drawn; a PC gone for a moment is still there (core/app/app_core.h)
 

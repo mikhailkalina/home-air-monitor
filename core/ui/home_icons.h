@@ -45,10 +45,13 @@ typedef struct {
     icon_t menu;                 // three stripes
     icon_t updated;              // before the time: of the last reading, not of now
     icon_t usb[USB_LINK_COUNT];  // none for USB_LINK_NONE
-    icon_t touch[2];             // whether it works
+    // Of touch, the broker and Wi-Fi, what is drawn over all of it in a grey: a line across it
+    // where it does not work, and nothing where that is not known or touch is only asleep.
+    icon_t touch[TOUCH_STATUS_COUNT];  // all of it for TOUCH_WORKS
+    icon_t cloud;                      // all of the broker's
     icon_t broker[VM_BROKER_COUNT];
-    icon_t wifi[VM_WIFI_COUNT];
-    icon_t battery;  // an empty one
+    icon_t wifi[VM_WIFI_COUNT];  // all of it for VM_WIFI_STRONG
+    icon_t battery;              // an empty one
     // All of its size, and over it: how much of it is full, none for an empty one, and what
     // stands in the percentage's place. Where it is full, that is knocked out.
     icon_t charge[BATTERY_BARS + 1u];

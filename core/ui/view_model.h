@@ -81,7 +81,8 @@
 //
 // Touch: whether a touch of the screen would be answered
 // (docs/adr/0025-touch-input-gt911.md) -- on USB whenever the controller answers; on a
-// battery only while the device is awake, the button's minute above all.
+// battery only while the device is awake, the button's minute above all. One that should
+// answer and does not is told apart from one that is off.
 //
 // USB: what the device is to a PC, a serial port or a disk
 // (docs/adr/0036-the-card-as-a-usb-disk.md). The one icon that is not always there: without
@@ -182,7 +183,7 @@ typedef struct {
     vm_battery_t battery;
     vm_wifi_t wifi;
     vm_broker_t broker;
-    bool touch;
+    touch_status_t touch;
     usb_link_t usb;
     // When the screen's data was measured, in local time: "14:07", or
     // "15.10 23:58" from an earlier day; "--:--" when that is not known.

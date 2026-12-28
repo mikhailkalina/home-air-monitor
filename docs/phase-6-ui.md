@@ -29,7 +29,9 @@ The owner's, 2026-12-26 and 27:
 - **The unit stands beside the quantity's name**, the name short enough for both, and the numbers
   grow. The footer goes, its room to the readings and what it said to the bar.
 - **The bar**: three stripes and "Home Air", for now, and four icons, from the right edge: the battery; Wi-Fi with its
-  last level; how the last exchange with the broker ended; touch, crossed out while it does not work.
+  last level; how the last exchange with the broker ended; touch, grey with the stripes while it is asleep and crossed
+  out if it fails. What is off, not known or out of the signal's reach is grey, and black is what is there (2026-12-29,
+  ADR 0057; its pictures are in `docs/status-bar/`).
   **An icon is always there, in its place, and says how things are.** A fifth joined them once the
   screen was built, left of touch, and only while a PC is at the end of the cable: USB for the serial
   port, a memory stick for the card lent as a disk.
@@ -136,9 +138,9 @@ What the icons can and cannot say on this board:
 - **"Sent" is new to the core**: `link_status_t` has online, no broker and no Wi-Fi.
 - **The tick says that Home Assistant has the numbers on the screen**, by a report or by the session that USB keeps.
   Three dots in its place, on a battery: they are newer than the last report (since 2026-12-28, ADR 0057).
-- **An outline alone is "not known yet"**, the cloud's and Wi-Fi's in the first minute after a start.
-- **On a battery touch is crossed out nearly always**: it works for the button's minute. It costs no
-  redraw more than the sign that comes and goes today.
+- **All grey is "not known yet"**, the cloud and Wi-Fi in the first minute after a start.
+- **On a battery touch is grey nearly always**: it works for the button's minute. It costs no
+  redraw more than the sign that comes and goes today. A line across it is a fault.
 - **The time is of the last reading, not of now** (ADR 0023). In the footer the word "updated" said
   so; in the bar a time alone would look like a clock that has stopped, hence the arrow before it.
 - **The time at the top costs next to nothing**: a partial refresh pays for the rows that changed,

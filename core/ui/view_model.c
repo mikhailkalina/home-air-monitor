@@ -395,7 +395,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     build_battery(&vm->battery, reading);
     vm->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
     vm->broker = broker_of(reading->link, reading->unreported);
-    vm->touch = reading->touch_works;
+    vm->touch = reading->touch;
     vm->usb = reading->usb;
 
     const uint64_t wall_ms = reading->wall_time_ms;

@@ -101,7 +101,7 @@ static void draw_charge(framebuffer_t *fb, const vm_battery_t *battery)
         draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, &home_icons.no_charge, INK_PRIMARY);
         return;
     }
-    const font_t *font = &font_roboto_percent_30;
+    const font_t *font = &font_roboto_percent_28;
     const int32_t room = BATTERY_SHELL_W - gfx_measure_text(font, battery->percent);
     draw_bar_text(fb, x + (room + 1) / 2, font, battery->percent);
 }
@@ -117,23 +117,29 @@ static void draw_battery(framebuffer_t *fb, const vm_battery_t *battery)
                   full->width, full->height, ink_in(fb, INK_PRIMARY), ink_in(fb, INK_BACKGROUND));
 }
 
+// All of an icon as if it were off, and over it what of it there is, or a line that crosses it out.
+static void draw_sign(framebuffer_t *fb, int32_t x, const icon_t *whole, const icon_t *now)
+{
+    draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, whole, INK_HOME_FAINT);
+    draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, now, INK_PRIMARY);
+}
+
 // Each icon has its place, whatever it says and the others say, so that a change drives its
-// own pixels and nothing else. What does not work or is not known is lighter.
+// own pixels and nothing else.
 static void draw_bar(framebuffer_t *fb, const view_model_t *vm)
 {
     const int32_t middle = SCREEN_HOME_BAR_MIDDLE;
-    const uint8_t touch = vm->touch ? INK_PRIMARY : INK_HOME_UNIT;
-    const uint8_t broker = (vm->broker == VM_BROKER_UNKNOWN) ? INK_HOME_UNIT : INK_PRIMARY;
-    const uint8_t wifi = (vm->wifi == VM_WIFI_UNKNOWN) ? INK_HOME_UNIT : INK_PRIMARY;
+    const home_icons_t *icon = &home_icons;
+    const uint8_t menu_ink = (vm->touch == TOUCH_WORKS) ? INK_PRIMARY : INK_HOME_FAINT;
 
-    draw_icon(fb, SCREEN_HOME_MENU_X, middle, &home_icons.menu, touch);
+    draw_icon(fb, SCREEN_HOME_MENU_X, middle, &icon->menu, menu_ink);
     draw_bar_text(fb, SCREEN_HOME_TITLE_X, &font_roboto_text_40, SCREEN_HOME_TITLE);
-    draw_icon(fb, SCREEN_HOME_UPDATED_X, middle, &home_icons.updated, INK_HOME_SOFT);
+    draw_icon(fb, SCREEN_HOME_UPDATED_X, middle, &icon->updated, INK_PRIMARY);
     draw_bar_text(fb, SCREEN_HOME_TIME_X, &font_roboto_time_40, vm->updated_text);
-    draw_icon(fb, SCREEN_HOME_USB_X, middle, &home_icons.usb[vm->usb], INK_PRIMARY);
-    draw_icon(fb, SCREEN_HOME_TOUCH_X, middle, &home_icons.touch[vm->touch], touch);
-    draw_icon(fb, SCREEN_HOME_BROKER_X, middle, &home_icons.broker[vm->broker], broker);
-    draw_icon(fb, SCREEN_HOME_WIFI_X, middle, &home_icons.wifi[vm->wifi], wifi);
+    draw_icon(fb, SCREEN_HOME_USB_X, middle, &icon->usb[vm->usb], INK_PRIMARY);
+    draw_sign(fb, SCREEN_HOME_TOUCH_X, &icon->touch[TOUCH_WORKS], &icon->touch[vm->touch]);
+    draw_sign(fb, SCREEN_HOME_BROKER_X, &icon->cloud, &icon->broker[vm->broker]);
+    draw_sign(fb, SCREEN_HOME_WIFI_X, &icon->wifi[VM_WIFI_STRONG], &icon->wifi[vm->wifi]);
     draw_battery(fb, &vm->battery);
 }
 

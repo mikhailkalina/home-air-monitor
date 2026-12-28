@@ -14,7 +14,7 @@ in `core/ui/screen_home.h`, every point and radius in `apps/tools/icon_gen/gener
 | USB | The trident lying down, its arms curved, one line with round ends | 58 × 44 |
 | The memory stick | An outline, two windows in its plug, no slot in its body | 58 × 40, in the middle |
 | Touch | One hand and four strokes about its fingertip | 58 × 44 |
-| The broker | A cloud in outline, and in it what it says | 58 × 44 |
+| The broker | A cloud in outline, its line bending where two of its puffs meet, and in it what it says | 58 × 44 |
 | Wi-Fi | A dot and three arcs of 6 px, 6 px of white between them | 58 × 44 |
 | The battery | A line of 5 px that grows inwards, 2 px of white, and the charge; the digits are 20 px high | 75 × 44, the contact among them |
 

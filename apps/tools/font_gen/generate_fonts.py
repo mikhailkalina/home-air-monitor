@@ -175,7 +175,7 @@ FONTS = (
     # wide as a quarter of its charge and leave two pixels free at either side: the end of the
     # charge passes between them.
     Font("font_roboto_time_40", ROBOTO, 40, characters_of("0123456789.:- "), weight=530),
-    Font("font_roboto_percent_30", ROBOTO, 30, characters_of("0123456789"), weight=740,
+    Font("font_roboto_percent_28", ROBOTO, 28, characters_of("0123456789"), weight=740,
          width=80, pitch=18),
 )
 

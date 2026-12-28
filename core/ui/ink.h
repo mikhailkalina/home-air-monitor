@@ -22,10 +22,11 @@ extern "C" {
 // panel, in hundredths of the way from its black to its white (docs/adr/0013, amended), and by the
 // owner's eye: up to level 6 one can hardly be told from black, and what is thin looks lighter
 // than what is solid.
-#define INK_HOME_SOFT 8u     // 9: the hourglass, the arrow before the time
-#define INK_HOME_UNIT 8u     // 9: units, and what is off or not known
+#define INK_HOME_SOFT 8u     // 9: the hourglass
+#define INK_HOME_UNIT 8u     // 9: units, and the dash for no sensor
 #define INK_HOME_STALE 10u   // 24: an old number, lighter than a fresh one before anything is read
 #define INK_HOME_RULE 10u    // 24: the lines
+#define INK_HOME_FAINT 11u   // 43: in the bar, what is off, not known or out of reach
 #define INK_HOME_GROUND 13u  // 75: under the cards
 
 // `gray` as a pixel of `fb`: itself in PIXFMT_GRAY4; in PIXFMT_MONO1, which has ink or

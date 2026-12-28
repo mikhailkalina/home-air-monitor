@@ -229,7 +229,7 @@ static air_reading_t usb_reading(void)
     r.battery_percent = measurement_ok(100.0f, SAMPLE_TS_MS, 3u);
     r.battery_bars = 2u;  // ... which says about how full the cell is
     r.usb = USB_LINK_SERIAL;
-    r.touch_works = true;
+    r.touch = TOUCH_WORKS;
     return r;
 }
 
@@ -250,7 +250,7 @@ static void the_card_is_a_usb_disk(void)
 static void touch_works(void)
 {
     air_reading_t r = base_reading();
-    r.touch_works = true;
+    r.touch = TOUCH_WORKS;
     r.link = LINK_SENT;
     render_and_check(&r, "screen_home_touch");
 }

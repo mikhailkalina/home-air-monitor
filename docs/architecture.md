@@ -262,7 +262,8 @@ typedef struct {               /* what the device knows now, for its screens */
     uint8_t           battery_bars;   /* quarters; on USB about how full the cell is (ADR 0057) */
     power_source_t    power_source;   /* USB, the battery, or unknown (ADR 0043) */
 
-    bool touch_works;          /* a touch of the screen would be answered (ADR 0025) */
+    touch_status_t touch;      /* a touch would be answered, is not listened for, or the
+                                  controller does not answer (ADR 0025) */
     bool unreported;           /* on a battery: the numbers drawn are newer than the last
                                   report's (ADR 0057) */
     usb_link_t usb;            /* what it is to a PC: a serial port, a disk, nothing (ADR 0057) */

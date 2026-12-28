@@ -21,7 +21,7 @@ import pathlib
 import shutil
 import subprocess
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 OUT_PATH = ROOT / "core" / "ui" / "icons" / "home_icons.generated.c"
@@ -261,175 +261,180 @@ def faces(side):
 # --- the bar ---------------------------------------------------------------------
 #
 # Every icon there is BAR_H of ink from its first row to its last, whatever it says, so that they
-# stand in one line, but for USB's two, which lie on their side, and the menu's stripes, as high as
-# the text.
+# stand in one line, but for the memory stick, two rows less at either end, and the menu's stripes,
+# as high as the text. Of touch, the broker and Wi-Fi the screen draws the whole in a grey and over it
+# in black what is there, or a line that crosses it out: `crossed()`, which need not keep CLEAR of a
+# grey. These three and USB are SIGN_W wide, so that they stand evenly and are crossed out at one slant.
 BAR_H = 44
+SIGN_W = 58
+BAR_LINE = 5  # of every one but Wi-Fi, and of the line across
 
 
-def standing(height, box, draw):
-    """`draw`n, and what is within `box`, in the drawing's own units, brought to `height`."""
-    x0, y0, x1, y1 = box
-    image = Image.new("L", (math.ceil(x1) * SCALE, math.ceil(y1) * SCALE), 0)
-    draw(Pen(ImageDraw.Draw(image)))
-    size = (round((x1 - x0) * height / (y1 - y0)), height)
-    icon = one_bit(image.resize(size, Image.LANCZOS, [edge * SCALE for edge in box]))
-    _, top, _, bottom = icon.getbbox()
-    assert (top, bottom) == (0, height), f"ink in the rows {top} to {bottom} of {height}"
-    return icon
+def sign(draw):
+    return drawn(SIGN_W, BAR_H, draw)
 
 
-def in_the_middle(icon, of):
-    canvas = Image.new("L", of.size, 0)
-    canvas.paste(icon, ((of.width - icon.width) // 2, (of.height - icon.height) // 2))
-    return canvas
+def crossed():  # a line from corner to corner
+    r = BAR_LINE / 2
+    return sign(lambda p: p.line([(r, BAR_H - r), (SIGN_W - r, r)], BAR_LINE))
 
 
-def strike(p, box, around, stroke):  # crossed out, corner to corner, clear of what it crosses
-    x0, y0, x1, y1 = box
-    r = stroke / 2
-    ends = [(x0 + r, y1 - r), (x1 - r, y0 + r)]
-    p.line(ends, around, 0)
-    p.line(ends, stroke)
+def bend(p, x, y, r, start, end, width):  # an arc with round ends, `r` to the middle of its line
+    for degrees in range(start, end + 1):
+        a = math.radians(degrees)
+        aside, down = (round(r * f(a) * SCALE) / SCALE for f in (math.cos, math.sin))
+        p.disc(x + aside, y + down, width / 2)  # on the canvas' pixels: both ends alike
+
+
+def stroke(p, start, *parts):
+    """A line of BAR_LINE with round ends: through a point, or by a cubic Bezier of three."""
+    x, y = start
+    for part in parts:
+        if len(part) == 2:
+            p.line([(x, y), part], BAR_LINE)
+        else:
+            a, b, c, d, e, f = part
+            for step in range(151):
+                t = step / 150
+                weights = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
+                along, down = (round(sum(w * v for w, v in zip(weights, of)) * SCALE) / SCALE
+                               for of in ((x, a, c, e), (y, b, d, f)))
+                p.disc(along, down, BAR_LINE / 2)
+        x, y = part[-2:]
+
+
+def outline(shape):  # of what shape(inset, ink) fills as one
+    shape(0, 255)
+    shape(BAR_LINE, 0)
 
 
 def menu(p):  # three stripes, the last one shorter
-    for y, end in ((3, 37), (16.5, 37), (30, 25)):
-        p.line([(2.5, y), (end, y)], 4.6)
+    for y, end in ((3.5, 36.5), (16.5, 36.5), (29.5, 24.5)):
+        p.line([(BAR_LINE / 2, y), (end, y)], BAR_LINE)
 
 
-UPDATED_BOX = (1, 1, 37, 45.5)
+UPDATED_W = 43
 
 
-def updated(p):  # an arrow that comes round
-    p.arc(19, 27.5, 18, -20, 270, 5)
-    p.polygon([(18, 1), (18, 23), (34, 12)])
+def updated(p):  # a ring about the bar's middle that comes round, its head on the ring's line
+    middle = BAR_H / 2
+    r = middle - BAR_LINE / 2
+    start, end = 20, 305  # degrees
+    bend(p, middle, middle, r, start, end, BAR_LINE)
+    x, y = (middle + r * f(math.radians(end)) for f in (math.cos, math.sin))
+    a = math.radians(end + 21)  # so the head's middle keeps to the ring
+    along, across = (-math.sin(a), math.cos(a)), (math.cos(a), math.sin(a))
+    p.polygon([(x + along[0] * u + across[0] * v, y + along[1] * u + across[1] * v)
+               for u, v in ((-1, 11), (-1, -11), (16, 0))])
 
 
-# A dot and three arcs about it, in the bar's pixels, with as much white between any two as an arc is
-# heavy; together they are BAR_H. What the signal does not reach is a thin line, where the arc's outer
-# edge is: three hollow arcs were a ripple of lines at this size.
-WIFI_BOX = (0, 0, 58, BAR_H)
+# A dot and three arcs about it, with as much white between any two as an arc is heavy; together they
+# are BAR_H. A picture has what the signal reaches.
 WIFI_DOT = 4  # its radius
 WIFI_LINE = 6
 WIFI_WHITE = 6
-WIFI_THIN = 2
-WIFI_HALF = 45  # half an arc's angle
 
 
-def wifi(level, lost=False):
-    x, y = WIFI_BOX[2] / 2, BAR_H - WIFI_DOT
-
-    def arc(p, inner, width):
-        r = inner + WIFI_LINE - width / 2
-        for degrees in range(-WIFI_HALF, WIFI_HALF + 1):  # with round ends
-            a = math.radians(degrees)
-            aside, up = (round(r * f(a) * SCALE) / SCALE for f in (math.sin, math.cos))
-            p.disc(x + aside, y - up, width / 2)  # on the canvas' pixels: both ends alike
+def wifi(level):
+    x, y = SIGN_W / 2, BAR_H - WIFI_DOT
 
     def draw(p):
         p.disc(x, y, WIFI_DOT)
-        if level < 1:
-            p.disc(x, y, WIFI_DOT - WIFI_THIN, 0)
-        for i in range(3):
-            inner = WIFI_DOT + WIFI_WHITE + i * (WIFI_LINE + WIFI_WHITE)
-            arc(p, inner, WIFI_LINE if level > i + 1 else WIFI_THIN)
-        if lost:
-            strike(p, WIFI_BOX, WIFI_LINE + 2 * CLEAR, WIFI_LINE)
+        for i in range(level - 1):
+            r = WIFI_DOT + WIFI_WHITE + i * (WIFI_LINE + WIFI_WHITE) + WIFI_LINE / 2
+            bend(p, x, y, r, 225, 315, WIFI_LINE)
 
-    return standing(BAR_H, WIFI_BOX, draw)
+    return sign(draw)
 
 
-CLOUD_BOX = (4, 3, 50, 35)
-CLOUD_LINE = 3.4
+# The cloud's: x, y and radius. Where two of them meet the outline is an arc of FOLD, and the inside's
+# goes about the same middle. Circles drawn a line's width smaller would meet in a thorn instead.
+PUFFS = ((15, 29, 15), (28.5, 19.5, 19.5), (44, 30, 14))
+FOLD = 5
 
 
-def cloud(kind):
-    def shape(p, inset, ink):
-        p.disc(15, 24, 11 - inset, ink)
-        p.disc(27, 17, 14 - inset, ink)
-        p.disc(40, 25, 10 - inset, ink)
-        p.box(15, 18 + inset, 40, 35 - inset, 0, ink)
+def fold(p, a, b, inset, ink):  # fills between two puffs up to an arc that touches both from above
+    (ax, ay, ar), (bx, by, br) = a, b
+    ar, br, apart = ar + FOLD, br + FOLD, math.dist((ax, ay), (bx, by))
+    along = (apart**2 + ar**2 - br**2) / (2 * apart)
+    up = math.sqrt(ar**2 - along**2)
+    ux, uy = (bx - ax) / apart, (by - ay) / apart
+    x, y = ax + ux * along + uy * up, ay + uy * along - ux * up  # the arc's middle
+    start, end = (math.atan2(to_y - y, to_x - x) for to_x, to_y in ((ax, ay), (bx, by)))
+    arc = [start + (end - start) * i / 40 for i in range(41)]
+    r = FOLD + inset
+    p.polygon([(ax, ay), *((x + r * math.cos(t), y + r * math.sin(t)) for t in arc), (bx, by)], ink)
 
+
+def cloud(kind=None):
     def draw(p):
-        shape(p, 0, 255)
-        shape(p, CLOUD_LINE, 0)
+        def puffs(inset, ink):
+            for x, y, r in PUFFS:
+                p.disc(x, y, r - inset, ink)
+            for a, b in zip(PUFFS, PUFFS[1:]):
+                fold(p, a, b, inset, ink)
+            p.box(15, 22 + inset, 44, 44 - inset, 0, ink)
+
+        outline(puffs)
         if kind == "sent":
-            p.line([(20, 19.5), (25, 24.5), (33, 14.5)], 3.8)
+            p.line([(20, 25), (27, 32), (37.5, 19)], BAR_LINE)
         if kind == "behind":
-            for x in (18, 27, 36):
-                p.disc(x, 23, 2.6)
+            for x in (17, 29, 41):
+                p.disc(x, 28.5, 3.5)
         if kind == "failed":
-            p.box(25, 9, 29, 21, 1)
-            p.box(25, 24, 29, 28, 1)
-        if kind == "none":
-            strike(p, CLOUD_BOX, 10, CLOUD_LINE)
+            p.box(26, 11, 32, 27, 1)
+            p.box(26, 31, 32, 37, 1)
 
-    return standing(BAR_H, CLOUD_BOX, draw)
+    return sign(draw)
 
 
-# A finger that taps, and the wave it makes, as near to it as CLEAR lets it: the smaller the wave,
-# the larger the hand. Its line comes out as heavy as the cloud's beside it.
-TOUCH_BOX = (0.5, 0.35, 38, 38)
-TOUCH_LINE = 4
-TOUCH_WAVE = 10.65  # its radius
+# A finger that taps, its hand in one line, and a stroke to either side of its tip and above it.
+def touch(p):
+    stroke(p, (23.5, 29.5), (23.5, 12.5), (23.5, 5, 34.5, 5, 34.5, 12.5),
+           (34.5, 21), (45.5, 24), (51.5, 25.5, 52.5, 29, 51.5, 34), (51, 36),
+           (50, 40.5, 48.5, 41.5, 45, 41.5), (31, 41.5), (27.5, 41.5, 26, 41, 23.5, 39.5),
+           (11.5, 31), (6.5, 27.5, 11.5, 20, 16.5, 23), (23.5, 27))
+    for side in (-1, 1):
+        stroke(p, (29 + side * 12, 6.5), (29 + side * 17, 2.5))
+        stroke(p, (29 + side * 18, 14.5), (29 + side * 26.5, 14.5))
 
 
-def touch(works):
-    x, y = 20, 19
-
-    def draw(p):
-        def bend(cx, cy, r, start, end):
-            for degrees in range(start, end + 1, 2):  # with round ends
-                a = math.radians(degrees)
-                p.disc(cx + r * math.cos(a), cy + r * math.sin(a), TOUCH_LINE / 2)
-
-        bend(x - 5, y - 6, TOUCH_WAVE, 176, 364)
-        bend(x - 5, y - 6, 4, 180, 360)
-        p.line([(x - 9, y - 6), (x - 9, y + 6)], TOUCH_LINE)
-        p.line([(x - 1, y - 6), (x - 1, y + 1), (x + 14, y + 5), (x + 16, y + 8),
-                (x + 14, y + 17), (x - 6, y + 17), (x - 17.5, y + 7)], TOUCH_LINE)
-        bend(x - 14.5, y + 6, 3, 155, 300)
-        p.line([(x - 13.5, y + 3), (x - 9, y + 6)], TOUCH_LINE)
-        if not works:
-            strike(p, TOUCH_BOX, 9.5, TOUCH_LINE)
-
-    return standing(BAR_H, TOUCH_BOX, draw)
-
-
-# What the cable is for: a serial port on somebody's PC, or its disk, which is black all over and
-# so a little less. One place, one size.
-USB_H, USB_BOX = 34, (1, 6.5, 52, 34)
-DISK_H, DISK_BOX = 30, (0, 8, 52, 33)
+# What the cable is for: a serial port on somebody's PC, or its disk.
 
 
 def usb(p):  # the trident
-    p.disc(6, 20.5, 5)
-    p.box(6, 19, 43, 22)
-    p.polygon([(42, 14), (42, 27), (52, 20.5)])
-    p.line([(13, 20.5), (22, 10.5), (31, 10.5)], 3)
-    p.disc(33, 10.5, 4)
-    p.line([(18, 20.5), (27, 30.5), (33, 30.5)], 3)
-    p.box(31, 27, 38, 34)
+    p.disc(6.5, 22, 6.5)
+    stroke(p, (6.5, 22.5), (50, 22.5))
+    arrow = [(44.5, 16), (56.5, 22.5), (44.5, 29)]
+    p.polygon(arrow)
+    p.line([*arrow, arrow[0]], 3)
+    # One arm is the other turned over about y = 22, within the shaft, and five pixels further along
+    # it: begun on the shaft's own middle, half a pixel lower, one came out thinner at one bit.
+    for x, y in ((12, 5.5), (17, 38.5)):
+        stroke(p, (x, 22), (x + 7, 22, x + 8.25, y, x + 15, y), (x + 20.5, y))
+    p.disc(32.5, 5.5, 5.5)
+    p.box(33, 33, 44, 44, 2)
 
 
-def disk(p):  # a memory stick, its plug to the right
-    p.box(0, 8, 36, 33, 6)
-    p.box(33, 11, 52, 30, 1.5)
-    p.box(36, 14, 49, 27, 0, 0)
-    for y in (16, 22):  # the plug's two windows
-        p.box(40, y, 44, y + 3)
+def disk(p):  # a memory stick in outline, its plug to the right
+    p.box(31, 8, 58, 36, 4)
+    p.box(39, 13, 53, 31, 0, 0)
+    for y in (16, 24):  # the plug's two windows
+        p.box(44, y, 49, y + 4, 0.5)
+    p.box(0, 2, 39, 42, 10)
+    p.box(5, 7, 34, 37, 5, 0)
 
 
 # The battery: a line, white within it, then what is charged, round one centre at a corner, and the
 # contact as far from the line. The white keeps them apart on the panel, and the icon as light as
 # those beside it.
-SHELL_W, SHELL_CORNER, SHELL_LINE = 69, 12, 4
+SHELL_W, SHELL_CORNER, SHELL_LINE = 69, 12, BAR_LINE
 SHELL_WHITE = 2  # less than CLEAR, the owner's choice
 CONTACT_W, CONTACT_H = 4, 18
 BATTERY_W = SHELL_W + SHELL_WHITE + CONTACT_W
 # How far each of the bars reaches: between two of the percentage's digits, which are 18 px
-# apart, beside them, and all the way.
-CHARGE_ENDS = (17, 35, 53, SHELL_W)
+# apart, beside them, and all the way. Each is as round at its right end as at its left.
+CHARGE_ENDS = (17, 35, 53, SHELL_W - SHELL_LINE - SHELL_WHITE)
 
 
 def battery(p):
@@ -444,19 +449,25 @@ def battery(p):
 def charge(end):
     def draw(p):
         within = SHELL_LINE + SHELL_WHITE
-        p.box(within, within, SHELL_W - within, BAR_H - within, SHELL_CORNER - within)
-        p.box(end, 0, BATTERY_W, BAR_H, 0, 0)
+        p.box(within, within, end, BAR_H - within, SHELL_CORNER - within)
 
     return drawn(BATTERY_W, BAR_H, draw)
 
 
-# In the percentage's place, the middle of the shell.
-def bolt(p):
-    p.polygon([(41, 9), (22.5, 23.5), (32.5, 23.5), (28.5, 35), (47, 19.5), (37.5, 19.5)])
+# In the percentage's place, the middle of the shell. One half is the other turned about that
+# middle, to the pixel.
+def bolt():
+    x, y = SHELL_W / 2, BAR_H / 2
+    half = ((4.5, -12), (-10, 3), (-1, 3))
+    points = [(x + s * dx, y + s * dy) for s in (1, -1) for dx, dy in half]
+    icon = drawn(BATTERY_W, BAR_H, lambda p: p.polygon(points))
+    shell = icon.crop((0, 0, SHELL_W, BAR_H))
+    icon.paste(ImageChops.lighter(shell, shell.transpose(Image.Transpose.ROTATE_180)))
+    return icon
 
 
 def no_charge(p):
-    p.box(24, 20, 45, 24, 2)
+    p.box(25, 20, 44, 24, 2)
 
 
 # --- the table -------------------------------------------------------------------
@@ -485,23 +496,24 @@ ICONS = {
     "face_32": faces(32),
     "dot": drawn(9, 9, lambda p: p.disc(4.5, 4.5, 4.4)),
     "menu": drawn(40, 33, menu),
-    "updated": standing(BAR_H, UPDATED_BOX, updated),
+    "updated": drawn(UPDATED_W, BAR_H, updated),
     "usb": {
-        "USB_LINK_SERIAL": standing(USB_H, USB_BOX, usb),
-        "USB_LINK_DISK": in_the_middle(standing(DISK_H, DISK_BOX, disk),
-                                       standing(USB_H, USB_BOX, usb)),
+        "USB_LINK_SERIAL": sign(usb),
+        "USB_LINK_DISK": sign(disk),
     },
-    "touch": {"false": touch(False), "true": touch(True)},
+    "touch": {
+        "TOUCH_WORKS": sign(touch),
+        "TOUCH_FAILED": crossed(),
+    },
+    "cloud": cloud(),
     "broker": {
-        "VM_BROKER_UNKNOWN": cloud("unknown"),
-        "VM_BROKER_NONE": cloud("none"),
+        "VM_BROKER_NONE": crossed(),
         "VM_BROKER_FAILED": cloud("failed"),
         "VM_BROKER_SENT": cloud("sent"),
         "VM_BROKER_BEHIND": cloud("behind"),
     },
     "wifi": {
-        "VM_WIFI_UNKNOWN": wifi(0),
-        "VM_WIFI_LOST": wifi(4, lost=True),
+        "VM_WIFI_LOST": crossed(),
         "VM_WIFI_WEAK": wifi(1),
         "VM_WIFI_FAIR": wifi(2),
         "VM_WIFI_GOOD": wifi(3),
@@ -509,7 +521,7 @@ ICONS = {
     },
     "battery": drawn(BATTERY_W, BAR_H, battery),
     "charge": {str(bars): charge(end) for bars, end in enumerate(CHARGE_ENDS, 1)},
-    "bolt": drawn(BATTERY_W, BAR_H, bolt),
+    "bolt": bolt(),
     "no_charge": drawn(BATTERY_W, BAR_H, no_charge),
 }
 

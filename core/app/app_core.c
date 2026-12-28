@@ -493,18 +493,29 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
     return earlier(due, show_link(c, now_ms));
 }
 
-// Whether the glass is to say that touch works: while the controller answers, but not on
+// What the glass was last made to say about touch; nothing before there is a frame.
+static touch_status_t touch_on_the_glass(const app_core_t *c)
+{
+    return c->policy.kept.have_last_rendered ? c->policy.kept.last_rendered.touch : TOUCH_OFF;
+}
+
+// What the glass is to say about touch. That it works: while the controller answers, but not on
 // into a deep sleep, in which the device hears nothing and the glass goes on showing it: a
 // screen that nobody closed gives way to one without it, and the sleep needs no redraw more.
-// An empty cell answers none.
-static bool touch_to_show(app_core_t *c, diag_device_state_t state)
+// An empty cell answers none. That it failed: until it answers again, through every sleep and
+// every wake that does not ask it.
+static touch_status_t touch_to_show(app_core_t *c, diag_device_state_t state)
 {
     if (!on_battery(c)) {
         c->about_to_sleep = false;
     } else if (screen_controller_left_alone(&c->screens)) {
         c->about_to_sleep = true;
     }
-    return state == DIAG_DEVICE_RUNNING && !c->about_to_sleep && !on_an_empty_cell(c);
+    if (state == DIAG_DEVICE_RUNNING) {
+        return (c->about_to_sleep || on_an_empty_cell(c)) ? TOUCH_OFF : TOUCH_WORKS;
+    }
+    const bool failed = state == DIAG_DEVICE_MISSING || touch_on_the_glass(c) == TOUCH_FAILED;
+    return failed ? TOUCH_FAILED : TOUCH_OFF;
 }
 
 // What the device is to a PC, `now`, to the screen: at once, but for a PC that is gone,
@@ -531,9 +542,9 @@ static uint64_t complete_reading(app_core_t *c, uint64_t now_ms)
 {
     const screen_inputs_t in = screen_inputs(c, now_ms);
     const uint64_t due = show_usb(c, in.usb, now_ms);
-    const bool touch_worked = c->reading.touch_works;
-    c->reading.touch_works = touch_to_show(c, in.touch.state);
-    if (on_battery(c) && c->reading.touch_works && !touch_worked) {
+    const touch_status_t touch_was = c->reading.touch;
+    c->reading.touch = touch_to_show(c, in.touch.state);
+    if (on_battery(c) && c->reading.touch == TOUCH_WORKS && touch_was != TOUCH_WORKS) {
         start_the_tries_over(c);  // on a battery touch works for whoever pressed the button
     }
     // The wall clock at the same moment, so that a value's wall time is the
@@ -549,12 +560,6 @@ static uint64_t complete_reading(app_core_t *c, uint64_t now_ms)
     return due;
 }
 
-// What the glass was last made to say about touch; false before there is a frame.
-static bool touch_on_the_glass(const app_core_t *c)
-{
-    return c->policy.kept.have_last_rendered && c->policy.kept.last_rendered.touch_works;
-}
-
 // Whether a redraw and a report are to wait for a reading that is only seconds away: a
 // battery's wake shows and sends what it measured, not what it woke with, and once.
 // Somebody who looks at the screen, and a firmware update, wait for nothing.
@@ -566,13 +571,13 @@ static bool waits_for_a_reading(const app_core_t *c, uint64_t sensors_due_ms, ui
 }
 
 // The redraw first, then the report: the panel and the radio each draw the cell's most,
-// and the screen need not wait for the network. Nor does the sign that touch works wait
-// for a reading: it is the button's answer to whoever pressed it.
+// and the screen need not wait for the network. Nor does the sign that touch works, or that
+// it failed, wait for a reading: it is the button's answer to whoever pressed it.
 static uint64_t step_outputs_on_battery(app_core_t *c, uint64_t sensors_due_ms, uint64_t now_ms)
 {
     const bool wait = waits_for_a_reading(c, sensors_due_ms, now_ms);
-    const bool sign =
-        c->policy.kept.have_last_rendered && c->reading.touch_works && !touch_on_the_glass(c);
+    const bool sign = c->policy.kept.have_last_rendered && c->reading.touch != TOUCH_OFF &&
+                      c->reading.touch != touch_on_the_glass(c);
     const bool network = !wait || reporter_busy(c->deps.reporter);
     if (c->deps.reporter != NULL) {
         reporter_wait_until(c->deps.reporter, duty_cycle_co2_awaited_ms(&c->duty, now_ms));
@@ -720,7 +725,7 @@ app_sleep_t app_core_prepare_sleep(app_core_t *c, uint64_t *wake_ms)
     if (verdict != APP_SLEEP_READY) {
         return verdict;
     }
-    if (touch_on_the_glass(c) && !c->about_to_sleep) {
+    if (touch_on_the_glass(c) == TOUCH_WORKS && !c->about_to_sleep) {
         // Once: a panel that will not take it off is no reason to stay awake.
         c->about_to_sleep = true;
         return APP_SLEEP_TOUCH_SHOWN;

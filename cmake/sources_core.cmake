@@ -80,7 +80,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/fonts/font_roboto_digits_172.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_narrow_82.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_time_40.generated.c
-    ${HAC_ROOT}/core/ui/fonts/font_roboto_percent_30.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_percent_28.generated.c
     ${HAC_ROOT}/core/ui/icons/home_icons.generated.c
 )
 
