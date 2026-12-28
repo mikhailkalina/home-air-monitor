@@ -14,6 +14,10 @@
 // reason to drive the glass harder than the product may. With the board's
 // 60 s minimum and a ~3.3 s refresh, "one a minute" is one every ~63 s.
 //
+// A tap anywhere brings the next picture at once, whatever is left of the
+// interval: a person's taps pace it, as they pace the way to the product's
+// menu and back (core/app/screen_controller.c).
+//
 // Pure: no clock, no allocation, no I/O. Tested on the host from where it
 // lives (tests/unit/test_slideshow.c).
 
@@ -24,7 +28,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app/tap.h"
 #include "frame/framebuffer.h"
+#include "port_input.h"
 #include "ui/image.h"
 
 #ifdef __cplusplus
@@ -46,6 +52,9 @@ typedef struct {
     size_t current;  // the picture the next frame shows
     bool have_flushed;
     uint64_t last_flush_ms;  // when the last flush attempt ended
+
+    tap_t tap;
+    bool asked;  // by a tap since the last flush
 } slideshow_t;
 
 // `images` and `names` (count entries each) must outlive `s`.
@@ -59,8 +68,12 @@ void slideshow_init(slideshow_t *s, const image_t *const *images, const char *co
 uint32_t slideshow_interval_ms(const slideshow_t *s);
 
 // The point on the caller's clock at which the next frame is due: 0 until
-// the first flush, so the first picture appears at once.
+// the first flush, so the first picture appears at once, and after a tap.
 uint64_t slideshow_next_due_ms(const slideshow_t *s);
+
+// Takes one event of the touch panel. Those of a refresh's time may be handed over after it:
+// however many taps they make, they ask for one picture.
+void slideshow_input(slideshow_t *s, const input_event_t *ev);
 
 size_t slideshow_current(const slideshow_t *s);
 

@@ -4,13 +4,13 @@
 // apps/slideshow/slideshow.c, with the panel driven by the product's own
 // display adapter (platform/esp32_t5s3/adp_display.c, EPDiy). Every picture
 // embedded at build time is shown in turn, one REFRESH_FULL each, roughly a
-// minute apart (main/Kconfig.projbuild).
+// minute apart (main/Kconfig.projbuild), or at a tap on the glass.
 //
 // The photo frame (apps/photo_frame/esp32/) builds this same file with its
 // own pictures and the caption off.
 //
-// The loop runs on app_main's task, as the calibration image's does: nothing
-// else shares the board, so there is no event loop to hand it to. That task's
+// The loop runs on app_main's task, as the calibration image's does: beside the
+// touch task, which wakes it, nothing else shares the board. That task's
 // stack has to hold EPDiy's flush -- see the check below.
 //
 // Each refresh logs one line, grep-able in a pasted log:
@@ -23,16 +23,22 @@
 #include <stdint.h>
 
 #include "esp_heap_caps.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sdkconfig.h"
 
 #include "adp_clock.h"
 #include "adp_display.h"
+#include "adp_i2c.h"
+#include "adp_input.h"
 #include "adp_log.h"
 #include "board_config.h"
+#include "board_gpio_isr.h"
 
 #include "hal_status.h"
 #include "port_clock.h"
 #include "port_display.h"
+#include "port_input.h"
 #include "port_log.h"
 
 #include "slideshow.h"
@@ -61,6 +67,15 @@
 #else
 #define SLIDESHOW_OVERRIDE_PANEL_MINIMUM false
 #endif
+
+// The touch task's: the firmware's own (apps/firmware_esp32/main/main.c says why).
+#define TOUCH_TASK_STACK_BYTES 6144u
+#define TOUCH_TASK_PRIORITY 6
+#define TOUCH_TASK_CORE 0
+
+// CHOICE: the longest wait without a look at the clock. It also keeps an interval of a day
+// within what pdMS_TO_TICKS() can turn into ticks.
+#define LONGEST_WAIT_MS 10000u
 
 // White around a picture smaller than the panel, as the product's screens use.
 #define SLIDESHOW_BACKGROUND 15u
@@ -107,6 +122,58 @@ static void show_next(slideshow_t *show, port_display_t *display, const port_clo
                    "picture shown", fields, sizeof(fields) / sizeof(fields[0]));
 }
 
+static void wake_app_main(void *ctx)
+{
+    xTaskNotifyGive((TaskHandle_t)ctx);
+}
+
+// The touch panel, on the bus it shares with the sensors, which nothing here reads. Without it
+// the pictures change by the clock alone.
+static port_input_t *start_touch(const port_clock_t *clock, const port_log_t *log)
+{
+    static adp_i2c_t s_i2c;
+    static adp_input_t s_touch;
+
+    clock->delay_ms(clock, BOARD_SWITCHED_3V3_SETTLE_MS);
+    hal_status_t status = adp_i2c_init(&s_i2c, log);
+    if (status == HAL_OK && board_gpio_isr_service() != ESP_OK) {
+        status = HAL_ERR_IO;
+    }
+    if (status == HAL_OK) {
+        const adp_input_config_t cfg = {
+            .bus = adp_i2c_port(&s_i2c),
+            .clock = clock,
+            .log = log,
+            .task_stack_bytes = TOUCH_TASK_STACK_BYTES,
+            .task_priority = TOUCH_TASK_PRIORITY,
+            .task_core = TOUCH_TASK_CORE,
+        };
+        status = adp_input_init(&s_touch, &cfg);
+    }
+    if (status != HAL_OK) {
+        const log_field_t fields[] = {log_i64("status", (int64_t)status)};
+        port_log_write(log, LOG_LEVEL_ERROR, SLIDESHOW_TAG, "touch not started", fields, 1u);
+        return NULL;
+    }
+    adp_input_set_waker(&s_touch, wake_app_main, xTaskGetCurrentTaskHandle());
+    return adp_input_port(&s_touch);
+}
+
+static void take_touches(slideshow_t *show, port_input_t *touch)
+{
+    input_event_t ev;
+    while (touch != NULL && touch->poll(touch, &ev)) {
+        slideshow_input(show, &ev);
+    }
+}
+
+// Until `ms` have passed, a touch came, or it is time to look at the clock again.
+static void wait_ms(uint64_t ms)
+{
+    const uint32_t wait = (ms < LONGEST_WAIT_MS) ? (uint32_t)ms : LONGEST_WAIT_MS;
+    (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait) + 1u);
+}
+
 void app_main(void)
 {
     static adp_log_t s_log;
@@ -128,6 +195,7 @@ void app_main(void)
     }
     port_display_t *display = adp_display_port(&s_display);
     log_memory(log);
+    port_input_t *touch = start_touch(clock, log);
 
     const slideshow_config_t cfg = {
         .interval_ms = (uint32_t)CONFIG_HAC_SLIDESHOW_INTERVAL_S * 1000u,
@@ -165,13 +233,13 @@ void app_main(void)
                    sizeof(start_fields) / sizeof(start_fields[0]));
 
     for (;;) {
+        take_touches(&s_show, touch);
         const uint64_t now_ms = clock->now_ms(clock);
         const uint64_t due_ms = slideshow_next_due_ms(&s_show);
         if (now_ms >= due_ms) {
             show_next(&s_show, display, clock, log);
             continue;
         }
-        // The interval is capped at a day by Kconfig, so the wait fits.
-        clock->delay_ms(clock, (uint32_t)(due_ms - now_ms));
+        wait_ms(due_ms - now_ms);
     }
 }
