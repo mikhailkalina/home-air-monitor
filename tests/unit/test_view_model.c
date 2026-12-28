@@ -608,8 +608,8 @@ static void wifi_has_a_level_by_its_signal(void)
         vm_wifi_t wifi;
     } cases[] = {
         {0, VM_WIFI_UNKNOWN},  // never up yet
-        {-30, VM_WIFI_STRONG}, {-67, VM_WIFI_STRONG}, {-68, VM_WIFI_FAIR},
-        {-75, VM_WIFI_FAIR},   {-76, VM_WIFI_WEAK},   {-100, VM_WIFI_WEAK},
+        {-30, VM_WIFI_STRONG}, {-67, VM_WIFI_STRONG}, {-68, VM_WIFI_GOOD}, {-75, VM_WIFI_GOOD},
+        {-76, VM_WIFI_FAIR},   {-82, VM_WIFI_FAIR},   {-83, VM_WIFI_WEAK}, {-100, VM_WIFI_WEAK},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         air_reading_t r = normal_reading(1000u);

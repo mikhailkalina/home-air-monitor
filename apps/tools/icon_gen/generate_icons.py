@@ -29,7 +29,6 @@ OUT_PATH = ROOT / "core" / "ui" / "icons" / "home_icons.generated.c"
 SCALE = 8
 THRESHOLD = 128
 CLEAR = 3  # white between two parts of an icon, its own pixels
-HOLLOW = 2  # the outline of a part that is not filled
 
 
 class Pen:
@@ -306,34 +305,36 @@ def updated(p):  # an arrow that comes round
     p.polygon([(18, 1), (18, 23), (34, 12)])
 
 
-# A dot and two arcs in a phone's proportions, all heavy; what the signal does not reach is
-# hollow. An arc is its radius, how high its middle stands and half its angle.
-WIFI_BOX = (0.5, 0.5, 53.5, 38.5)
-WIFI_STROKE = 8
-WIFI_ARCS = ((15, 19, 45), (35, 4.5, 39.5))
-WIFI_DOT = (33.5, 5)  # how high, the radius
+# A dot and three arcs about it, in the bar's pixels, with as much white between any two as an arc is
+# heavy; together they are BAR_H. What the signal does not reach is a thin line, where the arc's outer
+# edge is: three hollow arcs were a ripple of lines at this size.
+WIFI_BOX = (0, 0, 58, BAR_H)
+WIFI_DOT = 4  # its radius
+WIFI_LINE = 6
+WIFI_WHITE = 6
+WIFI_THIN = 2
+WIFI_HALF = 45  # half an arc's angle
 
 
 def wifi(level, lost=False):
-    middle = (WIFI_BOX[0] + WIFI_BOX[2]) / 2
+    x, y = WIFI_BOX[2] / 2, BAR_H - WIFI_DOT
 
-    def arc(p, r, top, half, width, ink):
-        p.arc(middle, top + r, r + width / 2, 270 - half, 270 + half, width, ink)
-        for side in (-1, 1):  # round ends
-            a = side * math.radians(half)
-            p.disc(middle + r * math.sin(a), top + r - r * math.cos(a), width / 2, ink)
+    def arc(p, inner, width):
+        r = inner + WIFI_LINE - width / 2
+        for degrees in range(-WIFI_HALF, WIFI_HALF + 1):  # with round ends
+            a = math.radians(degrees)
+            aside, up = (round(r * f(a) * SCALE) / SCALE for f in (math.sin, math.cos))
+            p.disc(x + aside, y - up, width / 2)  # on the canvas' pixels: both ends alike
 
     def draw(p):
-        y, r = WIFI_DOT
-        p.disc(middle, y, r)
+        p.disc(x, y, WIFI_DOT)
         if level < 1:
-            p.disc(middle, y, r - HOLLOW, 0)
-        for i, (r, top, half) in enumerate(WIFI_ARCS):
-            arc(p, r, top, half, WIFI_STROKE, 255)
-            if level < i + 2:
-                arc(p, r, top, half, WIFI_STROKE - 2 * HOLLOW, 0)
+            p.disc(x, y, WIFI_DOT - WIFI_THIN, 0)
+        for i in range(3):
+            inner = WIFI_DOT + WIFI_WHITE + i * (WIFI_LINE + WIFI_WHITE)
+            arc(p, inner, WIFI_LINE if level > i + 1 else WIFI_THIN)
         if lost:
-            strike(p, WIFI_BOX, 14, 3.6)  # or a splinter is left of the smaller arc
+            strike(p, WIFI_BOX, WIFI_LINE + 2 * CLEAR, WIFI_LINE)
 
     return standing(BAR_H, WIFI_BOX, draw)
 
@@ -366,27 +367,31 @@ def cloud(kind):
     return standing(BAR_H, CLOUD_BOX, draw)
 
 
-TOUCH_BOX = (0.9, 0, 37.1, 38.7)
+# A finger that taps, and the wave it makes, as near to it as CLEAR lets it: the smaller the wave,
+# the larger the hand. Its line comes out as heavy as the cloud's beside it.
+TOUCH_BOX = (0.5, 0.35, 38, 38)
+TOUCH_LINE = 4
+TOUCH_WAVE = 10.65  # its radius
 
 
-def touch(works):  # a finger that taps, and the wave it makes, clear of it
-    x, y = 20, 20
+def touch(works):
+    x, y = 20, 19
 
     def draw(p):
         def bend(cx, cy, r, start, end):
             for degrees in range(start, end + 1, 2):  # with round ends
                 a = math.radians(degrees)
-                p.disc(cx + r * math.cos(a), cy + r * math.sin(a), 1.7)
+                p.disc(cx + r * math.cos(a), cy + r * math.sin(a), TOUCH_LINE / 2)
 
-        bend(x - 5, y - 6, 12.35, 176, 364)
+        bend(x - 5, y - 6, TOUCH_WAVE, 176, 364)
         bend(x - 5, y - 6, 4, 180, 360)
-        p.line([(x - 9, y - 6), (x - 9, y + 6)], 3.4)
-        p.line([(x - 1, y - 6), (x - 1, y + 1), (x + 12, y + 5), (x + 14, y + 8),
-                (x + 12, y + 17), (x - 6, y + 17), (x - 16, y + 7)], 3.4)
-        bend(x - 13, y + 6, 3, 155, 300)
-        p.line([(x - 12, y + 3), (x - 9, y + 6)], 3.4)
+        p.line([(x - 9, y - 6), (x - 9, y + 6)], TOUCH_LINE)
+        p.line([(x - 1, y - 6), (x - 1, y + 1), (x + 14, y + 5), (x + 16, y + 8),
+                (x + 14, y + 17), (x - 6, y + 17), (x - 17.5, y + 7)], TOUCH_LINE)
+        bend(x - 14.5, y + 6, 3, 155, 300)
+        p.line([(x - 13.5, y + 3), (x - 9, y + 6)], TOUCH_LINE)
         if not works:
-            strike(p, TOUCH_BOX, 9, 3.6)
+            strike(p, TOUCH_BOX, 9.5, TOUCH_LINE)
 
     return standing(BAR_H, TOUCH_BOX, draw)
 
@@ -496,10 +501,11 @@ ICONS = {
     },
     "wifi": {
         "VM_WIFI_UNKNOWN": wifi(0),
-        "VM_WIFI_LOST": wifi(3, lost=True),
+        "VM_WIFI_LOST": wifi(4, lost=True),
         "VM_WIFI_WEAK": wifi(1),
         "VM_WIFI_FAIR": wifi(2),
-        "VM_WIFI_STRONG": wifi(3),
+        "VM_WIFI_GOOD": wifi(3),
+        "VM_WIFI_STRONG": wifi(4),
     },
     "battery": drawn(BATTERY_W, BAR_H, battery),
     "charge": {str(bars): charge(end) for bars, end in enumerate(CHARGE_ENDS, 1)},

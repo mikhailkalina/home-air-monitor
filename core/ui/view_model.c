@@ -280,6 +280,9 @@ static vm_wifi_t wifi_of(link_status_t link, int8_t rssi_dbm)
     if (rssi_dbm >= VM_WIFI_STRONG_FROM_DBM) {
         return VM_WIFI_STRONG;
     }
+    if (rssi_dbm >= VM_WIFI_GOOD_FROM_DBM) {
+        return VM_WIFI_GOOD;
+    }
     return (rssi_dbm >= VM_WIFI_FAIR_FROM_DBM) ? VM_WIFI_FAIR : VM_WIFI_WEAK;
 }
 

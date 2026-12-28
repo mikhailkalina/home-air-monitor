@@ -894,7 +894,8 @@ its entry.
     ESTIMATE, and 2 in a night of six hours;
   - on a battery: whether three dots still say something when they stand most of the time, 71 % of that night. The
     owner's;
-  - from -67 and -75 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do.
+  - from -67, -75 and -82 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do. Where the
+    board has been so far it has -52 to -74 dBm, -60 in the middle, so three arcs nineteen times in twenty.
 - **The three styles** (ADR 0060), accepted by the owner on 2026-12-28 ("The three styles on the board" in the log); what
   an afternoon does not show:
   - the cards by themselves, for they are the default: whether days of partial refreshes beside the grey ground, or a full

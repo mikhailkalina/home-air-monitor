@@ -41,8 +41,8 @@ extern "C" {
 #define SCREEN_HOME_TIME_X 326
 #define SCREEN_HOME_USB_X 557
 #define SCREEN_HOME_TOUCH_X 637
-#define SCREEN_HOME_BROKER_X 695
-#define SCREEN_HOME_WIFI_X 775
+#define SCREEN_HOME_BROKER_X 698
+#define SCREEN_HOME_WIFI_X 778
 #define SCREEN_HOME_BATTERY_X 853  // to the right margin
 
 // The menu's icon and the title: to the left of here a tap on the bar is meant for them.

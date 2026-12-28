@@ -4953,3 +4953,9 @@ at `0x5D`, and the first tap came 8 s later.
 
 **The fifth**, 15:52 UTC: the menu in Roboto. At the broker in 18 s after two failed attempts at the Wi-Fi, its first two
 redraws without an error, 3,428 bytes of the event loop's stack left.
+
+**The bar's icons evened out**, two more images, 16:58 and 17:05 UTC: the hand in the cloud's line, and Wi-Fi with three
+arcs, 5 px and then 6 px thick by the owner's choice. The second was looked over at the console for five minutes on USB:
+at the broker in 17 s after two failed attempts at the Wi-Fi, -54 dBm, all four devices on the bus, the card written to,
+SNTP and the RTC, no message refused, and BSEC's IAQ with its second reading. Of its five redraws the log has four, a
+full one and three partial, without an error; 3,460 bytes of the event loop's stack left.

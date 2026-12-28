@@ -1445,3 +1445,15 @@ On the host, over the owner's 32 recorded days, as before to the digit: 134 redr
 the time it takes, and in nothing else; the MQTT messages are the same bytes. All the home screen's and the menu's golden
 frames are new, 25 of them, with each style in each layout. The image with BSEC grew by 44 KB to 1.50 MB: Roboto's
 88 came, and among what went is DejaVu Sans in 40, which only the menu's title still had there.
+
+### The bar's icons evened out, and a flex pulled out (branch `phase-6-bar-icons`)
+
+Equal heights were not enough: on the panel the hand looked smaller than its neighbours and Wi-Fi fat. Measured, the
+hand's line was 4 px beside the cloud's 5, with half as much ink again in the cloud, and Wi-Fi's arcs 9. The hand has
+the cloud's line now, and a smaller wave leaves it more of the 44 px. Wi-Fi has three arcs about its dot, which the
+owner asked for, 6 px each and 6 of white between any two: a pixel more than the cloud's line, for the 2 px of an arc
+that the signal does not reach to be told from it. So it has a fourth level: the two limits stay, for the board's own
+signal is mostly -60 dBm and a limit there would have changed the icon from one redraw to the next, and the third is at
+the weak end, where a link is about to go. That thin line is in place of a hollow arc: three of those were a ripple of
+lines. The same branch settles what the board's log could not say of the third image of ADR 0060: the touch panel's flex
+had come out of its socket.

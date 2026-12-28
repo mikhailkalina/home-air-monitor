@@ -10,7 +10,8 @@ the owner agreed to). Seen on the panel and accepted by the owner the same day. 
 
 **Amended 2026-12-28**: a session kept has the tick too, the full cloud is gone, and on a battery a cloud with three
 dots says that the numbers are newer than the last report's ("The cloud says whether Home Assistant has these
-numbers" below).
+numbers" below). **And again the same day**, by the owner's wish on the glass: Wi-Fi has three arcs and so four levels,
+where it had two heavy ones, hollow where the signal did not reach. Three hollow ones were a ripple of lines at this size.
 
 **Amended by ADR 0060**, 2026-12-28, in what the states look like and not in what they say. The bar is 72 px high, its
 icons are drawn heavier, all from one line to another in its middle, and three stripes before "Home Air" say that it
@@ -92,11 +93,11 @@ On the owner's 32 recorded days this costs 15 redraws a day, 119 before and 134 
 
 **Wi-Fi's level asks for no redraw.** It trembles, and would spend the panel's partial refreshes; whatever else
 redraws brings it up to date. `wifi_rssi_dbm` in the reading is the level when the network was last up, and goes
-through a sleep. Both arcs from -67 dBm, the smaller alone from -75, under that the dot: a CHOICE, by rules of thumb
-and not measured here. What the signal does not reach is hollow.
+through a sleep. Three arcs from -67 dBm, two from -75, one from -82, under that the dot: a CHOICE, by rules of thumb
+and not measured here. What the signal does not reach is a thin line.
 
 **The battery and Wi-Fi have a phone's shapes and proportions**, the owner's wish after the first evening on the glass:
-the battery a short body with a thin contact apart from it, Wi-Fi a dot and two heavy arcs.
+the battery a short body with a thin contact apart from it, Wi-Fi a dot and arcs.
 
 **The battery has its charge inside twice**, as a percentage and as how much of it is black. The digits are black where
 it is empty and white where it is full (`gfx_swap_1bpp()`). At one bit a digit half black and half white is taken for

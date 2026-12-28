@@ -518,6 +518,68 @@ static void the_bars_icons_stand_in_one_line(void)
     HAC_CHECK_EQ_INT(above, SCREEN_HOME_BAR_H - (above + height));
 }
 
+// How many rows of ink an icon has at its foot, in the column of its middle.
+static int32_t foot_of(const icon_t *icon)
+{
+    int32_t rows = 0;
+    while (rows < icon->height && icon_has(icon, icon->width / 2, icon->height - 1 - rows)) {
+        ++rows;
+    }
+    return rows;
+}
+
+// The hand and the cloud stand side by side, both in outline: one line is as heavy as the other.
+static void touch_is_drawn_as_heavy_as_the_cloud(void)
+{
+    HAC_CHECK_EQ_INT(foot_of(&home_icons.touch[true]), foot_of(&home_icons.broker[VM_BROKER_SENT]));
+}
+
+// How far it is from `y` down to where ink begins or ends, in the column of the icon's middle.
+static int32_t run_at(const icon_t *icon, int32_t y)
+{
+    const bool ink = icon_has(icon, icon->width / 2, y);
+    int32_t rows = 0;
+    while (y + rows < icon->height && icon_has(icon, icon->width / 2, y + rows) == ink) {
+        ++rows;
+    }
+    return rows;
+}
+
+// Three arcs of one weight, and as much white after each, to the next one or to the dot.
+static void wifis_parts_stand_evenly(void)
+{
+    const icon_t *wifi = &home_icons.wifi[VM_WIFI_STRONG];
+    const int32_t line = run_at(wifi, 0);
+    int32_t y = 0;
+    for (int part = 0; part < 6; ++part) {
+        HAC_CHECK_EQ_INT(run_at(wifi, y), line);
+        y += line;
+    }
+    HAC_CHECK_EQ_INT(run_at(wifi, y), wifi->height - y);  // the dot, to the foot
+}
+
+static int32_t ink_of(const icon_t *icon)
+{
+    int32_t ink = 0;
+    for (int32_t y = 0; y < icon->height; ++y) {
+        for (int32_t x = 0; x < icon->width; ++x) {
+            ink += icon_has(icon, x, y) ? 1 : 0;
+        }
+    }
+    return ink;
+}
+
+// A better signal is more ink, or a level has another's picture.
+static void wifi_fills_with_its_signal(void)
+{
+    static const vm_wifi_t k_levels[] = {VM_WIFI_UNKNOWN, VM_WIFI_WEAK, VM_WIFI_FAIR, VM_WIFI_GOOD,
+                                         VM_WIFI_STRONG};
+    for (size_t i = 1u; i < COUNT_OF(k_levels); ++i) {
+        const icon_t *wifi = home_icons.wifi;
+        HAC_CHECK(ink_of(&wifi[k_levels[i]]) > ink_of(&wifi[k_levels[i - 1u]]));
+    }
+}
+
 // Whatever is drawn in the battery leaves its own line whole, and white between.
 static bool the_line_is_whole(const icon_t *icon, int32_t left, int32_t top)
 {
@@ -607,6 +669,9 @@ int main(void)
     HAC_RUN(each_icon_changes_its_own_place_alone);
     HAC_RUN(the_way_to_the_menu_is_black_while_touch_works);
     HAC_RUN(the_bars_icons_stand_in_one_line);
+    HAC_RUN(touch_is_drawn_as_heavy_as_the_cloud);
+    HAC_RUN(wifis_parts_stand_evenly);
+    HAC_RUN(wifi_fills_with_its_signal);
     HAC_RUN(nothing_breaks_the_battery);
     HAC_RUN(no_digit_is_cut_by_the_charge);
 
