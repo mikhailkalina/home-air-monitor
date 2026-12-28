@@ -179,6 +179,7 @@ static void trouble(void)
     r.air.iaq.accuracy = ACC_LOW;
     r.link = LINK_SENT;
     r.unreported = true;
+    r.wifi_rssi_dbm = -80;
     render_in(STYLE_LINES, LAYOUT_AIR, &r, "screen_home_lines_trouble");
     render_in(STYLE_CARDS, LAYOUT_CLIMATE, &r, "screen_home_cards_trouble");
     render_in(STYLE_LIST, LAYOUT_AIR, &r, "screen_home_list_trouble");
@@ -210,7 +211,7 @@ static void no_broker(void)
 {
     air_reading_t r = base_reading();
     r.link = LINK_NO_BROKER;  // held a minute: the broker gone, the Wi-Fi still there
-    r.wifi_rssi_dbm = -80;
+    r.wifi_rssi_dbm = -85;
     render_and_check(&r, "screen_home_no_broker");
 }
 
@@ -228,7 +229,7 @@ static air_reading_t usb_reading(void)
     r.battery_percent = measurement_ok(100.0f, SAMPLE_TS_MS, 3u);
     r.battery_bars = 2u;  // ... which says about how full the cell is
     r.usb = USB_LINK_SERIAL;
-    r.touch_works = true;
+    r.touch = TOUCH_WORKS;
     return r;
 }
 
@@ -249,7 +250,7 @@ static void the_card_is_a_usb_disk(void)
 static void touch_works(void)
 {
     air_reading_t r = base_reading();
-    r.touch_works = true;
+    r.touch = TOUCH_WORKS;
     r.link = LINK_SENT;
     render_and_check(&r, "screen_home_touch");
 }

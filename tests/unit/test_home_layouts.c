@@ -538,9 +538,10 @@ static void every_state_has_its_icon(void)
     in_every_table(check_the_icons);
     const home_icons_t *icon = &home_icons;
     check_a_set(&icon->usb[USB_LINK_NONE + 1u], USB_LINK_COUNT - 1u, "USB's");
-    check_a_set(icon->touch, COUNT_OF(icon->touch), "touch");
-    check_a_set(icon->broker, VM_BROKER_COUNT, "the broker's");
-    check_a_set(icon->wifi, VM_WIFI_COUNT, "Wi-Fi's");
+    HAC_CHECK(icon->touch[TOUCH_WORKS].bits != NULL && icon->touch[TOUCH_FAILED].bits != NULL);
+    HAC_CHECK(icon->cloud.bits != NULL);
+    check_a_set(&icon->broker[VM_BROKER_UNKNOWN + 1u], VM_BROKER_COUNT - 1u, "the broker's");
+    check_a_set(&icon->wifi[VM_WIFI_UNKNOWN + 1u], VM_WIFI_COUNT - 1u, "Wi-Fi's");
     check_a_set(&icon->charge[1], BATTERY_BARS, "a battery's charge");
     HAC_CHECK(icon->battery.bits != NULL && icon->bolt.bits != NULL);
     HAC_CHECK(icon->no_charge.bits != NULL && icon->updated.bits != NULL);
@@ -666,7 +667,7 @@ static void check_the_glyphs_of(const drawn_t *d, const air_reading_t *r)
             check_glyphs(letters, view_model_word((air_level_t)level));
         }
     }
-    check_glyphs(&font_roboto_percent_30, vm.battery.percent);
+    check_glyphs(&font_roboto_percent_28, vm.battery.percent);
     check_glyphs(&font_roboto_time_40, vm.updated_text);
 }
 

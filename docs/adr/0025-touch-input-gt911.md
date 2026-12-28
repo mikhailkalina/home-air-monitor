@@ -40,7 +40,9 @@ person's redraw" below, and the bound past the budget it set, which now binds
 nothing at the sensors' pace.
 
 **Amended 2026-12-27 by ADR 0057**: the sign that touch works is always there,
-crossed out while it does not.
+crossed out while it does not. Since 2026-12-29 it is grey while touch is asleep, with the
+menu's stripes, and crossed out only when the controller does not answer: "The sign that
+touch works", at its end.
 
 **Amended 2026-12-27 by ADR 0058**: a tap counts by its place. On the home
 screen the title opens the menu and nothing else answers; the diagnostics
@@ -274,6 +276,14 @@ same day once it had been on the glass: the filled finger of 48 x 48 above the C
 there first, caught the eye before any reading did.
 The touch task wakes the event loop when it finds or loses the controller, so that the sign does not wait
 for the next reading.
+
+*Amended 2026-12-29, the owner's wish:* **a controller that does not answer is told apart from one that is
+asleep.** The field is `touch` now, a `touch_status_t`: `TOUCH_WORKS`, `TOUCH_OFF` for one asleep, not looked for
+yet or none, and `TOUCH_FAILED` for `DIAG_DEVICE_MISSING`, what the diagnostics screen calls "missing". On a battery a
+failure is shown before the reading, as the sign that touch works is, for somebody has just pressed the button. It stays
+on the glass through the deep sleeps and the wakes by the timer, which do not ask the controller, until one finds it
+again; so it costs one redraw and not one each night, and keeps nobody awake. A panel that answers on the bus and
+feels no finger is not known to have failed: nothing here can see that.
 
 ### A person's redraw
 

@@ -81,7 +81,8 @@
 //
 // Touch: whether a touch of the screen would be answered
 // (docs/adr/0025-touch-input-gt911.md) -- on USB whenever the controller answers; on a
-// battery only while the device is awake, the button's minute above all.
+// battery only while the device is awake, the button's minute above all. One that should
+// answer and does not is told apart from one that is off.
 //
 // USB: what the device is to a PC, a serial port or a disk
 // (docs/adr/0036-the-card-as-a-usb-disk.md). The one icon that is not always there: without
@@ -110,11 +111,12 @@ extern "C" {
 #define VM_UPDATED_TEXT_MAX 12
 #define VM_PERCENT_TEXT_MAX 4
 
-// CHOICE: from which signal on the Wi-Fi's icon has all its arcs, and from which two. Rules
-// of thumb for a link that carries anything and for one that begins to lose packets, not
-// measured on a board.
+// CHOICE: from which signal on the Wi-Fi's icon has all three arcs, two and one; under the last
+// only the dot. Rules of thumb for a link that carries anything, for one that begins to lose
+// packets and for one that is about to go, not measured on a board.
 #define VM_WIFI_STRONG_FROM_DBM (-67)
-#define VM_WIFI_FAIR_FROM_DBM (-75)
+#define VM_WIFI_GOOD_FROM_DBM (-75)
+#define VM_WIFI_FAIR_FROM_DBM (-82)
 
 // The quantities the screen shows (docs/requirements.md 14.4).
 typedef enum {
@@ -139,6 +141,7 @@ typedef enum {
     VM_WIFI_LOST,
     VM_WIFI_WEAK,
     VM_WIFI_FAIR,
+    VM_WIFI_GOOD,
     VM_WIFI_STRONG,
     VM_WIFI_COUNT,
 } vm_wifi_t;
@@ -180,7 +183,7 @@ typedef struct {
     vm_battery_t battery;
     vm_wifi_t wifi;
     vm_broker_t broker;
-    bool touch;
+    touch_status_t touch;
     usb_link_t usb;
     // When the screen's data was measured, in local time: "14:07", or
     // "15.10 23:58" from an earlier day; "--:--" when that is not known.

@@ -140,11 +140,13 @@ static span_t place_of(sign_t sign)
             return (span_t){SCREEN_HOME_USB_X,
                             SCREEN_HOME_USB_X + icon->usb[USB_LINK_SERIAL].width};
         case SIGN_TOUCH:
-            return (span_t){SCREEN_HOME_TOUCH_X, SCREEN_HOME_TOUCH_X + icon->touch[0].width};
+            return (span_t){SCREEN_HOME_TOUCH_X,
+                            SCREEN_HOME_TOUCH_X + icon->touch[TOUCH_WORKS].width};
         case SIGN_BROKER:
-            return (span_t){SCREEN_HOME_BROKER_X, SCREEN_HOME_BROKER_X + icon->broker[0].width};
+            return (span_t){SCREEN_HOME_BROKER_X, SCREEN_HOME_BROKER_X + icon->cloud.width};
         case SIGN_WIFI:
-            return (span_t){SCREEN_HOME_WIFI_X, SCREEN_HOME_WIFI_X + icon->wifi[0].width};
+            return (span_t){SCREEN_HOME_WIFI_X,
+                            SCREEN_HOME_WIFI_X + icon->wifi[VM_WIFI_STRONG].width};
         case SIGN_BATTERY:
         case SIGN_COUNT:
         default:
@@ -421,12 +423,15 @@ static uint8_t ink_of_the_menu(void)
 static void the_way_to_the_menu_is_black_while_touch_works(void)
 {
     air_reading_t r = widest_numbers();
-    r.touch_works = true;
+    r.touch = TOUCH_WORKS;
     render(&r);
     HAC_CHECK_EQ_INT(ink_of_the_menu(), INK_PRIMARY);
-    r.touch_works = false;
-    render(&r);
-    HAC_CHECK_EQ_INT(ink_of_the_menu(), INK_HOME_UNIT);
+    static const touch_status_t k_no_way[] = {TOUCH_OFF, TOUCH_FAILED};
+    for (size_t i = 0u; i < COUNT_OF(k_no_way); ++i) {
+        r.touch = k_no_way[i];
+        render(&r);
+        HAC_CHECK_EQ_INT(ink_of_the_menu(), INK_HOME_FAINT);
+    }
 }
 
 static void each_icon_changes_its_own_place_alone(void)
@@ -434,8 +439,10 @@ static void each_icon_changes_its_own_place_alone(void)
     air_reading_t from = widest_numbers();
     from.wifi_rssi_dbm = -50;
     air_reading_t to = from;
-    to.touch_works = true;
+    to.touch = TOUCH_WORKS;
     check_only_the_sign(&from, &to, SIGN_TOUCH, "touch");
+    to.touch = TOUCH_FAILED;
+    check_only_the_sign(&from, &to, SIGN_TOUCH, "touch failed");
 
     to = from;
     to.usb = USB_LINK_SERIAL;
@@ -470,8 +477,8 @@ static void each_icon_changes_its_own_place_alone(void)
 
 // The battery's own line and the white within it: this thick, and at its right end the contact and
 // the gap before it as well.
-#define BATTERY_LINE_PX 6
-#define BATTERY_END_PX 12
+#define BATTERY_LINE_PX 7
+#define BATTERY_END_PX 13
 #define BATTERY_MIDDLE SCREEN_HOME_BAR_MIDDLE
 
 static bool icon_has(const icon_t *icon, int32_t x, int32_t y)
@@ -497,25 +504,192 @@ static void check_stands_in_line(const icon_t *icon, int32_t height, const char 
                    "from its top to its bottom", what, __LINE__);
 }
 
-// Every icon that is always there begins and ends where the others do, in each of its states, and
-// the bar has as much above them as below.
+// The memory stick is that much shorter at either end: it is wide and heavy.
+#define DISK_SHORTER_PX 2
+
+static void check_the_disk_is_in_the_middle(const icon_t *disk, int32_t height)
+{
+    HAC_CHECK_EQ_INT(disk->height, height);
+    for (int32_t y = 0; y < height; ++y) {
+        const bool within = y >= DISK_SHORTER_PX && y < height - DISK_SHORTER_PX;
+        HAC_CHECK(ink_in_row(disk, y) == within);
+    }
+}
+
+// Every icon begins and ends where the others do, in each of its states, but for the memory stick,
+// and the bar has as much above them as below.
 static void the_bars_icons_stand_in_one_line(void)
 {
     const home_icons_t *icon = &home_icons;
     const int32_t height = icon->updated.height;
     check_stands_in_line(&icon->updated, height, "the arrow");
-    for (size_t i = 0u; i < COUNT_OF(icon->touch); ++i) {
-        check_stands_in_line(&icon->touch[i], height, "touch");
-    }
-    for (size_t i = 0u; i < COUNT_OF(icon->broker); ++i) {
+    check_stands_in_line(&icon->usb[USB_LINK_SERIAL], height, "USB");
+    check_the_disk_is_in_the_middle(&icon->usb[USB_LINK_DISK], height);
+    check_stands_in_line(&icon->touch[TOUCH_WORKS], height, "touch");
+    check_stands_in_line(&icon->cloud, height, "the cloud");
+    for (size_t i = VM_BROKER_UNKNOWN + 1u; i < COUNT_OF(icon->broker); ++i) {
         check_stands_in_line(&icon->broker[i], height, "the broker");
     }
-    for (size_t i = 0u; i < COUNT_OF(icon->wifi); ++i) {
-        check_stands_in_line(&icon->wifi[i], height, "Wi-Fi");
-    }
+    check_stands_in_line(&icon->wifi[VM_WIFI_STRONG], height, "Wi-Fi");  // under every level too
+    check_stands_in_line(&icon->wifi[VM_WIFI_LOST], height, "no Wi-Fi");
     check_stands_in_line(&icon->battery, height, "the battery");
     const int32_t above = SCREEN_HOME_BAR_MIDDLE - height / 2;
     HAC_CHECK_EQ_INT(above, SCREEN_HOME_BAR_H - (above + height));
+}
+
+// So a line from corner to corner has one slant in all that are crossed out.
+static void the_bars_signs_are_of_one_width_and_evenly_apart(void)
+{
+    const span_t first = place_of(SIGN_USB);
+    const int32_t step = place_of(SIGN_TOUCH).x - first.x;
+    for (unsigned i = SIGN_USB; i < SIGN_BATTERY; ++i) {
+        const span_t at = place_of((sign_t)i);
+        HAC_CHECK_EQ_INT(at.end - at.x, first.end - first.x);
+        HAC_CHECK_EQ_INT(place_of((sign_t)(i + 1u)).x - at.x, step);
+    }
+}
+
+// How many rows of ink an icon has at its foot, in the column of its middle.
+static int32_t foot_of(const icon_t *icon)
+{
+    int32_t rows = 0;
+    while (rows < icon->height && icon_has(icon, icon->width / 2, icon->height - 1 - rows)) {
+        ++rows;
+    }
+    return rows;
+}
+
+// The hand and the cloud stand side by side, both in outline: one line is as heavy as the other.
+static void touch_is_drawn_as_heavy_as_the_cloud(void)
+{
+    HAC_CHECK_EQ_INT(foot_of(&home_icons.touch[TOUCH_WORKS]),
+                     foot_of(&home_icons.broker[VM_BROKER_SENT]));
+}
+
+// All of the hand is of the menu's colour, and there is nothing else in its place.
+static void check_the_hand(touch_status_t status)
+{
+    const icon_t *touch = &home_icons.touch[TOUCH_WORKS];
+    const int32_t top = SCREEN_HOME_BAR_MIDDLE - touch->height / 2;
+    air_reading_t r = widest_numbers();
+    r.touch = status;
+    render(&r);
+    const uint8_t menu = ink_of_the_menu();
+    int32_t otherwise = 0;
+    for (int32_t y = 0; y < touch->height; ++y) {
+        for (int32_t x = 0; x < touch->width; ++x) {
+            const uint8_t drawn = framebuffer_get_pixel(&g_fb, SCREEN_HOME_TOUCH_X + x, top + y);
+            otherwise += drawn != (icon_has(touch, x, y) ? menu : INK_BACKGROUND);
+        }
+    }
+    HAC_CHECK_EQ_INT(otherwise, 0);
+}
+
+static void the_hand_is_as_dark_as_the_menu(void)
+{
+    check_the_hand(TOUCH_WORKS);
+    check_the_hand(TOUCH_OFF);
+}
+
+// How far it is from `y` down to where ink begins or ends, in the column of the icon's middle.
+static int32_t run_at(const icon_t *icon, int32_t y)
+{
+    const bool ink = icon_has(icon, icon->width / 2, y);
+    int32_t rows = 0;
+    while (y + rows < icon->height && icon_has(icon, icon->width / 2, y + rows) == ink) {
+        ++rows;
+    }
+    return rows;
+}
+
+// Three stripes of one weight, with as much white after the first as after the second.
+static void the_menus_stripes_are_alike(void)
+{
+    const icon_t *menu = &home_icons.menu;
+    const int32_t above = run_at(menu, 0);
+    const int32_t line = run_at(menu, above);
+    const int32_t white = run_at(menu, above + line);
+    int32_t y = above;
+    for (int stripe = 0; stripe < 3; ++stripe) {
+        HAC_CHECK_EQ_INT(run_at(menu, y), line);
+        y += line;
+        HAC_CHECK_EQ_INT(run_at(menu, y), (stripe < 2) ? white : above);
+        y += white;
+    }
+    HAC_CHECK_EQ_INT(line, foot_of(&home_icons.touch[TOUCH_WORKS]));
+}
+
+// Three arcs of one weight, and as much white after each, to the next one or to the dot.
+static void wifis_parts_stand_evenly(void)
+{
+    const icon_t *wifi = &home_icons.wifi[VM_WIFI_STRONG];
+    const int32_t line = run_at(wifi, 0);
+    int32_t y = 0;
+    for (int part = 0; part < 6; ++part) {
+        HAC_CHECK_EQ_INT(run_at(wifi, y), line);
+        y += line;
+    }
+    HAC_CHECK_EQ_INT(run_at(wifi, y), wifi->height - y);  // the dot, to the foot
+}
+
+// How many pixels of a sign's place are `gray`.
+static int32_t pixels_in(sign_t sign, uint8_t gray)
+{
+    const span_t at = place_of(sign);
+    int32_t pixels = 0;
+    for (int32_t y = 0; y < SCREEN_HOME_BAR_H; ++y) {
+        for (int32_t x = at.x; x < at.end; ++x) {
+            pixels += (framebuffer_get_pixel(&g_fb, x, y) == gray) ? 1 : 0;
+        }
+    }
+    return pixels;
+}
+
+// A better signal is more of it in black and the rest in a grey: the whole icon stands there
+// whatever the signal, and all of it is grey while none is known.
+static void wifi_fills_with_its_signal(void)
+{
+    static const int8_t k_signals[] = {VM_WIFI_FAIR_FROM_DBM - 1, VM_WIFI_FAIR_FROM_DBM,
+                                       VM_WIFI_GOOD_FROM_DBM, VM_WIFI_STRONG_FROM_DBM};
+    air_reading_t r = widest_numbers();
+    r.wifi_rssi_dbm = 0;
+    render(&r);
+    const int32_t whole = pixels_in(SIGN_WIFI, INK_HOME_FAINT);
+    int32_t reached = pixels_in(SIGN_WIFI, INK_PRIMARY);
+    HAC_CHECK(whole > 0 && reached == 0);
+    for (size_t i = 0u; i < COUNT_OF(k_signals); ++i) {
+        r.wifi_rssi_dbm = k_signals[i];
+        render(&r);
+        HAC_CHECK(pixels_in(SIGN_WIFI, INK_PRIMARY) > reached);
+        reached = pixels_in(SIGN_WIFI, INK_PRIMARY);
+        HAC_CHECK_EQ_INT(reached + pixels_in(SIGN_WIFI, INK_HOME_FAINT), whole);
+    }
+    HAC_CHECK_EQ_INT(reached, whole);
+}
+
+// `r` has `sign` in grey for the most part, with a black line across.
+static void check_crossed_out(const air_reading_t *r, sign_t sign, const char *what)
+{
+    render(r);
+    const int32_t black = pixels_in(sign, INK_PRIMARY);
+    hac_test_check(black > 0, "a black line", what, __LINE__);
+    hac_test_check(pixels_in(sign, INK_HOME_FAINT) > black, "over a grey icon", what, __LINE__);
+}
+
+// Black is what is there: of what is off, the line that says so and no more.
+static void what_is_off_is_crossed_out_in_grey(void)
+{
+    air_reading_t r = widest_numbers();
+    r.link = LINK_NO_BROKER;
+    check_crossed_out(&r, SIGN_BROKER, "the broker");
+    r.link = LINK_NO_WIFI;
+    check_crossed_out(&r, SIGN_WIFI, "Wi-Fi");
+    r.touch = TOUCH_FAILED;
+    check_crossed_out(&r, SIGN_TOUCH, "touch");
+    r.link = LINK_UNKNOWN;
+    render(&r);
+    HAC_CHECK(pixels_in(SIGN_BROKER, INK_PRIMARY) == 0);
+    HAC_CHECK(pixels_in(SIGN_BROKER, INK_HOME_FAINT) > 0);
 }
 
 // Whatever is drawn in the battery leaves its own line whole, and white between.
@@ -531,6 +705,37 @@ static bool the_line_is_whole(const icon_t *icon, int32_t left, int32_t top)
         }
     }
     return true;
+}
+
+// The columns of an icon that have ink: from `x` to before `end`.
+static span_t inked_columns(const icon_t *icon)
+{
+    span_t of = {.x = icon->width, .end = 0};
+    for (int32_t x = 0; x < icon->width; ++x) {
+        for (int32_t y = 0; y < icon->height; ++y) {
+            if (icon_has(icon, x, y)) {
+                of.x = (x < of.x) ? x : of.x;
+                of.end = x + 1;
+            }
+        }
+    }
+    return of;
+}
+
+// It stands in the middle of what a full battery fills, and turned about there is the same bolt:
+// an edge between two pixels came out ragged on one side alone.
+static void the_bolt_is_even_and_in_the_middle(void)
+{
+    const icon_t *bolt = &home_icons.bolt;
+    const span_t full = inked_columns(&home_icons.charge[BATTERY_BARS]);
+    int32_t uneven = 0;
+    for (int32_t y = 0; y < bolt->height; ++y) {
+        for (int32_t x = full.x; x < full.end; ++x) {
+            const int32_t turned_x = full.x + full.end - 1 - x;
+            uneven += icon_has(bolt, x, y) != icon_has(bolt, turned_x, bolt->height - 1 - y);
+        }
+    }
+    HAC_CHECK_EQ_INT(uneven, 0);
 }
 
 static void nothing_breaks_the_battery(void)
@@ -555,12 +760,38 @@ static void nothing_breaks_the_battery(void)
     }
 }
 
-// Where the full part of a battery ends, from its left edge.
-static int32_t full_px(const icon_t *charge)
+// Round at all four corners, however little it is, and ends between two of the percentage's digits
+// or all the way.
+static void the_charge_is_round_at_both_ends(void)
 {
-    int32_t end = 0;
-    for (int32_t x = 0; x < charge->width; ++x) {
-        end = icon_has(charge, x, charge->height / 2) ? x + 1 : end;
+    static const int32_t k_ends[] = {17, 35, 53, 62};  // from the battery's left edge
+    _Static_assert(COUNT_OF(k_ends) == BATTERY_BARS, "one for each of the bars");
+    const int32_t height = home_icons.battery.height;
+    for (size_t bars = 1u; bars <= BATTERY_BARS; ++bars) {
+        const icon_t *charge = &home_icons.charge[bars];
+        const span_t within = inked_columns(charge);
+        HAC_CHECK_EQ_INT(within.x, BATTERY_LINE_PX);
+        HAC_CHECK_EQ_INT(within.end, k_ends[bars - 1u]);
+        HAC_CHECK(!icon_has(charge, within.end - 1, BATTERY_LINE_PX));
+        HAC_CHECK(icon_has(charge, within.end - 1, BATTERY_LINE_PX + 5));  // its corner's radius
+        int32_t uneven = 0;
+        for (int32_t y = 0; y < height; ++y) {
+            for (int32_t x = within.x; x < within.end; ++x) {
+                const bool has = icon_has(charge, x, y);
+                uneven += has != icon_has(charge, within.x + within.end - 1 - x, y);
+                uneven += has != icon_has(charge, x, height - 1 - y);
+            }
+        }
+        HAC_CHECK_EQ_INT(uneven, 0);
+    }
+}
+
+// Where the full part of a battery ends in its row `y`, from its left edge.
+static int32_t end_in_row(const icon_t *charge, int32_t y)
+{
+    int32_t end = charge->width;
+    while (end > 0 && !icon_has(charge, end - 1, y)) {
+        --end;
     }
     return end;
 }
@@ -570,8 +801,8 @@ static int32_t full_px(const icon_t *charge)
 static void no_digit_is_cut_by_the_charge(void)
 {
     const int32_t left = SCREEN_HOME_BATTERY_X;
-    const int32_t top = BATTERY_MIDDLE - home_icons.battery.height / 2 + BATTERY_LINE_PX;
-    const int32_t bottom = BATTERY_MIDDLE + home_icons.battery.height / 2 - BATTERY_LINE_PX;
+    const int32_t height = home_icons.battery.height;
+    const int32_t top = BATTERY_MIDDLE - height / 2;
     air_reading_t r = widest_numbers();
     for (unsigned percent = 0u; percent <= 100u; ++percent) {
         r.battery_percent = measurement_ok((float)percent, RENDER_TS_MS, SOURCE_ID);
@@ -580,10 +811,11 @@ static void no_digit_is_cut_by_the_charge(void)
         if (r.battery_bars == 0u || r.battery_bars == BATTERY_BARS) {
             continue;  // it has no edge
         }
-        const int32_t edge = left + full_px(&home_icons.charge[r.battery_bars]);
-        for (int32_t y = top; y < bottom; ++y) {
-            HAC_CHECK(inked(edge - 2, y) && inked(edge - 1, y));
-            HAC_CHECK(!inked(edge, y) && !inked(edge + 1, y));
+        const icon_t *charge = &home_icons.charge[r.battery_bars];
+        for (int32_t row = BATTERY_LINE_PX; row < height - BATTERY_LINE_PX; ++row) {
+            const int32_t edge = left + end_in_row(charge, row);  // which its corners bring in
+            HAC_CHECK(inked(edge - 2, top + row) && inked(edge - 1, top + row));
+            HAC_CHECK(!inked(edge, top + row) && !inked(edge + 1, top + row));
         }
     }
 }
@@ -607,7 +839,16 @@ int main(void)
     HAC_RUN(each_icon_changes_its_own_place_alone);
     HAC_RUN(the_way_to_the_menu_is_black_while_touch_works);
     HAC_RUN(the_bars_icons_stand_in_one_line);
+    HAC_RUN(the_bars_signs_are_of_one_width_and_evenly_apart);
+    HAC_RUN(touch_is_drawn_as_heavy_as_the_cloud);
+    HAC_RUN(the_hand_is_as_dark_as_the_menu);
+    HAC_RUN(the_menus_stripes_are_alike);
+    HAC_RUN(wifis_parts_stand_evenly);
+    HAC_RUN(wifi_fills_with_its_signal);
+    HAC_RUN(what_is_off_is_crossed_out_in_grey);
+    HAC_RUN(the_bolt_is_even_and_in_the_middle);
     HAC_RUN(nothing_breaks_the_battery);
+    HAC_RUN(the_charge_is_round_at_both_ends);
     HAC_RUN(no_digit_is_cut_by_the_charge);
 
     free(g_pixels);

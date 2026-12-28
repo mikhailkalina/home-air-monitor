@@ -824,8 +824,9 @@ its entry.
   - USB plugged in during a lean wake, which restarts;
   - the owner's: CO2 with the stale mark for the first 5 s after USB is plugged in, its last reading judged by
     USB's 30 s and not by the battery's pace it was taken at. ("The SCD41's start that failed at a USB plug")
-  - the sign that touch works (ADR 0025): there on USB from the first seconds, gone with `touch_sleep`,
-    there at once after a press of the button and gone before the sleep.
+  - the sign that touch works (ADR 0025): black on USB from the first seconds, grey with `touch_sleep`,
+    black at once after a press of the button and grey before the sleep. The line across it, for a controller that does
+    not answer, is seen on the host alone, and the flex is not to be pulled out for it.
 - **A panel that fails on a battery** (ADR 0044 and 0053, amended): tries an hour apart, and an update that sleeps
   unconfirmed. On the host alone, and not to be brought about on purpose. ("The battery mode on the board")
 - **A wake that has drawn and waits for a measurement due within 20 s stays awake for it**, without light sleep: 15 s
@@ -888,27 +889,28 @@ its entry.
   - USB's trident for hours on a PC's cable, `APP_CORE_PC_GONE_AFTER_MS`, 3 s, being a CHOICE;
   - on USB: an empty battery for the first minute after a boot, then about how full the cell is, and never fewer while USB
     stays in. `board_battery_charging_mv` is an ESTIMATE from one tired cell;
-  - on a battery: an outline cloud in the first frame after a power-on, a tick after the first report, and "!" after
+  - on a battery: a grey cloud in the first frame after a power-on, a tick after the first report, and "!" after
     one that failed, with Wi-Fi crossed out if that was why;
   - on a battery: how many redraws a day bring the tick back with no number changed: 15 by the recorded days, an
     ESTIMATE, and 2 in a night of six hours;
   - on a battery: whether three dots still say something when they stand most of the time, 71 % of that night. The
     owner's;
-  - from -67 and -75 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do.
+  - from -67, -75 and -82 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do. Where the
+    board has been so far it has -52 to -74 dBm, -60 in the middle, so three arcs nineteen times in twenty.
 - **The three styles** (ADR 0060), accepted by the owner on 2026-12-28 ("The three styles on the board" in the log); what
   an afternoon does not show:
   - the cards by themselves, for they are the default: whether days of partial refreshes beside the grey ground, or a full
     one over it, leave a trace;
-  - a grey after a partial refresh, for what was photographed was a full one;
+  - a grey after a partial refresh, for what was photographed was a full one. The bar's above all, level 11: what is off
+    or out of reach there turns grey and black again by partial refreshes alone (ADR 0057, amended 2026-12-29);
+  - the bar as the owner drew it (`docs/status-bar/`): the trident told from the memory stick at a glance, the white
+    around a full battery's charge, and its round corners at 23, 50 and 87 %;
   - a stale number at 10, as nothing was stale that day;
   - a choice of layout, style and unit after a restart, an update and a deep sleep: the log does not name what a boot has
     read, so it is the owner's to see.
 - **Why a grey is lighter on a white screen than on a chart** (ADR 0013, amended): by how many rows are driven it is not.
   It matters when greys are chosen, or a photograph is prepared, by the table alone. ("How light each grey level really
   is")
-- **What silenced the touch controller for a minute on USB**, once, until the power was taken away: nothing answered at
-  either address (2026-12-28). The driver looks again every minute by itself; whether that brings it back without a power
-  cut has not been seen. ("The three styles on the board")
 - **The diagnostics screen's device lines** by eye: `asleep` after
   `touch_sleep`, `no time` after `rtc_stop`. ("Touch, RTC and battery on the
   diagnostics screen")

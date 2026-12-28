@@ -147,7 +147,7 @@ static bool statuses_differ(const air_reading_t *now, const air_reading_t *drawn
         return true;  // a charge's few steps; on a battery the bars are the percentage's
     }
     return now->power_source != drawn->power_source || drawn_link(now) != drawn_link(drawn) ||
-           (drawn->unreported && !now->unreported) || now->touch_works != drawn->touch_works ||
+           (drawn->unreported && !now->unreported) || now->touch != drawn->touch ||
            now->usb != drawn->usb || wall_time_known(now) != wall_time_known(drawn);
 }
 

@@ -20,7 +20,7 @@ static const font_t *const k_fonts[] = {
     &font_dejavu_sans_48,    &font_dejavu_sans_digits_88, &font_roboto_digits_108,
     &font_roboto_digits_112, &font_roboto_digits_118,     &font_roboto_digits_150,
     &font_roboto_digits_162, &font_roboto_digits_172,     &font_roboto_narrow_82,
-    &font_roboto_time_40,    &font_roboto_percent_30,     &font_roboto_text_30,
+    &font_roboto_time_40,    &font_roboto_percent_28,     &font_roboto_text_30,
     &font_roboto_text_32,    &font_roboto_text_36,        &font_roboto_text_38,
     &font_roboto_text_40,    &font_roboto_text_42,        &font_roboto_unit_28,
     &font_roboto_unit_30,    &font_roboto_unit_33,        &font_roboto_unit_35,

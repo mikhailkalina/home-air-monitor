@@ -280,6 +280,9 @@ static vm_wifi_t wifi_of(link_status_t link, int8_t rssi_dbm)
     if (rssi_dbm >= VM_WIFI_STRONG_FROM_DBM) {
         return VM_WIFI_STRONG;
     }
+    if (rssi_dbm >= VM_WIFI_GOOD_FROM_DBM) {
+        return VM_WIFI_GOOD;
+    }
     return (rssi_dbm >= VM_WIFI_FAIR_FROM_DBM) ? VM_WIFI_FAIR : VM_WIFI_WEAK;
 }
 
@@ -392,7 +395,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     build_battery(&vm->battery, reading);
     vm->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
     vm->broker = broker_of(reading->link, reading->unreported);
-    vm->touch = reading->touch_works;
+    vm->touch = reading->touch;
     vm->usb = reading->usb;
 
     const uint64_t wall_ms = reading->wall_time_ms;

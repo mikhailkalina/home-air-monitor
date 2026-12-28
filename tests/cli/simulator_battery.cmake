@@ -52,7 +52,7 @@ foreach(sensors IN ITEMS replay fake-i2c)
     expect_count("${text}" "reason=first-frame" 1 "${sensors}: first frames")
     expect_count("${text}" "\\[sleep\\] stays awake" 0 "${sensors}: reasons to stay awake")
     expect_count("${text}" "the device is asleep" 1 "${sensors}: touches lost")
-    expect_count("${text}" "rect=32,14 646x44" 1 "${sensors}: the two touch signs taken off, once")
+    expect_count("${text}" "rect=32,14 660x44" 1 "${sensors}: the two touch signs taken off, once")
     expect_count("${text}" "\\[screen\\]" 0 "${sensors}: changes of screen")
     expect_count("${text}" "the room has changed|on the move" 0 "${sensors}: extra measurements")
     expect("${text}" "\\[sleep\\] summary: 3[3-6] deep sleeps, 34[0-9][0-9] of 3500 s asleep"
@@ -68,11 +68,11 @@ endforeach()
 simulate(text --duration 200 --power battery:3900 --taps "4:60,30")
 expect("${text}" "\\[screen\\] home \\(timeout\\)\n\\[sleep\\] deep sleep now_ms=64100 "
        "asleep as soon as the menu left alone has gone")
-expect_count("${text}" "rect=32,14 646x44" 0 "a redraw for the touch signs alone")
+expect_count("${text}" "rect=32,14 660x44" 0 "a redraw for the touch signs alone")
 simulate(text --duration 200 --power battery:3900 --taps "4:60,30\;14:60,30")
-expect("${text}" "home \\(tap\\).*rect=32,14 646x44.*\\[sleep\\] deep sleep now_ms=2[0-9][0-9][0-9][0-9] "
+expect("${text}" "home \\(tap\\).*rect=32,14 660x44.*\\[sleep\\] deep sleep now_ms=2[0-9][0-9][0-9][0-9] "
        "ten seconds more after the menu was closed, and the sign taken off")
-expect_count("${text}" "rect=32,14 646x44" 1 "the two touch signs taken off, once")
+expect_count("${text}" "rect=32,14 660x44" 1 "the two touch signs taken off, once")
 
 # The card through a dozen sleeps: one file a sensor, the rows' times on one clock
 # (docs/adr/0053-deep-sleep-on-the-board.md).

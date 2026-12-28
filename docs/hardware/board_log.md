@@ -4944,14 +4944,41 @@ By the card's log it then ran for four minutes on USB, half an hour on a battery
 24 wakes by the timer, CO2 followed from 1486 ppm down to 527 and back, six more sessions, 27 redraws, 3 of them full,
 none with an error, and no restart but the one that plugging USB in brings.
 
-**The touch controller fell silent once, and the power went a minute later**, on the third image, at 14:21:23 UTC: on
-USB, in the second minute after the flash, a read of the GT911 was refused, and 35 looks at both its addresses found
-nothing. The sign of touch was crossed out 4 s later. The log ends at 14:21:36, and the next boot, at 14:22:39, says
-`previous reset reason=BROWNOUT` and `source=battery`; the SCD41 was not measuring any more, so `VDD3V3` had been down.
-That boot found the GT911 at `0x14` where it had been at `0x5D`, and the owner's first tap on it came 8 s later. So the
-power was most likely taken away by hand, and brought the touch back; what silenced the controller is not known. It is
-the only such line, and the only brownout, in the card's logs copied since 2026-12-25, and nothing on this branch touches
-the drivers, the adapters or the power.
+**The touch panel's flex pulled out of `P2`**, by accident, on the third image, at 14:21:23 UTC: on USB, in the second
+minute after the flash, a read of the GT911 was refused, and 35 looks at both its addresses found nothing. The sign of
+touch was crossed out 4 s later, and the sensors went on. The owner then switched the board off and put the flex back.
+That is the next boot's `previous reset reason=BROWNOUT`, at 14:22:39 with `source=battery`, the only one in the card's
+logs copied since 2026-12-25: the supply taken away, no fault of it. That boot found the GT911 at `0x14` where it had been
+at `0x5D`, and the first tap came 8 s later.
 
 **The fifth**, 15:52 UTC: the menu in Roboto. At the broker in 18 s after two failed attempts at the Wi-Fi, its first two
 redraws without an error, 3,428 bytes of the event loop's stack left.
+
+**The bar's icons evened out**, two more images, 16:58 and 17:05 UTC: the hand in the cloud's line, and Wi-Fi with three
+arcs, 5 px and then 6 px thick by the owner's choice. The second was looked over at the console for five minutes on USB:
+at the broker in 17 s after two failed attempts at the Wi-Fi, -54 dBm, all four devices on the bus, the card written to,
+SNTP and the RTC, no message refused, and BSEC's IAQ with its second reading. Of its five redraws the log has four, a
+full one and three partial, without an error; 3,460 bytes of the event loop's stack left.
+
+**The bar's icons in black over grey**, 22:34 UTC (`3cddfdb-dirty`, built 22:26): what is off or out of the signal's reach in
+level 11, the signs of one width. On USB, at the broker in 18 s after two failed attempts at the Wi-Fi, -62 dBm. In the
+first 78 s a full redraw and five partial ones, three of them with the bar in their rectangle, without an error, and 3,460
+bytes of the event loop's stack left. Eight minutes after the boot `touch_sleep` crossed the hand out by a partial
+refresh, 0.9 s from the command to the glass, `rect` 32,14 660x483. What the grey looks like there, and what it leaves
+when it turns black again, the log does not say.
+
+**The bar as the owner drew it**, 23:13 UTC (`3cddfdb-dirty`; `fw` names an older build time, for ESP-IDF renews it only when
+that file is compiled again): the new hand, USB, memory stick and battery (`docs/status-bar/`). On USB, an MQTT session at the
+first attempt, all four devices on the bus, the GT911 at `0x14`. In the first 70 s the owner's finger opened the menu and
+closed it, 1.77 and 1.97 s from the tap to the finished screen, and a partial refresh of the bar and the readings followed,
+none with an error. *By the owner*: the menu's stripes are not of one weight, and a touch that is broken cannot be told from
+one that is asleep. In between, by the card's log, they had it on a battery and asleep, and lent the card by the button three
+times, each time ended by the button and each with its redraw: all without an error.
+
+**The hand with three states and the menu's stripes alike**, 23:25 UTC: at the broker in 18 s after two failed attempts at the
+Wi-Fi, -59 dBm. In the first 40 s a tap opened the menu, another chose the lines (`stored=ok`) and a third closed it, 1.77 and
+1.86 s from the tap to the finished screen, without an error. The line across the hand has not been on the glass: it takes a
+controller that does not answer.
+
+**The cloud without its thorns**, 23:35 UTC: the owner saw a sharp corner inside it, beside the tick. At the broker in 18 s after
+two failed attempts at the Wi-Fi, all four devices on the bus, its first two redraws without an error.

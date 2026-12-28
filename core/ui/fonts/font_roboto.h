@@ -42,7 +42,7 @@ extern const font_t font_roboto_narrow_82;
 // The bar's: the time, and the percentage, each digit in the middle of 18 px so that the
 // battery's full part ends between two of them.
 extern const font_t font_roboto_time_40;
-extern const font_t font_roboto_percent_30;
+extern const font_t font_roboto_percent_28;
 
 #ifdef __cplusplus
 }

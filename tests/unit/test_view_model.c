@@ -608,8 +608,8 @@ static void wifi_has_a_level_by_its_signal(void)
         vm_wifi_t wifi;
     } cases[] = {
         {0, VM_WIFI_UNKNOWN},  // never up yet
-        {-30, VM_WIFI_STRONG}, {-67, VM_WIFI_STRONG}, {-68, VM_WIFI_FAIR},
-        {-75, VM_WIFI_FAIR},   {-76, VM_WIFI_WEAK},   {-100, VM_WIFI_WEAK},
+        {-30, VM_WIFI_STRONG}, {-67, VM_WIFI_STRONG}, {-68, VM_WIFI_GOOD}, {-75, VM_WIFI_GOOD},
+        {-76, VM_WIFI_FAIR},   {-82, VM_WIFI_FAIR},   {-83, VM_WIFI_WEAK}, {-100, VM_WIFI_WEAK},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         air_reading_t r = normal_reading(1000u);
@@ -678,11 +678,11 @@ static void the_bar_says_whether_touch_works(void)
 {
     view_model_t vm;
     air_reading_t r = normal_reading(0u);
-    view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(!vm.touch);
-    r.touch_works = true;
-    view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(vm.touch);
+    for (unsigned t = 0u; t < TOUCH_STATUS_COUNT; ++t) {
+        r.touch = (touch_status_t)t;
+        view_model_build(&vm, &r, 0u, &k_utc, &k_look);
+        HAC_CHECK_EQ_INT(vm.touch, t);
+    }
 }
 
 static void the_bar_says_what_the_device_is_to_a_pc(void)

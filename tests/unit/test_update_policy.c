@@ -613,16 +613,17 @@ static void the_batterys_bars_redraw_only_on_usb(void)
     HAC_CHECK(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS);
 }
 
-// Whether a touch is answered is drawn, and says so at once both ways.
+// Whether a touch is answered is drawn, and says so at once, whatever it was before.
 static void touch_coming_and_going_redraws(void)
 {
     fixture_t f;
     fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
     air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
     update_decision_t d;
-    for (unsigned i = 0u; i < 2u; ++i) {
+    static const touch_status_t k_touch[] = {TOUCH_WORKS, TOUCH_FAILED, TOUCH_OFF, TOUCH_FAILED};
+    for (unsigned i = 0u; i < sizeof(k_touch) / sizeof(k_touch[0]); ++i) {
         fake_clock_advance(&f.clock, 5000u);
-        r.touch_works = !r.touch_works;
+        r.touch = k_touch[i];
         evaluate(&f.policy, &r, &d);
         HAC_CHECK(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS);
         update_policy_commit(&f.policy, &r, &d);

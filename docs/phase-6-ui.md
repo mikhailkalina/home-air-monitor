@@ -29,7 +29,9 @@ The owner's, 2026-12-26 and 27:
 - **The unit stands beside the quantity's name**, the name short enough for both, and the numbers
   grow. The footer goes, its room to the readings and what it said to the bar.
 - **The bar**: three stripes and "Home Air", for now, and four icons, from the right edge: the battery; Wi-Fi with its
-  last level; how the last exchange with the broker ended; touch, crossed out while it does not work.
+  last level; how the last exchange with the broker ended; touch, grey with the stripes while it is asleep and crossed
+  out if it fails. What is off, not known or out of the signal's reach is grey, and black is what is there (2026-12-29,
+  ADR 0057; its pictures are in `docs/status-bar/`).
   **An icon is always there, in its place, and says how things are.** A fifth joined them once the
   screen was built, left of touch, and only while a PC is at the end of the cable: USB for the serial
   port, a memory stick for the card lent as a disk.
@@ -57,9 +59,9 @@ The owner's, 2026-12-26 and 27:
 - **The update and empty-cell screens** follow the same rule: icons, a percentage, words that stand
   alone.
 - **When**: from 2026-12-27, on a branch for each step.
-- **The device speaks nine languages at least**: Russian, English, Belarusian, Lithuanian, Polish,
-  Spanish, Italian, French, German. The log, the console, the names in Home Assistant and the
-  diagnostics screen stay English. A native speaker reads each translation before it ships.
+- **The device speaks ten languages**: Russian, English, Belarusian, Lithuanian, Polish,
+  Spanish, Italian, French, German and, since 2026-12-29, Ukrainian. The log, the console, the names in Home
+  Assistant and the diagnostics screen stay English. A native speaker reads each translation before it ships.
 
 `requirements.md` names graphs and a touch menu only, and `architecture.md` sends the reader here. What
 this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
@@ -86,7 +88,7 @@ this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 
 - **Temperature, humidity and pressure have no word**, large or small: there are no limits for them
   in the requirements. Their marks and states are as every other reading's.
-- **It fits in all nine languages and every unit**, by the widest name, unit and word of any and by
+- **It fits in all ten languages and every unit**, by the widest name, unit and word of any and by
   "40000", "-40.0", "100", "29.92" and "500".
 - **It is the width that bounds the numbers**, not the height: Roboto at 150 to 172 px for the large
   ones, 82 to 118 for the others. The columns are not equal, each as wide as what it can say.
@@ -136,9 +138,9 @@ What the icons can and cannot say on this board:
 - **"Sent" is new to the core**: `link_status_t` has online, no broker and no Wi-Fi.
 - **The tick says that Home Assistant has the numbers on the screen**, by a report or by the session that USB keeps.
   Three dots in its place, on a battery: they are newer than the last report (since 2026-12-28, ADR 0057).
-- **An outline alone is "not known yet"**, the cloud's and Wi-Fi's in the first minute after a start.
-- **On a battery touch is crossed out nearly always**: it works for the button's minute. It costs no
-  redraw more than the sign that comes and goes today.
+- **All grey is "not known yet"**, the cloud and Wi-Fi in the first minute after a start.
+- **On a battery touch is grey nearly always**: it works for the button's minute. It costs no
+  redraw more than the sign that comes and goes today. A line across it is a fault.
 - **The time is of the last reading, not of now** (ADR 0023). In the footer the word "updated" said
   so; in the bar a time alone would look like a clock that has stopped, hence the arrow before it.
 - **The time at the top costs next to nothing**: a partial refresh pays for the rows that changed,
@@ -222,10 +224,14 @@ languages, the eleventh are done, and of the fifth a hidden quantity asks for no
 - In a partial refresh a changed pixel goes through white (ADR 0035): on black, digits blink white.
   Nobody has looked at a dark screen on this glass yet.
 
-## What nine languages ask
+## What the languages ask
 
 Measured 2026-12-26 with `font_gen`'s own way of drawing DejaVu Sans, over **draft translations that
-no native speaker has read**.
+no native speaker has read**, and for nine languages: Ukrainian joined them on 2026-12-29.
+
+**Ukrainian changes no place and no size.** Its drafts below are no wider than the widest of the nine in any of the six
+fonts of names and words. Its alphabet adds six characters to the 257, "ґ", "є", "ї" and their capitals, and Roboto has
+them. `font_gen` and the test know nine languages still: the tenth is added there with the languages' branch.
 
 **The fonts cost little.** The nine alphabets, the degree sign, the subscript two and a few marks
 are 257 characters, 162 of them beyond ASCII, and DejaVu Sans has all. The table is of the screen before
@@ -253,11 +259,11 @@ The second is the one to take, and with icons for the states no word stands at a
 So:
 
 - a layout gives each word the room of the widest language;
-- **a phrase is not put together from pieces.** Russian, Belarusian, Polish and Lithuanian have more
+- **a phrase is not put together from pieces.** Russian, Belarusian, Ukrainian, Polish and Lithuanian have more
   than one plural, and an adjective follows its noun's gender: a word alone, or a number after it;
 - buffers count bytes, and a Cyrillic letter is two;
 - the decimal sign, a comma in all but English, and the date's order belong to the language;
-- **a style's typeface must have all 257**, Belarusian's "ў" and Lithuanian's "ė" among them, and
+- **a style's typeface must have all 263**, Belarusian's "ў" and Lithuanian's "ė" among them, and
   many decorative ones do not. The digits may have a typeface of their own, seven segments for one.
 
 **The words for the air.** The Russian ones are the owner's choice; the others but English are drafts:
@@ -267,6 +273,7 @@ So:
 | English | Excellent | Good | Fair | Poor | Poor! | Moderate |
 | Russian | Отлично | Хорошо | Терпимо | Плохо | Плохо! | |
 | Belarusian | Выдатна | Добра | Цярпіма | Дрэнна | Дрэнна! | Так сабе, Нармальна*, Прымальна* |
+| Ukrainian | Відмінно | Добре | Помірно | Погано | Погано! | Терпимо, Прийнятно*, Задовільно* |
 | Lithuanian | Puiku | Gerai | Pusėtinai | Blogai | Blogai! | Neblogai, Vidutiniškai* |
 | Polish | Świetnie | Dobrze | Średnio | Źle | Źle! | Znośnie, Umiarkowanie*, Dostatecznie* |
 | Spanish | Excelente | Bien | Regular | Mal | ¡Mal! | Aceptable, Moderado |
@@ -278,7 +285,7 @@ So:
 every language, for a place has one size.
 
 **The names**, drafts too but for English and Russian. "CO2" and "IAQ" are the same everywhere. `font_gen` measures all
-of these in the home screen's fonts, and a test holds every place to the widest
+of these but Ukrainian's in the home screen's fonts, and a test holds every place to the widest
 (`tests/support/nine_languages.generated.h`):
 
 | | Temperature | in full | Humidity | in full | Pressure | Gas resistance |
@@ -286,6 +293,7 @@ of these in the home screen's fonts, and a test holds every place to the widest
 | English | Temp. | Temperature | Humid. | Humidity | Press. | Gas |
 | Russian | Темп. | Температура | Влажн. | Влажность | Давл. | Газ |
 | Belarusian | Тэмп. | Тэмпература | Вільг. | Вільготнасць | Ціск | Газ |
+| Ukrainian | Темп. | Температура | Волог. | Вологість | Тиск | Газ |
 | Lithuanian | Temp. | Temperatūra | Drėgn. | Drėgmė | Slėgis | Dujos |
 | Polish | Temp. | Temperatura | Wilg. | Wilgotność | Ciśn. | Gaz |
 | Spanish | Temp. | Temperatura | Hum. | Humedad | Pres. | Gas |
@@ -294,7 +302,28 @@ of these in the home screen's fonts, and a test holds every place to the widest
 | German | Temp. | Temperatur | Feuchte | Feuchte | Druck | Gas |
 
 **The layouts' names**, drafts as well: Air and Climate, Воздух and Климат, Паветра and Клімат, Oras and
-Klimatas, Powietrze and Klimat, Aire and Clima, Aria and Clima, Air and Climat, Luft and Klima.
+Klimatas, Powietrze and Klimat, Aire and Clima, Aria and Clima, Air and Climat, Luft and Klima; in Ukrainian
+Повітря and Клімат.
+
+**The languages in the menu**, a proposal of 2026-12-29, the owner's to settle:
+
+| Left | Right |
+|---|---|
+| English | Lietuvių |
+| Deutsch | Polski |
+| Español | Беларуская |
+| Français | Русский |
+| Italiano | Українська |
+
+- **English first, for it is the default, and the others by the alphabet of their own names**, Latin before Cyrillic. It
+  puts no language above another by anybody's judgement, and one is found where a reader of it looks. Each is written in
+  itself, and there are no flags, which stand for countries.
+- **They need a page of their own.** The longest name is 172 px wide in the menu's type and an option there 160, and ten
+  in one line would be 59 px each, less than a finger. So the menu has a sixth line, for which there is room, 535 of
+  540 px: a globe, for whoever cannot read the language that is on, "Language", the one in force, and the arrow that
+  "Diagnostics" has. It is the one choice of two taps and not one.
+- **The number that is stored is not the place in the menu.** 0 is English, and a language added later is last among the
+  numbers and in its alphabetical place on the page.
 
 ## A shape for it
 
@@ -336,9 +365,40 @@ The update and empty-cell screens get the languages, and need no styles.
 
 The first two steps change nothing that is seen. What is seen changes in the third.
 
+## What the phase was to have before this plan
+
+`architecture.md` section 10 gave phase 6 as "touch menu, error screens, NVS config, OTA, watchdog, on-device contract
+tests", and `requirements.md` 16, "Phase 5", asks for crash diagnostics as well. This plan was written about the screen and
+left the rest out. Held against the code on 2026-12-29:
+
+| Asked for | What there is |
+|---|---|
+| A touch menu | Done: ADR 0058 and 0060 |
+| Error screens | Done otherwise: a failed sensor shows in its own place, and the diagnostics screen says which and how often; an update that fails and an empty cell have screens of their own (ADR 0039, 0054). No other is needed |
+| Settings in NVS | In part: the look and what BSEC has learnt. The network, the broker and their passwords are built into the image (ADR 0032, 0033) |
+| Firmware updates | In part: from the card, rolled back if the new one does not start (ADR 0037). Not over the network |
+| The watchdog | Done: ADR 0045 |
+| Contract tests on the device | Done for every port but `port_display`, which has no suite on the host either |
+| Crash diagnostics | In part: the reason of the last reset, and after a hang which task stood still, are in the log. What a crash prints reaches only an attached terminal |
+
+So these are left as well, a branch for each, after the languages and the graphs:
+
+1. **The network and the broker kept on the device**, and changed without a new build. How they are entered is not
+   decided: at the console, over BLE, or on a page of the device's own access point.
+2. **Firmware over the network**, after the first and not before it: an image has the passwords in plain text today, and
+   one offered on the network would give them to whoever asks. An image with BSEC comes from the owner's own network in
+   any case, never from a public release: the library is Bosch's (`THIRD_PARTY_NOTICES.md`).
+3. **A crash's dump kept in flash**, for the next boot to put on the card. It needs a partition, which `partitions.csv` does
+   not have, and `storage`, 7.9 MB, is unused. A new partition table takes a flash over USB. The graphs' history may want
+   that flash too, so the two are to be settled together, and the table changed once.
+4. **The SCD41's calibration** (`requirements.md` 13.1, 17.3): a forced one, in outdoor air, and the automatic one
+   switched on and off. The driver offers neither; the sensor runs with the automatic one on, as it comes.
+5. **A contract suite for `port_display`**, over the PC's displays and the board's.
+
 ## Still open
 
 - A native speaker's reading of each translation.
+- The languages' order in the menu, and their page ("What the languages ask", at its end).
 - With the graphs: how long a time they show, and where it is kept.
 
 ## Until then

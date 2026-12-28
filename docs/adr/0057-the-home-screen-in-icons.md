@@ -10,7 +10,15 @@ the owner agreed to). Seen on the panel and accepted by the owner the same day. 
 
 **Amended 2026-12-28**: a session kept has the tick too, the full cloud is gone, and on a battery a cloud with three
 dots says that the numbers are newer than the last report's ("The cloud says whether Home Assistant has these
-numbers" below).
+numbers" below). **And again the same day**, by the owner's wish on the glass: Wi-Fi has three arcs and so four levels,
+where it had two heavy ones, hollow where the signal did not reach. Three hollow ones were a ripple of lines at this size.
+
+**Amended 2026-12-29**: what is off, not known or out of the signal's reach is grey, and black is what is there ("Black
+is what is there" below). Until then a crossed-out cloud and Wi-Fi were black all over, a crossed-out hand and whatever
+was not known had the units' grey, which is nearly black on this panel, and an arc out of reach was a thin black line.
+The hand is crossed out only when the controller does not answer: asleep, it turns grey with the menu's stripes. Its
+picture, USB's and the memory stick's are new, and what is charged of the battery is round at both ends. The bar is drawn
+to the owner's page, `docs/status-bar/`.
 
 **Amended by ADR 0060**, 2026-12-28, in what the states look like and not in what they say. The bar is 72 px high, its
 icons are drawn heavier, all from one line to another in its middle, and three stripes before "Home Air" say that it
@@ -39,7 +47,19 @@ how good the air is.
 
 **The bar has the time and five icons, each in its own place**, so that a change of one drives its own pixels: from
 the right the battery, Wi-Fi, the broker, touch, USB. The first four are always there. Touch that does not work is
-crossed out, where ADR 0025 left a gap.
+grey, where ADR 0025 left a gap.
+
+**Black is what is there.** Of touch, the broker and Wi-Fi the whole icon is always drawn, in a light grey
+(`INK_HOME_FAINT`), and over it in black what holds now: all of it, the arcs that the signal reaches, or, of what does not
+work, only the line that crosses it out. Nothing over it: not known yet, or touch asleep. So the shape stays whatever the state, a weak
+signal is not taken for another icon, and what works stands out from what does not at a glance.
+
+**A hand asleep is only grey**, with the menu's three stripes, which it speaks of as well. On a battery the touch
+controller sleeps nearly always, by design, and a line would make a fault of it, the darkest thing in the bar. The line is for
+a controller that does not answer (ADR 0025). In a frame of one bit the grey would be black; this panel has none.
+
+**The three and USB are of one width**, 58 px, so that they stand evenly and every line across has the same slant. All are
+44 px high but the memory stick, 40 and in the middle.
 
 **The fifth says what the device is to a PC**, the owner's wish of the same day: the USB trident while a host is on
 the serial port, a memory stick while the card is lent as a disk (ADR 0036). Its place is empty on a battery and on a
@@ -65,8 +85,8 @@ answered and was then lost.
 | `LINK_FAILED` | "!" | the same |
 | `LINK_NO_WIFI` | "!" | crossed out |
 | `LINK_NO_BROKER` | crossed out | its level |
-| `LINK_UNKNOWN`, the first minute | an outline | an outline, or its level |
-| `LINK_OFF`, an image without telemetry | crossed out | an outline |
+| `LINK_UNKNOWN`, the first minute | all grey | all grey, or its level |
+| `LINK_OFF`, an image without telemetry | crossed out | all grey |
 
 **The cloud says whether Home Assistant has these numbers.** On a battery a redraw need not be followed by a report:
 CO2 and IAQ are drawn at half the change that is reported, two reports are four minutes apart, and since the
@@ -82,26 +102,32 @@ it had not carried. Now:
   the redraw that says so corrects it.
 - **A report that is over takes the dots off, with a redraw of its own.** Nothing else may be redrawn for an hour.
 - **A failure says more, and hides them**: "!" and the crossed-out cloud stay until a report gets through, and the
-  outline until the first one.
+  grey one until the first.
 - **A session kept and a report delivered are one picture**, for they say the same. The full cloud told them apart, a
   difference for the log, where `online` and `sent` stay; and between the two there is no redraw.
-- **It goes through a deep sleep** with the rest of what is on the glass. `PERSISTED_STATE_VERSION` is 10.
+- **It goes through a deep sleep** with the rest of what is on the glass. `PERSISTED_STATE_VERSION` is 10, and 12 since
+  touch has three states.
 
 On the owner's 32 recorded days this costs 15 redraws a day, 119 before and 134 with it, and by the energy model
 1.73 mA becomes 1.76.
 
 **Wi-Fi's level asks for no redraw.** It trembles, and would spend the panel's partial refreshes; whatever else
 redraws brings it up to date. `wifi_rssi_dbm` in the reading is the level when the network was last up, and goes
-through a sleep. Both arcs from -67 dBm, the smaller alone from -75, under that the dot: a CHOICE, by rules of thumb
-and not measured here. What the signal does not reach is hollow.
+through a sleep. Three arcs from -67 dBm, two from -75, one from -82, under that the dot: a CHOICE, by rules of thumb
+and not measured here. The arcs that the signal does not reach are grey.
 
 **The battery and Wi-Fi have a phone's shapes and proportions**, the owner's wish after the first evening on the glass:
-the battery a short body with a thin contact apart from it, Wi-Fi a dot and two heavy arcs.
+the battery a short body with a thin contact apart from it, Wi-Fi a dot and arcs.
 
 **The battery has its charge inside twice**, as a percentage and as how much of it is black. The digits are black where
 it is empty and white where it is full (`gfx_swap_1bpp()`). At one bit a digit half black and half white is taken for
 another, a "68" for a "63", so the black part ends beside the two digits or between them and nowhere else: that is
 four steps, `BATTERY_BARS`, and digits two pixels further apart than the font has them.
+
+**What is charged is a shape of its own at every step**, its four corners as round as they are in a full one: cut
+straight at its right end it looked like a battery behind something. The line is 5 px, as the other icons', the white
+within it 2, and the corners' radii 12, 7 and 5 from the outside in, about one centre. In the middle rows the steps end 17,
+35, 53 and 62 px from the battery's left edge. The digits are 20 px high, so that a rounded corner is above or below them.
 
 **On USB a bolt takes the percentage's place**, and the bars say about how full the cell is. The node then reads the
 charger, whose voltage creeps up as a cell fills (`board_log.md`, "The battery gauge on the board"):
@@ -128,7 +154,8 @@ numbers have digits and signs alone; a letter at 200 px costs more than the whol
 
 **Icons are pictures of one bit**, generated and committed as the fonts are (`apps/tools/icon_gen`), a theme's set
 of them one table by role. One bit because this panel kept residue in greys and never in black or white. At one bit
-two parts closer than three pixels grow together, so that is what every part of an icon keeps from the next.
+two parts closer than three pixels grow together, so that is what every part of an icon keeps from the next. The bar's
+grey is a picture of its own, drawn first, and what is black over it need not keep clear of it.
 
 ### Not taken
 
@@ -155,6 +182,7 @@ two parts closer than three pixels grow together, so that is what every part of 
 - **The time is at the top**, and a redraw that changes it and a reading in the lower row spans most of the screen.
   A partial refresh pays for the rows that change and 0.2 ms for each one between.
 - Whether the greys of a stale number and of the names are apart is for the panel to say (`board_notes.md`, open
-  items).
+  items). So is what the bar's grey leaves behind: a sign turns from grey to black and back by partial refreshes, on the
+  panel that kept its residue in greys.
 - The next languages need their words, and glyphs: a run in `generate_fonts.py`. The places are wide enough for all
   nine by the widths on the host.
