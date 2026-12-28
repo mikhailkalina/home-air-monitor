@@ -160,6 +160,29 @@ uint64_t duty_cycle_next_ms(duty_cycle_t *d, uint64_t now_ms)
 
 // --- the wake --------------------------------------------------------------------------
 
+// When the source of `co2` is next started, or read if it measures: the next extra
+// measurement or the regular one.
+static uint64_t next_co2_ms(const duty_cycle_t *d, const sensor_manager_slot_t *co2)
+{
+    uint64_t extra_ms = 0u;
+    const bool extra = next_extra(d, &extra_ms) == POWER_EXTRA_MEASUREMENT;
+    return (extra && extra_ms < co2->due_ms) ? extra_ms : co2->due_ms;
+}
+
+uint64_t duty_cycle_co2_awaited_ms(const duty_cycle_t *d, uint64_t now_ms)
+{
+    const sensor_manager_slot_t *co2 = co2_slot(d);
+    if (co2 == NULL || co2->failing || co2->state == SENSOR_SLOT_BACKOFF ||
+        measurement_age_ms(&co2->sample.co2_ppm, now_ms) <= DUTY_CYCLE_CO2_FRESH_MS) {
+        return 0u;
+    }
+    const uint64_t at_ms = next_co2_ms(d, co2);
+    if (at_ms > now_ms + DUTY_CYCLE_CO2_WAIT_MS) {
+        return 0u;
+    }
+    return (at_ms > now_ms) ? at_ms : now_ms + 1u;  // due, and not here yet
+}
+
 uint64_t duty_cycle_wake_ms(const duty_cycle_t *d, uint64_t now_ms)
 {
     if (d->policy.kept.mode == POWER_MODE_CRITICAL) {

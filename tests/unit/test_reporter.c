@@ -964,6 +964,43 @@ static void the_next_report_is_for_a_change_or_near_the_hour(void)
     HAC_CHECK_EQ_INT((int)g.rep.state_by_reason[PUBLISH_REASON_HEARTBEAT], 1);
 }
 
+// A measurement on its way holds a report up, but the first, and none that is under way.
+static void a_report_waits_for_what_it_is_to_carry(void)
+{
+    on_battery(true, REPORTER_ON_CHANGE);
+    const air_sample_t r = reading(800.0f);
+    reporter_note_t note;
+    reporter_wait_until(&g.rep, HOUR_MS);
+    (void)step(&r, &note);
+    HAC_CHECK(note.report_began);
+    (void)finish_the_report(&r);
+
+    const air_sample_t risen = reading(950.0f);
+    fake_clock_advance(&g.clock, 10u * 60000u);
+    const uint64_t until_ms = now() + 60000u;
+    reporter_wait_until(&g.rep, until_ms);
+    HAC_CHECK_EQ_U64(step(&risen, &note), until_ms);
+    HAC_CHECK(!note.report_began);
+    reporter_wait_until(&g.rep, 0u);
+    (void)step(&risen, &note);
+    HAC_CHECK(note.report_began);
+    reporter_wait_until(&g.rep, until_ms);
+    (void)finish_the_report(&risen);
+    HAC_CHECK_EQ_INT((int)g.states, 2);
+    HAC_CHECK(now() < until_ms);
+
+    // Nor is the next one after a failure sooner than either.
+    adp_net_sim_set_link(&g.net, false);
+    fake_clock_advance(&g.clock, 10u * 60000u);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    const uint64_t retry_ms = step(&r, NULL);
+    reporter_wait_until(&g.rep, retry_ms - 1u);
+    HAC_CHECK_EQ_U64(step(&r, NULL), retry_ms);
+    reporter_wait_until(&g.rep, retry_ms + 1u);
+    HAC_CHECK_EQ_U64(step(&r, NULL), retry_ms + 1u);
+}
+
 static void what_a_report_began_for_goes_out_though_the_air_moved_back(void)
 {
     on_battery(true, REPORTER_ON_CHANGE);
@@ -1414,6 +1451,7 @@ int main(void)
     HAC_RUN(a_report_has_a_session_and_a_network_of_its_own);
     HAC_RUN(discovery_expects_the_slower_heartbeat);
     HAC_RUN(the_next_report_is_for_a_change_or_near_the_hour);
+    HAC_RUN(a_report_waits_for_what_it_is_to_carry);
     HAC_RUN(what_a_report_began_for_goes_out_though_the_air_moved_back);
     HAC_RUN(co2_and_iaq_have_to_move_further_for_a_batterys_report);
     HAC_RUN(a_low_battery_reports_statuses_and_the_hour_alone);

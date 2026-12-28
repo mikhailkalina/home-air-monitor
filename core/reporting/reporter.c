@@ -602,13 +602,21 @@ static void advance_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note
     }
 }
 
+// Before this none begins: the next try after a failure, and a measurement worth waiting for,
+// which the first one of all does not.
+static uint64_t no_report_before(const reporter_t *r)
+{
+    const bool first = r->outcome == LINK_UNKNOWN;
+    return (first || r->not_before_ms > r->wait_until_ms) ? r->not_before_ms : r->wait_until_ms;
+}
+
 // Begins a report when one is due and takes the one under way further. Returns when to
 // go on, or when the next is due.
 static uint64_t step_reports(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
 {
     publish_decision_t d;
     publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
-    if (!r->reporting && d.due && now_ms >= r->not_before_ms) {
+    if (!r->reporting && d.due && now_ms >= no_report_before(r)) {
         begin_report(r, d.reason, now_ms, note);
     }
     if (r->reporting) {
@@ -619,7 +627,8 @@ static uint64_t step_reports(reporter_t *r, uint64_t now_ms, reporter_note_t *no
         return soon ? now_ms + REPORT_SETTLE_POLL_MS : r->report_until_ms;
     }
     publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
-    return (d.next_deadline_ms > r->not_before_ms) ? d.next_deadline_ms : r->not_before_ms;
+    const uint64_t before_ms = no_report_before(r);
+    return (d.next_deadline_ms > before_ms) ? d.next_deadline_ms : before_ms;
 }
 
 void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms)
@@ -648,6 +657,11 @@ void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms)
             (void)r->net->up(r->net);
         }
     }
+}
+
+void reporter_wait_until(reporter_t *r, uint64_t at_ms)
+{
+    r->wait_until_ms = at_ms;
 }
 
 bool reporter_busy(const reporter_t *r)

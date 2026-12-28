@@ -393,6 +393,72 @@ static void intervals_with_no_common_step_are_left_alone(void)
     HAC_CHECK_EQ_U64(sensor_manager_slot(&g.sensors, 0u)->next_start_ms, first_ms + 420000u);
 }
 
+// --- a report's wait for CO2 -----------------------------------------------------------------
+
+static uint64_t awaited_ms(void)
+{
+    return duty_cycle_co2_awaited_ms(&g.duty, g.clock.now_ms);
+}
+
+// A reading serves for as long as a wake takes to gather and to draw; then the next one is
+// waited for, when it is started, and then when it is read.
+static void a_report_waits_for_the_next_co2_reading(void)
+{
+    rig_without_looks();
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, SHOT_MS + 1u);
+    HAC_CHECK_EQ_INT(reads(0u), 1);
+    g.clock.now_ms = SHOT_MS + DUTY_CYCLE_CO2_FRESH_MS;
+    HAC_CHECK_EQ_U64(awaited_ms(), 0u);
+    g.clock.now_ms++;
+    HAC_CHECK_EQ_U64(awaited_ms(), 300000u);
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 300001u);
+    HAC_CHECK_EQ_U64(awaited_ms(), 300000u + SHOT_MS);
+    g.clock.now_ms = 300000u + SHOT_MS;  // due, and not polled yet
+    HAC_CHECK_EQ_U64(awaited_ms(), 300001u + SHOT_MS);
+    (void)step(POWER_SOURCE_BATTERY, 3900.0f);
+    HAC_CHECK_EQ_INT(reads(0u), 2);
+    HAC_CHECK_EQ_U64(awaited_ms(), 0u);
+}
+
+// An extra measurement is one as good; a look has no CO2.
+static void an_extra_measurement_is_waited_for_and_a_look_is_not(void)
+{
+    rig();
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 50000u);
+    HAC_CHECK_EQ_U64(duty_cycle_next_ms(&g.duty, g.clock.now_ms), SHOT_MS + POWER_POLICY_LOOK_MS);
+    HAC_CHECK_EQ_U64(awaited_ms(), 300000u);
+    g.co2.co2_ppm = 900.0f;
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 330000u);
+    HAC_CHECK_EQ_U64(awaited_ms(), 300000u + SHOT_MS + POWER_POLICY_PACE_MS);
+}
+
+static void co2_that_will_not_come_is_not_waited_for(void)
+{
+    rig();
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 50000u);
+    sensor_manager_move_next(&g.sensors, CO2_ID, g.clock.now_ms + DUTY_CYCLE_CO2_WAIT_MS);
+    HAC_CHECK_EQ_U64(awaited_ms(), g.clock.now_ms + DUTY_CYCLE_CO2_WAIT_MS);
+    sensor_manager_move_next(&g.sensors, CO2_ID, g.clock.now_ms + DUTY_CYCLE_CO2_WAIT_MS + 1u);
+    HAC_CHECK_EQ_U64(awaited_ms(), 0u);
+
+    // One failure is enough, though the next try is seconds away.
+    g.co2.read_result = HAL_ERR_IO;
+    sensor_manager_measure_now(&g.sensors, CO2_ID);
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 50001u + SHOT_MS);
+    HAC_CHECK_EQ_INT(sensor_manager_slot(&g.sensors, 0u)->failures, 1);
+    g.clock.now_ms += DUTY_CYCLE_CO2_FRESH_MS + 1u;
+    HAC_CHECK_EQ_U64(awaited_ms(), 0u);
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 200000u);
+    HAC_CHECK_EQ_INT(sensor_manager_slot(&g.sensors, 0u)->state, SENSOR_SLOT_BACKOFF);
+    HAC_CHECK_EQ_U64(awaited_ms(), 0u);
+
+    rig();
+    g.co2.source.caps = SENS_CAP_TEMPERATURE;
+    duty_cycle_init(&g.duty, &g.sensors);
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 50000u);
+    HAC_CHECK_EQ_U64(awaited_ms(), 0u);
+}
+
 // --- through a sleep ----------------------------------------------------------------------
 
 static void it_goes_on_after_a_sleep(void)
@@ -429,6 +495,9 @@ int main(void)
     HAC_RUN(it_moves_the_shorter_way);
     HAC_RUN(the_slowest_of_the_others_sets_the_times);
     HAC_RUN(intervals_with_no_common_step_are_left_alone);
+    HAC_RUN(a_report_waits_for_the_next_co2_reading);
+    HAC_RUN(an_extra_measurement_is_waited_for_and_a_look_is_not);
+    HAC_RUN(co2_that_will_not_come_is_not_waited_for);
     HAC_RUN(it_goes_on_after_a_sleep);
     return hac_test_summary();
 }

@@ -460,6 +460,9 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
     const app_observer_t *o = &c->deps.observer;
     c->report_due_ms = APP_CORE_NO_DEADLINE;
     if (c->deps.reporter != NULL) {
+        if (on_battery(c)) {
+            reporter_wait_until(c->deps.reporter, duty_cycle_co2_awaited_ms(&c->duty, now_ms));
+        }
         reporter_note_t note;
         c->report_due_ms = reporter_step(c->deps.reporter, &c->reading, now_ms, &note);
         if (o->reported != NULL) {

@@ -15,6 +15,8 @@ hour's charges since 2026-12-25, and the days in the tables below are by them.
 **Amended 2026-12-28 by ADR 0059**: the two settings are gone. CO2 is measured every 5 minutes, and the looks, the
 "dynamic mode" below, are always on, but for a low battery. The tables keep the other intervals, as what was weighed.
 
+**Amended 2026-12-28**: a report follows a CO2 measurement ("A report follows a CO2 measurement" below).
+
 ## Context
 
 A battery's day is a few seconds awake every five minutes. What the device does in them --
@@ -97,6 +99,33 @@ which are twice as large: 100 ppm and 10. The reports' have a price, below.
 `--deep-sleep` is gone, since a battery that stays awake is nobody's device.
 `--power profile:<file>` plays a supply that changes (`scenarios/battery_drain.csv`).
 
+## A report follows a CO2 measurement
+
+Amended 2026-12-28. A report that was due but held by the least time between two of them went out at the
+first wake after it, a look among them, which measures no CO2; and awake after a press of the button, whenever
+the four minutes were over. In 31 hours on the board, 2026-12-25 and 26, 13 of 136 reports went out so, with
+CO2 100 to 200 s old and the next measurement as near; two of them were more than 100 ppm off, and Home
+Assistant had to wait four minutes more to hear of it. Two on the evening of the 26th began 15 s before the
+end of a measurement.
+
+**On a battery a report goes out only after a CO2 measurement**: `duty_cycle_co2_awaited_ms()` says until when
+to wait, `reporter_wait_until()` holds the report. It is for a change, the hour and the next try after a
+failure alike.
+
+- **What will not come is not waited for**: no CO2 source, one that fails, or a next measurement more than 5
+  minutes away.
+- **The first report on a battery waits for nothing**: until it is there Home Assistant goes by USB's
+  `expire_after`, 3 minutes.
+- **A reading is the wake's own for 15 s**, by its own time, which goes through a sleep: a wake gathers what
+  is due within ten seconds and may redraw the whole panel before it reports.
+- **It adds no wake**: the wait's end is the measurement's time, for which the device wakes anyway.
+- **What is left as it is**: a measurement that comes half a minute after a report, 5 times in those 136, by
+  31 to 77 ppm. To wait for it would hold up every other report.
+
+On the owner's 32 recorded days, before and after: CO2 older than 15 s went from one report in ten to none;
+77 reports a day and 76; 1.74 mA and 1.73; Home Assistant more than 100 ppm off 1.54 % of the time in
+both. What a held report loses by waiting it gains by what it then carries.
+
 ## What it costs
 
 `platform/host/energy_model.h` has the charge of each thing a battery's device does, one table,
@@ -167,6 +196,7 @@ beside people the gain is larger: of the 38 steps of the first hour on the board
   the first few. A person comes in: seen within three minutes with looks and at the next
   measurement without. CO2 that rises alone, which no look can see. A night without Wi-Fi,
   USB in and out, a cell run empty. The charge is held to bounds, six weeks (P8) among them.
+- **`tests/unit/test_app_core.c`** has the report that waits, through a deep sleep too, and those that do not.
 - **The day of ADR 0051**, awake and asleep to the same bit, now has the reporter in it.
 - **The contracts** of `port_sensor` and `port_telemetry` have the new calls, on the host and
   on the board.

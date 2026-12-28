@@ -28,13 +28,14 @@
 //     refused.
 //
 // On a battery a session is kept for a report alone (reporter_set_pace(),
-// docs/adr/0052-the-battery-policy.md): when one is due, the network is asked for, a
-// session begun, "online", whatever discovery is owed and the state sent, the broker's
-// acknowledgements waited for, and the session and the network ended; all within
-// reports.timeout_ms, or the report has failed and the next is later each time. The
-// will is not published by a session that ends so, and Home Assistant's expire_after
-// follows the heartbeat. Nobody listens between two reports, so Home Assistant's birth
-// is not subscribed to: the broker keeps the discovery for it.
+// docs/adr/0052-the-battery-policy.md): when one is due, and the measurement that it is to
+// carry is there (reporter_wait_until()), the network is asked for, a session begun,
+// "online", whatever discovery is owed and the state sent, the broker's acknowledgements
+// waited for, and the session and the network ended; all within reports.timeout_ms, or the
+// report has failed and the next is later each time. The will is not published by a session
+// that ends so, and Home Assistant's expire_after follows the heartbeat. Nobody listens
+// between two reports, so Home Assistant's birth is not subscribed to: the broker keeps the
+// discovery for it.
 //
 // The state message carries the air the screen shows and the supply, and what the
 // reporter adds of the device: the network's signal strength, from port_net, and the
@@ -204,6 +205,7 @@ typedef struct {
     link_status_t outcome;     // the last report's
     uint64_t not_before_ms;    // the next report, after one that failed
     uint32_t report_retry_ms;  // the last wait after a failure; 0 before any
+    uint64_t wait_until_ms;    // reporter_wait_until()
 
     // Owed in this session, in this order.
     bool need_subscribe;
@@ -249,6 +251,12 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps,
 // report. The caller asks for the network only until the first call with another pace
 // than REPORTER_CONTINUOUS: from then on the reporter does.
 void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms);
+
+// With a session per report: none begins before `at_ms`, when there is a measurement worth
+// waiting for (core/app/duty_cycle.h); 0 for no wait. The first one after a session that was
+// kept waits for nothing: Home Assistant expires what it has by that session's heartbeat. Nor
+// is a report under way held up. In force until the next call, and not kept through a sleep.
+void reporter_wait_until(reporter_t *r, uint64_t at_ms);
 
 // Whether a report is under way, which a deep sleep would cut short. Never with
 // REPORTER_CONTINUOUS.

@@ -907,6 +907,7 @@ static void start_on_battery(void)
 static void boot_with(const app_core_deps_t *deps, uint64_t wake_ms)
 {
     const float co2_ppm = g_room.co2_ppm;
+    const float temperature_c = g_room.temperature_c;
     const bool asleep = g_room.asleep;  // the sensor's own, whatever the chip forgets
     fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
     memset(&g_core, 0xA5, sizeof(g_core));
@@ -917,6 +918,7 @@ static void boot_with(const app_core_deps_t *deps, uint64_t wake_ms)
     fake_panel_restart(&g_panel);
     fake_room_init(&g_room, &g_clock);
     g_room.co2_ppm = co2_ppm;
+    g_room.temperature_c = temperature_c;
     g_room.asleep = asleep;
     set_up_sensors();
     set_up_power();
@@ -1231,6 +1233,17 @@ static void it_shows_then_reports_then_sleeps(void)
     HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS);
 }
 
+// boot_at() of a device that reports.
+static void boot_reporting_at(uint64_t wake_ms)
+{
+    memset(&g_reporter, 0xA5, sizeof(g_reporter));
+    make_reporter();
+    app_core_deps_t deps = sleeping_deps();
+    deps.reporter = &g_reporter;
+    boot_with(&deps, wake_ms);
+    g_told.links = 0u;  // counted from the boot
+}
+
 // The last report's outcome goes with it through a sleep, and so does what
 // that report said: a wake that finds nothing new draws and sends nothing.
 static void a_quiet_wake_draws_and_reports_nothing(void)
@@ -1239,13 +1252,7 @@ static void a_quiet_wake_draws_and_reports_nothing(void)
     uint64_t wake_ms = 0u;
     (void)awake_until_it_may_sleep(&wake_ms);
     const uint32_t flushes = g_panel.flushes;
-    memset(&g_reporter, 0xA5, sizeof(g_reporter));
-    fake_clock_t clock = g_clock;
-    make_reporter();
-    g_clock = clock;
-    app_core_deps_t deps = sleeping_deps();
-    deps.reporter = &g_reporter;
-    boot_with(&deps, wake_ms);
+    boot_reporting_at(wake_ms);
     HAC_CHECK_EQ_INT(g_core.reading.link, LINK_SENT);
     HAC_CHECK_EQ_INT(g_core.reading.wifi_rssi_dbm, ADP_NET_SIM_DEFAULT_RSSI_DBM);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
@@ -1253,7 +1260,7 @@ static void a_quiet_wake_draws_and_reports_nothing(void)
     HAC_CHECK_EQ_INT(g_core.reading.wifi_rssi_dbm, ADP_NET_SIM_DEFAULT_RSSI_DBM);
     HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
     HAC_CHECK_EQ_INT(g_told.states, 1);
-    HAC_CHECK_EQ_INT(g_told.links, 2);  // not known yet, and then how it ended
+    HAC_CHECK_EQ_INT(g_told.links, 0);
 }
 
 static void how_a_report_failed_is_on_the_glass_before_the_sleep(void)
@@ -1383,6 +1390,103 @@ static void co2_on_the_move_is_measured_again_and_told(void)
     HAC_CHECK_EQ_INT(g_told.paced[POWER_EXTRA_MEASUREMENT], 1);
     HAC_CHECK_EQ_U64(g_told.paced_at_ms, SLOW_CYCLE_MS + MINUTE_MS);
     HAC_CHECK_EQ_INT(g_room.reads, 3);
+}
+
+// --- a report follows a CO2 measurement ---
+
+#define HELD_AT_MS (100u * SECOND_MS)  // something to report, too soon after the first report
+#define FREE_AT_MS (260u * SECOND_MS)  // the least between two reports is over
+
+// The first report is out, and the room is warmer since: that is shown, and to be reported
+// four minutes after the first. The next measurement is at SLOW_CYCLE_MS.
+static void start_with_a_report_held(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    fake_clock_advance(&g_clock, HELD_AT_MS - g_clock.now_ms);
+    g_room.temperature_c += 1.0f;
+    sensor_manager_measure_now(&g_sensors, g_room.port.id);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS);
+}
+
+// A wake or a person between two measurements starts no report: it goes out with the next.
+static void a_report_waits_for_the_next_co2_measurement(void)
+{
+    start_with_a_report_held();
+    uint64_t wake_ms = 0u;
+    boot_reporting_at(FREE_AT_MS);  // as for a look
+    // Until then, and not again and again.
+    HAC_CHECK_EQ_U64(app_core_step(&g_core), SLOW_CYCLE_MS);
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+    HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_U64(wake_ms, SLOW_CYCLE_MS);
+
+    boot_reporting_at(wake_ms);
+    g_room.co2_ppm = 700.0f;
+    g_room.ready_in_ms = 5u * SECOND_MS;
+    HAC_CHECK(awake_until_it_may_sleep(&wake_ms) < 30u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
+    HAC_CHECK_EQ_F32(g_told.state_co2_ppm, 700.0f, 0.01f);
+}
+
+// A failed one is tried again with a measurement as well.
+static void so_does_the_next_try_after_a_failure(void)
+{
+    start_on_battery();
+    make_reporter();
+    adp_net_sim_set_link(&g_net, false);
+    app_core_deps_t deps = sleeping_deps();
+    deps.reporter = &g_reporter;
+    init_core(&deps);
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.link, LINK_NO_WIFI);
+
+    fake_clock_advance(&g_clock, SLOW_CYCLE_MS - g_clock.now_ms);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);  // sooner than the next try
+    boot_reporting_at(REPORT_BATTERY_TIMEOUT_MS + REPORT_BATTERY_RETRY_FIRST_MS + SECOND_MS);
+    HAC_CHECK_EQ_U64(app_core_step(&g_core), 2u * SLOW_CYCLE_MS);
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+    boot_reporting_at(2u * SLOW_CYCLE_MS);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+}
+
+// What will not come is not waited for.
+static void with_a_co2_sensor_that_fails_a_report_waits_for_nothing(void)
+{
+    start_with_a_report_held();
+    uint64_t wake_ms = 0u;
+    g_room.failing = true;
+    fake_clock_advance(&g_clock, 200u * SECOND_MS - g_clock.now_ms);
+    sensor_manager_measure_now(&g_sensors, g_room.port.id);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 1);  // the least between two reports holds
+    fake_clock_advance(&g_clock, FREE_AT_MS - g_clock.now_ms);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
+    HAC_CHECK(g_told.online_at_ms < SLOW_CYCLE_MS);
+}
+
+// Until the first report Home Assistant expires what it has within minutes.
+static void the_first_report_on_a_battery_does_not_wait(void)
+{
+    start_reporting_on_battery();
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 3900u);
+    join();
+    run_until(HELD_AT_MS);
+    HAC_CHECK_EQ_INT(g_room.reads, 1);
+    const uint32_t states = g_told.states;
+    HAC_CHECK(states > 0u);
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, states + 1u);
+    HAC_CHECK_EQ_INT(g_room.reads, 1);
 }
 
 // Nothing else would wake a device whose sensors are all gone.
@@ -2279,6 +2383,10 @@ int main(void)
     HAC_RUN(what_was_under_way_ends_before_the_last_frame);
     HAC_RUN(no_report_begins_on_an_empty_cell);
     HAC_RUN(a_sensor_put_to_sleep_for_a_sleep_that_did_not_come_comes_back);
+    HAC_RUN(a_report_waits_for_the_next_co2_measurement);
+    HAC_RUN(so_does_the_next_try_after_a_failure);
+    HAC_RUN(with_a_co2_sensor_that_fails_a_report_waits_for_nothing);
+    HAC_RUN(the_first_report_on_a_battery_does_not_wait);
     HAC_RUN(without_a_sensor_it_still_wakes_to_report);
     HAC_RUN(with_nowhere_to_sleep_a_battery_is_used_as_usb_is);
     HAC_RUN(the_glass_says_whether_touch_works);
