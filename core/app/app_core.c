@@ -30,7 +30,7 @@ app_core_config_t app_core_config_default(void)
     return cfg;
 }
 
-// Whether it may ever be put to sleep on a battery, and so has a battery's settings.
+// Whether it may ever be put to sleep on a battery.
 static bool can_sleep(const app_core_t *c)
 {
     return c->deps.sleep_room != NULL;
@@ -69,12 +69,6 @@ static void go_on_after_a_sleep(app_core_t *c)
     c->sleeps = was->sleeps;
 }
 
-// For the reporter. What came of it, its reporter_settings_are() tells.
-static void change_settings(void *ctx, const settings_t *asked)
-{
-    (void)app_core_change_settings((app_core_t *)ctx, asked);
-}
-
 hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app_core_config_t *cfg)
 {
     if (c == NULL || deps == NULL || cfg == NULL || deps->clock == NULL || deps->display == NULL ||
@@ -100,12 +94,8 @@ hal_status_t app_core_init(app_core_t *c, const app_core_deps_t *deps, const app
     c->reading.link = (deps->reporter != NULL) ? LINK_UNKNOWN : LINK_OFF;
     recorder_watch_init(&c->watch);
     c->shortest_sleep_ms = cfg->shortest_sleep_ms;
-    const settings_t settings = can_sleep(c) ? settings_load(deps->storage) : settings_default();
-    duty_cycle_init(&c->duty, deps->sensors, &settings);
+    duty_cycle_init(&c->duty, deps->sensors);
     c->look = (deps->storage != NULL) ? look_load(deps->storage) : look_default();
-    if (can_sleep(c) && deps->reporter != NULL) {
-        reporter_offer_settings(deps->reporter, &settings, change_settings, c);
-    }
     go_on_after_a_sleep(c);
     return HAL_OK;
 }
@@ -179,26 +169,6 @@ void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *p
     screen_controller_firmware_update(&c->screens, &c->policy, progress,
                                       c->deps.clock->now_ms(c->deps.clock));
     c->update_pending = true;
-}
-
-// --- the settings --------------------------------------------------------------
-
-hal_status_t app_core_change_settings(app_core_t *c, const settings_t *settings)
-{
-    if (!can_sleep(c)) {
-        return HAL_ERR_UNSUPPORTED;
-    }
-    const hal_status_t status = settings_save(c->deps.storage, settings);
-    if (status == HAL_OK) {
-        duty_cycle_change_settings(&c->duty, settings);
-        if (c->deps.reporter != NULL) {
-            reporter_settings_are(c->deps.reporter, settings);
-        }
-    }
-    if (c->deps.observer.settings_asked != NULL) {
-        c->deps.observer.settings_asked(c->deps.observer.ctx, settings, status);
-    }
-    return status;
 }
 
 // --- the redraw ----------------------------------------------------------------
@@ -656,7 +626,7 @@ static uint64_t wake_for(const app_core_t *c, uint64_t now_ms)
     }
     const uint64_t report_ms = (c->report_due_ms == APP_CORE_NO_DEADLINE)
                                    ? APP_CORE_NO_DEADLINE
-                                   : c->report_due_ms + DUTY_CYCLE_OTHERS_MS;
+                                   : c->report_due_ms + DUTY_CYCLE_BATTERY_MS;
     return earlier(earlier(duty_cycle_wake_ms(&c->duty, now_ms), report_ms), c->others_due_ms);
 }
 

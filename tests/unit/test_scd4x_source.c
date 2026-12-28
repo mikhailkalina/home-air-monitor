@@ -347,8 +347,8 @@ static void a_battery_starts_a_measuring_sensor_over(void)
 
 static void a_sensor_gone_on_with_can_change_its_mode(void)
 {
-    // Before the first start() and after it: stopped, asked who it is, which it could
-    // not say while it measured, and told of the pace.
+    // Before the first start() and after it: stopped, and asked who it is, which
+    // it could not say while it measured.
     for (int started = 0; started < 2; started++) {
         rig_t *r = rig_after_a_reset(SCD4X_MODE_PERIODIC, SCD4X_RHT_WARMUP_MS);
         HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
@@ -360,7 +360,6 @@ static void a_sensor_gone_on_with_can_change_its_mode(void)
         HAC_CHECK(r->source.kept.variant == SCD4X_VARIANT_SCD41);
         HAC_CHECK(strcmp(r->source.serial_text, "0xf8969f073bbe") == 0);
         HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
-        HAC_CHECK_EQ_INT(log_count(&r->log, "self-calibration set"), 1);
         sensor_sample_t s;
         HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
         HAC_CHECK(s.co2_ppm.status == VAL_OK);
@@ -1245,135 +1244,6 @@ static void a_look_is_refused_when_the_sensor_cannot(void)
     rig_done(r);
 }
 
-static void measuring_more_often_wears_the_calibrations_memory(void)
-{
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_life_percent(300000u), 100);
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_life_percent(600000u), 100);
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_life_percent(150000u), 50);
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_life_percent(60000u), 20);
-}
-
-// The sensor counts every single shot as five minutes; its periods are multiples of 4 h.
-static void the_calibrations_periods_follow_the_interval(void)
-{
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_period_h(156u, 300000u), 156);
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_period_h(44u, 300000u), 44);
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_period_h(156u, 600000u), 80);
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_period_h(44u, 600000u), 24);
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_period_h(156u, 60000u), 780);
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_period_h(156u, 253372u), 184);  // 341 shots a day
-    // 0 would be a correction at once.
-    HAC_CHECK_EQ_INT(scd4x_self_calibration_period_h(44u, 24u * 3600u * 1000u), 4);
-}
-
-// The two periods in the model's RAM, by the commands that set them.
-#define SET_INITIAL_PERIOD 0x2445u
-#define SET_STANDARD_PERIOD 0x244eu
-
-static uint16_t setting_of(const rig_t *r, uint16_t set_code)
-{
-    for (size_t i = 0u; i < SCD41_MODEL_SETTINGS; ++i) {
-        if (r->sensor.settings[i].set_code == set_code) {
-            return r->sensor.settings[i].value;
-        }
-    }
-    return UINT16_MAX;
-}
-
-static void check_periods(const rig_t *r, unsigned initial_h, unsigned standard_h)
-{
-    HAC_CHECK_EQ_U64(setting_of(r, SET_INITIAL_PERIOD), initial_h);
-    HAC_CHECK_EQ_U64(setting_of(r, SET_STANDARD_PERIOD), standard_h);
-}
-
-static void one_shot(rig_t *r)
-{
-    sensor_sample_t s;
-    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
-    HAC_CHECK_EQ_INT(read_when_ready(r, &s), HAL_OK);
-}
-
-static void the_calibration_is_set_for_the_interval_before_a_shot(void)
-{
-    rig_t *r = rig_make(SCD4X_MODE_PERIODIC, true);
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, 600000u), HAL_OK);
-    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
-    one_shot(r);
-    check_periods(r, 24u, 80u);
-    // Once, and again only for another interval.
-    one_shot(r);
-    HAC_CHECK_EQ_INT(log_count(&r->log, "self-calibration set"), 1);
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, 60000u), HAL_OK);
-    one_shot(r);
-    check_periods(r, 220u, 780u);
-    // init() has the sensor load its EEPROM's, which nothing here has written.
-    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
-    check_periods(r, 44u, 156u);
-    one_shot(r);
-    check_periods(r, 220u, 780u);
-    // Back on USB it keeps the time itself.
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, SCD4X_PERIODIC_INTERVAL_MS), HAL_OK);
-    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_OK);
-    check_periods(r, 44u, 156u);
-    // ... and off it once more, the periodic measurement under way.
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, 600000u), HAL_OK);
-    one_shot(r);
-    check_periods(r, 24u, 80u);
-    HAC_CHECK_EQ_INT((int)r->sensor.stats.rejected, 0);
-    rig_done(r);
-}
-
-// The sensor keeps its supply through a deep sleep, and with it what it was told.
-static void a_sleep_leaves_the_calibration_as_it_was_set(void)
-{
-    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, 600000u), HAL_OK);
-    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
-    one_shot(r);
-    HAC_CHECK_EQ_INT(suspend(r), HAL_OK);
-    memset(&r->source, 0xA5, sizeof r->source);
-    source_make(r, SCD4X_MODE_SINGLE_SHOT);
-    HAC_CHECK_EQ_INT(r->src->resume(r->src, s_state, s_state_size), HAL_OK);
-    one_shot(r);  // whether or not it hears of the interval first
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, 600000u), HAL_OK);
-    one_shot(r);
-    check_periods(r, 24u, 80u);
-    HAC_CHECK_EQ_INT(log_count(&r->log, "self-calibration set"), 1);
-    // ... and a changed setting is told.
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, BATTERY_INTERVAL_MS), HAL_OK);
-    one_shot(r);
-    check_periods(r, 44u, 156u);
-    rig_done(r);
-}
-
-static void a_calibration_not_set_is_tried_at_the_next_start(void)
-{
-    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, 600000u), HAL_OK);
-    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
-    r->sensor.faults.nack_data = 1u;
-    HAC_CHECK_EQ_INT(r->src->start(r->src), HAL_ERR_IO);
-    HAC_CHECK(!r->sensor.single_shot_pending);
-    HAC_CHECK_EQ_INT(log_count(&r->log, "self-calibration not set"), 1);
-    one_shot(r);
-    check_periods(r, 24u, 80u);
-    rig_done(r);
-}
-
-#define VARIANT_SCD43 0x5440u  // the datasheet's variant bits, Table 31
-
-// Only the SCD41 has the periods; another part measures without.
-static void an_scd43_is_not_told_of_periods(void)
-{
-    rig_t *r = rig_make(SCD4X_MODE_SINGLE_SHOT, true);
-    r->sensor.variant_word = VARIANT_SCD43;
-    HAC_CHECK_EQ_INT(r->src->set_interval(r->src, 600000u), HAL_OK);
-    HAC_CHECK_EQ_INT(r->src->init(r->src), HAL_OK);
-    one_shot(r);
-    check_periods(r, 44u, 156u);
-    rig_done(r);
-}
-
 static void the_hal_sleeps_at_least_as_long_as_asked(void)
 {
     adp_clock_virtual_t clock;
@@ -1481,12 +1351,6 @@ int main(void)
     HAC_RUN(a_change_that_finds_the_bus_taken_has_changed_nothing);
     HAC_RUN(a_look_reads_temperature_and_humidity_alone);
     HAC_RUN(a_look_is_refused_when_the_sensor_cannot);
-    HAC_RUN(measuring_more_often_wears_the_calibrations_memory);
-    HAC_RUN(the_calibrations_periods_follow_the_interval);
-    HAC_RUN(the_calibration_is_set_for_the_interval_before_a_shot);
-    HAC_RUN(a_sleep_leaves_the_calibration_as_it_was_set);
-    HAC_RUN(a_calibration_not_set_is_tried_at_the_next_start);
-    HAC_RUN(an_scd43_is_not_told_of_periods);
     HAC_RUN(the_hal_sleeps_at_least_as_long_as_asked);
     HAC_RUN(an_unclaimed_hal_touches_no_bus);
     HAC_RUN(the_hal_reports_what_the_port_said);

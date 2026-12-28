@@ -21,7 +21,6 @@
 #include <stdint.h>
 
 #include "app/app_core.h"
-#include "config/settings.h"
 #include "port_clock.h"
 #include "port_log.h"
 #include "ui/screen_firmware_update.h"
@@ -72,16 +71,6 @@ bool event_loop_start(const event_loop_deps_t *deps, uint32_t stack_bytes, int p
 // after that every milestone is only left for it, until it answers again.
 // Never from the pump itself; the card is started after event_loop_start().
 void event_loop_firmware_update(const firmware_update_progress_t *progress);
-
-// From the console's task: one of the owner's settings is to be `text`, as settings_set()
-// reads it. The pump, which alone may write the flash (ports/port_storage.h), hands it to the
-// core, whose observer logs what came of it. Never waits; those that come before the pump
-// looks are taken in order. False: too many wait already, or no setting has a text as long.
-bool event_loop_change_setting(setting_t setting, const char *text);
-
-// From the console's task: the settings in force at the pump's last pass, whoever set them.
-// False before event_loop_start().
-bool event_loop_settings(settings_t *out);
 
 // From another task: input is waiting -- the pump looks now rather than at
 // its next deadline. Never waits; a wake that does not fit the queue is

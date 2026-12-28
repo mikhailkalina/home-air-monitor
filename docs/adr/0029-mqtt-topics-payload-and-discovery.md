@@ -18,6 +18,7 @@ below have them; there are twelve configs, not nine.
 Amended 2026-12-27 (phase 5e, ADR 0055): the state message ends with `interval` and
 `dynamic`, a battery's settings, and each has an entity that is no sensor, a `number` and
 a `switch`, and a topic for its command, `<prefix>/<device id>/<setting>/set`. Fourteen configs.
+Undone 2026-12-28 (ADR 0059): twelve again.
 
 ## Context
 

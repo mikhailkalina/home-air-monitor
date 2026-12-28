@@ -74,11 +74,6 @@ void sim_usage(const char *argv0)
         "                         memory lost but for what the board keeps; at the end, what\n"
         "                         it cost and how long a cell lasts (default: no power port,\n"
         "                         an empty battery with \"-\" in the bar)\n"
-        "  --interval <s>         on a battery, CO2 every so many seconds: 60 to 600, 300\n"
-        "                         unless given\n"
-        "  --dynamic <on|off>     ... and a look at temperature and humidity every 100 s in\n"
-        "                         between, and a measurement when they have moved: on\n"
-        "                         unless given\n"
         "  --help\n"
         "\n"
         "Panel: %ux%u, 16 grey levels. E-paper timings and ghosting are measured on the\n"
@@ -168,27 +163,6 @@ static bool take_headless(sim_args_t *a, const char *text)
     return true;
 }
 
-static bool take_interval(sim_args_t *a, const char *text)
-{
-    if (!settings_set(&a->settings, SETTING_INTERVAL, text, strlen(text))) {
-        fprintf(stderr, "--interval must be %u to %u whole seconds, not %s\n",
-                SETTINGS_INTERVAL_MIN_S, SETTINGS_INTERVAL_MAX_S, text);
-        return false;
-    }
-    a->settings_given = true;
-    return true;
-}
-
-static bool take_dynamic(sim_args_t *a, const char *text)
-{
-    if (!settings_set(&a->settings, SETTING_DYNAMIC, text, strlen(text))) {
-        fprintf(stderr, "--dynamic must be on or off, not %s\n", text);
-        return false;
-    }
-    a->settings_given = true;
-    return true;
-}
-
 static bool take_recording(sim_args_t *a, const char *text)
 {
     if (a->recording_count >= SIM_MAX_RECORDINGS) {
@@ -242,8 +216,6 @@ static const option_t k_options[] = {
     {"--telemetry", true, take_telemetry, 0u},
     {"--no-wall-time", false, take_no_wall_time, 0u},
     {"--headless", false, take_headless, 0u},
-    {"--interval", true, take_interval, 0u},
-    {"--dynamic", true, take_dynamic, 0u},
 };
 
 static const option_t *find_option(const char *arg)
@@ -344,10 +316,6 @@ static bool check(sim_args_t *out)
     if (!check_telemetry(out)) {
         return false;
     }
-    if (out->settings_given && out->power == NULL) {
-        fprintf(stderr, "--interval and --dynamic are a battery's: they need --power\n");
-        return false;
-    }
     if (out->recording_count > 0u && out->sensors == SIM_SENSORS_FAKE_I2C) {
         fprintf(stderr, "a recording replays into the core directly: --recording needs "
                         "--sensors replay\n");
@@ -361,7 +329,6 @@ bool sim_args_parse(int argc, char **argv, sim_args_t *out)
     memset(out, 0, sizeof(*out));
     out->time_scale = 1.0;
     out->zoom = 1.0f;
-    out->settings = settings_default();
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {

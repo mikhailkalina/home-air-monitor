@@ -152,10 +152,9 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-env scenarios/normal_day.csv --time-scale 60
 
 # On a battery (ADR 0051, 0052): deep sleeps between the measurements, the chip's memory wiped
-# and set up again on the virtual clock; what each day did and costs in the summary. The owner's
-# settings: --interval <s>, 60 to 600, and --dynamic <on|off>, the SCD41's looks, on by default. A
-# supply that changes: --power profile:scenarios/battery_drain.csv. With --telemetry loopback, a
-# session per report
+# and set up again on the virtual clock; what each day did and costs in the summary. A supply
+# that changes: --power profile:scenarios/battery_drain.csv. With --telemetry loopback, a session
+# per report
 ./build/host-debug/apps/simulator/simulator --headless --duration 7200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
     --power battery:3900                     # with --sensors fake-i2c: the real drivers
@@ -384,9 +383,9 @@ Done: phases 0 to 4 -- the core and the simulator, the board, the sensors with B
 clock, the card, touch, MQTT into Home Assistant -- and, of phase 5 (`docs/phase-5-plan.md`),
 5a, USB sensed and the rail down when idle, 5b, the loop in the core, 5c, BSEC every 300 s
 and what it has learnt kept across restarts, 5d, the battery's cycle in the simulator: the deep
-sleep, the policy, the settings and the energy model, and, of 5e, the battery mode on the board, what
-could be built without the board (ADR 0053), with what a wake costs measured there, and its settings from
-Home Assistant (ADR 0055), and, of 5f, the
+sleep, the policy and the energy model, and, of 5e, the battery mode on the board, what
+could be built without the board (ADR 0053), with what a wake costs measured there and at one pace,
+without settings (ADR 0059), and, of 5f, the
 cut-off at an empty cell and the battery in Home Assistant, but for a cell run down (ADR 0054).
 
 Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each step of its "In this

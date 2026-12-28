@@ -13,13 +13,6 @@
 
 #define EVENT_LOOP_QUEUE_DEPTH 8u
 
-// CHOICE: settings typed at the console and not taken yet; the pump comes for them
-// within a redraw.
-#define EVENT_LOOP_SETTINGS_DEPTH 4u
-
-// Room for any setting's text, "600" and "off" the longest.
-#define EVENT_LOOP_SETTING_TEXT_MAX 8u
-
 // CHOICE: how long the card's task waits for a milestone of an update to be
 // drawn. A full refresh under way when it is posted and the milestone's own,
 // 3.9 s each at their longest during an update (2026-10-23), fit in twice over.
@@ -34,22 +27,14 @@ typedef enum {
     PUMP_EVENT_USB,
     PUMP_EVENT_TIME,
     PUMP_EVENT_UPDATE,
-    PUMP_EVENT_SETTINGS,
 } pump_event_t;
-
-typedef struct {
-    setting_t setting;
-    char text[EVENT_LOOP_SETTING_TEXT_MAX];
-} asked_setting_t;
 
 typedef struct {
     event_loop_deps_t deps;
     QueueHandle_t queue;
     QueueHandle_t update_queue;  // one producer: the card's task
     SemaphoreHandle_t update_done;
-    bool update_unanswered;        // the card's task's: the last milestone was given up on
-    QueueHandle_t settings_queue;  // one producer: the console's
-    QueueHandle_t settings_now;    // one item, the settings in force: the console looks at it
+    bool update_unanswered;  // the card's task's: the last milestone was given up on
 
     // The least free stack this task has had, in bytes, as last logged.
     uint32_t stack_free_min_bytes;
@@ -84,19 +69,6 @@ static void log_stack_low(event_loop_state_t *s)
     port_log_write(s->deps.log, LOG_LEVEL_INFO, EVENT_LOOP_TAG, "stack low-water mark", fields, 1u);
 }
 
-// Each alone, on top of the settings in force: the other may have changed since the console
-// saw it.
-static void take_settings(event_loop_state_t *s)
-{
-    asked_setting_t asked;
-    while (xQueueReceive(s->settings_queue, &asked, 0) == pdTRUE) {
-        settings_t settings = s->deps.core->duty.settings;
-        if (settings_set(&settings, asked.setting, asked.text, strlen(asked.text))) {
-            (void)app_core_change_settings(s->deps.core, &settings);
-        }
-    }
-}
-
 // One pass, and how long to wait after it.
 static uint32_t pass(event_loop_state_t *s)
 {
@@ -104,14 +76,12 @@ static uint32_t pass(event_loop_state_t *s)
         s->deps.alive(s->deps.alive_ctx);
     }
 
-    take_settings(s);
     firmware_update_progress_t progress;
     const bool milestone = xQueueReceive(s->update_queue, &progress, 0) == pdTRUE;
     if (milestone) {
         app_core_firmware_update(s->deps.core, &progress);
     }
     const uint64_t wake_at = app_core_step(s->deps.core);
-    (void)xQueueOverwrite(s->settings_now, &s->deps.core->duty.settings);
     if (milestone) {
         // The panel is idle, so the updater may erase and write its next
         // portion -- whether or not the milestone reached the glass.
@@ -169,16 +139,11 @@ bool event_loop_start(const event_loop_deps_t *deps, uint32_t stack_bytes, int p
 
     s_state.update_queue = xQueueCreate(1u, sizeof(firmware_update_progress_t));
     s_state.update_done = xSemaphoreCreateBinary();
-    s_state.settings_queue = xQueueCreate(EVENT_LOOP_SETTINGS_DEPTH, sizeof(asked_setting_t));
-    s_state.settings_now = xQueueCreate(1u, sizeof(settings_t));
-    if (s_state.update_queue == NULL || s_state.update_done == NULL ||
-        s_state.settings_queue == NULL || s_state.settings_now == NULL) {
+    if (s_state.update_queue == NULL || s_state.update_done == NULL) {
         port_log_write(deps->log, LOG_LEVEL_ERROR, EVENT_LOOP_TAG,
                        "could not create what the other tasks hand over in", NULL, 0u);
         return false;
     }
-
-    (void)xQueueOverwrite(s_state.settings_now, &deps->core->duty.settings);
 
     // xTaskCreatePinnedToCore's stack-size parameter is in BYTES on every
     // ESP-IDF FreeRTOS port (unlike vanilla FreeRTOS, where it is in words of
@@ -225,26 +190,6 @@ void event_loop_post_usb(void)
 void event_loop_post_time(void)
 {
     post(PUMP_EVENT_TIME);
-}
-
-bool event_loop_change_setting(setting_t setting, const char *text)
-{
-    asked_setting_t asked = {.setting = setting};
-    const size_t len = strlen(text);
-    if (s_state.settings_queue == NULL || len >= sizeof(asked.text)) {
-        return false;
-    }
-    memcpy(asked.text, text, len);
-    if (xQueueSend(s_state.settings_queue, &asked, 0) != pdPASS) {
-        return false;
-    }
-    post(PUMP_EVENT_SETTINGS);
-    return true;
-}
-
-bool event_loop_settings(settings_t *out)
-{
-    return s_state.settings_now != NULL && xQueuePeek(s_state.settings_now, out, 0) == pdTRUE;
 }
 
 // The card's task is the only caller. The queue holds one milestone, and a

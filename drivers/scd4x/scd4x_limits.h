@@ -38,17 +38,11 @@
 // DATASHEET, Table 9: measure_single_shot's maximum duration.
 #define SCD4X_SINGLE_SHOT_MS 5000u
 
-// DATASHEET: the interval between single shots that the sensor's self-calibration is
-// made for, its memory lasting the sensor's life (Sensirion's operation guide for low
-// power, 4.2.2 and 4.2.4).
+// DATASHEET: the interval between single shots that the sensor's self-calibration is made
+// for: it counts each as five minutes, and its memory lasts the sensor's life at that
+// (Sensirion's operation guide for low power, 4.2.2 and 4.2.4). A composition that wants
+// another has the sensor's periods to set first (its datasheet, 3.11).
 #define SCD4X_CALIBRATION_INTERVAL_MS 300000u
-
-// DATASHEET, 3.11: the self-calibration takes the lowest CO2 of a period for fresh air's,
-// its first period and those after it by the factory's setting; whole multiples of 4 h, 0
-// being a correction at once.
-#define SCD4X_CALIBRATION_INITIAL_H 44u
-#define SCD4X_CALIBRATION_STANDARD_H 156u
-#define SCD4X_CALIBRATION_STEP_H 4u
 
 // DATASHEET, Table 1: the CO2 output range is 0 - 40,000 ppm.
 #define SCD4X_CO2_MAX_PPM 40000u

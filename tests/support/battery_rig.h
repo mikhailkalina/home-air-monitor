@@ -20,7 +20,6 @@
 #include "app/app_core.h"
 #include "app/power_policy.h"
 #include "app/update_policy.h"
-#include "config/settings.h"
 #include "domain/measurement.h"
 #include "energy_meter.h"
 #include "reporting/reporter.h"
@@ -42,7 +41,6 @@ typedef struct {
 typedef battery_rig_air_t (*battery_rig_room_fn)(uint64_t at_ms);
 
 typedef struct {
-    settings_t settings;
     // The room; NULL: scenarios/co2_spike_meeting.csv and normal_day.csv.
     battery_rig_room_fn room;
     bool reports;  // over MQTT
@@ -102,9 +100,6 @@ void battery_rig_break_panel(bool broken);
 // one.
 void battery_rig_press_button(void);
 
-// Home Assistant asks for a setting, as its discovery config says to: the broker keeps it.
-void battery_rig_ask(setting_t setting, const char *text);
-
 bool battery_rig_asleep(void);
 bool battery_rig_scd41_asleep(void);  // the sensor itself, by its own command
 uint64_t battery_rig_now_ms(void);
@@ -112,9 +107,8 @@ uint64_t battery_rig_now_ms(void);
 // The core as it is, or was before the sleep under way.
 power_mode_t battery_rig_mode(void);
 
-// What the broker keeps for the status, the state and a setting's command; "" for nothing.
+// What the broker keeps for the status and the state topic; "" for nothing.
 const char *battery_rig_kept_status(void);
 const char *battery_rig_kept_state(void);
-const char *battery_rig_kept_command(setting_t setting);
 
 #endif  // HAC_TESTS_BATTERY_RIG_H

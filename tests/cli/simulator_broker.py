@@ -17,9 +17,6 @@ headless at --time-scale 60:
   * the simulator killed (SIGKILL): the broker publishes its will, "offline",
     retained -- Home Assistant shows the device unavailable;
   * a run that ends by itself (--duration) ends the same way;
-  * on a battery, with a session per report, a setting that Home Assistant left
-    retained is taken at the next one, answered in the state and cleared, and so is
-    one that cannot be (docs/adr/0055-settings-from-home-assistant.md);
   * a broker that wants a password: the wrong one is refused and the log says
     so, the right one -- from HAC_MQTT_PASSWORD -- logs in, and the password is
     printed nowhere;
@@ -31,10 +28,8 @@ the broker itself needs installing. Without a broker, or with a simulator
 built without libmosquitto, it says it was not exercised and exits 77, which
 CTest reports as skipped.
 
-In two parts, which may run at once: the settings, and all the rest.
-
-  simulator_broker.py --part session|settings --simulator <path> --mosquitto <path>
-                      [--mosquitto-passwd <path>] --scenarios <dir> --work <dir> [--with-mqtt]
+  simulator_broker.py --simulator <path> --mosquitto <path> [--mosquitto-passwd <path>]
+                      --scenarios <dir> --work <dir> [--with-mqtt]
 """
 
 import argparse
@@ -51,22 +46,15 @@ SKIPPED = 77
 DEVICE = "sim-cli"
 STATUS = f"homeair/{DEVICE}/status"
 STATE = f"homeair/{DEVICE}/state"
-CONFIGS = f"homeassistant/+/{DEVICE}/+/config"
-COMMANDS = f"homeair/{DEVICE}/+/set"
+CONFIGS = f"homeassistant/sensor/{DEVICE}/+/config"
 HA_STATUS = "homeassistant/status"
 # Every entity ha_discovery.c announces; those a run cannot provide -- the
-# scenarios have no iaq column, and without --power there are neither a supply nor
-# settings -- are announced empty, which removes them.
+# scenarios have no iaq column, and without --power there is no supply -- are
+# announced empty, which removes them.
 ENTITIES = ["temperature", "humidity", "pressure", "co2", "iaq", "gas_resistance",
-            "iaq_accuracy", "rssi", "uptime", "battery", "battery_mv", "power_source",
-            "interval", "dynamic"]
-CONTROLS = {"interval": "number", "dynamic": "switch"}  # the others are sensors
+            "iaq_accuracy", "rssi", "uptime", "battery", "battery_mv", "power_source"]
 PROVIDED = ["temperature", "humidity", "pressure", "co2", "gas_resistance", "rssi", "uptime"]
 PASSWORD = "not-this-one-7f3c"  # what HAC_MQTT_PASSWORD carries in the login check
-
-
-def config_topic(entity):
-    return f"homeassistant/{CONTROLS.get(entity, 'sensor')}/{DEVICE}/{entity}/config"
 
 
 def fail(message):
@@ -314,14 +302,15 @@ def refused(args, extra, env=None):
 def appears(port):
     """Everything Home Assistant reads to build the device, retained."""
     kept = wait_for("the simulator announced itself", lambda k: k.get(STATUS) == "online" and
-                    STATE in k and all(config_topic(e) in k for e in PROVIDED),
+                    STATE in k and all(f"homeassistant/sensor/{DEVICE}/{e}/config" in k
+                                       for e in PROVIDED),
                     port, [STATUS, STATE, CONFIGS], within=15)
     for entity in PROVIDED:
-        config = json.loads(kept[config_topic(entity)])
+        config = json.loads(kept[f"homeassistant/sensor/{DEVICE}/{entity}/config"])
         if config.get("unique_id") != f"{DEVICE}_{entity}" or config.get("~") != f"homeair/{DEVICE}":
             fail(f"{entity}'s config is not this device's: {config}")
     for entity in set(ENTITIES) - set(PROVIDED):
-        if config_topic(entity) in kept:
+        if f"homeassistant/sensor/{DEVICE}/{entity}/config" in kept:
             fail(f"{entity} is announced, but the scenarios do not provide it")
     state = json.loads(kept[STATE])
     if not isinstance(state.get("co2"), (int, float)) or state.get("co2_status") != "ok":
@@ -347,128 +336,10 @@ def home_assistant_restarts(port):
     c.publish(HA_STATUS, "online", retain=False)
     live = {t for t, p, r in c.messages(4.0) if not r}
     c.close()
-    expected = {config_topic(e) for e in ENTITIES}
+    expected = {f"homeassistant/sensor/{DEVICE}/{e}/config" for e in ENTITIES}
     if live != expected:
         fail(f"Home Assistant's birth brought {sorted(live)}, not all {len(ENTITIES)} configs")
     note("Home Assistant's birth brought every config again")
-
-
-def settings_are(kept, interval, dynamic):
-    state = json.loads(kept.get(STATE, "{}"))
-    return state.get("interval") == interval and state.get("dynamic") == dynamic
-
-
-def settings_are_taken(args, port, sims):
-    sim = Sim(args, port, "sim-settings",
-              ["--duration", "0", "--power", "battery:3900", "--interval", "60"])
-    sims.append(sim)
-    kept = wait_for("the settings announced", lambda k: settings_are(k, 60, "on") and
-                    all(config_topic(e) in k for e in CONTROLS),
-                    port, [STATE, CONFIGS], within=15)
-    c = Client(port, f"hac-test-settings-{os.getpid()}")
-    for entity, asked in (("interval", "120"), ("dynamic", "off")):
-        config = json.loads(kept[config_topic(entity)])
-        c.publish(config["command_topic"].replace("~", config["~"]), asked,
-                  retain=config["retain"])
-    wait_for("the settings asked for, and their commands gone", lambda k:
-             settings_are(k, 120, "off") and not any(t.endswith("/set") for t in k),
-             port, [STATE, COMMANDS], within=30)
-    c.publish(f"homeair/{DEVICE}/interval/set", "5", retain=True)
-    refusal = "asked for a setting setting=interval understood=false kept=true"
-    deadline = time.monotonic() + 30
-    while refusal not in sim.output():
-        if time.monotonic() > deadline:
-            fail(f"a command that cannot be was not read within 30 s:\n{sim.output()}")
-        time.sleep(0.2)
-    wait_for("a command that cannot be, gone", lambda k:
-             settings_are(k, 120, "off") and not any(t.endswith("/set") for t in k),
-             port, [STATE, COMMANDS], within=5)
-    c.close()
-    sim.kill(signal.SIGKILL)
-    out = sim.output()
-    for line in ("[settings] every 120 s, dynamic on: stored",
-                 "[settings] every 120 s, dynamic off: stored"):
-        if line not in out:
-            fail(f"the battery's output has no \"{line}\":\n{out}")
-    note("on a battery, two settings from the broker's store: taken, answered and cleared")
-
-
-def refusals(args):
-    """What is refused before anything runs."""
-    refused(args, ["--broker", "mqtt://127.0.0.1:1", "--device-id", "hac-a1b2c3d4e5f6"])
-    refused(args, ["--broker", "mqtt://127.0.0.1:1", "--time-scale", "3600"])
-    out = refused(args, ["--broker", f"mqtt://hac:{PASSWORD}@127.0.0.1:1"])
-    if PASSWORD in out:
-        fail(f"a password in the URL was printed:\n{out}")
-    refused(args, ["--mqtt-user", "hac"])
-    refused(args, ["--broker", "mqtt://127.0.0.1:1", "--telemetry", "loopback"])
-    note("a board's id, x3600, a password in the URL, a user without a broker: refused")
-
-
-def a_session_kept(args, broker, sims):
-    """One session for as long as it lasts, as on USB."""
-    port = broker.port
-    sim = Sim(args, port, "sim-first", ["--duration", "0"])
-    sims.append(sim)
-    appears(port)
-    note("it appears: online, seven configs and the state, retained; the others empty")
-    the_state_keeps_coming(port)
-    home_assistant_restarts(port)
-
-    broker.stop()
-    time.sleep(1.0)
-    broker.start()
-    appears(port)
-    note("the broker restarted with nothing kept: the simulator announced itself again")
-
-    sim.kill(signal.SIGKILL)
-    wait_for("the will after SIGKILL", lambda k: k.get(STATUS) == "offline", port, [STATUS],
-             within=5)
-    out = sim.output()
-    for line in ("session up session=1", "session up session=2",
-                 f"[publish] online, {len(ENTITIES)} discovery configs session=2"):
-        if line not in out:
-            fail(f"the first run's output has no \"{line}\":\n{out}")
-    note("killed: the broker published the will, offline, retained")
-
-    sim = Sim(args, port, "sim-duration", ["--duration", "120"])
-    sims.append(sim)
-    code = sim.wait(timeout=30)
-    out = sim.output()
-    if code != 0 or "the session ends without a DISCONNECT" not in out:
-        fail(f"the run with --duration ended with {code}:\n{out}")
-    wait_for("the will after --duration", lambda k: k.get(STATUS) == "offline", port,
-             [STATUS], within=5)
-    note("--duration ran out: the will again")
-
-    if args.mosquitto_passwd and os.access(args.mosquitto_passwd, os.X_OK):
-        passwd = os.path.join(args.work, "passwd")
-        if os.path.exists(passwd):
-            os.remove(passwd)
-        subprocess.run([args.mosquitto_passwd, "-c", "-b", passwd, "hac", PASSWORD],
-                       check=True, capture_output=True)
-        os.chmod(passwd, 0o600)
-        broker.stop()
-        broker.start(f"allow_anonymous false\npassword_file {passwd}\n")
-
-        sim = Sim(args, port, "sim-wrong-password", ["--duration", "120", "--mqtt-user", "hac"],
-                  env={"HAC_MQTT_PASSWORD": "wrong"})
-        sims.append(sim)
-        sim.wait(timeout=30)
-        out = sim.output()
-        if "not authorised" not in out or "session up" in out:
-            fail(f"the wrong password was not refused, or not said so:\n{out}")
-        sim = Sim(args, port, "sim-password", ["--duration", "120", "--mqtt-user", "hac"],
-                  env={"HAC_MQTT_PASSWORD": PASSWORD})
-        sims.append(sim)
-        sim.wait(timeout=30)
-        out = sim.output()
-        if "session up session=1" not in out or PASSWORD in out:
-            fail(f"the right password did not log in, or was printed:\n{out}")
-        note("a broker with a password: the wrong one refused and logged, the right one in, "
-             "neither printed")
-    else:
-        print("not exercised: a broker with a password -- mosquitto_passwd was not found")
 
 
 def main():
@@ -479,7 +350,6 @@ def main():
     parser.add_argument("--scenarios", required=True)
     parser.add_argument("--work", required=True)
     parser.add_argument("--with-mqtt", action="store_true")
-    parser.add_argument("--part", choices=["session", "settings"], required=True)
     args = parser.parse_args()
 
     if not args.with_mqtt:
@@ -490,16 +360,82 @@ def main():
         return SKIPPED
     os.makedirs(args.work, exist_ok=True)
 
-    if args.part == "session":
-        refusals(args)
-    broker = Broker(args.mosquitto, free_port(), args.work)
+    # What is refused before anything runs.
+    refused(args, ["--broker", "mqtt://127.0.0.1:1", "--device-id", "hac-a1b2c3d4e5f6"])
+    refused(args, ["--broker", "mqtt://127.0.0.1:1", "--time-scale", "3600"])
+    out = refused(args, ["--broker", f"mqtt://hac:{PASSWORD}@127.0.0.1:1"])
+    if PASSWORD in out:
+        fail(f"a password in the URL was printed:\n{out}")
+    refused(args, ["--mqtt-user", "hac"])
+    refused(args, ["--broker", "mqtt://127.0.0.1:1", "--telemetry", "loopback"])
+    note("a board's id, x3600, a password in the URL, a user without a broker: refused")
+
+    port = free_port()
+    broker = Broker(args.mosquitto, port, args.work)
     sims = []
     try:
         broker.start()
-        if args.part == "session":
-            a_session_kept(args, broker, sims)
+        sim = Sim(args, port, "sim-first", ["--duration", "0"])
+        sims.append(sim)
+        appears(port)
+        note("it appears: online, seven configs and the state, retained; the others empty")
+        the_state_keeps_coming(port)
+        home_assistant_restarts(port)
+
+        broker.stop()
+        time.sleep(1.0)
+        broker.start()
+        appears(port)
+        note("the broker restarted with nothing kept: the simulator announced itself again")
+
+        sim.kill(signal.SIGKILL)
+        wait_for("the will after SIGKILL", lambda k: k.get(STATUS) == "offline", port, [STATUS],
+                 within=5)
+        out = sim.output()
+        for line in ("session up session=1", "session up session=2",
+                     f"[publish] online, {len(ENTITIES)} discovery configs session=2"):
+            if line not in out:
+                fail(f"the first run's output has no \"{line}\":\n{out}")
+        note("killed: the broker published the will, offline, retained")
+
+        sim = Sim(args, port, "sim-duration", ["--duration", "120"])
+        sims.append(sim)
+        code = sim.wait(timeout=30)
+        out = sim.output()
+        if code != 0 or "the session ends without a DISCONNECT" not in out:
+            fail(f"the run with --duration ended with {code}:\n{out}")
+        wait_for("the will after --duration", lambda k: k.get(STATUS) == "offline", port,
+                 [STATUS], within=5)
+        note("--duration ran out: the will again")
+
+        if args.mosquitto_passwd and os.access(args.mosquitto_passwd, os.X_OK):
+            passwd = os.path.join(args.work, "passwd")
+            if os.path.exists(passwd):
+                os.remove(passwd)
+            subprocess.run([args.mosquitto_passwd, "-c", "-b", passwd, "hac", PASSWORD],
+                           check=True, capture_output=True)
+            os.chmod(passwd, 0o600)
+            broker.stop()
+            broker.start(f"allow_anonymous false\npassword_file {passwd}\n")
+
+            sim = Sim(args, port, "sim-wrong-password", ["--duration", "120", "--mqtt-user", "hac"],
+                      env={"HAC_MQTT_PASSWORD": "wrong"})
+            sims.append(sim)
+            sim.wait(timeout=30)
+            out = sim.output()
+            if "not authorised" not in out or "session up" in out:
+                fail(f"the wrong password was not refused, or not said so:\n{out}")
+            sim = Sim(args, port, "sim-password", ["--duration", "120", "--mqtt-user", "hac"],
+                      env={"HAC_MQTT_PASSWORD": PASSWORD})
+            sims.append(sim)
+            sim.wait(timeout=30)
+            out = sim.output()
+            if "session up session=1" not in out or PASSWORD in out:
+                fail(f"the right password did not log in, or was printed:\n{out}")
+            note("a broker with a password: the wrong one refused and logged, the right one in, "
+                 "neither printed")
         else:
-            settings_are_taken(args, broker.port, sims)
+            print("not exercised: a broker with a password -- mosquitto_passwd was not found")
     finally:
         for s in sims:
             if s.proc.poll() is None:

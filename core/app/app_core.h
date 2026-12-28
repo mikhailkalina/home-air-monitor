@@ -14,8 +14,8 @@
 // watch, the reading itself -- lives here. This struct is not for a small
 // stack.
 //
-// On a battery (docs/adr/0052-the-battery-policy.md) it paces the sensors by the
-// owner's settings, reports once in a while, and lets the composition put the device to
+// On a battery (docs/adr/0052-the-battery-policy.md) it paces the sensors for
+// one, reports once in a while, and lets the composition put the device to
 // sleep in between: app_core_prepare_sleep(). It does so only where the composition gave
 // it room to put its state together in, `sleep_room`; without it a battery is
 // run down as USB is used, awake. A cell that is empty is left alone
@@ -92,9 +92,6 @@ typedef struct {
     // reads `battery_mv`, if it can be read.
     void (*mode_changed)(void *ctx, power_mode_t mode, const measurement_f32_t *battery_mv,
                          uint64_t now_ms);
-    // The settings are to be `asked`, by whoever asked: in force if `stored` is HAL_OK, else
-    // as they were.
-    void (*settings_asked)(void *ctx, const settings_t *asked, hal_status_t stored);
     // A choice in the menu: `item` is `option` now, and will be after a restart if `stored` is
     // HAL_OK.
     void (*look_chosen)(void *ctx, look_item_t item, uint8_t option, hal_status_t stored);
@@ -183,8 +180,7 @@ typedef struct {
     // the core is set up. NULL: a choice in the menu lasts until the next restart.
     port_storage_t *storage;
     // Room to put together in what goes to `storage` before a deep sleep, of the
-    // composition's for the reason above. NULL: never put to sleep, and no settings of a
-    // battery (core/config/settings.h). Not without `storage`.
+    // composition's for the reason above. NULL: never put to sleep. Not without `storage`.
     persisted_state_t *sleep_room;
 
     app_observer_t observer;
@@ -279,13 +275,6 @@ bool app_core_take_input(app_core_t *c);
 // any backoff, and what was touched before it counts for nothing
 // (docs/adr/0039-firmware-update-progress-and-touch-lock.md).
 void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *progress);
-
-// The owner's settings changed: stored, in force from the next step, and told to Home
-// Assistant with it. What Home Assistant asks for comes here too, within a step
-// (core/reporting/reporter.h). The storage's answer, the old ones staying in force if it is
-// not HAL_OK; HAL_ERR_UNSUPPORTED without `sleep_room`, HAL_ERR_INVALID_ARG for settings
-// that are not valid.
-hal_status_t app_core_change_settings(app_core_t *c, const settings_t *settings);
 
 // Does what is due, and returns when to step again on the clock's now_ms():
 // possibly a moment already past, or APP_CORE_NO_DEADLINE when only an event

@@ -7,7 +7,7 @@ Date: 2026-12-27
 Accepted, phase 6, its fourth step (`docs/phase-6-ui.md`, which has the picture that the owner agreed to). Verified on
 the host, and on the board on 2026-12-27 (`docs/hardware/board_log.md`, "The menu, on USB and on a battery"). It
 changes what ADR 0025, 0034, 0038 and 0056 say of a tap, of the diagnostics screen and of the layouts' kinds, each
-noted there.
+noted there. The battery's settings that it speaks of went on 2026-12-28 (ADR 0059).
 
 ## Context
 

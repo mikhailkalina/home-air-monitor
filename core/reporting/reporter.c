@@ -16,7 +16,6 @@ _Static_assert(HA_DISCOVERY_CONFIG_MAX <= PORT_TELEMETRY_PAYLOAD_MAX,
 _Static_assert(MQTT_PAYLOAD_STATE_MAX <= HA_DISCOVERY_CONFIG_MAX,
                "the state message must fit the reporter's buffer");
 _Static_assert((unsigned)HA_ENTITY_COUNT <= 32u, "need_discovery has a bit per entity");
-_Static_assert((unsigned)SETTING_COUNT <= 32u, "need_clear has a bit per setting");
 
 #define ALL_DISCOVERY ((uint32_t)((1ull << (unsigned)HA_ENTITY_COUNT) - 1ull))
 
@@ -71,7 +70,6 @@ static void take_pace_numbers(reporter_t *r)
     publish_policy_config_t p =
         (r->pace == REPORTER_CONTINUOUS) ? r->cfg.policy : r->cfg.reports.policy;
     r->discovery.heartbeat_s = p.heartbeat_ms / MS_PER_S;
-    r->discovery.answers_late = r->pace != REPORTER_CONTINUOUS;
     if (r->pace != REPORTER_CONTINUOUS && p.heartbeat_ms > r->cfg.reports.early_ms) {
         p.heartbeat_ms -= r->cfg.reports.early_ms;
     }
@@ -99,7 +97,6 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps, const rep
     r->cfg = *cfg;
     r->discovery = deps->discovery;
     r->discovery.topics = deps->topics;
-    r->discovery.has_settings = true;  // it may have: their configs are checked too
     publish_policy_init(&r->policy, &cfg->policy);
     r->state = REPORTER_OFFLINE;
     r->outcome = LINK_UNKNOWN;
@@ -113,25 +110,7 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps, const rep
         memset(r, 0, sizeof(*r));
         return HAL_ERR_INVALID_ARG;
     }
-    r->discovery.has_settings = false;
     return HAL_OK;
-}
-
-void reporter_offer_settings(reporter_t *r, const settings_t *now,
-                             reporter_change_settings_fn change, void *ctx)
-{
-    r->settings = *now;
-    r->change = change;
-    r->change_ctx = ctx;
-    r->discovery.has_settings = true;
-}
-
-void reporter_settings_are(reporter_t *r, const settings_t *now)
-{
-    if (r->settings.interval_s != now->interval_s || r->settings.dynamic != now->dynamic) {
-        r->settings = *now;
-        r->answer_due = true;
-    }
 }
 
 static bool network_up(const reporter_t *r)
@@ -156,60 +135,9 @@ static bool payload_is(const telemetry_message_t *m, const char *word)
     return !m->truncated && m->len == n && memcmp(m->payload, word, n) == 0;
 }
 
-// Home Assistant's status. Only its birth means anything: sent live, not from the
-// broker's store -- a retained "online" says HA was up before this session, which the
-// session's own discovery already covers.
-static void take_ha_status(reporter_t *r, reporter_note_t *note)
-{
-    if (r->rx.retained || !payload_is(&r->rx, MQTT_STATUS_ONLINE)) {
-        return;
-    }
-    r->births++;
-    note->birth = true;
-    if (r->state == REPORTER_ONLINE) {
-        r->need_discovery = ALL_DISCOVERY;
-    }
-    const log_field_t fields[] = {log_u64("session", r->sessions)};
-    port_log_write(r->log, LOG_LEVEL_INFO, REPORTER_TAG, "home assistant started: discovery again",
-                   fields, 1u);
-}
-
-// The setting that the message is a command for; SETTING_COUNT for none.
-static setting_t commanded(reporter_t *r)
-{
-    for (unsigned s = 0u; r->change != NULL && s < (unsigned)SETTING_COUNT; ++s) {
-        if (mqtt_topics_command(r->topics, setting_name((setting_t)s), r->topic, sizeof(r->topic)) >
-                0u &&
-            strcmp(r->rx.topic, r->topic) == 0) {
-            return (setting_t)s;
-        }
-    }
-    return SETTING_COUNT;
-}
-
-static void take_command(reporter_t *r, setting_t setting)
-{
-    if (r->rx.len == 0u) {
-        return;  // a topic cleared, by this device as a rule
-    }
-    r->need_clear |= 1u << (unsigned)setting;
-    r->answer_due = true;
-    settings_t asked = r->settings;
-    // A message cut short is longer than any value, and refused as one.
-    const bool understood = settings_set(&asked, setting, (const char *)r->rx.payload, r->rx.len);
-    const log_field_t fields[] = {
-        log_str("setting", setting_name(setting)),
-        log_bool("understood", understood),
-        log_bool("kept", r->rx.retained),
-    };
-    port_log_write(r->log, understood ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, REPORTER_TAG,
-                   "asked for a setting", fields, sizeof(fields) / sizeof(fields[0]));
-    if (understood) {
-        r->change(r->change_ctx, &asked);
-    }
-}
-
-// Everything the adapter holds.
+// Everything the adapter holds. Only Home Assistant's birth means anything:
+// sent live, not from the broker's store -- a retained "online" says HA was
+// up before this session, which the session's own discovery already covers.
 static void drain(reporter_t *r, reporter_note_t *note)
 {
     // Bounded: an adapter that never runs dry must not hold the loop.
@@ -217,14 +145,18 @@ static void drain(reporter_t *r, reporter_note_t *note)
         if (!r->telemetry->poll(r->telemetry, &r->rx)) {
             return;
         }
-        if (strcmp(r->rx.topic, r->topics->ha_status) == 0) {
-            take_ha_status(r, note);
+        if (strcmp(r->rx.topic, r->topics->ha_status) != 0 || r->rx.retained ||
+            !payload_is(&r->rx, MQTT_STATUS_ONLINE)) {
             continue;
         }
-        const setting_t setting = commanded(r);
-        if (setting != SETTING_COUNT) {
-            take_command(r, setting);
+        r->births++;
+        note->birth = true;
+        if (r->state == REPORTER_ONLINE) {
+            r->need_discovery = ALL_DISCOVERY;
         }
+        const log_field_t fields[] = {log_u64("session", r->sessions)};
+        port_log_write(r->log, LOG_LEVEL_INFO, REPORTER_TAG,
+                       "home assistant started: discovery again", fields, 1u);
     }
 }
 
@@ -234,8 +166,7 @@ static void drain(reporter_t *r, reporter_note_t *note)
 static void owe_the_start(reporter_t *r)
 {
     const bool kept = r->pace == REPORTER_CONTINUOUS;
-    r->need_commands = r->change != NULL;
-    r->need_birth = kept;
+    r->need_subscribe = kept;
     r->need_online = true;
     r->need_discovery = kept ? ALL_DISCOVERY : r->owed_discovery;
     r->retry_publish_at_ms = 0u;
@@ -540,60 +471,10 @@ static bool send_discovery(reporter_t *r, uint64_t now_ms, reporter_note_t *note
     return true;
 }
 
-// The subscriptions owed, the commands' first: what the broker keeps for them then comes
-// before its acknowledgement of anything published after (port_telemetry.h, settled()).
-static bool send_subscriptions(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
-{
-    const struct {
-        bool *owed;
-        const char *filter;
-        uint8_t qos;
-    } all[] = {
-        {&r->need_commands, r->topics->commands, (uint8_t)MQTT_COMMAND_QOS},
-        {&r->need_birth, r->topics->ha_status, (uint8_t)MQTT_STATUS_QOS},
-    };
-    for (size_t i = 0u; i < sizeof(all) / sizeof(all[0]); ++i) {
-        if (!*all[i].owed) {
-            continue;
-        }
-        const hal_status_t st = r->telemetry->subscribe(r->telemetry, all[i].filter, all[i].qos);
-        if (st != HAL_OK) {
-            refused(r, st, now_ms, note);
-            return false;
-        }
-        *all[i].owed = false;
-    }
-    return true;
-}
-
-// The commands read, off the broker. One that came after the clearing was sent stays, and
-// comes in this session or the next.
-static bool clear_commands(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
-{
-    for (unsigned s = 0u; s < (unsigned)SETTING_COUNT; ++s) {
-        if ((r->need_clear & (1u << s)) == 0u) {
-            continue;
-        }
-        (void)mqtt_topics_command(r->topics, setting_name((setting_t)s), r->topic,
-                                  sizeof(r->topic));
-        const hal_status_t st =
-            publish(r, r->topic, "", 0u, (uint8_t)MQTT_COMMAND_QOS, MQTT_COMMAND_RETAIN);
-        if (st != HAL_OK) {
-            refused(r, st, now_ms, note);
-            return false;
-        }
-        r->need_clear &= ~(1u << s);
-    }
-    return true;
-}
-
-// Why the state is to go out now: for the settings, at once; in a report, once, for what
-// the report began for, whether or not the air has moved back since.
+// Why the state is to go out now: in a report, once, for what the report began for,
+// whether or not the air has moved back since.
 static publish_reason_t state_due(const reporter_t *r, uint64_t now_ms)
 {
-    if (r->answer_due) {
-        return PUBLISH_REASON_SETTINGS;
-    }
     if (r->reporting) {
         return r->state_sent ? PUBLISH_REASON_NONE : r->why;
     }
@@ -608,8 +489,6 @@ static void send_state(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
     if (reason == PUBLISH_REASON_NONE) {
         return;
     }
-    r->latest.has_settings = r->change != NULL;
-    r->latest.settings = r->settings;
     const size_t len = mqtt_payload_state(r->buf, sizeof(r->buf), &r->latest);
     if (len == 0u) {
         // MQTT_PAYLOAD_STATE_MAX holds every message: unreachable.
@@ -625,7 +504,6 @@ static void send_state(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
     publish_policy_commit(&r->policy, &r->latest.air, now_ms);
     r->state_messages++;
     r->state_sent = true;
-    r->answer_due = false;
     r->published = true;
     r->last_published_ms = now_ms;
     r->state_by_reason[reason]++;
@@ -639,8 +517,14 @@ static void work(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
     if (now_ms < r->retry_publish_at_ms) {
         return;
     }
-    if (!send_subscriptions(r, now_ms, note)) {
-        return;
+    if (r->need_subscribe) {
+        const hal_status_t st =
+            r->telemetry->subscribe(r->telemetry, r->topics->ha_status, (uint8_t)MQTT_STATUS_QOS);
+        if (st != HAL_OK) {
+            refused(r, st, now_ms, note);
+            return;
+        }
+        r->need_subscribe = false;
     }
     if (r->need_online) {
         const hal_status_t st =
@@ -653,17 +537,10 @@ static void work(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
         r->need_online = false;
         note->online_published = true;
     }
-    if (!send_discovery(r, now_ms, note) || !clear_commands(r, now_ms, note)) {
+    if (!send_discovery(r, now_ms, note)) {
         return;
     }
     send_state(r, now_ms, note);
-}
-
-// Whether anything is owed that waits for no reading and no time.
-static bool owes(const reporter_t *r)
-{
-    return r->need_commands || r->need_birth || r->need_online || r->need_discovery != 0u ||
-           r->need_clear != 0u || r->answer_due;
 }
 
 static uint64_t next_deadline(const reporter_t *r, uint64_t now_ms)
@@ -677,7 +554,7 @@ static uint64_t next_deadline(const reporter_t *r, uint64_t now_ms)
         case REPORTER_ONLINE:
             break;
     }
-    if (owes(r)) {
+    if (r->need_subscribe || r->need_online || r->need_discovery != 0u) {
         return (r->retry_publish_at_ms > now_ms) ? r->retry_publish_at_ms : now_ms;
     }
     publish_decision_t d;
@@ -720,12 +597,7 @@ static void advance_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note
         return;
     }
     work(r, now_ms, note);
-    if (!r->reporting || !r->state_sent || !r->telemetry->settled(r->telemetry)) {
-        return;
-    }
-    // Whatever the broker kept for the settings has come before that last acknowledgement.
-    drain(r, note);
-    if (!owes(r)) {
+    if (r->reporting && r->state_sent && r->telemetry->settled(r->telemetry)) {
         say_goodbye(r, now_ms);
     }
 }

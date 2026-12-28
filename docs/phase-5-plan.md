@@ -22,6 +22,10 @@ idle between two shots, never `power_down` ("The SCD41 between two shots" below)
 
 **Amended 2026-12-24**: 5d lands in two halves, the sleep first and the battery's policy after it.
 
+**Amended 2026-12-28**: a battery's device has no settings any more (ADR 0059). It measures every 5 minutes, with
+the looks always on. What this file says of the interval, of the dynamic mode as a choice and of their way from Home
+Assistant is how it was until then; what holds is marked where it stands.
+
 ## Where it starts
 
 What the bench established, all on this unit:
@@ -126,9 +130,9 @@ PSRAM's memory test (about 0.44 s; `CONFIG_SPIRAM_MEMTEST`). Without them a wake
   - no automatic light sleep while a host holds the console.
 
   Plugging USB in wakes the board into this mode; unplugging it starts the battery cycle.
-- **Two settings, for the battery only** ("The interval and the dynamic mode" below): the
+- **Two settings, for the battery only** ("The interval and the dynamic mode" below), until 2026-12-28: the
   interval between full measurements, and the dynamic mode, on or off. On USB the board
-  measures all the time and neither applies.
+  measures all the time and neither applied.
 - **MQTT on a battery** is a session per report: connect, the state, discovery only when
   it is needed, then disconnect cleanly. The will is then never published. Home
   Assistant's `expire_after` follows the report interval (about three of them), so values
@@ -137,6 +141,9 @@ PSRAM's memory test (about 0.44 s; `CONFIG_SPIRAM_MEMTEST`). Without them a wake
   simpler than buffering rows in RTC memory and worth the cost.
 
 ## The interval and the dynamic mode
+
+**No longer settings** (the owner's, 2026-12-28, ADR 0059): 5 minutes, and the dynamic mode always on. By the recorded
+days ten minutes were worth four days of a cell, and shorter ones wore the SCD41's self-calibration.
 
 Decided 2026-12-22 (the owner's idea): how live the readings are, against how long the cell
 lasts, is the owner's to set.
@@ -171,8 +178,8 @@ has them by the code that runs and the charges as measured since:
 What a look cannot see: CO2 that rises with the temperature and the humidity still. The CO2
 pace and the next full measurement catch it, at most one interval late.
 
-Both settings are kept by `port_storage` (5d) and changed from the console first; then from
-Home Assistant, as a retained command that the board picks up at its next report -- within an
+Both settings were kept by `port_storage` (5d) and changed from the console first; then from
+Home Assistant, as a retained command that the board picked up at its next report -- within an
 hour on a battery (P2; ADR 0055).
 
 ## What the makers require
@@ -189,9 +196,9 @@ the column on the right says what is still to do.
 | BSEC's state saved and given back | the same | `bme68x_bsec_source.c`, over NVS on the board | Kept since 5c: every hour, and at the first start after a restart (ADR 0050) |
 | The SCD41 powered and idle between single shots: self-calibration is not supported if its power is cut or it is sent `power_down` | Sensirion, operation guide 4.3, datasheet 3.11 | `scd4x_source.c`, the board's wiring | Its supply stays on in deep sleep on this unit, by the rework. `power_down` is sent only after the cut-off, when no shot is to follow (P5, ADR 0054) |
 | The first measurement after a `wake_up` discarded | Sensirion, operation guide, Table 1 | `scd4x_source.c`, `scd4x_limits.h` | Kept since 5f, the only one to send it: the warm-up withholds it, a minute for CO2 |
-| Single shots every 5 minutes, or the self-calibration's periods scaled | Sensirion, operation guide 4.2.2 | `scd4x_source.c` | Kept: written for the setting's interval before the first shot at it (ADR 0053). In periodic mode they need no scaling |
+| Single shots every 5 minutes, or the self-calibration's periods scaled | Sensirion, operation guide 4.2.2 | `scd4x_source.c` | Kept: every 5 minutes, and `main.c` does not build at another pace (ADR 0059). In periodic mode they need no scaling |
 | The self-calibration sees fresh air (400 ppm by default) once in its period, for 3 minutes or more, and for longer than the interval between shots | Sensirion, operation guide 2.2.1, 4.2.2 | the room | On these recordings the lowest CO2 in 31 hours is 559 ppm in the median, in 156 hours 428: long enough at the standard period, not at a shortened one |
-| The self-calibration's memory lasts the sensor's life at a shot every 5 minutes, and proportionally less at more | Sensirion, operation guide 4.2.4 | the interval's setting | At 341 shots a day it lasts 0.84 of that; at one a minute, a fifth. The setting's text says so (5d) |
+| The self-calibration's memory lasts the sensor's life at a shot every 5 minutes, and proportionally less at more | Sensirion, operation guide 4.2.4 | `DUTY_CYCLE_BATTERY_MS` | At 341 shots a day it lasts 0.84 of that; at one a minute, a fifth. One reason why the interval is no setting (ADR 0059) |
 | The temperature offset is found in the mode it is used in | Sensirion, datasheet 3.7.1 | `scd4x_source.c` | The sensor's own 4 C, in both modes. **Not met in single shot**: there it reads 4.0-4.4 C less than the BME680 (measured 2026-12-24), which the screen shows only while the BME680 fails |
 | Single shots at least 5 s apart; the commands' own times | Sensirion | `scd4x_limits.h`, the vendor's code | Kept, held by the host model |
 | Partial refreshes not for long without a full one | LILYGO | `update_policy`, ADR 0019 | Kept: 10, 20 at most |
@@ -228,9 +235,8 @@ Read 2026-12-23 in Sensirion's SCD4x datasheet (v1.7, April 2025) and its Sensor
   the screen: there temperature and humidity move with the SCD41 again only once it has
   settled in the new mode, from a reading of the BME680's in that mode (ADR 0049, third amendment).
 - **The self-calibration's scaling.** Both periods (44 hours at first, 156 after, multiples of
-  4) count every single shot as 5 minutes. At 341 shots a day instead of 288, 156 hours are
-  written as 184; at one every 10 minutes, as 80. The setting is kept in the sensor's RAM and
-  written after every `init()`, not to its EEPROM, which lasts 2,000 writes.
+  4) count every single shot as 5 minutes. At one pace of 5 minutes they stay the factory's (ADR 0059); the
+  shots beside it, some 53 a day, make the 156 hours some 132, and are left so (ADR 0053).
 - **Whether a look counts as a shot, neither document says.** Taken as not counting, since it
   measures no CO2 (an ASSUMPTION). If it did, the period set for 6.5 days would pass in 2.4 in the
   dynamic mode, and the lowest CO2 of two days is seldom fresh air. To be asked of Sensirion
@@ -385,15 +391,16 @@ can:
 - **`now_ms()` across a deep sleep** from the RTC timer. The `port_clock` contract has no case of
   it, which this plan had asked for: a contract does not live through a boot.
 - **The card's recordings go on through a sleep**, in the same file.
-- **The SCD41's self-calibration** set for the interval, and again when it changes.
+- **The SCD41's self-calibration** set for the interval, and again when it changes; until 2026-12-28.
 - **The fast join**: the last access point's channel and BSSID from RTC memory, and a scan if that
   fails. Attempts are bounded by the reporter's session (30 s, ADR 0052).
 - **The network left to the reporter** on a battery.
-- **The settings from the console**, which says what an interval under 5 minutes costs the SCD41.
+- **The settings from the console**, which says what an interval under 5 minutes costs the SCD41; until 2026-12-28.
 - **The button's interactive minute**, with a sign on the glass while touch works; USB plugged in
   returns to the continuous mode.
 - **The settings from Home Assistant** (2026-12-27, ADR 0055): a number and a switch, whose commands the
-  broker keeps until the device's next session. Seen on the board on USB the same day; on a battery not yet.
+  broker keeps until the device's next session. Seen on the board, on USB and on a battery, the same day, and removed
+  the next: ten minutes gained too little for what they cost (ADR 0059).
 
 **Still to build**, after the first run on the board:
 

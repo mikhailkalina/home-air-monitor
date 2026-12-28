@@ -7,7 +7,6 @@
 
 #include "app/battery_gauge.h"
 #include "energy_model.h"
-#include "scd4x_source.h"
 
 #define SIM_BATTERY_SOURCE_ID 3u  // the gauge's, as the board's: not a sensor's
 
@@ -33,16 +32,10 @@ static bool read_profile(sim_power_t *p, const char *path)
     return true;
 }
 
-static void print_start(const sim_power_t *p, const sim_args_t *args)
+static void print_start(const sim_power_t *p)
 {
     printf("[sim] power: %s, the node at %u mV%s\n", power_source_name(p->port.source),
            (unsigned)p->port.battery_mv, p->follows_a_file ? ", and on by the profile" : "");
-    if (p->port.source == POWER_SOURCE_BATTERY || p->follows_a_file) {
-        printf("[sim] on the battery: CO2 every %u s, looks %s; at that pace the memory of the "
-               "SCD41's self-calibration lasts %u %% of the sensor's life\n",
-               (unsigned)args->settings.interval_s, args->settings.dynamic ? "on" : "off",
-               (unsigned)scd4x_self_calibration_life_percent(args->settings.interval_s * MS_PER_S));
-    }
 }
 
 bool sim_power_start(sim_power_t *p, const sim_args_t *args, uint8_t co2_id)
@@ -61,7 +54,7 @@ bool sim_power_start(sim_power_t *p, const sim_args_t *args, uint8_t co2_id)
         return false;
     }
     sim_power_at(p, 0u, 0u);
-    print_start(p, args);
+    print_start(p);
     return true;
 }
 

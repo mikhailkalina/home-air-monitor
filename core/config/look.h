@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // How the owner has the home screen look: what the menu on the device chooses
-// (ui/screen_menu.h), and where it is kept. Apart from the settings of a battery
-// (config/settings.h), and each choice under a key of its own, so that a choice added by a
-// later firmware leaves the others as they are
+// (ui/screen_menu.h), and where it is kept: each choice under a key of its own, so that
+// a choice added by a later firmware leaves the others as they are
 // (docs/adr/0058-the-menu-and-the-look.md).
 //
 // It is for the home screen's numbers alone: what is compared, recorded, logged and

@@ -1364,3 +1364,22 @@ On the host: the thirteen golden frames of the home screen are the same bytes, a
 layouts, each with and without trouble, other units, and the menu before and after a choice. A simulator run without
 a tap logs and publishes the same as before the core had its storage. Twenty-five faults were put in on purpose, and each was
 found. On the board on 2026-12-27, by its log: `board_log.md`, "The menu, on USB and on a battery".
+
+## Phase 5e, its rest: one pace on a battery
+
+The interval and the dynamic mode, settings since 5d and in Home Assistant since the day before, are gone (ADR 0059). A
+battery's device measures CO2 every five minutes and looks at temperature and humidity twice between two
+measurements. The owner asked what 200 s, 10 and 15 minutes would give; played through the 32 recorded days, ten
+minutes were worth four days of a cell's 49, fifteen one more, and each cost the reading some of its truth. That did
+not pay for what the settings took: a letterbox at the broker, two entities, a record in flash, a console command,
+and the SCD41's self-calibration told of each change.
+
+- **It began as the revert of ADR 0055's commit**, and went on by hand through 5d's and 5e's part of the settings: some
+  thousand lines fewer.
+- **Looks that are always on found a gap**: the wake for one was made whether or not the source could look. Only the
+  dynamic mode, off, had hidden it from the tests whose sources cannot.
+- **The self-calibration's periods hold for five minutes alone**, and the pace is now a constant of the core. The
+  composition compares the two when it is built, so that nobody changes the one without the other.
+
+On the host the golden frames are the same bytes, and the MQTT messages but for `interval`, `dynamic` and the two
+configs. A session's start is fifteen messages again.

@@ -2,7 +2,6 @@
 
 #include "reporting/ha_discovery.h"
 
-#include "config/settings.h"
 #include "domain/measurement.h"
 #include "recording/record_format.h"
 #include "reporting/json_writer.h"
@@ -33,15 +32,7 @@ typedef enum {
     NEEDS_RSSI,
     NEEDS_BATTERY,
     NEEDS_POWER_SOURCE,
-    NEEDS_SETTINGS,
 } needs_t;
-
-// Home Assistant's component for it.
-typedef enum {
-    COMPONENT_SENSOR = 0,
-    COMPONENT_NUMBER,
-    COMPONENT_SWITCH,
-} component_t;
 
 // The words of an enum.
 typedef enum {
@@ -51,7 +42,6 @@ typedef enum {
 } options_t;
 
 typedef struct {
-    component_t component;
     quantity_t quantity;  // what a source must measure for it, or QUANTITY_COUNT
     const char *key;      // the state message's key it shows, when not the quantity's own
     const char *name;
@@ -173,19 +163,6 @@ static const entity_info_t ENTITIES[HA_ENTITY_COUNT] = {
                                 .diagnostic = true,
                                 .options = OPTIONS_POWER_SOURCE,
                                 .needs = NEEDS_POWER_SOURCE},
-    // "Battery" in both names: on USB the device measures all the time.
-    [HA_ENTITY_INTERVAL] = {.component = COMPONENT_NUMBER,
-                            .quantity = QUANTITY_COUNT,
-                            .key = SETTING_INTERVAL_NAME,
-                            .name = "Battery measurement interval",
-                            .device_class = "duration",
-                            .unit = "s",
-                            .needs = NEEDS_SETTINGS},
-    [HA_ENTITY_DYNAMIC] = {.component = COMPONENT_SWITCH,
-                           .quantity = QUANTITY_COUNT,
-                           .key = SETTING_DYNAMIC_NAME,
-                           .name = "Battery dynamic mode",
-                           .needs = NEEDS_SETTINGS},
 };
 
 static bool in_range(ha_entity_t entity)
@@ -218,8 +195,6 @@ static bool has(const ha_discovery_t *d, needs_t needs)
             return d->has_battery;
         case NEEDS_POWER_SOURCE:
             return d->has_power_source;
-        case NEEDS_SETTINGS:
-            return d->has_settings;
         case NEEDS_NOTHING:
             break;
     }
@@ -238,19 +213,6 @@ bool ha_discovery_provides(const ha_discovery_t *d, ha_entity_t entity)
     return has(d, e->needs);
 }
 
-static const char *component_name(component_t component)
-{
-    switch (component) {
-        case COMPONENT_NUMBER:
-            return MQTT_DISCOVERY_COMPONENT_NUMBER;
-        case COMPONENT_SWITCH:
-            return MQTT_DISCOVERY_COMPONENT_SWITCH;
-        case COMPONENT_SENSOR:
-        default:
-            return MQTT_DISCOVERY_COMPONENT_SENSOR;
-    }
-}
-
 size_t ha_discovery_topic(char *dst, size_t cap, const ha_discovery_t *d, ha_entity_t entity)
 {
     if (d == NULL || d->topics == NULL || !in_range(entity)) {
@@ -259,20 +221,16 @@ size_t ha_discovery_topic(char *dst, size_t cap, const ha_discovery_t *d, ha_ent
         }
         return 0u;
     }
-    return mqtt_topics_discovery(d->topics, component_name(ENTITIES[entity].component),
+    return mqtt_topics_discovery(d->topics, MQTT_DISCOVERY_COMPONENT_SENSOR,
                                  ha_entity_object_id(entity), dst, cap);
 }
 
-// "~/<levels>": a topic of the device's, relative to the base topic.
-static void member_topic(json_writer_t *w, const char *key, const char *level, const char *next)
+// "~/<last level>": a topic of the device's, relative to the base topic.
+static void member_topic(json_writer_t *w, const char *key, const char *last_level)
 {
     char topic[MQTT_TOPIC_MAX];
     size_t len = text_append_str(topic, sizeof(topic), 0u, "~/");
-    len = text_append_str(topic, sizeof(topic), len, level);
-    if (next != NULL) {
-        len = text_append_char(topic, sizeof(topic), len, '/');
-        len = text_append_str(topic, sizeof(topic), len, next);
-    }
+    len = text_append_str(topic, sizeof(topic), len, last_level);
     if (text_overflowed(len, sizeof(topic))) {
         json_fail(w);  // cannot happen with the topics' bounds
         return;
@@ -314,7 +272,7 @@ static void member_attributes(json_writer_t *w, const entity_info_t *e)
         json_fail(w);  // cannot happen: the keys are ours
         return;
     }
-    member_topic(w, "json_attributes_topic", MQTT_TOPIC_STATE, NULL);
+    member_topic(w, "json_attributes_topic", MQTT_TOPIC_STATE);
     json_member_string(w, "json_attributes_template", tpl);
 }
 
@@ -342,44 +300,6 @@ static void member_options(json_writer_t *w, options_t options)
         json_string(w, power_source_name(POWER_SOURCE_BATTERY));
     }
     json_array_close(w);
-}
-
-// What only a sensor has.
-static void put_sensor(json_writer_t *w, const ha_discovery_t *d, const entity_info_t *e)
-{
-    json_member_u64(w, "expire_after", (uint64_t)d->heartbeat_s * HA_DISCOVERY_EXPIRE_HEARTBEATS);
-    member_optional(w, "device_class", e->device_class);
-    member_optional(w, "unit_of_measurement", e->unit);
-    member_optional(w, "state_class", e->state_class);
-    if (e->has_precision) {
-        json_member_u64(w, "suggested_display_precision", e->precision);
-    }
-    member_options(w, e->options);
-    if (e->diagnostic) {
-        json_member_string(w, "entity_category", "diagnostic");
-    }
-}
-
-// What only something to set has: where to publish what it is to be, and what that may be.
-static void put_control(json_writer_t *w, const ha_discovery_t *d, const entity_info_t *e)
-{
-    member_topic(w, "command_topic", e->key, MQTT_TOPIC_SET);
-    json_member_u64(w, "qos", MQTT_COMMAND_QOS);
-    json_member_true(w, "retain");  // MQTT_COMMAND_RETAIN
-    if (d->answers_late) {
-        json_member_true(w, "optimistic");
-    }
-    if (e->component == COMPONENT_NUMBER) {
-        json_member_u64(w, "min", SETTINGS_INTERVAL_MIN_S);
-        json_member_u64(w, "max", SETTINGS_INTERVAL_MAX_S);
-        json_member_u64(w, "step", HA_DISCOVERY_INTERVAL_STEP_S);
-    } else {
-        json_member_string(w, "payload_on", settings_on_off(true));
-        json_member_string(w, "payload_off", settings_on_off(false));
-    }
-    member_optional(w, "device_class", e->device_class);
-    member_optional(w, "unit_of_measurement", e->unit);
-    json_member_string(w, "entity_category", "config");
 }
 
 static void put_device(json_writer_t *w, const ha_discovery_t *d)
@@ -438,16 +358,22 @@ bool ha_discovery_config(char *dst, size_t cap, const ha_discovery_t *d, ha_enti
     json_member_string(&w, "~", d->topics->base);
     json_member_string(&w, "name", e->name);
     json_member_string(&w, "unique_id", unique_id);
-    member_topic(&w, "state_topic", MQTT_TOPIC_STATE, NULL);
+    member_topic(&w, "state_topic", MQTT_TOPIC_STATE);
     member_value_template(&w, object_id);
     if (e->attributes != ATTRIBUTES_NONE) {
         member_attributes(&w, e);
     }
-    member_topic(&w, "availability_topic", MQTT_TOPIC_STATUS, NULL);
-    if (e->component == COMPONENT_SENSOR) {
-        put_sensor(&w, d, e);
-    } else {
-        put_control(&w, d, e);
+    member_topic(&w, "availability_topic", MQTT_TOPIC_STATUS);
+    json_member_u64(&w, "expire_after", (uint64_t)d->heartbeat_s * HA_DISCOVERY_EXPIRE_HEARTBEATS);
+    member_optional(&w, "device_class", e->device_class);
+    member_optional(&w, "unit_of_measurement", e->unit);
+    member_optional(&w, "state_class", e->state_class);
+    if (e->has_precision) {
+        json_member_u64(&w, "suggested_display_precision", e->precision);
+    }
+    member_options(&w, e->options);
+    if (e->diagnostic) {
+        json_member_string(&w, "entity_category", "diagnostic");
     }
     put_device(&w, d);
     json_object_close(&w);

@@ -63,6 +63,7 @@
 
 #include "app/app_core.h"
 #include "app/battery_gauge.h"
+#include "app/duty_cycle.h"
 #include "app/persisted_state.h"
 #include "app/power_policy.h"
 #include "app/power_status.h"
@@ -86,6 +87,7 @@
 #include "port_log.h"
 #include "port_net.h"
 #include "port_sensor.h"
+#include "scd4x_limits.h"
 #include "scd4x_source.h"
 
 #include "battery_rest.h"
@@ -199,9 +201,9 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 #define MQTT_TASK_PRIORITY 4
 #define MQTT_TASK_CORE 0
 
-// The reporter hands a session's start over in one step: two subscriptions, "online", a config
+// The reporter hands a session's start over in one step: a subscription, "online", a config
 // for each entity, and the state.
-_Static_assert((unsigned)HA_ENTITY_COUNT + 4u <= ADP_MQTT_OUT_SLOTS,
+_Static_assert((unsigned)HA_ENTITY_COUNT + 3u <= ADP_MQTT_OUT_SLOTS,
                "a session's start does not fit the MQTT adapter's slots");
 
 // The sources' ids, which every measurement carries as its source_id and the
@@ -209,6 +211,10 @@ _Static_assert((unsigned)HA_ENTITY_COUNT + 4u <= ADP_MQTT_OUT_SLOTS,
 // same two sensors (apps/simulator/sim_sensors.h).
 #define SCD4X_SOURCE_ID 1u
 #define BME68X_SOURCE_ID 2u
+
+// At another pace the SCD41's own periods would no longer hold (its datasheet, 3.11).
+_Static_assert(DUTY_CYCLE_BATTERY_MS == SCD4X_CALIBRATION_INTERVAL_MS,
+               "the SCD41's self-calibration is made for single shots five minutes apart");
 
 // The tags the two sources' recordings carry in their names
 // (core/recording/record_files.h): data/<day>_scd4x.csv,

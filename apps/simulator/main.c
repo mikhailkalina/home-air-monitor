@@ -20,7 +20,7 @@
 //   simulator --headless --taps "30:60,30;45:60,337" ...    (the menu, its last line)
 //   simulator --telemetry loopback --net-script "600:down;1200:up" ...
 //   simulator --telemetry stdout --device-id kitchen ...
-//   simulator --headless --duration 86400 --power battery:3900 --interval 300 --dynamic off ...
+//   simulator --headless --duration 86400 --power battery:3900 ...
 //   simulator --headless --duration 306000 --power profile:scenarios/battery_drain.csv ...
 //   HAC_MQTT_PASSWORD=... simulator --broker mqtt://192.168.1.10:1883 --mqtt-user hac ...
 //
@@ -81,14 +81,12 @@
 // shows the device unavailable, as when the board loses its power.
 //
 // A battery (docs/adr/0052-the-battery-policy.md): with --power, the core paces the
-// sensors and the reports by its supply and the settings, which --interval and --dynamic
-// put into the simulated flash as the board's console will. Whenever it may sleep, the
-// simulated chip is switched off until the core's next step or until USB comes
-// (docs/adr/0051-what-survives-a-deep-sleep.md): what its RAM holds is wiped, and a boot
-// sets everything up again over what goes on without it -- the clock, the sensors, the
-// glass, the network, the card, the board's flash and RTC memory. Each sleep is a [sleep]
-// line, each change of the core's mode a [power] line, and the run ends with what the
-// battery was spent on and how long a cell would last so, an ESTIMATE
+// sensors and the reports by its supply. Whenever it may sleep, the simulated chip is switched off
+// until the core's next step or until USB comes (docs/adr/0051-what-survives-a-deep-sleep.md): what
+// its RAM holds is wiped, and a boot sets everything up again over what goes on without it -- the
+// clock, the sensors, the glass, the network, the card, the board's flash and RTC memory. Each
+// sleep is a [sleep] line, each change of the core's mode a [power] line, and the run ends with
+// what the battery was spent on and how long a cell would last so, an ESTIMATE
 // (platform/host/energy_model.h).
 //
 // Not yet wired, and deliberately: the control panel.
@@ -109,7 +107,6 @@
 #include "app/link_hold.h"
 #include "app/persisted_state.h"
 #include "app/power_status.h"
-#include "config/settings.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "energy_meter.h"
@@ -358,7 +355,6 @@ static bool start_core(sim_t *s)
     s->core_log.panel = s->panel.model;
     s->core_log.meter = has_power(s) ? &s->power.meter : NULL;
     (void)adp_storage_host_init(&s->storage, NULL);
-    (void)settings_save(adp_storage_host_port(&s->storage), &s->args.settings);
     if (!set_up_core(s)) {
         fprintf(stderr, "cannot start the core: no memory for a %zu-byte frame?\n", s->frame_bytes);
         return false;

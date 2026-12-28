@@ -32,7 +32,6 @@ typedef struct {
     uint32_t stuck_from_hour;  // the bus, so that no sensor answers
     uint32_t stuck_to_hour;
     battery_rig_room_fn room;  // NULL: the scenario's meetings
-    bool dynamic;
 } plan_t;
 
 static battery_rig_day_t g_awake;
@@ -41,7 +40,6 @@ static battery_rig_day_t g_asleep;
 static void run(battery_rig_day_t *day, const plan_t *plan, bool keeps_its_ram)
 {
     const battery_rig_config_t cfg = {
-        .settings = {.interval_s = SETTINGS_INTERVAL_DEFAULT_S, .dynamic = plan->dynamic},
         .room = plan->room,
         .reports = true,
         .keeps_its_ram = keeps_its_ram,
@@ -152,7 +150,7 @@ static battery_rig_air_t a_room_that_warms(uint64_t at_ms)
 
 static void hours_with_looks_are_the_same_too(void)
 {
-    const plan_t plan = {.hours = 6u, .room = a_room_that_warms, .dynamic = true};
+    const plan_t plan = {.hours = 6u, .room = a_room_that_warms};
     sleep_and_compare("six hours with looks", &plan);
     HAC_CHECK(g_asleep.meter.use.looks > plan.hours * INTERVALS_AN_HOUR);
     HAC_CHECK(g_asleep.looks_that_found > plan.hours);

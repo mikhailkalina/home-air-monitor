@@ -5,14 +5,11 @@
 #include <stddef.h>
 #include <string.h>
 
-#define MS_PER_S 1000u
-
-void duty_cycle_init(duty_cycle_t *d, sensor_manager_t *sensors, const settings_t *settings)
+void duty_cycle_init(duty_cycle_t *d, sensor_manager_t *sensors)
 {
     memset(d, 0, sizeof(*d));
     d->sensors = sensors;
-    d->settings = *settings;
-    power_policy_init(&d->policy, settings->dynamic);
+    power_policy_init(&d->policy);
     const sensor_manager_slot_t *co2 = sensor_manager_preferred(sensors, QUANTITY_CO2);
     d->co2_id = (co2 != NULL) ? co2->source->id : 0u;
     for (size_t i = 0u; i < sensors->count; ++i) {
@@ -20,24 +17,15 @@ void duty_cycle_init(duty_cycle_t *d, sensor_manager_t *sensors, const settings_
     }
 }
 
-void duty_cycle_change_settings(duty_cycle_t *d, const settings_t *settings)
-{
-    d->settings = *settings;
-    d->policy.dynamic = settings->dynamic;
-}
-
 // --- the intervals -----------------------------------------------------------------
 
 static uint32_t interval_of(const duty_cycle_t *d, size_t index, power_mode_t mode)
 {
     const uint32_t composed_ms = d->composed_ms[index];
-    if (mode == POWER_MODE_USB) {
+    if (mode == POWER_MODE_USB || composed_ms > DUTY_CYCLE_BATTERY_MS) {
         return composed_ms;
     }
-    if (sensor_manager_slot(d->sensors, index)->source->id == d->co2_id) {
-        return d->settings.interval_s * MS_PER_S;
-    }
-    return (composed_ms > DUTY_CYCLE_OTHERS_MS) ? composed_ms : DUTY_CYCLE_OTHERS_MS;
+    return DUTY_CYCLE_BATTERY_MS;
 }
 
 power_mode_t duty_cycle_supply(duty_cycle_t *d, power_source_t source,
@@ -132,8 +120,15 @@ static power_extra_t next_extra(const duty_cycle_t *d, uint64_t *at_ms)
 {
     const sensor_manager_slot_t *co2 = free_co2_slot(d);
     *at_ms = DUTY_CYCLE_NO_DEADLINE;
-    return (co2 != NULL) ? power_policy_extra(&d->policy, co2->next_start_ms, at_ms)
-                         : POWER_EXTRA_NONE;
+    if (co2 == NULL) {
+        return POWER_EXTRA_NONE;
+    }
+    const power_extra_t extra = power_policy_extra(&d->policy, co2->next_start_ms, at_ms);
+    if (extra == POWER_EXTRA_LOOK && co2->source->look == NULL) {
+        *at_ms = DUTY_CYCLE_NO_DEADLINE;
+        return POWER_EXTRA_NONE;  // it has no look: not a wake's worth
+    }
+    return extra;
 }
 
 void duty_cycle_extras(duty_cycle_t *d, uint64_t now_ms, duty_cycle_note_t *note)

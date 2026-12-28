@@ -59,7 +59,6 @@ static fake_panel_t g_panel;
 static adp_net_sim_t g_net;
 static loopback_broker_t g_broker;
 static mqtt_topics_t g_topics;
-static adp_telemetry_loopback_t g_home_assistant;
 static bool g_asleep;
 static uint64_t g_wake_ms;
 static power_mode_t g_mode;
@@ -311,7 +310,6 @@ static void set_up_the_broker(void)
     adp_net_sim_set_listener(&g_net, adp_telemetry_loopback_net_listener, &g_client);
     HAC_CHECK_EQ_INT(
         mqtt_topics_init(&g_topics, "homeair", "battery", MQTT_DISCOVERY_PREFIX_DEFAULT), HAL_OK);
-    HAC_CHECK_EQ_INT(adp_telemetry_loopback_init(&g_home_assistant, &g_broker), HAL_OK);
 }
 
 void battery_rig_begin(const battery_rig_config_t *cfg, battery_rig_day_t *day)
@@ -331,7 +329,6 @@ void battery_rig_begin(const battery_rig_config_t *cfg, battery_rig_day_t *day)
     make_the_room();
     adp_power_sim_init(&g_supply, POWER_SOURCE_BATTERY, BATTERY_RIG_CELL_MV);
     HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
-    HAC_CHECK_EQ_INT(settings_save(adp_storage_host_port(&g_storage), &cfg->settings), HAL_OK);
     fake_clock_init(&g_panel_clock);
     fake_panel_init(&g_panel, &g_panel_clock);
     set_up_the_broker();
@@ -489,26 +486,6 @@ void battery_rig_press_button(void)
     g_wake_ms = battery_rig_now_ms();
 }
 
-static const char *command_topic(setting_t setting)
-{
-    static char topic[PORT_TELEMETRY_TOPIC_MAX];
-    (void)mqtt_topics_command(&g_topics, setting_name(setting), topic, sizeof(topic));
-    return topic;
-}
-
-void battery_rig_ask(setting_t setting, const char *text)
-{
-    port_telemetry_t *ha = adp_telemetry_loopback_port(&g_home_assistant);
-    const telemetry_session_t session = {.client_id = "home-assistant"};
-    if (!ha->is_connected(ha)) {
-        HAC_CHECK_EQ_INT(ha->connect(ha, &session), HAL_OK);
-    }
-    HAC_CHECK_EQ_INT(
-        ha->publish(ha, command_topic(setting), (const uint8_t *)text, strlen(text), 1u, true),
-        HAL_OK);
-    loopback_broker_service(&g_broker);
-}
-
 bool battery_rig_asleep(void)
 {
     return g_asleep;
@@ -542,10 +519,4 @@ const char *battery_rig_kept_state(void)
 {
     static char text[PORT_TELEMETRY_PAYLOAD_MAX + 1u];
     return kept(g_topics.state, text, sizeof(text));
-}
-
-const char *battery_rig_kept_command(setting_t setting)
-{
-    static char text[PORT_TELEMETRY_PAYLOAD_MAX + 1u];
-    return kept(command_topic(setting), text, sizeof(text));
 }

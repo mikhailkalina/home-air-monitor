@@ -7,8 +7,7 @@
 // the same everywhere; what is published reaches a subscription -- the
 // client's own, so that no second client is needed -- as published, in
 // order, the payload copied before publish() returned; '+' matches one
-// level; a retained message reaches a new subscription marked retained, no later
-// than the acknowledgement of what was published after it, and
+// level; a retained message reaches a new subscription marked retained, and
 // an empty one clears it; disconnect() ends the session at once and leaves
 // no will; a session dropped with its network leaves its will; a full queue
 // is HAL_ERR_NO_MEM, what waits in it is not settled, and what it accepted is

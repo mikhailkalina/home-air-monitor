@@ -88,12 +88,10 @@
 //
 // The self-calibration (SCD41 only). The sensor takes the lowest CO2 of a period for
 // that of fresh air, and in single shots tells the time by counting them, five minutes
-// each. So the periods are written for the interval set_interval() named, before the
-// first shot at it, and put back before the periodic measurement -- into the sensor's
-// RAM, never its EEPROM, whose writes are few. It keeps them while it has its supply;
-// init() has it load the factory's again. What it does not count: the shots beside the
-// interval's, a tenth more on a lively day (docs/adr/0052), and the looks, which measure
-// no CO2 -- an ASSUMPTION, as neither the datasheet nor the guide says.
+// each. So the single shots are to come every SCD4X_CALIBRATION_INTERVAL_MS, and the
+// sensor's own periods hold. What does not fit that: the shots in between, a tenth more on a
+// lively day (docs/adr/0052), and the looks, which measure no CO2 -- an ASSUMPTION, as
+// neither the datasheet nor the guide says.
 //
 // One SCD4x per image: see scd4x_hal.h.
 
@@ -151,16 +149,13 @@ typedef struct {
     bool failing;     // the last read failed; logged once per streak
     uint64_t serial;  // 48 bits; 0 until it could be asked
     scd4x_variant_t variant;
-    // The interval the sensor's self-calibration is set for; 0 when that is not known.
-    uint32_t calibrated_for_ms;
 } scd4x_kept_t;
 
 typedef struct {
     sensor_source_t port;
     scd4x_source_config_t cfg;
     scd4x_kept_t kept;
-    scd4x_mode_t mode;     // the configuration's, until set_interval()
-    uint32_t interval_ms;  // what set_interval() said last; 0 before
+    scd4x_mode_t mode;  // the configuration's, until set_interval()
 
     bool initialized;
     bool init_tried;         // since it was set up: the next init() starts the sensor over
@@ -191,16 +186,6 @@ hal_status_t scd4x_source_setup(scd4x_source_t *s, const scd4x_source_config_t *
 hal_status_t scd4x_source_set_ambient_pressure(scd4x_source_t *s, float pressure_hpa);
 
 const char *scd4x_variant_name(scd4x_variant_t variant);
-
-// How much of the sensor's life the memory of its self-calibration lasts when it
-// measures every `interval_ms`, in percent, 100 at most: it is made for a shot every
-// five minutes, and lasts proportionally less at more (scd4x_limits.h).
-uint32_t scd4x_self_calibration_life_percent(uint32_t interval_ms);
-
-// `hours` as the sensor must be told them to be so long when it measures every
-// `interval_ms`: it counts each single shot as five minutes (Sensirion's operation guide
-// for low power, 4.2.2). To the nearest step the sensor takes, and never 0.
-uint16_t scd4x_self_calibration_period_h(uint16_t hours, uint32_t interval_ms);
 
 #ifdef __cplusplus
 }

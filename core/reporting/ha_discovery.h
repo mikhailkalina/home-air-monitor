@@ -1,23 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Home Assistant's MQTT discovery: one retained config message per entity,
-// on <discovery prefix>/<component>/<device id>/<entity>/config (topics.h), each
+// on <discovery prefix>/sensor/<device id>/<entity>/config (topics.h), each
 // describing one value of the state message (mqtt_payload.h)
-// (docs/adr/0029-mqtt-topics-payload-and-discovery.md). Sensors:
+// (docs/adr/0029-mqtt-topics-payload-and-discovery.md).
 //
 //   measurements  temperature, humidity, pressure, co2, and iaq when a source
 //                 provides it (a BSEC build)
 //   diagnostics   gas_resistance, iaq_accuracy, rssi, uptime, and where the
 //                 device has them battery, battery_mv and power_source
-//
-// And what the owner sets, where the device has settings
-// (docs/adr/0055-settings-from-home-assistant.md):
-//
-//   interval      a number, in seconds
-//   dynamic       a switch
-//
-// Each shows the setting the device has and publishes, for the broker to keep, the one it
-// is to have (topics.h). They do not expire: a setting stays true in silence.
 //
 // An entity this build does not provide gets an empty config, which removes
 // it from Home Assistant: a device moved between a BSEC build and a plain
@@ -60,10 +51,6 @@ extern "C" {
 // last will (a half-open TCP connection) is caught within minutes.
 #define HA_DISCOVERY_EXPIRE_HEARTBEATS 3u
 
-// CHOICE: the interval's step in Home Assistant, which draws it as a slider: 55 stops.
-// The device takes any whole second in its limits.
-#define HA_DISCOVERY_INTERVAL_STEP_S 10u
-
 // The longest heartbeat accepted: a day.
 #define HA_DISCOVERY_HEARTBEAT_MAX_S 86400u
 
@@ -80,8 +67,6 @@ typedef enum {
     HA_ENTITY_BATTERY,
     HA_ENTITY_BATTERY_MV,
     HA_ENTITY_POWER_SOURCE,
-    HA_ENTITY_INTERVAL,
-    HA_ENTITY_DYNAMIC,
     HA_ENTITY_COUNT,
 } ha_entity_t;
 
@@ -111,9 +96,6 @@ typedef struct {
     bool has_rssi;          // the network reports a signal strength
     bool has_battery;       // the device reads its battery's voltage
     bool has_power_source;  // and can tell USB from it
-    bool has_settings;      // the owner's, which Home Assistant may change
-    bool answers_late;      // ... and what it asks for is answered only at the next report:
-                            // it shows that as if it were so until then
     uint32_t heartbeat_s;   // the longest the device goes between state messages
 } ha_discovery_t;
 

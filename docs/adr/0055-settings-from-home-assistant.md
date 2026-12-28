@@ -4,7 +4,10 @@ Date: 2026-12-27
 
 ## Status
 
-Accepted, phase 5e (`docs/phase-5-plan.md`). Verified on the host, and against mosquitto 2.0.22 with the
+**Superseded by ADR 0059** on 2026-12-28: a battery's device has one pace and no settings. What follows is how it
+was, for the day when something else has to reach a device that sleeps.
+
+It had been accepted, phase 5e (`docs/phase-5-plan.md`). Verified on the host, and against mosquitto 2.0.22 with the
 simulator on a battery. Seen on the board and in a Home Assistant on 2026-12-27, on USB and with a command that
 waited for a battery's report (`docs/hardware/board_log.md`, "The battery mode on the board").
 
