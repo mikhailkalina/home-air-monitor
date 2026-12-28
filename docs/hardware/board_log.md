@@ -1656,6 +1656,37 @@ greys do.
 
 ## How light each grey level really is
 
+**Measured anew 2026-12-28, all of it, under ADR 0035's full refresh** (ADR 0013, amended; the table has it). The
+slideshow's app, flashed at 08:23 UTC with the level-match chart and the home screen's mocks, a picture a minute. The
+owner photographed the chart twice in dim light, a RAW file each, at 08:53. Each picture was straightened by the
+panel's corners, and the light over it fitted as a smooth surface to the black and the white beside every row and to the
+21 patches that each level has across the panel: the way that the attempt below ends with.
+
+- *The two agree* within 0.7 points of a hundred at every level, and in all three colours.
+- *Levels 1 to 6* came out at 1.5, 1.7, 2.2, 2.4, 3.4 and 4.5 % of the way from black to white; 7 at 5.7; 8 to 14 at 8.7,
+  13.4, 24.4, 43.0, 58.8, 75.1 and 94.5.
+- *Each patch against its own neighbours alone* spreads wider: level 3 from 1 to 4, 7 from 5 to 9, 9 from 11 to 16, 10
+  from 21 to 28, 11 from 34 to 50, 12 from 51 to 62.
+- *What it means*: the table of October had level 4 at 27 % and 7 at 50. The home screen's greys, 2, 3, 4, 7 and 12, had
+  been chosen by it in the owner's mocks. A stale number at 4 would have looked as black as a fresh one, and so would the
+  units.
+
+**Again the same afternoon**: the chart from the slideshow at 12:45 UTC, two RAW photographs of it, and the home screen's
+six looks, the menu and the sixteen greys in plain patches, photographed one by one in dim light, white four times as
+light as black there.
+
+- *The chart agrees with the table* within 3 points at every level: 8 at 10.4, 9 at 16.2, 10 at 27.1, 11 at 43.9, 12 at
+  59.6, 13 at 76.3. All sixteen as patches that touch: 10, 12, 24, 41, 54 and 71. The table stays.
+- *On the home screens the same levels are lighter*: 8 at 13 to 22, 9 at 23 to 29, 10 at 35 to 48, 11 at 48 to 65, 13 at 79
+  to 82. Those are mostly white, the chart is not. Why is not known; by how many rows are driven it is not.
+- *Thin signs fade first.* Of the ink that a black unit would have, one at level 8 carried 72 %, at 9 63, at 10 55, at 11
+  42. A line of two pixels: 1.13 at 8, 1.12 at 9, 0.90 at 10, 0.62 at 11, 0.40 at 12, 0.19 at 13, in pixels of full
+  black. So the units went from 9 to 8 and the lines from 11 to 10, which the owner had been in two minds about.
+
+Not measured: a grey after a partial refresh, which goes the same way through white; other light; another panel.
+
+What follows is of the old refresh, and of what the photo frame showed after it changed.
+
 **Table in place
 2026-10-14** (`docs/adr/0013-grey-level-lightness.md`): levels 1-10 as
 measured below, 11-14 estimated; the simulator and `image_gen.py
@@ -4862,3 +4893,44 @@ owner tapped, pulled the cable at 22:54:25 and plugged it in again at 23:07:55.
   with that partial refresh.
 - *What it costs the memory*: every task's least stack is what it was the evening before, or more.
 - *By the owner*, 2026-12-28: accepted; everything that the log does not show, by finger and by eye, works as it should.
+
+## The three styles on the board (phase 6, ADR 0060)
+
+2026-12-28, 10:58 to 12:33 UTC: the image with BSEC, Wi-Fi and MQTT, over USB. The console for the first quarter of an
+hour, in which the owner opened the menu nine times and five of the six looks, all but the list with Air; then some
+80 minutes on a battery, and USB again.
+
+- *From a tap to the finished screen*, both full refreshes: the menu 1.78 s, nine times of nine; home on lines 1.85 to
+  1.88, as a list 1.91, on cards 1.98. So the cards' two fills cost the 0.1 s, and the core's share, from the decision to
+  the flush, is under 0.12 s in any style.
+- *What it costs the memory*: the event loop's stack had 3,348 bytes of 8,192 left at the least, `app_main`'s its 2,992.
+- *Seven choices*, each `stored=ok`; no error of the panel's, and the network and the broker as before.
+- *By the owner*: the styles and the firmware accepted. The cards became the default, and the menu's first letter. The
+  icons of the bar looked of three sizes, and "%" could hardly be seen: larger and bolder since.
+
+**The second image**, 13:42 UTC: the cards first, the greys a level darker, the icons larger. Up and at the broker in 9 s,
+its first two redraws without an error. The owner still saw the battery as the largest icon, the bar's things not in its
+middle, and the time small beside them.
+
+**The third**, 14:19 UTC: the bar 72 px high and not 80, its icons 44 and in its middle, the time larger. Up and at the
+broker in 18 s after two failed attempts at the Wi-Fi, its first three redraws without an error.
+
+**The fourth**, 15:14 UTC: the battery an outline with its charge apart from it, 2 px of white between the two and before
+the contact. Up and at the broker in 18 s after one refused attempt at the Wi-Fi, its first two redraws without an
+error. The owner accepted the battery on the glass: 2 px of white are enough there, where the other icons keep 3.
+
+By the card's log it then ran for four minutes on USB, half an hour on a battery with the window opened, and USB again:
+24 wakes by the timer, CO2 followed from 1486 ppm down to 527 and back, six more sessions, 27 redraws, 3 of them full,
+none with an error, and no restart but the one that plugging USB in brings.
+
+**The touch controller fell silent once, and the power went a minute later**, on the third image, at 14:21:23 UTC: on
+USB, in the second minute after the flash, a read of the GT911 was refused, and 35 looks at both its addresses found
+nothing. The sign of touch was crossed out 4 s later. The log ends at 14:21:36, and the next boot, at 14:22:39, says
+`previous reset reason=BROWNOUT` and `source=battery`; the SCD41 was not measuring any more, so `VDD3V3` had been down.
+That boot found the GT911 at `0x14` where it had been at `0x5D`, and the owner's first tap on it came 8 s later. So the
+power was most likely taken away by hand, and brought the touch back; what silenced the controller is not known. It is
+the only such line, and the only brownout, in the card's logs copied since 2026-12-25, and nothing on this branch touches
+the drivers, the adapters or the power.
+
+**The fifth**, 15:52 UTC: the menu in Roboto. At the broker in 18 s after two failed attempts at the Wi-Fi, its first two
+redraws without an error, 3,428 bytes of the event loop's stack left.

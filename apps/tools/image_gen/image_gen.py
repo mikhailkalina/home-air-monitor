@@ -95,9 +95,9 @@ def nominal_lightness():
     """How light each level would be if level L looked like 8-bit sRGB grey
     L * 17 -- except level 1, counted as black as the panel shows it
     (docs/adr/0008-panel-timing.md), so `--levels distinct` leaves it out.
-    Since the full refresh darkens from white (docs/adr/0035), photographs
+    Once the full refresh darkened from white (docs/adr/0035), photographs
     dithered towards this looked better on the glass than towards the
-    measured table, which was measured under the old GC16 full refresh."""
+    measured table, which was then still of the old GC16 full refresh."""
     light = [srgb_to_light(code) for code in LEVEL_CODE]
     light[1] = light[0]
     return light
@@ -1007,9 +1007,9 @@ def main():
                               "one, level 1 on this panel (default: %(default)s)")
     prepare.add_argument("--lightness", choices=("measured", "nominal"), default="measured",
                          help="measured: how light each level was measured on the glass "
-                              "under the old GC16 full refresh (docs/adr/0013); nominal: "
-                              "level L as sRGB grey L * 17, level 1 as black -- preferred "
-                              "on the glass since the full refresh darkens from white "
+                              "(docs/adr/0013, amended); nominal: level L as sRGB grey "
+                              "L * 17, level 1 as black -- what the pictures here were "
+                              "prepared with while the table was of the old full refresh "
                               "(default: %(default)s)")
     prepare.add_argument("--gamma", type=float, default=1.0,
                          help="applied to the picture's greys before they become light: "

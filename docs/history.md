@@ -1410,3 +1410,38 @@ where one in ten had been, Home Assistant as near to the room as it was; 119 red
 1.74 mA and 1.76. A simulator run on USB logs and publishes the same bytes but for what the panel is driven for. The
 home screen's golden frames change in the cloud's 40 x 26 px and nowhere else. On the board the same night, on USB and
 18 minutes on a battery with the broker stopped on the way: `board_log.md`, "The battery mode on the board".
+
+## Phase 6, step 5: three styles
+
+The owner drew the home screen anew, on mocks at the panel's size, and chose three looks: cards on grey, lines on white,
+and a list beside the large readings. Each has the same two layouts, Air and Climate, and the menu a line for each choice
+(ADR 0060). It came before the languages, which it makes room for.
+
+- **The themes' table was the wrong half.** What the three looks share is what a theme had for its own, greys and
+  icons; what they differ in is sizes, and a size belongs to a place. So a style in a layout is one table, six of
+  them, and the first look with its fonts and icons is gone.
+- **Nine languages measured before one is spoken.** `font_gen` measures the drafts in the fonts that are used, and the
+  test stretches each reading to the widest. Several places of the mocks were too narrow for a word of one
+  language or another, and at first a size gave way in some of them.
+- **Then the owner asked where the type had become smaller, and why.** The answer was one layout and one space: CO2
+  alone large, with four readings in a row under it, and the one that French puts before a "!". Without the two every
+  size is the mocks' or larger. In Climate a face took the word's place, and the numbers beside it grew by a fifth.
+- **The mocks' greys were chosen by a table that no longer held.** A probe on the panel, two photographs of it, and the
+  units and the stale numbers would have been black (ADR 0013, amended). It was flashed before anything else for that
+  reason, and changed five numbers in one header.
+- **The menu's pictures are drawn from the same six tables**, and so follow the layout chosen above them. The owner's
+  patch for the menu had them drawn by hand.
+- **Cards fill nearly the whole frame twice**, and `gfx_hline()` put down one pixel at a time. It fills whole bytes
+  now, the same pixels.
+- **An afternoon on the panel changed what the mocks could not show**: the units and the lines a grey darker, for thin
+  signs look lighter than patches; "%" bolder than the units beside it. The bar is 72 px high and not 80, with everything
+  in its middle, its icons of one height and the title and the time larger beside them. The battery, a black box among
+  outlines, looked the largest at any height until white parted its charge from its line. And the cards came first, as
+  the default and as A on the menu. The numbers of `look_style` could still change places, for no release had stored
+  one. The menu, which opens from the home screen, went over to Roboto last.
+
+On the host, over the owner's 32 recorded days, as before to the digit: 134 redraws a day, 13 of them full, 76 reports,
+1.76 mA. The simulator's log, on USB and on a battery, differs from the one before in the rows that a flush covers and
+the time it takes, and in nothing else; the MQTT messages are the same bytes. All the home screen's and the menu's golden
+frames are new, 25 of them, with each style in each layout. The image with BSEC grew by 44 KB to 1.50 MB: Roboto's
+88 came, and among what went is DejaVu Sans in 40, which only the menu's title still had there.

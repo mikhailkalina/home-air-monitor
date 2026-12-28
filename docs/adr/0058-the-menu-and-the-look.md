@@ -9,6 +9,13 @@ the host, and on the board on 2026-12-27 (`docs/hardware/board_log.md`, "The men
 changes what ADR 0025, 0034, 0038 and 0056 say of a tap, of the diagnostics screen and of the layouts' kinds, each
 noted there. The battery's settings that it speaks of went on 2026-12-28 (ADR 0059).
 
+**Amended by ADR 0060**, the same day:
+
+- The menu has a line for the style, `look_style`, under the layout's. A layout is named in words now, "Air" and
+  "Climate", and the small pictures are the styles', drawn in the chosen layout.
+- "CO2 large" and "all five alike" are gone. Air, with CO2 and IAQ large, has the first one's number, 0, the default.
+- A widget has no kind: its form is in the table (`core/ui/home_layout.h`).
+
 ## Context
 
 The owner wants the home screen's layout and units chosen on the device, by whoever stands in front of it. There was one

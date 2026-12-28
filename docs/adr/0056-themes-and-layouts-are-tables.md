@@ -8,6 +8,10 @@ Accepted, phase 6 (`docs/phase-6-ui.md`, "A shape for it"). The first step of it
 screen as it was, byte for byte on the host. Amended the same day: the redraws too follow the layout, at the end; and
 by ADR 0058, which has three layouts, chosen in a menu, and four kinds of widget with typefaces of their own.
 
+**Superseded in part by ADR 0060**, 2026-12-28: a theme and a layout are one table there, six of them, and `theme_t` is
+gone. What holds of this one: the view model says what is said, the tables are const and a test draws every one of them,
+the status of a reading cannot be turned off, and what is not shown asks for no redraw.
+
 ## Context
 
 The owner wants themes that a designer replaces, and three layouts of the home screen, chosen on the device. The

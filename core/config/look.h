@@ -23,19 +23,29 @@ extern "C" {
 // What is chosen.
 typedef enum {
     LOOK_LAYOUT = 0,
+    LOOK_STYLE,
     LOOK_TEMPERATURE,
     LOOK_PRESSURE,
     LOOK_ITEM_COUNT,
 } look_item_t;
 
-// What each may be. The numbers are what is stored: one never changes its meaning, a new one
-// goes last, and 0 is the default.
+// What each may be. The numbers are what is stored: one never changes its meaning, and a new
+// one goes last. 0 is the default of each.
+
+// Which readings are the large ones, whatever the style.
 typedef enum {
-    LAYOUT_CO2_LARGE = 0,
-    LAYOUT_CLIMATE_LARGE,  // temperature and humidity
-    LAYOUT_ALL_ALIKE,
+    LAYOUT_AIR = 0,  // CO2 and IAQ, the two that have a word
+    LAYOUT_CLIMATE,  // temperature and humidity
     LAYOUT_COUNT,
 } layout_id_t;
+
+// How they are drawn, whatever the layout: A, B and C on the menu.
+typedef enum {
+    STYLE_CARDS = 0,  // each on a white card, on grey
+    STYLE_LINES,      // on white, thin lines between them
+    STYLE_LIST,       // the large ones at the left, the others a list at the right
+    STYLE_COUNT,
+} style_id_t;
 
 typedef enum {
     TEMPERATURE_CELSIUS = 0,
@@ -55,13 +65,13 @@ typedef struct {
     uint8_t chosen[LOOK_ITEM_COUNT];  // by look_item_t, one of its options above
 } look_t;
 
-// CO2 large, Celsius, hPa.
+// Air, on cards, Celsius, hPa.
 look_t look_default(void);
 
 // How many options `item` has; 0 out of range.
 uint8_t look_option_count(look_item_t item);
 
-// For logs, "layout" and "co2_large"; "?" out of range.
+// For logs, "layout" and "climate"; "?" out of range.
 const char *look_item_name(look_item_t item);
 const char *look_option_name(look_item_t item, uint8_t option);
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // GENERATED FILE - do not edit by hand.
-// Produced by apps/tools/font_gen/generate_fonts.py on 2026-12-27
-// from third_party/fonts/dejavu-sans/DejaVuSans.ttf (Bitstream Vera
-// license; see third_party/fonts/dejavu-sans/LICENSE), rasterized at 40px.
+// Produced by apps/tools/font_gen/generate_fonts.py on 2026-12-28
+// from third_party/fonts/dejavu-sans/DejaVuSans.ttf (Bitstream Vera license;
+// see the LICENSE beside it), rasterized at 40px.
 // Re-run the generator and commit the result to change it.
 
 #include "ui/fonts/font.h"
@@ -1085,6 +1085,7 @@ static const font_range_t k_ranges[4] = {
 const font_t font_dejavu_sans_40 = {
     .name = "DejaVu Sans 40px",
     .line_height = 48,
+    .cap_height = 29,
     .range_count = 4,
     .ranges = k_ranges,
     .glyphs = k_glyphs,

@@ -10,12 +10,22 @@
 
 #include "hac_test.h"
 #include "ui/fonts/font_dejavu_sans.h"
+#include "ui/fonts/font_roboto.h"
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
-static const font_t *const k_fonts[] = {&font_dejavu_sans_16,        &font_dejavu_sans_32,
-                                        &font_dejavu_sans_40,        &font_dejavu_sans_48,
-                                        &font_dejavu_sans_digits_88, &font_dejavu_sans_digits_200};
+// Those with digits first.
+static const font_t *const k_fonts[] = {
+    &font_dejavu_sans_16,    &font_dejavu_sans_32,        &font_dejavu_sans_40,
+    &font_dejavu_sans_48,    &font_dejavu_sans_digits_88, &font_roboto_digits_108,
+    &font_roboto_digits_112, &font_roboto_digits_118,     &font_roboto_digits_150,
+    &font_roboto_digits_162, &font_roboto_digits_172,     &font_roboto_narrow_82,
+    &font_roboto_time_40,    &font_roboto_percent_30,     &font_roboto_text_30,
+    &font_roboto_text_32,    &font_roboto_text_36,        &font_roboto_text_38,
+    &font_roboto_text_40,    &font_roboto_text_42,        &font_roboto_unit_28,
+    &font_roboto_unit_30,    &font_roboto_unit_33,        &font_roboto_unit_35,
+    &font_roboto_unit_37,    &font_roboto_unit_39};
+#define WITH_DIGITS 14u
 
 static void a_glyph_is_found_in_its_run(void)
 {
@@ -48,17 +58,35 @@ static void the_runs_of_every_font_rise(void)
     }
 }
 
-// A digit gives way to another in its place: every one of a font is as wide.
+// A digit gives way to another in its place: every one of a font is as wide, and as high as
+// the font says, but for what a round one goes over.
 static void the_digits_of_a_font_are_as_wide(void)
 {
-    for (size_t i = 0u; i < COUNT_OF(k_fonts); ++i) {
+    for (size_t i = 0u; i < WITH_DIGITS; ++i) {
         const font_glyph_t *zero = font_glyph(k_fonts[i], '0');
         HAC_CHECK(zero != NULL);
         for (uint32_t c = '1'; c <= (uint32_t)'9'; ++c) {
             const font_glyph_t *digit = font_glyph(k_fonts[i], c);
             HAC_CHECK(digit != NULL && zero != NULL && digit->x_advance == zero->x_advance);
+            const int32_t over = -digit->y_offset - (int32_t)k_fonts[i]->cap_height;
+            HAC_CHECK(over >= -1 && over <= 3);
         }
     }
+}
+
+// What stands about a line's middle is set by the font's height of a capital.
+static void a_capital_is_as_high_as_the_font_says(void)
+{
+    size_t with_capitals = 0u;
+    for (size_t i = 0u; i < COUNT_OF(k_fonts); ++i) {
+        const font_glyph_t *flat = font_glyph(k_fonts[i], 'H');
+        if (flat != NULL) {
+            ++with_capitals;
+            const int32_t over = -flat->y_offset - (int32_t)k_fonts[i]->cap_height;
+            HAC_CHECK(over >= -1 && over <= 1);
+        }
+    }
+    HAC_CHECK(with_capitals >= 13u);  // four of DejaVu's, nine of Roboto's
 }
 
 int main(void)
@@ -66,5 +94,6 @@ int main(void)
     HAC_RUN(a_glyph_is_found_in_its_run);
     HAC_RUN(the_runs_of_every_font_rise);
     HAC_RUN(the_digits_of_a_font_are_as_wide);
+    HAC_RUN(a_capital_is_as_high_as_the_font_says);
     return hac_test_summary();
 }

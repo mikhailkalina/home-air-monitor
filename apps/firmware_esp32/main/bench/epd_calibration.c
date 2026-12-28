@@ -12,15 +12,14 @@
 #include "sdkconfig.h"
 
 #include "board_config.h"
+#include "config/look.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "hal_status.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
-#include "ui/home_layout.h"
 #include "ui/screen_home.h"
-#include "ui/theme.h"
 #include "ui/view_model.h"
 
 #include "duration_stats.h"
@@ -300,7 +299,7 @@ static void render_home(cal_t *c, float co2_ppm)
     const time_zone_t utc = time_zone_fixed(0);
     const look_t look = look_default();
     view_model_build(&s_vm, &s_reading, now_ms, &utc, &look);
-    screen_home_render(c->fb, &s_vm, home_layout_of(&look), &theme_ordinary);
+    screen_home_render(c->fb, &s_vm, &look);
 }
 
 static void draw_counter(cal_t *c, const char *text)

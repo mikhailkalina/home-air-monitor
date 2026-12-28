@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // air_reading_t turned into what the home screen says: numbers, words, marks
-// and states. How it looks is a theme's (ui/theme.h), where it stands a layout's
-// (ui/home_layout.h); neither decides what is said
-// (docs/adr/0056-themes-and-layouts-are-tables.md).
+// and states. How it looks and where it stands is a layout's in a style
+// (ui/home_layout.h), which does not decide what is said
+// (docs/adr/0060-styles-and-layouts.md).
 //
 // The split exists so that "what does the user see when the SCD41 fails" is a
 // unit test over plain data rather than a pixel comparison. screen_home.c does
@@ -16,7 +16,7 @@
 //
 //   VAL_OK           the number
 //   VAL_STALE        the number, in an ink of its own, and the stale mark
-//   VAL_ERROR        no text: the theme's icon for a failure in its place
+//   VAL_ERROR        no text: the icon for a failure in its place
 //   VAL_WARMUP       ... for a sensor that is warming up
 //   VAL_UNAVAILABLE  ... for no such sensor
 //
@@ -153,13 +153,16 @@ typedef enum {
 } vm_broker_t;
 
 typedef struct {
+    quantity_t quantity;     // that is shown: view_model_quantity()
     const char *name;        // "CO₂", "Temp.", ..., "IAQ" or "Gas"
+    const char *full_name;   // "Temperature", "Humidity"...; the same where there is no longer one
     const char *unit;        // "ppm", "°C", "%", "hPa", "kΩ"...; "" for IAQ, which has none
     char text[VM_TEXT_MAX];  // the number; "" without one, whose place `status` then takes
     value_status_t status;
     vm_mark_t mark;
-    const char *word;  // for how good the air is by this quantity; NULL for none
-    bool warns;        // the word is a warning (docs/requirements.md 9.2)
+    air_level_t level;  // how good the air is by this quantity; AIR_LEVEL_UNKNOWN for none
+    const char *word;   // for that; NULL for none
+    bool warns;         // the word is a warning (docs/requirements.md 9.2)
 } vm_field_view_t;
 
 // The battery's icon: its percentage and bars -- or, on USB, a bolt in the percentage's

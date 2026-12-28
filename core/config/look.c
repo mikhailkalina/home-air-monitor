@@ -3,7 +3,6 @@
 #include "config/look.h"
 
 #include <stdbool.h>
-#include <string.h>
 
 // The longest list of options there is.
 #define OPTIONS_MAX 4u
@@ -16,31 +15,35 @@ typedef struct {
 } item_t;
 
 static const item_t k_items[LOOK_ITEM_COUNT] = {
-    [LOOK_LAYOUT] = {"layout",
-                     "look_layout",
-                     LAYOUT_COUNT,
-                     {[LAYOUT_CO2_LARGE] = "co2_large",
-                      [LAYOUT_CLIMATE_LARGE] = "climate_large",
-                      [LAYOUT_ALL_ALIKE] = "all_alike"}},
+    [LOOK_LAYOUT] = {.name = "layout",
+                     .key = "look_layout",
+                     .count = LAYOUT_COUNT,
+                     .options = {[LAYOUT_AIR] = "air", [LAYOUT_CLIMATE] = "climate"}},
+    [LOOK_STYLE] =
+        {.name = "style",
+         .key = "look_style",
+         .count = STYLE_COUNT,
+         .options = {[STYLE_CARDS] = "cards", [STYLE_LINES] = "lines", [STYLE_LIST] = "list"}},
     [LOOK_TEMPERATURE] =
-        {"temperature",
-         "look_temp",
-         TEMPERATURE_UNIT_COUNT,
-         {[TEMPERATURE_CELSIUS] = "celsius", [TEMPERATURE_FAHRENHEIT] = "fahrenheit"}},
-    [LOOK_PRESSURE] = {"pressure",
-                       "look_pressure",
-                       PRESSURE_UNIT_COUNT,
-                       {[PRESSURE_HPA] = "hpa",
-                        [PRESSURE_MMHG] = "mmhg",
-                        [PRESSURE_INHG] = "inhg",
-                        [PRESSURE_KPA] = "kpa"}},
+        {.name = "temperature",
+         .key = "look_temp",
+         .count = TEMPERATURE_UNIT_COUNT,
+         .options = {[TEMPERATURE_CELSIUS] = "celsius", [TEMPERATURE_FAHRENHEIT] = "fahrenheit"}},
+    [LOOK_PRESSURE] = {.name = "pressure",
+                       .key = "look_pressure",
+                       .count = PRESSURE_UNIT_COUNT,
+                       .options = {[PRESSURE_HPA] = "hpa",
+                                   [PRESSURE_MMHG] = "mmhg",
+                                   [PRESSURE_INHG] = "inhg",
+                                   [PRESSURE_KPA] = "kpa"}},
 };
 
 look_t look_default(void)
 {
-    look_t look;
-    memset(&look, 0, sizeof(look));
-    return look;
+    return (look_t){.chosen = {[LOOK_LAYOUT] = LAYOUT_AIR,
+                               [LOOK_STYLE] = STYLE_CARDS,
+                               [LOOK_TEMPERATURE] = TEMPERATURE_CELSIUS,
+                               [LOOK_PRESSURE] = PRESSURE_HPA}};
 }
 
 uint8_t look_option_count(look_item_t item)

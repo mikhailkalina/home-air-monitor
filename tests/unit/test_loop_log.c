@@ -282,8 +282,8 @@ static void a_choice_at_the_menu(void)
     (void)setup();
     g_core_says.look_chosen(g_core_says.ctx, LOOK_PRESSURE, PRESSURE_MMHG, HAL_OK);
     fake_esp_log_expect("I event_loop: look chosen item=pressure option=mmhg stored=ok\n");
-    g_core_says.look_chosen(g_core_says.ctx, LOOK_LAYOUT, LAYOUT_ALL_ALIKE, HAL_ERR_IO);
-    fake_esp_log_expect("E event_loop: look chosen item=layout option=all_alike stored=io\n");
+    g_core_says.look_chosen(g_core_says.ctx, LOOK_LAYOUT, LAYOUT_CLIMATE, HAL_ERR_IO);
+    fake_esp_log_expect("E event_loop: look chosen item=layout option=climate stored=io\n");
 }
 
 // --- the redraws ---------------------------------------------------------------------

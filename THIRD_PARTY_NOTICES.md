@@ -28,7 +28,8 @@ whenever a dependency is added or removed.
 | Eclipse Mosquitto broker (`mosquitto`, `mosquitto_passwd`) | the same source package as the client | EPL-2.0 or EDL-1.0 | `tests/`: a private broker the `port_telemetry` contract and `tests/cli/simulator_broker.py` start | No -- run as a separate process by tests, never linked (see below) |
 | Unity | 2.x | MIT | `tests/` | Vendored |
 | DejaVu Sans | 2.35 | Bitstream Vera (permissive; see below) | `core/ui/fonts/font_dejavu_sans_*.generated.c` | Vendored (source TTF under `third_party/fonts/dejavu-sans/`) |
-| Pillow | any recent | MIT-CMU (HPND) | `apps/tools/image_gen/image_gen.py prepare`, `apps/tools/font_gen/generate_fonts.py` — developer tools run by hand | No — not linked into anything; see below |
+| Roboto | 3.015 (variable) | SIL Open Font License 1.1 | `core/ui/fonts/font_roboto_*.generated.c` | Vendored (source TTF under `third_party/fonts/roboto/`); see below |
+| Pillow | any recent | MIT-CMU (HPND) | `apps/tools/image_gen/image_gen.py prepare`, `apps/tools/font_gen/generate_fonts.py`, `apps/tools/icon_gen/generate_icons.py` — developer tools run by hand | No — not linked into anything; see below |
 
 ## Notes on Sensirion's SCD4x driver
 
@@ -397,11 +398,28 @@ pixel sizes -- printable ASCII and a few signs, or the digits alone -- produced 
 `apps/tools/font_gen/generate_fonts.py`; regenerate and commit the result if the
 sizes, the characters, or the source font change.
 
+## Notes on Roboto
+
+The home screen's typeface since ADR 0060, "Copyright 2011 The Roboto Project
+Authors (https://github.com/googlefonts/roboto-classic)", under the SIL Open
+Font License 1.1, whose text is vendored at `third_party/fonts/roboto/LICENSE`.
+It names no Reserved Font Name.
+
+`core/ui/fonts/font_roboto_*.generated.c` are rasterized subsets at fixed sizes,
+weights and widths, produced by `apps/tools/font_gen/generate_fonts.py`. They
+are treated as what the licence calls a Modified Version: they stay under the
+OFL (`Apache-2.0 AND OFL-1.1` at the top of each file), with its copyright
+notice, and are not sold by themselves. Bundled with a program the font puts no
+condition on the program (the licence's second condition), so it stands beside
+Apache-2.0, EPDiy and BSEC alike. A firmware image that is handed to someone
+carries the copyright notice and the licence, as it does for DejaVu and the
+rest.
+
 ## Notes on Pillow
 
-Pillow (the Python imaging library) is used only by two scripts a developer
-runs by hand: `font_gen` to rasterize the vendored font, and `image_gen.py
-prepare` to turn a photo into a panel-ready PNG
+Pillow (the Python imaging library) is used only by three scripts a developer
+runs by hand: `font_gen` to rasterize the vendored fonts, `icon_gen` to draw the
+icons, and `image_gen.py prepare` to turn a photo into a panel-ready PNG
 (`docs/adr/0012-image-pipeline.md`). Neither the firmware nor the simulator
 links it, and no build step needs it: `image_gen.py embed`, which the builds
 run, uses the Python standard library alone. Its outputs carry no Pillow

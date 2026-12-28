@@ -4,6 +4,10 @@ Date: 2026-10-14
 
 ## Status
 
+**Amended 2026-12-28**: the table is measured anew, all of it, under the full refresh of ADR 0035, from two RAW
+photographs of the level-match chart ("Amendment" at the end). What is said below of its numbers is of the old one;
+that there is one table, and who reads it, holds.
+
 Accepted. Levels 1-10 are measured by eye; levels 11-14 are estimates.
 Confirmed on the panel 2026-10-14: photographs dithered in light towards the
 table, at gamma 1.0 -- the photograph's own tones -- were judged clearly best,
@@ -119,3 +123,31 @@ proves it still parses.
   contrast, which the window does not show. All of it was measured on one
   unit, by eye, in room light. A RAW photograph of the solid ramp would
   replace the whole table, with nothing else to change.
+
+## Amendment, 2026-12-28: under the full refresh that darkens from white
+
+ADR 0035 changed how the panel comes to a grey: darkened from white, where it was lightened from black. The owner's
+photographs showed at once that the table no longer held, and phase 6 chose the home screen's greys, so the panel was
+measured again: two RAW photographs of the same chart, each patch against the black and the white beside it
+(`docs/hardware/board_log.md`, "How light each grey level really is").
+
+In hundredths of the way from the panel's black to its white:
+
+| Level | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Before | 0 | 5 | 16 | 27 | 34 | 43 | 50 | 55 | 59 | 66 | 73 | 79 | 86 | 93 |
+| Now | 2 | 2 | 2 | 2 | 3 | 5 | 6 | 9 | 13 | 24 | 43 | 59 | 75 | 95 |
+
+- **The lower seven levels are black, or nearly**, and most of the way to white lies between 9 and 14. A screen that wants
+  three greys apart has them at 8, 10 and 13.
+- **Two photographs more, the same afternoon in dimmer light, agree within 3 points** at every level.
+- **A patch on a white screen is lighter than the table says**, for a reason that is not known: on photographs of the home
+  screen level 10 is at 35 to 48, 9 at 23 to 29 and 8 at 13 to 22. All sixteen side by side give the table's numbers
+  again. So a grey for a sign on white is a level darker than the table alone would have it.
+- **The table holds these numbers**, level 1 as black: what was measured of it is within the error, and the eye has never
+  told it from 0. The window shows a frame by them, and so does whatever is chosen on it.
+- **`prepare` reads the same table**, and so has its default back in agreement with the panel. The pictures that are in the
+  repository and in the photo frame were prepared for the nominal greys, `--lightness nominal`, and stay so: which of the
+  two looks better now has not been tried.
+- **An ink chosen by the old table is darker than was meant.** The home screen's were chosen again (ADR 0060). The other
+  screens' `INK_SECONDARY`, level 4, is black to the eye, and stays until somebody misses it.

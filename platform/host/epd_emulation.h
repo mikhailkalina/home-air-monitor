@@ -192,25 +192,18 @@
 // photographs towards the panel's real greys -- one table, so a picture looks
 // on the PC as it will on the glass (docs/adr/0013-grey-level-lightness.md).
 //
-// MEASURED by eye on this unit, 2026-10-14, levels 1-10: each level matched
-// against fine mixes of levels 0 and 15 on the level-match chart
-// (apps/slideshow/images/06_level_match.png), in room light from viewing
-// distance; docs/hardware/board_log.md, "How light each grey level really
-// is", has the readings. Level 1 matched black: it is phase 2c's "levels 0
-// and 1 look identical", and the window now shows it so through this table.
-// Levels 4-10 lie within 3 points of even steps in reflectance; the
-// uncalibrated L x 17 this replaces had level 7 at 18 % where it measures 50.
-//
-// ESTIMATED, levels 11-14: the chart could not match them -- sparse black dots
-// on white render darker than their share on e-paper -- so they are spaced
-// evenly between level 10 and white, as levels 4-10 are. A measurement free of
-// that effect replaces them: a RAW photograph of the solid ramp, or a chart
-// mixing levels 10 and 15. No branch has it planned yet.
+// MEASURED on this unit, 2026-12-28, under the full refresh that darkens from white (ADR
+// 0035): two RAW photographs of the level-match chart
+// (apps/slideshow/images/06_level_match.png), whose black and white beside each patch give the
+// light that fell on it; docs/hardware/board_log.md, "How light each grey level really is". The
+// two agree within 7 permille; one patch and another of a level, by 30 up to level 9, by 40 at
+// level 10 and by 90 at 11 and 12. Level 1 came out at 15, within that of black, and the eye has
+// never told the two apart, so it stands here as black.
 // Kept out of clang-format: versions disagree on how to lay out a braced list
 // in a macro, and CI's must pass as well as the local one.
 // clang-format off
 #define EPD_SIM_LEVEL_LIGHTNESS_PERMILLE \
-    {0, 0, 47, 156, 273, 344, 430, 500, 547, 594, 656, 725, 794, 862, 931, 1000}
+    {0, 0, 17, 22, 24, 34, 45, 57, 87, 134, 244, 430, 588, 751, 945, 1000}
 // clang-format on
 
 // --- presentation ----------------------------------------------------------

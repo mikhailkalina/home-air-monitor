@@ -54,17 +54,34 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c
     ${HAC_ROOT}/core/ui/screen_menu.c
-    ${HAC_ROOT}/core/ui/theme_ordinary.c
     ${HAC_ROOT}/core/ui/fonts/font.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_16.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_32.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_40.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_48.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_88.generated.c
-    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_108.generated.c
-    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_116.generated.c
-    ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_digits_200.generated.c
-    ${HAC_ROOT}/core/ui/icons/icons_ordinary.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_text_30.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_text_32.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_text_36.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_text_38.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_text_40.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_text_42.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_28.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_30.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_33.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_35.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_37.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_39.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_digits_108.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_digits_112.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_digits_118.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_digits_150.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_digits_162.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_digits_172.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_narrow_82.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_time_40.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_percent_30.generated.c
+    ${HAC_ROOT}/core/ui/icons/home_icons.generated.c
 )
 
 # core/ resolves headers as "domain/measurement.h", ports/ as "port_clock.h".

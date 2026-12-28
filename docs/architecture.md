@@ -110,11 +110,11 @@ home-air-monitor/
 │   │                               #   IAQ's bands (ADR 0021); date and local time without time.h (ADR 0023)
 │   ├── text/                       # text without stdio; UTF-8, a character at a time
 │   ├── frame/                      # the framebuffer, port_display's too
-│   ├── config/                     # over port_storage: the look, which layout and units the home
-│   │                               #   screen has (ADR 0058)
+│   ├── config/                     # over port_storage: the look, which layout, style and units the
+│   │                               #   home screen has (ADR 0058, 0060)
 │   ├── ui/                         # view_model.c, diagnostics_view.c: what is said, decided;
-│   │                               #   theme_*.c, how the home screen looks, home_layouts.c, where
-│   │                               #   it stands (ADR 0056); screen_*.c: drawn, with gfx.c,
+│   │                               #   home_layouts.c, where and how the home screen has it, a table
+│   │                               #   for each style and layout (ADR 0060); screen_*.c: drawn, with gfx.c,
 │   │                               #   fonts/ and icons/, both generated (ADR 0057); screen_menu.c
 │   │                               #   also says what is under a finger (ADR 0058)
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
@@ -191,7 +191,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| More themes than one, nine languages, then graphs: `docs/phase-6-ui.md` | 6 |
+| Nine languages, then graphs: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 

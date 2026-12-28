@@ -22,7 +22,7 @@ execute_process(
     COMMAND ${SIMULATOR} --headless --duration 420 --wall-time 2026-10-16T12:00:00Z
             --scenario-co2 ${SCENARIOS}/co2_spike_meeting.csv
             --scenario-env ${SCENARIOS}/normal_day.csv
-            --taps "20:480,270;30:60,30;40:502,258;45:60,30;95:60,30;100:60,337"
+            --taps "20:480,270;30:60,30;40:523,337;45:60,30;95:60,30;100:60,416"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run with taps failed (${result}):\n${out}")
@@ -40,7 +40,7 @@ set(expected
     "\\[screen\\] home \\(tap\\) latency_ms=[0-9]+"
     "\\[screen\\] tap at 60,30: menu next"
     "\\[policy\\] full     reason=request"
-    "\\[screen\\] tap at 60,337: diagnostics next"
+    "\\[screen\\] tap at 60,416: diagnostics next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] diagnostics \\(tap\\) latency_ms=[0-9]+"
     "\\[policy\\] full     reason=request"

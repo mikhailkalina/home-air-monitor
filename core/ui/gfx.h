@@ -34,6 +34,11 @@ void gfx_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h, uin
 // w <= 0 or h <= 0 draws nothing.
 void gfx_fill_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h, uint8_t value);
 
+// The same with its corners rounded to quarter circles of `radius`, or of half its shorter
+// side where that is less.
+void gfx_fill_round_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h,
+                         int32_t radius, uint8_t value);
+
 // Draws a 1bpp bitmap (MSB-first, each of the `height` rows padded to a
 // whole byte) with its top-left corner at (x, y). A set bit is painted with
 // `value`; a clear bit is left untouched, so glyphs composite over whatever

@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The home screen's icons, by their role: in every style the same ones
+// (docs/adr/0057-the-home-screen-in-icons.md). Drawn by apps/tools/icon_gen/generate_icons.py;
+// their sizes go with those of the texts beside them (ui/home_layouts.c).
+
+#ifndef HAC_CORE_UI_HOME_ICONS_H
+#define HAC_CORE_UI_HOME_ICONS_H
+
+#include <stdint.h>
+
+#include "domain/air_quality.h"
+#include "domain/measurement.h"
+#include "ui/view_model.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// A picture in one ink, as gfx_blit_glyph1bpp() takes it: MSB first, each row padded to a
+// byte. A clear bit leaves what is under it.
+typedef struct {
+    uint8_t width;
+    uint8_t height;
+    const uint8_t *bits;
+} icon_t;
+
+// A number in a name is the pictures' side in pixels.
+typedef struct {
+    // Before a name: what is measured. None for QUANTITY_VOC_INDEX, which no screen shows.
+    icon_t symbol_34[QUANTITY_COUNT];
+    icon_t symbol_40[QUANTITY_COUNT];
+    // After it; none for VM_MARK_NONE.
+    icon_t mark_28[VM_MARK_COUNT];
+    icon_t mark_34[VM_MARK_COUNT];
+    // In a number's place; none for VAL_OK and VAL_STALE.
+    icon_t state_60[VAL_STATUS_COUNT];
+    icon_t state_72[VAL_STATUS_COUNT];
+    icon_t state_110[VAL_STATUS_COUNT];
+    icon_t state_130[VAL_STATUS_COUNT];
+    // Before a word, or in its place, saying the same; none for AIR_LEVEL_UNKNOWN.
+    icon_t face_32[AIR_LEVEL_COUNT];
+    icon_t dot;  // between a name and its word
+    // The bar's.
+    icon_t menu;                 // three stripes
+    icon_t updated;              // before the time: of the last reading, not of now
+    icon_t usb[USB_LINK_COUNT];  // none for USB_LINK_NONE
+    icon_t touch[2];             // whether it works
+    icon_t broker[VM_BROKER_COUNT];
+    icon_t wifi[VM_WIFI_COUNT];
+    icon_t battery;  // an empty one
+    // All of its size, and over it: how much of it is full, none for an empty one, and what
+    // stands in the percentage's place. Where it is full, that is knocked out.
+    icon_t charge[BATTERY_BARS + 1u];
+    icon_t bolt;       // on USB
+    icon_t no_charge;  // the percentage is not known
+} home_icons_t;
+
+extern const home_icons_t home_icons;
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  // HAC_CORE_UI_HOME_ICONS_H

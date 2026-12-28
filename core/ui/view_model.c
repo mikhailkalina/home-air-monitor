@@ -101,10 +101,26 @@ static vm_mark_t mark_for(const measurement_f32_t *m)
                                                                 : VM_MARK_NONE;
 }
 
-static void build_field(vm_field_view_t *out, const measurement_f32_t *m, const char *name,
+typedef struct {
+    const char *cell;  // short
+    const char *full;
+} name_t;
+
+static const name_t k_names[QUANTITY_COUNT] = {
+    [QUANTITY_TEMPERATURE] = {"Temp.", "Temperature"},
+    [QUANTITY_HUMIDITY] = {"Humid.", "Humidity"},
+    [QUANTITY_PRESSURE] = {"Press.", "Pressure"},
+    [QUANTITY_CO2] = {"CO₂", "CO₂"},
+    [QUANTITY_IAQ] = {"IAQ", "IAQ"},
+    [QUANTITY_GAS_RESISTANCE] = {"Gas", "Gas"},
+};
+
+static void build_field(vm_field_view_t *out, const measurement_f32_t *m, quantity_t quantity,
                         const char *unit, unsigned decimals)
 {
-    out->name = name;
+    out->quantity = quantity;
+    out->name = k_names[quantity].cell;
+    out->full_name = k_names[quantity].full;
     out->unit = unit;
     out->status = m->status;
     out->mark = mark_for(m);
@@ -115,6 +131,7 @@ static void build_field(vm_field_view_t *out, const measurement_f32_t *m, const 
 
 static void build_word(vm_field_view_t *out, air_level_t level)
 {
+    out->level = level;
     out->word = view_model_word(level);
     out->warns = level >= AIR_LEVEL_POOR;
 }
@@ -137,7 +154,8 @@ static void build_gas_field(vm_field_view_t *out, const measurement_f32_t *gas)
         scaled.value /= OHM_PER_KOHM;
         unit = "MΩ";
     }
-    build_field(out, &scaled, "Gas", unit, (scaled.value < ONE_DECIMAL_BELOW) ? 1u : 0u);
+    build_field(out, &scaled, QUANTITY_GAS_RESISTANCE, unit,
+                (scaled.value < ONE_DECIMAL_BELOW) ? 1u : 0u);
 }
 
 // What a measurement in Celsius or in hectopascals becomes: `value * scale + offset`.
@@ -173,12 +191,12 @@ const char *view_model_pressure_unit(pressure_unit_t unit)
 }
 
 // Only the number is converted; status, time and source are the measurement's own.
-static void build_field_in(vm_field_view_t *out, const measurement_f32_t *m, const char *name,
+static void build_field_in(vm_field_view_t *out, const measurement_f32_t *m, quantity_t quantity,
                            const unit_t *unit)
 {
     measurement_f32_t converted = *m;
     converted.value = m->value * unit->scale + unit->offset;
-    build_field(out, &converted, name, unit->name,
+    build_field(out, &converted, quantity, unit->name,
                 (converted.value >= unit->whole_from) ? 0u : unit->decimals);
 }
 
@@ -199,17 +217,17 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
 static void build_fields(vm_field_view_t fields[VM_FIELD_COUNT], const air_sample_t *air,
                          const look_t *look)
 {
-    build_field(&fields[VM_FIELD_CO2], &air->co2_ppm, "CO₂", "ppm", 0u);
+    build_field(&fields[VM_FIELD_CO2], &air->co2_ppm, QUANTITY_CO2, "ppm", 0u);
     build_word(&fields[VM_FIELD_CO2], air_quality_co2_level(&air->co2_ppm));
-    build_field_in(&fields[VM_FIELD_TEMPERATURE], &air->temperature_c, "Temp.",
+    build_field_in(&fields[VM_FIELD_TEMPERATURE], &air->temperature_c, QUANTITY_TEMPERATURE,
                    &k_temperature_units[look->chosen[LOOK_TEMPERATURE]]);
-    build_field(&fields[VM_FIELD_HUMIDITY], &air->humidity_rh, "Humid.", "%", 0u);
-    build_field_in(&fields[VM_FIELD_PRESSURE], &air->pressure_hpa, "Press.",
+    build_field(&fields[VM_FIELD_HUMIDITY], &air->humidity_rh, QUANTITY_HUMIDITY, "%", 0u);
+    build_field_in(&fields[VM_FIELD_PRESSURE], &air->pressure_hpa, QUANTITY_PRESSURE,
                    &k_pressure_units[look->chosen[LOOK_PRESSURE]]);
     if (view_model_quantity(VM_FIELD_IAQ, air) == QUANTITY_GAS_RESISTANCE) {
         build_gas_field(&fields[VM_FIELD_IAQ], &air->gas_resistance_ohm);
     } else {
-        build_field(&fields[VM_FIELD_IAQ], &air->iaq, "IAQ", "", 0u);
+        build_field(&fields[VM_FIELD_IAQ], &air->iaq, QUANTITY_IAQ, "", 0u);
         build_word(&fields[VM_FIELD_IAQ], air_quality_iaq_level(&air->iaq));
     }
 }

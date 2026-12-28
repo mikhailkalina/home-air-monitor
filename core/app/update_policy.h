@@ -28,7 +28,7 @@
 // the layout, and compares only the quantities it shows. Which those are changes with the
 // layout, and with the readings: IAQ's place shows gas resistance where nothing provides
 // an IAQ (core/ui/view_model.h). Gas resistance has no delta, so its number is carried
-// along by whatever else redraws (docs/adr/0056-themes-and-layouts-are-tables.md).
+// along by whatever else redraws (docs/adr/0060-styles-and-layouts.md).
 //
 // Nothing is redrawn because time passed. Nothing on the screen changes with
 // time alone -- the bar says when the values under it were measured, not how

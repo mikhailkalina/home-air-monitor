@@ -8,7 +8,8 @@
 // the two cannot disagree. A finger is wider than a button: each line answers over its whole
 // height, each option half way to the next one.
 //
-// Black on white whatever the theme (docs/adr/0056-themes-and-layouts-are-tables.md).
+// A style is a letter with a picture beside it: the chosen layout in that style, in little, from
+// its own table (ui/home_layout.h). The menu itself is the same in every style.
 
 #ifndef HAC_CORE_UI_SCREEN_MENU_H
 #define HAC_CORE_UI_SCREEN_MENU_H
@@ -26,8 +27,8 @@ extern "C" {
 // else should need them.
 #define SCREEN_MENU_FIRST_LINE_Y 61
 #define SCREEN_MENU_LINE_H 79
-#define SCREEN_MENU_OPTION_X 300
-#define SCREEN_MENU_OPTION_W 130
+#define SCREEN_MENU_OPTION_X 276
+#define SCREEN_MENU_OPTION_W 160
 #define SCREEN_MENU_OPTION_GAP 7
 
 typedef enum {

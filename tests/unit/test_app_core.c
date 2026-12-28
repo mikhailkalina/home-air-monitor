@@ -2161,20 +2161,20 @@ static void a_choice_is_in_force_at_once_and_after_a_restart(void)
     HAC_CHECK_EQ_INT(g_panel.fulls, 2);
     run_until(g_clock.now_ms + SECOND_MS);
 
-    fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE_LARGE), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE), g_clock.now_ms);
     HAC_CHECK(app_core_take_input(&g_core));  // a loop that waits steps now
     (void)app_core_step(&g_core);
     HAC_CHECK_EQ_INT(g_panel.partials, 1);
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
     HAC_CHECK_EQ_INT(g_told.choices, 1);
     HAC_CHECK_EQ_INT(g_told.item, LOOK_LAYOUT);
-    HAC_CHECK_EQ_INT(g_told.option, LAYOUT_CLIMATE_LARGE);
+    HAC_CHECK_EQ_INT(g_told.option, LAYOUT_CLIMATE);
     HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_OK);
     HAC_CHECK_EQ_INT(g_told.taps, 1);  // no change of screen
 
     // What is chosen already is nothing to do.
     run_until(g_clock.now_ms + SECOND_MS);
-    fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE_LARGE), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE), g_clock.now_ms);
     HAC_CHECK(!app_core_take_input(&g_core));
     HAC_CHECK_EQ_INT(g_told.choices, 1);
 
@@ -2187,7 +2187,8 @@ static void a_choice_is_in_force_at_once_and_after_a_restart(void)
     app_core_deps_t deps = usual_deps();
     deps.storage = adp_storage_host_port(&g_storage);
     init_core(&deps);
-    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_CLIMATE_LARGE);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_CLIMATE);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_STYLE], look_default().chosen[LOOK_STYLE]);
 }
 
 static hal_status_t broken_kv_set(port_storage_t *self, const char *key, const void *data,
@@ -2231,7 +2232,7 @@ static void a_choice_goes_through_a_deep_sleep(void)
     g_storage.port.kv_set = broken_kv_set;
     tap_and_look(on_title());
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_option(LOOK_LAYOUT, LAYOUT_ALL_ALIKE));
+    tap_and_look(on_option(LOOK_STYLE, STYLE_LINES));
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_title());
     fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS);
@@ -2241,13 +2242,13 @@ static void a_choice_goes_through_a_deep_sleep(void)
 
     g_room.co2_ppm += 300.0f;
     boot_at(wake_ms);
-    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_ALL_ALIKE);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_STYLE], STYLE_LINES);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
     HAC_CHECK_EQ_INT(g_panel.fulls, fulls);
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
     // CO2's own place there, the upper left (ui/home_layouts.c), and the bar's time is not set.
-    HAC_CHECK(g_panel.last_partial.x + g_panel.last_partial.w <= FAKE_PANEL_W / 2u + 80u);
-    HAC_CHECK(g_panel.last_partial.y + g_panel.last_partial.h <= 298u);
+    HAC_CHECK(g_panel.last_partial.x + g_panel.last_partial.w <= 510u);
+    HAC_CHECK(g_panel.last_partial.y + g_panel.last_partial.h <= 320u);
 }
 
 // Any other start forgets what was not kept in flash.

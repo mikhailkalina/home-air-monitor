@@ -76,7 +76,7 @@ unless another is named.
 | Wireless | Wi-Fi, Bluetooth 5.0 |
 | Display driver IC | ED047TC1 |
 | Resolution | **960 × 540 px, landscape** in firmware terms — see “Display orientation” below. The vendor listing quotes 540 × 960, which is the glass orientation, not the one the driver presents |
-| Gray levels | 16 (4 bpp, matches `PIXFMT_GRAY4`), of which 15 can be told apart ("What the panel shows") |
+| Gray levels | 16 (4 bpp, matches `PIXFMT_GRAY4`), of which the lower seven look black or nearly ("What the panel shows") |
 | RTC | PCF8563 by the schematic; on this unit a **BM8563**, its compatible, on I²C at `0x51`, with a rechargeable backup cell -- see "The RTC" below |
 | Battery | charger HX6610S (`U9`, schematic v2.4), with a red "charging" and a green "full" LED of its own; no gauge IC -- the level is a plain divider on GPIO14 (see "Pin assignments" and "The battery path" below) |
 | Touch | present on this unit (H716 variant) — a GT911 at I²C `0x5D` or `0x14` (see "The touch controller" below) |
@@ -627,10 +627,12 @@ across the data transfer is inverted against this sequence.
   1.8 ms a row. A full one takes about 1.8 s: the vendor's clear, 1.21 s, a
   difference pass of 0.11 and a draw from white of 0.43-0.46 (ADR 0035).
   `platform/host/epd_emulation.h` has the figures, and the simulator plays them.
-- **Fifteen greys, not sixteen**: levels 0 and 1 look the same to the eye. How
-  light the others are was measured under the full refresh before ADR 0035 (ADR
-  0013) and no longer holds as measured: greys darkened from white come out
-  darker. Photographs are prepared for the nominal greys since.
+- **Sixteen levels, and the lower seven black or nearly**: 1 to 6 are within 5 % of
+  the way from black to white, 7 at 6 %, 8 at 9, 9 at 13, 10 at 24, 11 at 43, 12 at
+  59, 13 at 75, 14 at 95 (RAW photographs, 2026-12-28; ADR 0013, amended). So a
+  grey that is to be seen as one is 8 or lighter. **On a white screen the middle ones are
+  lighter still**, 10 at 35 to 48 %, and thin signs fade first. Photographs are prepared
+  for the nominal greys.
 - **Residue follows edges, and shows only in greys.** Under the full refresh
   before ADR 0035, fine patterns and moving digits stayed legible on a mid-grey
   drawn over them through several full refreshes, never on black or white, and
@@ -783,10 +785,11 @@ its entry.
   had 4 in 14 hours. ("BSEC's first reading after a start", "The vendor's full
   refresh", "Residue that survives full refreshes", "Vertical stripes in white
   after a full refresh")
-- **The greys under ADR 0035's full refresh**, which darkens them from white
-  where the measured table is of the old one: `06_level_match` again, and from
-  it ADR 0013's table, the simulator's, `image_gen.py prepare`'s default and the
-  interface's grey inks. ("How light each grey level really is")
+- **Photographs prepared for the greys as measured now**, `image_gen.py prepare`'s
+  default again, beside the nominal greys that the photo frame has: which look
+  better is the owner's. ("How light each grey level really is")
+- **Level 4 on the menu and the other screens** (`INK_SECONDARY`), meant as a grey
+  and black to the eye since ADR 0035: whether anybody misses it.
 
 **Power**
 
@@ -886,6 +889,20 @@ its entry.
   - on a battery: a redraw that brings the tick back after three dots with no number changed, which has not come yet,
     and how many of them a day has: 15 by the recorded days, an ESTIMATE;
   - from -67 and -75 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do.
+- **The three styles** (ADR 0060), accepted by the owner on 2026-12-28 ("The three styles on the board" in the log); what
+  an afternoon does not show:
+  - the cards by themselves, for they are the default: whether days of partial refreshes beside the grey ground, or a full
+    one over it, leave a trace;
+  - a grey after a partial refresh, for what was photographed was a full one;
+  - a stale number at 10, as nothing was stale that day;
+  - a choice of layout, style and unit after a restart, an update and a deep sleep: the log does not name what a boot has
+    read, so it is the owner's to see.
+- **Why a grey is lighter on a white screen than on a chart** (ADR 0013, amended): by how many rows are driven it is not.
+  It matters when greys are chosen, or a photograph is prepared, by the table alone. ("How light each grey level really
+  is")
+- **What silenced the touch controller for a minute on USB**, once, until the power was taken away: nothing answered at
+  either address (2026-12-28). The driver looks again every minute by itself; whether that brings it back without a power
+  cut has not been seen. ("The three styles on the board")
 - **The diagnostics screen's device lines** by eye: `asleep` after
   `touch_sleep`, `no time` after `rtc_stop`. ("Touch, RTC and battery on the
   diagnostics screen")
