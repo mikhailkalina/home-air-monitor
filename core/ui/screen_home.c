@@ -5,273 +5,300 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
+#include "text/utf8.h"
+#include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
+#include "ui/home_icons.h"
+#include "ui/home_layout.h"
 #include "ui/ink.h"
 
-// --- layout ----------------------------------------------------------------
-//
-// Vertical positions are baselines, in panel pixels: the bar's from the top of
-// the frame, a widget's from the top of its place. Digits are 0.73 of their
-// font's size above the baseline, and nothing below it.
+#define CARD_RADIUS 32
 
-#define BAR_BASELINE 44     // 40px: 30 above, 8 below
-#define BAR_ICON_MIDDLE 29  // that of the digits beside them
-#define UPDATED_Y 14
-#define BATTERY_BASELINE 34   // of the percentage, in the battery's icon
-#define BATTERY_CONTACT_PX 8  // the icon's right end, no room for digits: a gap, the contact
-#define BATTERY_DIGIT_GAP 2   // more than the font has: where its full part may end
+// In the battery's icon, whose contact at the right end has no room for digits.
+#define BATTERY_SHELL_W 69
 
-// How far under the title a tap is still meant for it: no reading begins there.
-#define TITLE_TARGET_BOTTOM 80
+// From the end of a name to a word that follows it, with a dot half way; and to one that
+// follows a mark, which parts the two as well, or that is a face alone.
+#define WORD_AFTER_NAME 56
+#define DOT_AFTER_NAME 28  // its middle
+#define WORD_AFTER_MARK 13
 
-// Of a reading, by how it is drawn. A headline's name is of 40px, 30 above and 8 below, a
-// cell's of 32, 24 above and 7 below; the numbers are of 200, 88, 108 and 116px.
-typedef struct {
-    int32_t name;
-    int32_t number;
-} baselines_t;
-
-static const baselines_t k_baselines[HOME_WIDGET_KIND_COUNT] = {
-    [HOME_HEADLINE] = {45, 211},
-    [HOME_CELL_SMALL] = {47, 133},
-    [HOME_CELL_MEDIUM] = {31, 132},
-    [HOME_CELL_LARGE] = {42, 149},
+// A number's, or the icon's in its place, by its status.
+static const uint8_t k_number_inks[VAL_STATUS_COUNT] = {
+    [VAL_OK] = INK_PRIMARY,       [VAL_STALE] = INK_HOME_STALE,      [VAL_ERROR] = INK_PRIMARY,
+    [VAL_WARMUP] = INK_HOME_SOFT, [VAL_UNAVAILABLE] = INK_HOME_UNIT,
 };
 
-#define WORD_FRAME_Y 82  // its middle that of the number
-#define WORD_FRAME_H 112
-#define WORD_FRAME_BASELINE 73  // 48px: 35 above, in the middle of the frame
+// --- drawing ------------------------------------------------------------------
 
-#define CELL_WORD_UNDER 44  // from the number's baseline to that of its word, 32px
-#define WARNING_ABOVE 32    // the solid block behind a cell's word that warns
-#define WARNING_BELOW 11
-#define WARNING_LEFT 6
-#define WARNING_RIGHT 9  // three more, for what a letter keeps free at its own left
+static void fill(framebuffer_t *fb, const rect_t *r, uint8_t gray)
+{
+    gfx_fill_rect(fb, r->x, r->y, r->w, r->h, ink_in(fb, gray));
+}
 
-#define MARK_GAP 10
-#define MARK_BELOW 2  // a mark reaches this far under its name's baseline
+static void draw_icon(framebuffer_t *fb, int32_t x, int32_t middle, const icon_t *icon,
+                      uint8_t gray)
+{
+    gfx_blit_glyph1bpp(fb, x, middle - (int32_t)icon->height / 2, icon->bits, icon->width,
+                       icon->height, ink_in(fb, gray));
+}
 
-// --- drawing in a theme ------------------------------------------------------
-
-// Where everything below draws, and as what.
+// How far right of the cursor a text's ink begins, and how wide it is.
 typedef struct {
-    framebuffer_t *fb;
-    const theme_t *theme;
-} canvas_t;
+    int32_t left;
+    int32_t width;
+} ink_span_t;
 
-static int32_t draw_text(const canvas_t *c, int32_t x, int32_t baseline, const font_t *font,
+static ink_span_t ink_of(const font_t *font, const char *text)
+{
+    const char *p = text;
+    const font_glyph_t *first = font_glyph(font, utf8_next(&p));
+    const int32_t left = (first != NULL) ? first->x_offset : 0;
+    return (ink_span_t){.left = left, .width = gfx_measure_text_ink(font, text) - left};
+}
+
+// Draws `text` with its ink from `x` on, and returns where that ends.
+static int32_t draw_text(framebuffer_t *fb, int32_t x, int32_t baseline, const font_t *font,
                          const char *text, uint8_t gray)
 {
-    return gfx_draw_text(c->fb, x, baseline, font, text, ink_in(c->fb, gray));
+    const ink_span_t ink = ink_of(font, text);
+    (void)gfx_draw_text(fb, x - ink.left, baseline, font, text, ink_in(fb, gray));
+    return x + ink.width;
 }
 
-static void fill(const canvas_t *c, int32_t x, int32_t y, int32_t w, int32_t h, uint8_t gray)
+// Where something `width` wide begins that keeps to `x` by its `side`.
+static int32_t from_side(home_side_t side, int32_t x, int32_t width)
 {
-    gfx_fill_rect(c->fb, x, y, w, h, ink_in(c->fb, gray));
-}
-
-static void draw_icon(const canvas_t *c, int32_t x, int32_t y, const icon_t *icon, uint8_t gray)
-{
-    gfx_blit_glyph1bpp(c->fb, x, y, icon->bits, icon->width, icon->height, ink_in(c->fb, gray));
+    switch (side) {
+        case HOME_RIGHT:
+            return x - width;
+        case HOME_LEFT:
+        case HOME_AFTER_NAME:
+            break;
+    }
+    return x;
 }
 
 // --- the bar -----------------------------------------------------------------
 
-// The percentage, two strokes a pixel apart so that it holds its own beside the bars, or
-// what stands in its place; `x` and `y` are the icon's corner.
-static void draw_charge(const canvas_t *c, const vm_battery_t *battery, int32_t x, int32_t y,
-                        uint8_t gray)
+// A text of the bar, its digits and capitals about the icons' middle.
+static void draw_bar_text(framebuffer_t *fb, int32_t x, const font_t *font, const char *text)
 {
-    const theme_icons_t *icon = c->theme->icon;
+    const int32_t baseline = SCREEN_HOME_BAR_MIDDLE + (int32_t)font->cap_height / 2;
+    (void)gfx_draw_text(fb, x, baseline, font, text, ink_in(fb, INK_PRIMARY));
+}
+
+// The percentage, or what stands in its place.
+static void draw_charge(framebuffer_t *fb, const vm_battery_t *battery)
+{
+    const int32_t x = SCREEN_HOME_BATTERY_X;
     if (battery->on_usb) {
-        draw_icon(c, x, y, &icon->bolt, gray);
+        draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, &home_icons.bolt, INK_PRIMARY);
         return;
     }
     if (battery->percent[0] == '\0') {
-        draw_icon(c, x, y, &icon->no_charge, gray);
+        draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, &home_icons.no_charge, INK_PRIMARY);
         return;
     }
-    const font_t *font = c->theme->font.battery;
-    const int32_t gaps = ((int32_t)strlen(battery->percent) - 1) * BATTERY_DIGIT_GAP;
-    const int32_t room = (int32_t)icon->battery.width - BATTERY_CONTACT_PX;
-    int32_t digit_x = x + (room - gfx_measure_text(font, battery->percent) - gaps) / 2;
-    for (const char *p = battery->percent; *p != '\0'; ++p) {
-        const char digit[] = {*p, '\0'};
-        for (int32_t stroke = 0; stroke < 2; ++stroke) {
-            (void)draw_text(c, digit_x + stroke, y + BATTERY_BASELINE, font, digit, gray);
-        }
-        digit_x += gfx_measure_text(font, digit) + BATTERY_DIGIT_GAP;
-    }
+    const font_t *font = &font_roboto_percent_30;
+    const int32_t room = BATTERY_SHELL_W - gfx_measure_text(font, battery->percent);
+    draw_bar_text(fb, x + (room + 1) / 2, font, battery->percent);
 }
 
 // What is said over the bars is black where the battery is empty and white where it is full.
-static void draw_battery(const canvas_t *c, const vm_battery_t *battery, int32_t x, int32_t y)
+static void draw_battery(framebuffer_t *fb, const vm_battery_t *battery)
 {
-    const theme_icons_t *icon = c->theme->icon;
-    const icon_t *full = &icon->charge[battery->bars];
-    draw_icon(c, x, y, &icon->battery, c->theme->ink.text);
-    draw_charge(c, battery, x, y, c->theme->ink.text);
-    gfx_swap_1bpp(c->fb, x, y, full->bits, full->width, full->height,
-                  ink_in(c->fb, c->theme->ink.text), ink_in(c->fb, c->theme->ink.paper));
-}
-
-// Where an icon stands that ends at `*right`, which moves on to the next one's end.
-static int32_t place_icon(const icon_t *icon, int32_t *right)
-{
-    const int32_t x = *right - (int32_t)icon->width;
-    *right = x - SCREEN_HOME_ICON_GAP;
-    return x;
-}
-
-static int32_t icon_y(const icon_t *icon)
-{
-    return BAR_ICON_MIDDLE - (int32_t)icon->height / 2;
+    const int32_t x = SCREEN_HOME_BATTERY_X;
+    const icon_t *full = &home_icons.charge[battery->bars];
+    draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, &home_icons.battery, INK_PRIMARY);
+    draw_charge(fb, battery);
+    gfx_swap_1bpp(fb, x, SCREEN_HOME_BAR_MIDDLE - (int32_t)full->height / 2, full->bits,
+                  full->width, full->height, ink_in(fb, INK_PRIMARY), ink_in(fb, INK_BACKGROUND));
 }
 
 // Each icon has its place, whatever it says and the others say, so that a change drives its
-// own pixels and nothing else.
-static void draw_bar(const canvas_t *c, const view_model_t *vm)
+// own pixels and nothing else. What does not work or is not known is lighter.
+static void draw_bar(framebuffer_t *fb, const view_model_t *vm)
 {
-    const theme_inks_t *ink = &c->theme->ink;
-    const theme_icons_t *icon = c->theme->icon;
-    const font_t *font = c->theme->font.bar;
+    const int32_t middle = SCREEN_HOME_BAR_MIDDLE;
+    const uint8_t touch = vm->touch ? INK_PRIMARY : INK_HOME_UNIT;
+    const uint8_t broker = (vm->broker == VM_BROKER_UNKNOWN) ? INK_HOME_UNIT : INK_PRIMARY;
+    const uint8_t wifi = (vm->wifi == VM_WIFI_UNKNOWN) ? INK_HOME_UNIT : INK_PRIMARY;
 
-    draw_text(c, SCREEN_HOME_MARGIN, BAR_BASELINE, font, SCREEN_HOME_TITLE, ink->quiet);
-    draw_icon(c, SCREEN_HOME_UPDATED_X, UPDATED_Y, &icon->updated, ink->quiet);
-    draw_text(c, SCREEN_HOME_TIME_X, BAR_BASELINE, font, vm->updated_text, ink->text);
-
-    int32_t right = (int32_t)c->fb->width - SCREEN_HOME_MARGIN;
-    const icon_t *battery = &icon->battery;
-    draw_battery(c, &vm->battery, place_icon(battery, &right), icon_y(battery));
-    const icon_t *const signs[] = {&icon->wifi[vm->wifi], &icon->broker[vm->broker],
-                                   &icon->touch[vm->touch], &icon->usb[vm->usb]};
-    for (size_t i = 0u; i < sizeof(signs) / sizeof(signs[0]); ++i) {
-        draw_icon(c, place_icon(signs[i], &right), icon_y(signs[i]), signs[i], ink->text);
-    }
-
-    fill(c, SCREEN_HOME_MARGIN, SCREEN_HOME_BAR_RULE_Y,
-         (int32_t)c->fb->width - 2 * SCREEN_HOME_MARGIN, SCREEN_HOME_RULE_PX, ink->quiet);
+    draw_icon(fb, SCREEN_HOME_MENU_X, middle, &home_icons.menu, touch);
+    draw_bar_text(fb, SCREEN_HOME_TITLE_X, &font_roboto_text_40, SCREEN_HOME_TITLE);
+    draw_icon(fb, SCREEN_HOME_UPDATED_X, middle, &home_icons.updated, INK_HOME_SOFT);
+    draw_bar_text(fb, SCREEN_HOME_TIME_X, &font_roboto_time_40, vm->updated_text);
+    draw_icon(fb, SCREEN_HOME_USB_X, middle, &home_icons.usb[vm->usb], INK_PRIMARY);
+    draw_icon(fb, SCREEN_HOME_TOUCH_X, middle, &home_icons.touch[vm->touch], touch);
+    draw_icon(fb, SCREEN_HOME_BROKER_X, middle, &home_icons.broker[vm->broker], broker);
+    draw_icon(fb, SCREEN_HOME_WIFI_X, middle, &home_icons.wifi[vm->wifi], wifi);
+    draw_battery(fb, &vm->battery);
 }
 
 // --- the readings --------------------------------------------------------------
 
 // The name, the unit and the mark on one line, each at a place that never moves: a number
 // that gains a digit moves nothing, whose old place a partial refresh would leave on the
-// panel (docs/hardware/board_log.md, "Residue that survives full refreshes").
-static void draw_name(const canvas_t *c, const vm_field_view_t *f, int32_t x, int32_t baseline,
-                      const theme_reading_t *as)
+// panel (docs/hardware/board_log.md, "Residue that survives full refreshes"). Returns where
+// they end.
+static int32_t draw_name(framebuffer_t *fb, const vm_field_view_t *f, const home_widget_t *w)
 {
-    const theme_inks_t *ink = &c->theme->ink;
-    const font_t *font = as->name;
-    x = draw_text(c, x, baseline, font, f->name, ink->quiet);
+    const home_name_type_t *type = w->form->name;
+    const char *name = w->form->in_full ? f->full_name : f->name;
+    const int32_t baseline = (int32_t)w->place.y + w->form->name_at.y;
+    const int32_t middle = baseline - (int32_t)type->font->cap_height / 2;
+
+    const icon_t *symbol = (type->symbol != NULL) ? &type->symbol[f->quantity] : NULL;
+    const int32_t before = (symbol != NULL) ? (int32_t)symbol->width + type->gap : 0;
+    const int32_t after = (f->unit[0] != '\0') ? type->gap + ink_of(type->unit, f->unit).width : 0;
+    const int32_t width = before + ink_of(type->font, name).width + after;
+    int32_t x = from_side(w->form->name_at.side, (int32_t)w->place.x + w->form->name_at.x, width);
+
+    if (symbol != NULL) {
+        draw_icon(fb, x, middle, symbol, INK_PRIMARY);
+    }
+    x = draw_text(fb, x + before, baseline, type->font, name, INK_PRIMARY);
     if (f->unit[0] != '\0') {
-        x = draw_text(c, x, baseline, font, " ", ink->quiet);
-        x = draw_text(c, x, baseline, font, f->unit, ink->quiet);
+        x = draw_text(fb, x + type->gap, baseline, type->unit, f->unit, INK_HOME_UNIT);
     }
     if (f->mark != VM_MARK_NONE) {
-        const icon_t *mark = &as->mark[f->mark];
-        draw_icon(c, x + MARK_GAP, baseline + MARK_BELOW - (int32_t)mark->height, mark, ink->text);
+        const icon_t *mark = &type->mark[f->mark];
+        draw_icon(fb, x + type->gap, middle, mark, INK_PRIMARY);
+        x += type->gap + (int32_t)mark->width;
     }
+    return x;
+}
+
+// How far from the cursor the ink of any digit may begin, and how far before the next cursor's
+// place it ends at the latest. By these a number is set and not by its own ink, so that one
+// digit instead of another moves none of the rest.
+typedef struct {
+    int32_t before;
+    int32_t after;
+} bearings_t;
+
+static bearings_t digit_bearings(const font_t *font)
+{
+    bearings_t least = {.before = INT8_MAX, .after = INT8_MAX};
+    for (uint32_t digit = '0'; digit <= '9'; ++digit) {
+        const font_glyph_t *g = font_glyph(font, digit);
+        const int32_t after = (int32_t)g->x_advance - g->x_offset - (int32_t)g->width;
+        least.before = (g->x_offset < least.before) ? g->x_offset : least.before;
+        least.after = (after < least.after) ? after : least.after;
+    }
+    return least;
 }
 
 // The number, or the icon of why there is none.
-static void draw_number(const canvas_t *c, const vm_field_view_t *f, int32_t x, int32_t baseline,
-                        const font_t *font, const icon_t states[VAL_STATUS_COUNT])
+static void draw_number(framebuffer_t *fb, const vm_field_view_t *f, const home_widget_t *w)
 {
-    const uint8_t gray = c->theme->ink.number[f->status];
-    if (f->text[0] != '\0') {
-        (void)draw_text(c, x, baseline, font, f->text, gray);
+    const home_spot_t *at = &w->form->number_at;
+    const font_t *font = w->form->number;
+    const int32_t x = (int32_t)w->place.x + at->x;
+    const int32_t baseline = (int32_t)w->place.y + at->y;
+    const uint8_t gray = k_number_inks[f->status];
+    if (f->text[0] == '\0') {
+        const icon_t *state = &w->form->state[f->status];
+        draw_icon(fb, from_side(at->side, x, state->width),
+                  baseline - (int32_t)font->cap_height / 2, state, gray);
         return;
     }
-    const icon_t *state = &states[f->status];
-    draw_icon(c, x, baseline - (int32_t)state->height, state, gray);
+    const bearings_t bearings = digit_bearings(font);
+    const int32_t width = gfx_measure_text(font, f->text) - bearings.before - bearings.after;
+    const int32_t cursor = from_side(at->side, x, width) - bearings.before;
+    (void)gfx_draw_text(fb, cursor, baseline, font, f->text, ink_in(fb, gray));
 }
 
-// The ink of a word that is no warning: its number's, for an old number says little of the
-// air now.
-static uint8_t word_ink(const canvas_t *c, const vm_field_view_t *f)
+// Where a word begins that follows the name, which ends at `name_end`.
+static int32_t follow_name(framebuffer_t *fb, const vm_field_view_t *f,
+                           const home_word_type_t *type, int32_t name_end, int32_t middle)
 {
-    return c->theme->ink.number[f->status];
-}
-
-// The word for how good the air is, in a frame at the right end of `place`.
-// A warning inverts it: the high-CO2 warning of docs/requirements.md 9.2 has
-// to be legible across a room.
-static void draw_framed_word(const canvas_t *c, const vm_field_view_t *f, const rect_t *place,
-                             const font_t *font)
-{
-    const theme_inks_t *ink = &c->theme->ink;
-    const int32_t x = (int32_t)place->x + (int32_t)place->w - SCREEN_HOME_WORD_W;
-    const int32_t y = (int32_t)place->y + WORD_FRAME_Y;
-
-    fill(c, x, y, SCREEN_HOME_WORD_W, WORD_FRAME_H, f->warns ? ink->text : ink->quiet);
-    if (!f->warns) {
-        fill(c, x + SCREEN_HOME_RULE_PX, y + SCREEN_HOME_RULE_PX,
-             SCREEN_HOME_WORD_W - 2 * SCREEN_HOME_RULE_PX, WORD_FRAME_H - 2 * SCREEN_HOME_RULE_PX,
-             ink->paper);
+    if (f->mark != VM_MARK_NONE || type->font == NULL) {
+        return name_end + WORD_AFTER_MARK;
     }
-    const int32_t text_x = x + (SCREEN_HOME_WORD_W - gfx_measure_text_ink(font, f->word)) / 2;
-    (void)draw_text(c, text_x, y + WORD_FRAME_BASELINE, font, f->word,
-                    f->warns ? ink->paper : word_ink(c, f));
+    draw_icon(fb, name_end + DOT_AFTER_NAME - (int32_t)home_icons.dot.width / 2, middle,
+              &home_icons.dot, INK_HOME_UNIT);
+    return name_end + WORD_AFTER_NAME;
 }
 
-// The word under a cell's number. A warning is knocked out of a solid block.
-static void draw_word(const canvas_t *c, const vm_field_view_t *f, int32_t x, int32_t baseline,
-                      const font_t *font)
+// The word for how good the air is, by this reading. A warning is white on a black plate: it
+// has to be legible across a room (docs/requirements.md 9.2).
+static void draw_word(framebuffer_t *fb, const vm_field_view_t *f, const home_widget_t *w,
+                      int32_t name_end)
 {
-    const theme_inks_t *ink = &c->theme->ink;
-    if (!f->warns) {
-        (void)draw_text(c, x, baseline, font, f->word, word_ink(c, f));
+    const home_spot_t *at = &w->form->word_at;
+    const home_word_type_t *type = w->form->word;
+    const int32_t middle = (int32_t)w->place.y + at->y;
+    const int32_t pad = f->warns ? type->plate_pad : 0;
+    const icon_t *face = (type->face != NULL) ? &type->face[f->level] : NULL;
+    const int32_t before = pad + ((face != NULL) ? (int32_t)face->width + type->gap : 0);
+    const int32_t letters = (type->font != NULL) ? ink_of(type->font, f->word).width : 0;
+    const int32_t width = before + letters + pad;
+    const int32_t x = (at->side == HOME_AFTER_NAME)
+                          ? follow_name(fb, f, type, name_end, middle)
+                          : from_side(at->side, (int32_t)w->place.x + at->x, width);
+
+    // One that is no warning is as faint as its number: an old one says little of the air now.
+    const uint8_t gray = f->warns ? INK_BACKGROUND : k_number_inks[f->status];
+    if (f->warns) {
+        gfx_fill_round_rect(fb, x, middle - type->plate_h / 2, width, type->plate_h,
+                            type->plate_radius, ink_in(fb, INK_PRIMARY));
+    }
+    if (face != NULL) {
+        draw_icon(fb, x + pad, middle, face, gray);
+    }
+    if (type->font != NULL) {
+        (void)draw_text(fb, x + before, middle + (int32_t)type->font->cap_height / 2, type->font,
+                        f->word, gray);
+    }
+}
+
+static void draw_reading(framebuffer_t *fb, const vm_field_view_t *f, const home_widget_t *w)
+{
+    const int32_t name_end = draw_name(fb, f, w);
+    draw_number(fb, f, w);
+    if (f->word != NULL && w->form->word != NULL) {
+        draw_word(fb, f, w, name_end);
+    }
+}
+
+// What the readings stand on: cards on a grey ground, or the paper with lines on it.
+static void draw_ground(framebuffer_t *fb, const home_layout_t *layout)
+{
+    if (layout->cards) {
+        gfx_fill_rect(fb, 0, SCREEN_HOME_BAR_H, fb->width, (int32_t)fb->height - SCREEN_HOME_BAR_H,
+                      ink_in(fb, INK_HOME_GROUND));
+        for (size_t i = 0u; i < layout->widget_count; ++i) {
+            const rect_t *card = &layout->widgets[i].place;
+            gfx_fill_round_rect(fb, card->x, card->y, card->w, card->h, CARD_RADIUS,
+                                ink_in(fb, INK_BACKGROUND));
+        }
         return;
     }
-    fill(c, x, baseline - WARNING_ABOVE,
-         WARNING_LEFT + gfx_measure_text_ink(font, f->word) + WARNING_RIGHT,
-         WARNING_ABOVE + WARNING_BELOW, ink->text);
-    (void)draw_text(c, x + WARNING_LEFT, baseline, font, f->word, ink->paper);
-}
-
-static void draw_reading(const canvas_t *c, const vm_field_view_t *f, const home_widget_t *w)
-{
-    const theme_reading_t *as = &c->theme->reading[w->kind];
-    const int32_t x = w->place.x;
-    const int32_t number = (int32_t)w->place.y + k_baselines[w->kind].number;
-    draw_name(c, f, x, (int32_t)w->place.y + k_baselines[w->kind].name, as);
-    draw_number(c, f, x, number, as->number, c->theme->icon->state[w->kind]);
-    if (f->word == NULL) {
-        return;
-    }
-    if (w->kind == HOME_HEADLINE) {
-        draw_framed_word(c, f, &w->place, as->word);
-    } else {
-        draw_word(c, f, x, number + CELL_WORD_UNDER, as->word);
-    }
-}
-
-static void draw_readings(const canvas_t *c, const view_model_t *vm, const home_layout_t *layout)
-{
+    gfx_fill_rect(fb, SCREEN_HOME_MARGIN, SCREEN_HOME_BAR_H,
+                  (int32_t)fb->width - 2 * SCREEN_HOME_MARGIN, SCREEN_HOME_RULE_PX,
+                  ink_in(fb, INK_HOME_RULE));
     for (size_t i = 0u; i < layout->rule_count; ++i) {
-        const rect_t *r = &layout->rules[i];
-        fill(c, r->x, r->y, r->w, r->h, c->theme->ink.quiet);
-    }
-    for (size_t i = 0u; i < layout->widget_count; ++i) {
-        const home_widget_t *w = &layout->widgets[i];
-        draw_reading(c, &vm->fields[w->field], w);
+        fill(fb, &layout->rules[i], INK_HOME_RULE);
     }
 }
 
 bool screen_home_on_title(uint16_t x, uint16_t y)
 {
-    return x < SCREEN_HOME_UPDATED_X && y < TITLE_TARGET_BOTTOM;
+    return x < SCREEN_HOME_TITLE_TARGET_W && y < SCREEN_HOME_BAR_H;
 }
 
-void screen_home_render(framebuffer_t *fb, const view_model_t *vm, const home_layout_t *layout,
-                        const theme_t *theme)
+void screen_home_render(framebuffer_t *fb, const view_model_t *vm, const look_t *look)
 {
-    const canvas_t c = {fb, theme};
-    framebuffer_clear(fb, ink_in(fb, theme->ink.paper));
+    const home_layout_t *layout = home_layout_of(look);
+    framebuffer_clear(fb, ink_in(fb, INK_BACKGROUND));
 
-    draw_bar(&c, vm);
-    draw_readings(&c, vm, layout);
+    draw_ground(fb, layout);
+    draw_bar(fb, vm);
+    for (size_t i = 0u; i < layout->widget_count; ++i) {
+        const home_widget_t *w = &layout->widgets[i];
+        draw_reading(fb, &vm->fields[w->field], w);
+    }
 }

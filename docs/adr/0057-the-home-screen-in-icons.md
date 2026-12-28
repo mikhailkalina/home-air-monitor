@@ -12,6 +12,13 @@ the owner agreed to). Seen on the panel and accepted by the owner the same day. 
 dots says that the numbers are newer than the last report's ("The cloud says whether Home Assistant has these
 numbers" below).
 
+**Amended by ADR 0060**, 2026-12-28, in what the states look like and not in what they say. The bar is 72 px high, its
+icons are drawn heavier, all from one line to another in its middle, and three stripes before "Home Air" say that it
+opens the menu; they and the touch icon are grey while touch does not work. The battery is an outline with its charge
+apart from it, white between, or it was a black box that outweighed its neighbours. The numbers' sizes are each
+style's and layout's own. The home screen is in Roboto and its icons are one set, `home_icons`. In Climate, in styles
+A and B, a face stands for the word of how good the air is.
+
 ## Context
 
 The device is to speak nine languages, and the home screen said its states in English words: "ERR", "warm", "no

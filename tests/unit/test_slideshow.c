@@ -12,6 +12,7 @@
 
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "port_input.h"
 #include "slideshow.h"
 #include "ui/image.h"
 
@@ -114,6 +115,65 @@ static void a_failed_refresh_keeps_the_picture_and_still_waits(void)
 
     HAC_CHECK_EQ_U64(slideshow_current(&s), 0u);
     HAC_CHECK_EQ_U64(slideshow_next_due_ms(&s), 4000u + MINUTE_MS);
+}
+
+// --- a tap ---------------------------------------------------------------
+
+static void finger(slideshow_t *s, input_kind_t kind, uint16_t x, uint64_t ts_ms)
+{
+    const input_event_t ev = {.kind = kind, .x = x, .y = 270u, .id = 0u, .ts_ms = ts_ms};
+    slideshow_input(s, &ev);
+}
+
+static void tap_at(slideshow_t *s, uint64_t ts_ms)
+{
+    finger(s, INPUT_TOUCH_DOWN, 480u, ts_ms);
+    finger(s, INPUT_TOUCH_UP, 480u, ts_ms + 100u);
+}
+
+// A person's tap paces the panel, not its minimum; the picture after it has its whole interval.
+static void a_tap_makes_the_next_picture_due_at_once(void)
+{
+    slideshow_t s;
+    make_show(&s, MINUTE_MS, MINUTE_MS);
+    slideshow_flushed(&s, 2000u, true);
+
+    tap_at(&s, 5000u);
+    HAC_CHECK_EQ_U64(slideshow_next_due_ms(&s), 0u);
+    HAC_CHECK_EQ_U64(slideshow_current(&s), 1u);
+
+    slideshow_flushed(&s, 7000u, true);
+    HAC_CHECK_EQ_U64(slideshow_next_due_ms(&s), 7000u + MINUTE_MS);
+    HAC_CHECK_EQ_U64(slideshow_current(&s), 2u);
+}
+
+// Taps wait while a refresh is under way, and are then handed over together.
+static void several_taps_in_one_refresh_ask_for_one_picture(void)
+{
+    slideshow_t s;
+    make_show(&s, MINUTE_MS, MINUTE_MS);
+    slideshow_flushed(&s, 2000u, true);
+
+    tap_at(&s, 500u);
+    tap_at(&s, 900u);
+    slideshow_flushed(&s, 4000u, true);
+
+    HAC_CHECK_EQ_U64(slideshow_current(&s), 2u);
+    HAC_CHECK_EQ_U64(slideshow_next_due_ms(&s), 4000u + MINUTE_MS);
+}
+
+static void a_drag_and_a_resting_finger_ask_for_nothing(void)
+{
+    slideshow_t s;
+    make_show(&s, MINUTE_MS, MINUTE_MS);
+    slideshow_flushed(&s, 2000u, true);
+
+    finger(&s, INPUT_TOUCH_DOWN, 100u, 3000u);
+    finger(&s, INPUT_TOUCH_UP, 400u, 3100u);
+    finger(&s, INPUT_TOUCH_DOWN, 100u, 4000u);
+    finger(&s, INPUT_TOUCH_UP, 100u, 9000u);
+
+    HAC_CHECK_EQ_U64(slideshow_next_due_ms(&s), 2000u + MINUTE_MS);
 }
 
 static void pixel_bytes_add_up_every_picture(void)
@@ -233,6 +293,9 @@ int main(void)
     HAC_RUN(a_panel_with_no_minimum_keeps_any_interval);
     HAC_RUN(pictures_advance_in_order_and_wrap);
     HAC_RUN(a_failed_refresh_keeps_the_picture_and_still_waits);
+    HAC_RUN(a_tap_makes_the_next_picture_due_at_once);
+    HAC_RUN(several_taps_in_one_refresh_ask_for_one_picture);
+    HAC_RUN(a_drag_and_a_resting_finger_ask_for_nothing);
     HAC_RUN(pixel_bytes_add_up_every_picture);
 
     HAC_RUN(a_smaller_picture_is_centred_on_the_background);

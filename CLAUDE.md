@@ -172,11 +172,11 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-env scenarios/normal_day.csv --time-scale 60 --duration 600
 
 # Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
-# title, which opens the menu, mmHg, and the title again; Diagnostics is at 60,337. The window's
+# title, which opens the menu, mmHg, and the title again; Diagnostics is at 60,416. The window's
 # clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --taps "30:60,30;40:502,258;50:60,30"
+    --taps "30:60,30;40:523,337;50:60,30"
 
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump
@@ -224,7 +224,7 @@ cd apps/firmware_esp32 && idf.py reconfigure && idf.py build
 # On-target contract tests (ADR 0009): Unity app, every linked test runs at boot
 cd apps/firmware_esp32/test_app && idf.py -T hac_platform build
 
-# Slideshow test app (ADR 0012): a picture a minute, PNGs from apps/slideshow/images/
+# Slideshow test app (ADR 0012): a picture a minute or at a tap, PNGs from apps/slideshow/images/
 ./build/host-debug/apps/slideshow/host/slideshow --time-scale 20
 ./build/host-debug/apps/slideshow/host/slideshow --headless --frames out/
 cd apps/slideshow/esp32 && idf.py build      # -DSLIDESHOW_IMAGES_DIR=<dir> for others
@@ -389,10 +389,10 @@ without settings (ADR 0059), and, of 5f, the
 cut-off at an empty cell and the battery in Home Assistant, but for a cell run down (ADR 0054).
 
 Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each step of its "In this
-order". Done of it: the first four, the home screen drawn from a theme and a layout, both tables,
-its redraws by what the layout shows (ADR 0056), the home screen in icons, with fonts of any
-characters (ADR 0057), and three layouts and units, chosen in the menu that "Home Air" opens (ADR
-0058).
+order". Done of it: all before the languages, the home screen drawn from tables and its redraws by
+what the layout shows (ADR 0056), its states in icons, with fonts of any characters (ADR 0057), the
+menu that "Home Air" opens, for the layout and the units (ADR 0058), and three styles in each of
+two layouts, a table for each (ADR 0060).
 
 Next: the rest of phase 6. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open

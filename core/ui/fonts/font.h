@@ -36,6 +36,7 @@ typedef struct {
 typedef struct {
     const char *name;
     uint8_t line_height;  // recommended distance between successive baselines
+    uint8_t cap_height;   // of a capital and of a digit, above the baseline
     uint8_t range_count;
     const font_range_t *ranges;  // rising, none touching the next
     const font_glyph_t *glyphs;  // of the first range, then of the second, ...

@@ -93,8 +93,8 @@ static void negative_and_rounded_values_format_correctly(void)
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_TEMPERATURE], "0.4"));
 }
 
-// The requirement this file exists for: a number, or none and the status whose icon a theme
-// then puts in its place (test_home_layouts.c); and the name and the unit in any case.
+// The requirement this file exists for: a number, or none and the status whose icon the
+// screen then puts in its place (test_home_layouts.c); and the name and the unit in any case.
 static void every_status_has_its_own_treatment(void)
 {
     static const struct {

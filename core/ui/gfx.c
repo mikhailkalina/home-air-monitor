@@ -8,14 +8,31 @@
 
 #include "text/utf8.h"
 
+// The pixels of whole GRAY4 bytes at once and the rest one by one: a screen of cards is two
+// fills of nearly the whole frame.
 void gfx_hline(framebuffer_t *fb, int32_t x, int32_t y, int32_t length, uint8_t value)
 {
     if (length < 0) {
         x += length + 1;
         length = -length;
     }
-    for (int32_t i = 0; i < length; ++i) {
-        framebuffer_set_pixel(fb, x + i, y, value);
+    int32_t from = (x > 0) ? x : 0;
+    const int32_t to = (x + length < (int32_t)fb->width) ? x + length : (int32_t)fb->width;
+    if (fb->format == PIXFMT_GRAY4 && y >= 0 && y < (int32_t)fb->height) {
+        if (from < to && from % 2 != 0) {
+            framebuffer_set_pixel(fb, from++, y, value);
+        }
+        const int32_t bytes = (to - from) / 2;
+        if (bytes > 0) {
+            memset(fb->pixels + (size_t)y * fb->stride + from / 2, (value & 0x0F) * 0x11,
+                   (size_t)bytes);
+            const rect_t filled = {(uint16_t)from, (uint16_t)y, (uint16_t)(2 * bytes), 1u};
+            framebuffer_mark_dirty(fb, &filled);
+            from += 2 * bytes;
+        }
+    }
+    for (; from < to; ++from) {
+        framebuffer_set_pixel(fb, from, y, value);
     }
 }
 
@@ -48,6 +65,34 @@ void gfx_fill_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h
     }
     for (int32_t row = 0; row < h; ++row) {
         gfx_hline(fb, x, y + row, w, value);
+    }
+}
+
+// How many pixels the corner takes off either end of the `row`-th row from the edge. In half
+// pixels, so that the pixels' middles, which are asked, are whole numbers.
+static int32_t corner_inset(int32_t radius, int32_t row)
+{
+    const int32_t down = 2 * (radius - row) - 1;
+    int32_t inset = 0;
+    for (int32_t across = 2 * radius - 1;
+         across > 0 && across * across + down * down > 4 * radius * radius; across -= 2) {
+        ++inset;
+    }
+    return inset;
+}
+
+void gfx_fill_round_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h,
+                         int32_t radius, uint8_t value)
+{
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    const int32_t most = ((w < h) ? w : h) / 2;
+    const int32_t r = (radius < most) ? radius : most;
+    for (int32_t row = 0; row < h; ++row) {
+        const int32_t from_edge = (row < h - 1 - row) ? row : h - 1 - row;
+        const int32_t inset = (from_edge < r) ? corner_inset(r, from_edge) : 0;
+        gfx_hline(fb, x + inset, y + row, w - 2 * inset, value);
     }
 }
 

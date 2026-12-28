@@ -1,33 +1,43 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// What holds for the home screen in every layout and every theme
-// (docs/adr/0056-themes-and-layouts-are-tables.md), whichever they are: each is drawn, and
-// what is checked is taken from its own tables.
+// What holds for the home screen in every style and every layout
+// (docs/adr/0060-styles-and-layouts.md), whichever they are: each table is drawn, and what is
+// checked is taken from the table itself.
 //
 //   - whatever a reading says -- its widest number in every unit, its stand-ins, each mark,
-//     each word -- it says within its place, and no two places meet, nor a rule and a place;
-//   - every status can be told from the paper and from a fresh number, and what has no
-//     number has an icon; a state's icons are of one size, so that one gives way to another
-//     in its place;
+//     each word -- it says within its place, and no two places meet, nor a line and a place;
+//   - the name, the number and the word keep apart from each other, so that a number that
+//     gains a digit is never drawn over the old place of anything else;
+//   - all that holds with the widest names and words of nine languages, which are to come
+//     (docs/phase-6-ui.md);
+//   - a word is white on black where it warns, and nowhere else;
+//   - every status and every mark can be told from the others, and what has no number has an icon;
+//   a state's
+//     icons are of one size, so that one gives way to another in its place;
 //   - no text has a character that its typeface lacks;
-//   - a reading changes nothing outside its place, so the word for how good the air is
-//     stands with its own quantity whatever the headline is.
+//   - a reading changes nothing outside its place, and a digit nothing beside it.
 
 #include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "config/look.h"
+#include "domain/air_quality.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "nine_languages.generated.h"
 #include "text/utf8.h"
 #include "ui/fonts/font.h"
+#include "ui/fonts/font_roboto.h"
+#include "ui/gfx.h"
+#include "ui/home_icons.h"
 #include "ui/home_layout.h"
+#include "ui/ink.h"
 #include "ui/screen_home.h"
-#include "ui/theme.h"
 #include "ui/view_model.h"
 
 #define PANEL_W 960
@@ -35,17 +45,57 @@
 #define NOW_MS 100000000u
 #define SOURCE_ID 1u
 
+// From a card's edge, and from the side of the frame.
+#define CARD_PAD 12
+#define CARDS_MARGIN 16
+#define BOTTOM_MARGIN 12
+// Between a name, a number and a word: one of the two.
+#define PARTS_APART_ACROSS 7
+#define PARTS_APART_DOWN 2
+
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
-static const theme_t *const k_themes[] = {&theme_ordinary};
+// A table, and one of its widgets, to be drawn in some units and in English or in the widest
+// of the nine languages.
+typedef struct {
+    look_t look;
+    const home_layout_t *layout;
+    const home_widget_t *widget;
+    bool nine_languages;
+} drawn_t;
 
-static framebuffer_t g_with;     // the reading as it is under test
-static framebuffer_t g_without;  // the same screen, with nothing in the reading's place
+static framebuffer_t g_with;
+static framebuffer_t g_without;
 
-static void render(framebuffer_t *fb, const view_model_t *vm, const home_layout_t *layout,
-                   const theme_t *theme)
+// "cards climate 3", for a failure.
+static const char *name_of(const drawn_t *d)
 {
-    screen_home_render(fb, vm, layout, theme);
+    static char text[64];
+    snprintf(text, sizeof(text), "%s %s %u%s",
+             look_option_name(LOOK_STYLE, d->look.chosen[LOOK_STYLE]),
+             look_option_name(LOOK_LAYOUT, d->look.chosen[LOOK_LAYOUT]),
+             (d->widget != NULL) ? (unsigned)d->widget->field : 0u,
+             d->nine_languages ? ", the widest language" : "");
+    return text;
+}
+
+static void check(bool ok, const char *what, const drawn_t *d, int line)
+{
+    hac_test_check(ok, what, name_of(d), line);
+}
+
+static void in_every_table(void (*check_table)(drawn_t *d))
+{
+    for (unsigned style = 0u; style < STYLE_COUNT; ++style) {
+        for (unsigned layout = 0u; layout < LAYOUT_COUNT; ++layout) {
+            drawn_t d = {.look = look_default()};
+            d.look.chosen[LOOK_STYLE] = (uint8_t)style;
+            d.look.chosen[LOOK_LAYOUT] = (uint8_t)layout;
+            d.layout = home_layout_of(&d.look);
+            HAC_CHECK(d.layout == &home_layouts[style][layout]);
+            check_table(&d);
+        }
+    }
 }
 
 static air_reading_t ordinary(void)
@@ -61,21 +111,10 @@ static air_reading_t ordinary(void)
     return r;
 }
 
-static const char *name_of(unsigned layout)
-{
-    return look_option_name(LOOK_LAYOUT, (uint8_t)layout);
-}
-
-static void build_in(view_model_t *vm, const air_reading_t *r, const look_t *units)
+static void build(view_model_t *vm, const air_reading_t *r, const look_t *look)
 {
     const time_zone_t utc = time_zone_fixed(0);
-    view_model_build(vm, r, NOW_MS, &utc, units);
-}
-
-static void build(view_model_t *vm, const air_reading_t *r)
-{
-    const look_t units = look_default();
-    build_in(vm, r, &units);
+    view_model_build(vm, r, NOW_MS, &utc, look);
 }
 
 static measurement_f32_t *measured(air_reading_t *r, vm_field_t field)
@@ -102,158 +141,356 @@ static const struct {
     [VM_FIELD_IAQ] = {{50.0f, 100.0f, 150.0f, 200.0f, 500.0f}, 5u},
 };
 
+// --- the widest of nine languages --------------------------------------------------
+
+// Into `out`, letters that this firmware's fonts have, whose ink is no narrower than `width`
+// pixels and as near to it as they come.
+static void as_wide_as(char out[32], const font_t *font, const char letters[3], int32_t width)
+{
+    int32_t best = INT32_MAX;
+    for (unsigned n = 0u; n < 10u * 10u * 10u; ++n) {
+        const unsigned counts[3] = {n % 10u, n / 10u % 10u, n / 100u};
+        char text[32];
+        size_t len = 0u;
+        for (size_t i = 0u; i < 3u; ++i) {
+            for (unsigned j = 0u; j < counts[i]; ++j) {
+                text[len++] = letters[i];
+            }
+        }
+        text[len] = '\0';
+        const int32_t ink = gfx_measure_text_ink(font, text);
+        if (len > 0u && ink > width && ink < best) {  // past `width`, for the first one's bearing
+            best = ink;
+            memcpy(out, text, sizeof(text));
+        }
+    }
+    HAC_CHECK(best <= width + 3);
+}
+
+static const widest_texts_t *widest_in(const font_t *font)
+{
+    for (size_t i = 0u; i < COUNT_OF(k_widest_texts); ++i) {
+        if (k_widest_texts[i].font == font) {
+            return &k_widest_texts[i];
+        }
+    }
+    return NULL;
+}
+
+static uint16_t widest_gas_unit_in(const font_t *font)
+{
+    for (size_t i = 0u; i < COUNT_OF(k_widest_units); ++i) {
+        if (k_widest_units[i].font == font) {
+            return k_widest_units[i].gas;
+        }
+    }
+    return 0u;
+}
+
+// Puts texts as wide as the widest language's in place of the field's English ones.
+static void widen(vm_field_view_t *f, const home_form_t *form)
+{
+    static char name[32];
+    static char unit[32];
+    static char word[32];
+    const widest_texts_t *names = widest_in(form->name->font);
+    HAC_CHECK(names != NULL);
+    as_wide_as(name, form->name->font, "Mni",
+               form->in_full ? names->full_name[f->quantity] : names->name[f->quantity]);
+    f->name = name;
+    f->full_name = name;
+    if (f->quantity == QUANTITY_GAS_RESISTANCE) {
+        const uint16_t width = widest_gas_unit_in(form->name->unit);
+        HAC_CHECK(width > 0u);
+        as_wide_as(unit, form->name->unit, "mPa", width);
+        f->unit = unit;
+    }
+    if (f->word != NULL && form->word->font != NULL) {
+        const widest_texts_t *words = widest_in(form->word->font);
+        HAC_CHECK(words != NULL);
+        as_wide_as(word, form->word->font, "Mni", words->word[f->level]);
+        f->word = word;
+    }
+}
+
+// --- a reading in its place -----------------------------------------------------------
+
 static bool within(const rect_t *inner, const rect_t *outer)
 {
     return inner->x >= outer->x && inner->y >= outer->y &&
            inner->x + inner->w <= outer->x + outer->w && inner->y + inner->h <= outer->y + outer->h;
 }
 
-static bool apart(const rect_t *a, const rect_t *b)
+// At least so far from each other, across or down.
+static bool apart(const rect_t *a, const rect_t *b, int32_t across, int32_t down)
 {
-    return a->x + a->w <= b->x || b->x + b->w <= a->x || a->y + a->h <= b->y || b->y + b->h <= a->y;
+    return a->x + a->w + across <= b->x || b->x + b->w + across <= a->x ||
+           a->y + a->h + down <= b->y || b->y + b->h + down <= a->y;
 }
 
-// The place widened to whole bytes: a difference comes in those, two pixels each.
-static rect_t in_whole_bytes(rect_t r)
+// Where a reading may draw: its place, or a card less its edge. Widened to whole bytes, for a
+// difference comes in those, two pixels each.
+static rect_t room_of(const drawn_t *d)
 {
+    rect_t r = d->widget->place;
+    if (d->layout->cards) {
+        r.x = (uint16_t)(r.x + CARD_PAD);
+        r.w = (uint16_t)(r.w - 2 * CARD_PAD);
+        r.y = (uint16_t)(r.y + CARD_PAD / 2);
+        r.h = (uint16_t)(r.h - CARD_PAD);
+    }
     const uint16_t left = r.x & 1u;
     r.x = (uint16_t)(r.x - left);
     r.w = (uint16_t)((r.w + left + 1u) & ~1u);
     return r;
 }
 
-// A widget in its layout, to be drawn in a theme and in some units.
-typedef struct {
-    const char *what;
-    const home_layout_t *layout;
-    const home_widget_t *widget;
-    const theme_t *theme;
-    look_t units;
-} drawn_t;
-
-// Draws `r` with the widget's reading and with nothing in its place, and holds the difference
-// to that place.
-static void check_in_place(const drawn_t *d, const air_reading_t *r)
+static void without_a_name(vm_field_view_t *f)
 {
-    const char *what = d->what;
-    const home_widget_t *widget = d->widget;
-    view_model_t vm;
-    build_in(&vm, r, &d->units);
-    render(&g_with, &vm, d->layout, d->theme);
-
-    vm_field_view_t *f = &vm.fields[widget->field];
     f->name = "";
+    f->full_name = "";
     f->unit = "";
+    f->mark = VM_MARK_NONE;
+    f->quantity = QUANTITY_VOC_INDEX;  // which no screen shows, so it has no symbol
+}
+
+static void without_a_number(vm_field_view_t *f)
+{
     f->text[0] = '\0';
     f->status = VAL_OK;  // which has no icon in the number's place
-    f->mark = VM_MARK_NONE;
-    f->word = NULL;
-    render(&g_without, &vm, d->layout, d->theme);
+}
 
-    rect_t drawn;
-    hac_test_check(framebuffer_diff_dirty_rect(&g_with, &g_without, &drawn), "it is drawn", what,
-                   __LINE__);
-    const rect_t place = in_whole_bytes(widget->place);
-    hac_test_check(within(&drawn, &place), "it is drawn within its place", what, __LINE__);
+// What is drawn with `a` in place of the widget's field and not with `b`, or the other way
+// round.
+static bool difference(const drawn_t *d, view_model_t *vm, const vm_field_view_t *a,
+                       const vm_field_view_t *b, rect_t *out)
+{
+    vm->fields[d->widget->field] = *a;
+    screen_home_render(&g_with, vm, &d->look);
+    vm->fields[d->widget->field] = *b;
+    screen_home_render(&g_without, vm, &d->look);
+    return framebuffer_diff_dirty_rect(&g_with, &g_without, out);
+}
+
+// The name, the number and the word of `r`'s reading, each by what the screen has with it and
+// has not without it: within the place, and none near another.
+static void check_reading(const drawn_t *d, const air_reading_t *r)
+{
+    view_model_t vm;
+    build(&vm, r, &d->look);
+    vm_field_view_t whole = vm.fields[d->widget->field];
+    if (d->nine_languages) {
+        widen(&whole, d->widget->form);
+    }
+    const rect_t room = room_of(d);
+    vm_field_view_t no_word = whole;
+    no_word.word = NULL;
+    vm_field_view_t no_name = no_word;
+    without_a_name(&no_name);
+    vm_field_view_t no_number = no_word;
+    without_a_number(&no_number);
+
+    rect_t name;
+    rect_t number;
+    rect_t word;
+    check(difference(d, &vm, &no_word, &no_name, &name), "a name", d, __LINE__);
+    check(difference(d, &vm, &no_word, &no_number, &number), "a number", d, __LINE__);
+    check(within(&name, &room), "the name in its place", d, __LINE__);
+    check(within(&number, &room), "the number in its place", d, __LINE__);
+    check(apart(&name, &number, PARTS_APART_ACROSS, PARTS_APART_DOWN), "name and number", d,
+          __LINE__);
+    if (whole.word == NULL) {
+        return;
+    }
+    check(difference(d, &vm, &whole, &no_word, &word), "a word", d, __LINE__);
+    check(within(&word, &room), "the word in its place", d, __LINE__);
+    check(apart(&word, &name, PARTS_APART_ACROSS, PARTS_APART_DOWN), "word and name", d, __LINE__);
+    check(apart(&word, &number, PARTS_APART_ACROSS, PARTS_APART_DOWN), "word and number", d,
+          __LINE__);
+}
+
+static void check_gas_resistance(const drawn_t *d)
+{
+    static const float k_ohm[] = {888000.0f, 8800000.0f, 88000000.0f};
+    air_reading_t r = ordinary();
+    r.air.iaq = measurement_unavailable();
+    for (size_t i = 0u; i < COUNT_OF(k_ohm); ++i) {
+        r.air.gas_resistance_ohm = measurement_ok(k_ohm[i], NOW_MS, SOURCE_ID);
+        r.air.gas_resistance_ohm.status = VAL_STALE;  // its name with a mark after it
+        check_reading(d, &r);
+    }
 }
 
 static void check_widget(const drawn_t *d)
 {
-    const home_widget_t *widget = d->widget;
+    const vm_field_t field = d->widget->field;
     air_reading_t r = ordinary();
-    measurement_f32_t *m = measured(&r, widget->field);
-    for (size_t i = 0u; i < k_numbers[widget->field].count; ++i) {
-        *m = measurement_ok(k_numbers[widget->field].values[i], NOW_MS, SOURCE_ID);
-        check_in_place(d, &r);
-        m->accuracy = ACC_LOW;
-        check_in_place(d, &r);
-        m->status = VAL_STALE;
-        check_in_place(d, &r);
+    measurement_f32_t *m = measured(&r, field);
+    for (size_t i = 0u; i < k_numbers[field].count; ++i) {
+        *m = measurement_ok(k_numbers[field].values[i], NOW_MS, SOURCE_ID);
+        check_reading(d, &r);
+        m->status = VAL_STALE;  // with a mark, and every mark is of one size (below)
+        check_reading(d, &r);
     }
     static const value_status_t k_without_a_number[] = {VAL_WARMUP, VAL_ERROR, VAL_UNAVAILABLE};
     for (size_t i = 0u; i < COUNT_OF(k_without_a_number); ++i) {
         *m = measurement_status(k_without_a_number[i], NOW_MS, SOURCE_ID);
-        check_in_place(d, &r);
+        check_reading(d, &r);
     }
-    if (widget->field == VM_FIELD_IAQ) {  // or, without BSEC, the gas's resistance there
-        static const float k_ohm[] = {888000.0f, 8800000.0f, 88000000.0f};
-        *m = measurement_unavailable();
-        for (size_t i = 0u; i < COUNT_OF(k_ohm); ++i) {
-            r.air.gas_resistance_ohm = measurement_ok(k_ohm[i], NOW_MS, SOURCE_ID);
-            r.air.gas_resistance_ohm.status = VAL_STALE;  // its name with a mark after it
-            check_in_place(d, &r);
-        }
+    if (field == VM_FIELD_IAQ) {  // or, without BSEC, the gas's resistance there
+        check_gas_resistance(d);
     }
 }
 
 // In each of the units that its number can be in.
 static void check_widget_in_every_unit(drawn_t *d)
 {
-    d->units = look_default();
-    if (d->widget->field != VM_FIELD_TEMPERATURE && d->widget->field != VM_FIELD_PRESSURE) {
+    const vm_field_t field = d->widget->field;
+    if (field != VM_FIELD_TEMPERATURE && field != VM_FIELD_PRESSURE) {
         check_widget(d);
         return;
     }
-    const look_item_t item =
-        (d->widget->field == VM_FIELD_TEMPERATURE) ? LOOK_TEMPERATURE : LOOK_PRESSURE;
+    const look_item_t item = (field == VM_FIELD_TEMPERATURE) ? LOOK_TEMPERATURE : LOOK_PRESSURE;
     for (uint8_t unit = 0u; unit < look_option_count(item); ++unit) {
-        d->units.chosen[item] = unit;
+        d->look.chosen[item] = unit;
         check_widget(d);
     }
+}
+
+static void check_every_widget(drawn_t *d)
+{
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        d->widget = &d->layout->widgets[i];
+        check_widget_in_every_unit(d);
+    }
+}
+
+static void check_every_widget_in_the_widest_language(drawn_t *d)
+{
+    d->nine_languages = true;
+    check_every_widget(d);
 }
 
 static void every_reading_keeps_to_its_place(void)
 {
-    for (unsigned l = 0u; l < LAYOUT_COUNT; ++l) {
-        for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
-            for (size_t i = 0u; i < home_layouts[l].widget_count; ++i) {
-                drawn_t d = {.what = name_of(l),
-                             .layout = &home_layouts[l],
-                             .widget = &home_layouts[l].widgets[i],
-                             .theme = k_themes[t]};
-                check_widget_in_every_unit(&d);
-            }
-        }
+    in_every_table(check_every_widget);
+}
+
+static void every_reading_keeps_to_its_place_in_nine_languages(void)
+{
+    in_every_table(check_every_widget_in_the_widest_language);
+}
+
+// --- the tables ------------------------------------------------------------------------
+
+// Whichever is chosen, no reading is lost by it, and none has a word that its form cannot say.
+static void check_the_readings_it_has(drawn_t *d)
+{
+    const air_reading_t r = ordinary();
+    const uint32_t all = home_layout_quantities(&home_layouts[0][0], &r.air);
+    check(d->layout->widget_count == VM_FIELD_COUNT, "every reading once", d, __LINE__);
+    check(home_layout_quantities(d->layout, &r.air) == all, "every reading", d, __LINE__);
+    view_model_t vm;
+    build(&vm, &r, &d->look);
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        d->widget = &d->layout->widgets[i];
+        const bool has_word = vm.fields[d->widget->field].word != NULL;
+        check(!has_word || d->widget->form->word != NULL, "a form for a word", d, __LINE__);
     }
 }
 
-// Whichever is chosen, no reading is lost by it.
-static void every_layout_has_every_reading(void)
+static void every_table_has_every_reading(void)
 {
-    const air_reading_t r = ordinary();
-    const uint32_t all = home_layout_quantities(&home_layouts[LAYOUT_CO2_LARGE], &r.air);
-    for (unsigned l = 0u; l < LAYOUT_COUNT; ++l) {
-        HAC_CHECK_EQ_U64(home_layouts[l].widget_count, VM_FIELD_COUNT);
-        HAC_CHECK_EQ_U64(home_layout_quantities(&home_layouts[l], &r.air), all);
-        look_t look = look_default();
-        look.chosen[LOOK_LAYOUT] = (uint8_t)l;
-        HAC_CHECK(home_layout_of(&look) == &home_layouts[l]);
+    in_every_table(check_the_readings_it_has);
+}
+
+static void check_the_places(drawn_t *d)
+{
+    const home_layout_t *layout = d->layout;
+    const int32_t margin = layout->cards ? CARDS_MARGIN : SCREEN_HOME_MARGIN;
+    const int32_t gap = layout->cards ? HOME_CARD_GAP : 1;
+    const rect_t under_the_bar = {.x = (uint16_t)margin,
+                                  .y = SCREEN_HOME_BAR_H,
+                                  .w = (uint16_t)(PANEL_W - 2 * margin),
+                                  .h = PANEL_H - BOTTOM_MARGIN - SCREEN_HOME_BAR_H};
+    for (size_t i = 0u; i < layout->widget_count; ++i) {
+        const rect_t *place = &layout->widgets[i].place;
+        check(within(place, &under_the_bar), "a place under the bar", d, __LINE__);
+        for (size_t j = i + 1u; j < layout->widget_count; ++j) {
+            check(apart(place, &layout->widgets[j].place, gap, gap), "two places", d, __LINE__);
+        }
+        for (size_t j = 0u; j < layout->rule_count; ++j) {
+            check(apart(place, &layout->rules[j], 1, 1), "a place and a line", d, __LINE__);
+        }
     }
 }
 
 static void no_two_places_meet(void)
 {
-    const rect_t under_the_bar = {.x = SCREEN_HOME_MARGIN,
-                                  .y = SCREEN_HOME_BAR_RULE_Y + SCREEN_HOME_RULE_PX,
-                                  .w = PANEL_W - 2 * SCREEN_HOME_MARGIN,
-                                  .h = SCREEN_HOME_BOTTOM - SCREEN_HOME_BAR_RULE_Y -
-                                       SCREEN_HOME_RULE_PX};
-    for (unsigned l = 0u; l < LAYOUT_COUNT; ++l) {
-        const home_layout_t *layout = &home_layouts[l];
-        for (size_t i = 0u; i < layout->widget_count; ++i) {
-            const rect_t *place = &layout->widgets[i].place;
-            hac_test_check(within(place, &under_the_bar), "under the bar", name_of(l), __LINE__);
-            for (size_t j = i + 1u; j < layout->widget_count; ++j) {
-                hac_test_check(apart(place, &layout->widgets[j].place), "two places apart",
-                               name_of(l), __LINE__);
-            }
-            for (size_t j = 0u; j < layout->rule_count; ++j) {
-                hac_test_check(apart(place, &layout->rules[j]), "a place and a rule apart",
-                               name_of(l), __LINE__);
-            }
+    in_every_table(check_the_places);
+}
+
+// How far the next card is from `r`'s right end, or from its lower one; the frame's end where
+// there is none.
+static int32_t to_the_next_card(const home_layout_t *layout, const rect_t *r, bool down)
+{
+    const int32_t end = down ? r->y + r->h : r->x + r->w;
+    int32_t next = down ? PANEL_H : PANEL_W;
+    for (size_t i = 0u; i < layout->widget_count; ++i) {
+        const rect_t *o = &layout->widgets[i].place;
+        const bool abreast = down ? (o->x < r->x + r->w && r->x < o->x + o->w)
+                                  : (o->y < r->y + r->h && r->y < o->y + o->h);
+        const int32_t begins = down ? o->y : o->x;
+        next = (abreast && begins >= end && begins < next) ? begins : next;
+    }
+    return next - end;
+}
+
+static void check_even_gaps(const drawn_t *d, bool down)
+{
+    const rect_t *r = &d->widget->place;
+    const int32_t gap = to_the_next_card(d->layout, r, down);
+    const bool last = (down ? r->y + r->h : r->x + r->w) + gap == (down ? PANEL_H : PANEL_W);
+    check(gap == (last ? CARDS_MARGIN : HOME_CARD_GAP), "an even gap", d, __LINE__);
+}
+
+// As far from the bar as from the frame's other three sides, one gap between any two, and what
+// a card says as far from its top as from its bottom, at one distance from its left.
+#define CARD_INSET_X 24
+#define CARD_INSET_Y 28
+static void check_the_cards_stand_evenly(drawn_t *d)
+{
+    int32_t left = PANEL_W;
+    int32_t top = PANEL_H;
+    for (size_t i = 0u; d->layout->cards && i < d->layout->widget_count; ++i) {
+        d->widget = &d->layout->widgets[i];
+        const rect_t *r = &d->widget->place;
+        const home_form_t *form = d->widget->form;
+        left = (r->x < left) ? r->x : left;
+        top = (r->y < top) ? r->y : top;
+        check_even_gaps(d, false);
+        check_even_gaps(d, true);
+        check(form->name_at.x == CARD_INSET_X && form->number_at.x == CARD_INSET_X, "from its left",
+              d, __LINE__);
+        check(form->name_at.y - form->name->font->cap_height == CARD_INSET_Y, "from its top", d,
+              __LINE__);
+        check(r->h - form->number_at.y == CARD_INSET_Y, "from its bottom", d, __LINE__);
+        if (form->word_at.side == HOME_RIGHT) {
+            check(r->w - form->word_at.x == CARD_INSET_X, "from its right", d, __LINE__);
         }
     }
+    if (d->layout->cards) {
+        check(left == CARDS_MARGIN && top == SCREEN_HOME_BAR_H + CARDS_MARGIN, "from the frame", d,
+              __LINE__);
+    }
 }
+
+static void the_cards_stand_evenly(void)
+{
+    in_every_table(check_the_cards_stand_evenly);
+}
+
+// --- icons and characters ------------------------------------------------------------------
 
 // `icons` are there, of one size, and no two of them alike.
 static void check_a_set(const icon_t *icons, size_t count, const char *what)
@@ -270,42 +507,140 @@ static void check_a_set(const icon_t *icons, size_t count, const char *what)
     }
 }
 
-static void every_state_has_its_icon_in_every_theme(void)
+// Those a form draws with, whichever they are.
+static void check_the_icons_of(const home_form_t *form)
 {
-    for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
-        const theme_icons_t *icon = k_themes[t]->icon;
-        check_a_set(&icon->mark[VM_MARK_NONE + 1u], VM_MARK_COUNT - 1u, "marks");
-        check_a_set(&icon->large_mark[VM_MARK_NONE + 1u], VM_MARK_COUNT - 1u, "large marks");
-        for (unsigned kind = 0u; kind < HOME_WIDGET_KIND_COUNT; ++kind) {
-            const icon_t states[] = {icon->state[kind][VAL_UNAVAILABLE],
-                                     icon->state[kind][VAL_WARMUP], icon->state[kind][VAL_ERROR]};
-            check_a_set(states, COUNT_OF(states), "what stands for a number");
-            const icon_t *mark = k_themes[t]->reading[kind].mark;
-            HAC_CHECK(mark == icon->mark || mark == icon->large_mark);
-        }
-        check_a_set(&icon->usb[USB_LINK_NONE + 1u], USB_LINK_COUNT - 1u, "USB's");
-        check_a_set(icon->touch, COUNT_OF(icon->touch), "touch");
-        check_a_set(icon->broker, VM_BROKER_COUNT, "the broker's");
-        check_a_set(icon->wifi, VM_WIFI_COUNT, "Wi-Fi's");
-        check_a_set(&icon->charge[1], BATTERY_BARS, "a battery's charge");
-        const icon_t over_the_battery[] = {icon->battery, icon->charge[1], icon->bolt,
-                                           icon->no_charge};
-        check_a_set(over_the_battery, COUNT_OF(over_the_battery), "over the battery's");
-        HAC_CHECK(icon->updated.bits != NULL);
+    const icon_t states[] = {form->state[VAL_UNAVAILABLE], form->state[VAL_WARMUP],
+                             form->state[VAL_ERROR]};
+    check_a_set(states, COUNT_OF(states), "what stands for a number");
+    check_a_set(&form->name->mark[VM_MARK_NONE + 1u], VM_MARK_COUNT - 1u, "marks");
+    if (form->name->symbol != NULL) {
+        const icon_t *symbol = form->name->symbol;
+        const icon_t symbols[] = {symbol[QUANTITY_CO2],      symbol[QUANTITY_TEMPERATURE],
+                                  symbol[QUANTITY_HUMIDITY], symbol[QUANTITY_PRESSURE],
+                                  symbol[QUANTITY_IAQ],      symbol[QUANTITY_GAS_RESISTANCE]};
+        check_a_set(symbols, COUNT_OF(symbols), "symbols");
+    }
+    if (form->word != NULL && form->word->face != NULL) {
+        check_a_set(&form->word->face[AIR_LEVEL_UNKNOWN + 1], AIR_LEVEL_COUNT - 1u, "faces");
     }
 }
 
-static void every_status_is_seen_in_every_theme(void)
+static void check_the_icons(drawn_t *d)
 {
-    for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
-        const theme_t *theme = k_themes[t];
-        HAC_CHECK(theme->ink.text != theme->ink.paper);
-        HAC_CHECK(theme->ink.quiet != theme->ink.paper);
-        for (unsigned s = 0u; s < VAL_STATUS_COUNT; ++s) {
-            HAC_CHECK(theme->ink.number[s] != theme->ink.paper);
-        }
-        HAC_CHECK(theme->ink.number[VAL_STALE] != theme->ink.number[VAL_OK]);
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        check_the_icons_of(d->layout->widgets[i].form);
     }
+}
+
+static void every_state_has_its_icon(void)
+{
+    in_every_table(check_the_icons);
+    const home_icons_t *icon = &home_icons;
+    check_a_set(&icon->usb[USB_LINK_NONE + 1u], USB_LINK_COUNT - 1u, "USB's");
+    check_a_set(icon->touch, COUNT_OF(icon->touch), "touch");
+    check_a_set(icon->broker, VM_BROKER_COUNT, "the broker's");
+    check_a_set(icon->wifi, VM_WIFI_COUNT, "Wi-Fi's");
+    check_a_set(&icon->charge[1], BATTERY_BARS, "a battery's charge");
+    HAC_CHECK(icon->battery.bits != NULL && icon->bolt.bits != NULL);
+    HAC_CHECK(icon->no_charge.bits != NULL && icon->updated.bits != NULL);
+    HAC_CHECK(icon->menu.bits != NULL && icon->dot.bits != NULL);
+}
+
+// By the number's ink, or by what stands for it, alone: the marks are left out.
+static void check_every_status_is_seen(drawn_t *d)
+{
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        d->widget = &d->layout->widgets[i];
+        vm_field_view_t views[VAL_STATUS_COUNT];
+        view_model_t vm;
+        for (unsigned s = 0u; s < VAL_STATUS_COUNT; ++s) {
+            air_reading_t r = ordinary();
+            measured(&r, d->widget->field)->status = (value_status_t)s;
+            build(&vm, &r, &d->look);
+            views[s] = vm.fields[d->widget->field];
+            views[s].mark = VM_MARK_NONE;
+            for (unsigned other = 0u; other < s; ++other) {
+                rect_t changed;
+                check(difference(d, &vm, &views[s], &views[other], &changed), "a status", d,
+                      __LINE__);
+            }
+        }
+    }
+}
+
+static void every_status_is_seen(void)
+{
+    in_every_table(check_every_status_is_seen);
+}
+
+// A clock is an old number, a question mark a scale not calibrated yet, and neither is a
+// fresh one: with the number and its ink the same.
+static void check_every_mark_is_seen(drawn_t *d)
+{
+    const air_reading_t r = ordinary();
+    view_model_t vm;
+    build(&vm, &r, &d->look);
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        d->widget = &d->layout->widgets[i];
+        vm_field_view_t views[VM_MARK_COUNT];
+        for (unsigned mark = 0u; mark < VM_MARK_COUNT; ++mark) {
+            views[mark] = vm.fields[d->widget->field];
+            views[mark].mark = (vm_mark_t)mark;
+            for (unsigned other = 0u; other < mark; ++other) {
+                rect_t changed;
+                check(difference(d, &vm, &views[mark], &views[other], &changed), "a mark", d,
+                      __LINE__);
+            }
+        }
+    }
+}
+
+static void every_mark_is_seen(void)
+{
+    in_every_table(check_every_mark_is_seen);
+}
+
+// How much of `r` is black, in hundredths, on the screen drawn first.
+static uint32_t black_of(const rect_t *r)
+{
+    uint32_t black = 0u;
+    for (int32_t y = r->y; y < r->y + r->h; ++y) {
+        for (int32_t x = r->x; x < r->x + r->w; ++x) {
+            black += (framebuffer_get_pixel(&g_with, x, y) == INK_PRIMARY) ? 1u : 0u;
+        }
+    }
+    return black * 100u / ((uint32_t)r->w * r->h);
+}
+
+// From "Poor" on a word is white on black, and before that black on the paper.
+static void check_the_plates(drawn_t *d)
+{
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        d->widget = &d->layout->widgets[i];
+        for (size_t n = 0u; n < k_numbers[d->widget->field].count; ++n) {
+            air_reading_t r = ordinary();
+            measured(&r, d->widget->field)->value = k_numbers[d->widget->field].values[n];
+            view_model_t vm;
+            build(&vm, &r, &d->look);
+            const vm_field_view_t whole = vm.fields[d->widget->field];
+            if (whole.word == NULL) {
+                continue;
+            }
+            vm_field_view_t no_word = whole;
+            no_word.word = NULL;
+            rect_t word;
+            check(difference(d, &vm, &whole, &no_word, &word), "a word", d, __LINE__);
+            const uint32_t black = black_of(&word);
+            check(whole.level >= AIR_LEVEL_POOR ? black > 50u : (black > 0u && black < 50u),
+                  whole.word, d, __LINE__);
+        }
+    }
+}
+
+static void a_warning_alone_is_white_on_black(void)
+{
+    in_every_table(check_the_plates);
 }
 
 static void check_glyphs(const font_t *font, const char *text)
@@ -316,104 +651,135 @@ static void check_glyphs(const font_t *font, const char *text)
     }
 }
 
-// Every text of a view in the typefaces that a theme may draw it with, for no layout is
-// asked which reading it draws as what.
-static void check_glyphs_of(const view_model_t *vm, const theme_t *theme)
+static void check_the_glyphs_of(const drawn_t *d, const air_reading_t *r)
 {
-    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
-        const vm_field_view_t *f = &vm->fields[i];
-        for (unsigned kind = 0u; kind < HOME_WIDGET_KIND_COUNT; ++kind) {
-            const theme_reading_t *as = &theme->reading[kind];
-            check_glyphs(as->name, f->name);
-            check_glyphs(as->name, f->unit);
-            check_glyphs(as->number, f->text);
-            if (f->word != NULL) {
-                check_glyphs(as->word, f->word);
-            }
+    view_model_t vm;
+    build(&vm, r, &d->look);
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        const home_form_t *form = d->layout->widgets[i].form;
+        const vm_field_view_t *f = &vm.fields[d->layout->widgets[i].field];
+        check_glyphs(form->name->font, form->in_full ? f->full_name : f->name);
+        check_glyphs(form->name->unit, f->unit);
+        check_glyphs(form->number, f->text);
+        const font_t *letters = (form->word != NULL) ? form->word->font : NULL;
+        for (unsigned level = 1u; letters != NULL && level < AIR_LEVEL_COUNT; ++level) {
+            check_glyphs(letters, view_model_word((air_level_t)level));
         }
     }
-    check_glyphs(theme->font.battery, vm->battery.percent);
-    check_glyphs(theme->font.bar, vm->updated_text);
-    check_glyphs(theme->font.bar, SCREEN_HOME_TITLE);
+    check_glyphs(&font_roboto_percent_30, vm.battery.percent);
+    check_glyphs(&font_roboto_time_40, vm.updated_text);
 }
 
 // In each unit of temperature, and beside it one of pressure.
-static void check_glyphs_in_every_unit(const air_reading_t *r, const theme_t *theme)
+static void check_the_glyphs_in_every_unit(drawn_t *d, const air_reading_t *r)
 {
     for (uint8_t unit = 0u; unit < PRESSURE_UNIT_COUNT; ++unit) {
-        look_t units = look_default();
-        units.chosen[LOOK_TEMPERATURE] = unit % TEMPERATURE_UNIT_COUNT;
-        units.chosen[LOOK_PRESSURE] = unit;
-        view_model_t vm;
-        build_in(&vm, r, &units);
-        check_glyphs_of(&vm, theme);
+        d->look.chosen[LOOK_TEMPERATURE] = unit % TEMPERATURE_UNIT_COUNT;
+        d->look.chosen[LOOK_PRESSURE] = unit;
+        check_the_glyphs_of(d, r);
     }
 }
 
 // The numbers above, a name's every unit, and what a number out of all bounds becomes.
+static void check_the_characters(drawn_t *d)
+{
+    for (size_t i = 0u; i < NUMBERS_MAX; ++i) {
+        air_reading_t r = ordinary();
+        for (size_t field = 0u; field < (size_t)VM_FIELD_COUNT; ++field) {
+            measured(&r, (vm_field_t)field)->value =
+                k_numbers[field].values[i % k_numbers[field].count];
+        }
+        r.battery_percent = measurement_ok((float)(12345u >> i) / 124.0f, NOW_MS, SOURCE_ID);
+        r.wall_time_ms = (i % 2u == 0u) ? 0u : NOW_MS;
+        check_the_glyphs_in_every_unit(d, &r);
+    }
+    static const float k_wild[] = {1e30f, -1e30f, NAN, 5000.0f, 5e6f};
+    for (size_t i = 0u; i < COUNT_OF(k_wild); ++i) {
+        air_reading_t r = ordinary();
+        r.air.co2_ppm.value = k_wild[i];
+        r.air.temperature_c.value = k_wild[i];
+        r.air.humidity_rh.value = k_wild[i];
+        r.air.pressure_hpa.value = k_wild[i];
+        r.air.iaq = measurement_unavailable();
+        r.air.gas_resistance_ohm = measurement_ok(1.0f, NOW_MS, SOURCE_ID);
+        r.air.gas_resistance_ohm.value = k_wild[i];
+        check_the_glyphs_in_every_unit(d, &r);
+    }
+}
+
 static void no_text_lacks_a_character(void)
 {
-    for (size_t t = 0u; t < COUNT_OF(k_themes); ++t) {
-        const theme_t *theme = k_themes[t];
-        for (size_t i = 0u; i < NUMBERS_MAX; ++i) {
-            air_reading_t r = ordinary();
-            for (size_t field = 0u; field < (size_t)VM_FIELD_COUNT; ++field) {
-                measured(&r, (vm_field_t)field)->value =
-                    k_numbers[field].values[i % k_numbers[field].count];
-            }
-            r.battery_percent = measurement_ok((float)(12345u >> i) / 124.0f, NOW_MS, SOURCE_ID);
-            r.wall_time_ms = (i % 2u == 0u) ? 0u : NOW_MS;
-            check_glyphs_in_every_unit(&r, theme);
-        }
-        static const float k_wild[] = {1e30f, -1e30f, NAN, 5000.0f, 5e6f};
-        for (size_t i = 0u; i < COUNT_OF(k_wild); ++i) {
-            air_reading_t r = ordinary();
-            r.air.temperature_c.value = k_wild[i];
-            r.air.pressure_hpa.value = k_wild[i];
-            r.air.iaq = measurement_unavailable();
-            r.air.gas_resistance_ohm = measurement_ok(1.0f, NOW_MS, SOURCE_ID);
-            r.air.gas_resistance_ohm.value = k_wild[i];
-            check_glyphs_in_every_unit(&r, theme);
-        }
-        for (unsigned level = 1u; level < (unsigned)AIR_LEVEL_COUNT; ++level) {
-            for (unsigned kind = 0u; kind < HOME_WIDGET_KIND_COUNT; ++kind) {
-                check_glyphs(theme->reading[kind].word, view_model_word((air_level_t)level));
-            }
-        }
-    }
+    in_every_table(check_the_characters);
+    check_glyphs(&font_roboto_text_40, SCREEN_HOME_TITLE);
 }
 
-static const home_widget_t *widget_of(const home_layout_t *layout, vm_field_t field)
-{
-    for (size_t i = 0u; i < layout->widget_count; ++i) {
-        if (layout->widgets[i].field == field) {
-            return &layout->widgets[i];
-        }
-    }
-    return NULL;
-}
+// --- a change on the glass --------------------------------------------------------------
 
-// CO2 from "Good" to "Poor!" with temperature as a headline: only CO2's place changes.
-static void the_word_stands_with_its_own_quantity(void)
+// CO2 from "Good" to "Poor!", whatever is large: only CO2's place changes.
+static void check_the_word_stands_with_its_quantity(drawn_t *d)
 {
-    const home_layout_t *layout = &home_layouts[LAYOUT_CLIMATE_LARGE];
     air_reading_t r = ordinary();
     view_model_t vm;
     r.air.co2_ppm.value = 600.0f;
-    build(&vm, &r);
-    render(&g_with, &vm, layout, &theme_ordinary);
+    build(&vm, &r, &d->look);
+    screen_home_render(&g_with, &vm, &d->look);
     r.air.co2_ppm.value = 2400.0f;
-    build(&vm, &r);
-    render(&g_without, &vm, layout, &theme_ordinary);
+    build(&vm, &r, &d->look);
+    screen_home_render(&g_without, &vm, &d->look);
 
     rect_t changed;
-    HAC_CHECK(framebuffer_diff_dirty_rect(&g_with, &g_without, &changed));
-    const rect_t place = in_whole_bytes(widget_of(layout, VM_FIELD_CO2)->place);
-    HAC_CHECK(within(&changed, &place));
+    check(framebuffer_diff_dirty_rect(&g_with, &g_without, &changed), "a word", d, __LINE__);
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        d->widget = &d->layout->widgets[i];
+        const rect_t room = room_of(d);
+        if (d->widget->field == VM_FIELD_CO2) {
+            check(within(&changed, &room), "in CO2's place", d, __LINE__);
+        }
+    }
+}
+
+static void the_word_stands_with_its_own_quantity(void)
+{
+    in_every_table(check_the_word_stands_with_its_quantity);
+}
+
+// One digit for another, at the number's end where a number set by its own ink would move:
+// nothing beside that digit is driven.
+static void check_a_digit_moves_nothing(drawn_t *d)
+{
+    static const float k_ends[VM_FIELD_COUNT] = {
+        [VM_FIELD_CO2] = 930.0f,         // from here on by ones
+        [VM_FIELD_TEMPERATURE] = 23.0f,  // ... by tenths
+        [VM_FIELD_HUMIDITY] = 40.0f,    [VM_FIELD_PRESSURE] = 1010.0f, [VM_FIELD_IAQ] = 80.0f,
+    };
+    for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+        d->widget = &d->layout->widgets[i];
+        const vm_field_t field = d->widget->field;
+        const float step = (field == VM_FIELD_TEMPERATURE) ? 0.1f : 1.0f;
+        const int32_t digit = font_glyph(d->widget->form->number, '0')->x_advance;
+        vm_field_view_t views[10];
+        view_model_t vm;
+        for (unsigned n = 0u; n < COUNT_OF(views); ++n) {
+            air_reading_t r = ordinary();
+            measured(&r, field)->value = k_ends[field] + (float)n * step;
+            build(&vm, &r, &d->look);
+            views[n] = vm.fields[field];
+        }
+        for (unsigned n = 1u; n < COUNT_OF(views); ++n) {
+            rect_t changed;
+            check(difference(d, &vm, &views[n], &views[n - 1u], &changed), "a digit", d, __LINE__);
+            check(changed.w <= digit + 2, "nothing beside the digit", d, __LINE__);
+        }
+    }
+}
+
+static void a_digit_moves_nothing_beside_it(void)
+{
+    in_every_table(check_a_digit_moves_nothing);
 }
 
 // A buffer smaller than the frame that a layout is made for shows a part of it.
-static void a_smaller_buffer_shows_a_part(void)
+static void check_a_part(drawn_t *d)
 {
     static uint8_t pixels[100u * 120u];
     memset(pixels, 0xA5, sizeof(pixels));
@@ -421,15 +787,19 @@ static void a_smaller_buffer_shows_a_part(void)
     framebuffer_init(&small, pixels, sizeof(pixels) / 2u, 100, 120, PIXFMT_GRAY4);
     view_model_t vm;
     const air_reading_t r = ordinary();
-    build(&vm, &r);
-    render(&small, &vm, &home_layouts[LAYOUT_CO2_LARGE], &theme_ordinary);
-    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&small, 0, 0), theme_ordinary.ink.paper);
+    build(&vm, &r, &d->look);
+    screen_home_render(&small, &vm, &d->look);
+    check(framebuffer_get_pixel(&small, 0, 0) == INK_BACKGROUND, "the paper", d, __LINE__);
+    bool untouched = true;
     for (size_t i = sizeof(pixels) / 2u; i < sizeof(pixels); ++i) {
-        if (pixels[i] != 0xA5) {
-            HAC_CHECK(false);
-            return;
-        }
+        untouched = untouched && pixels[i] == 0xA5;
     }
+    check(untouched, "nothing past the buffer", d, __LINE__);
+}
+
+static void a_smaller_buffer_shows_a_part(void)
+{
+    in_every_table(check_a_part);
 }
 
 static bool allocate(framebuffer_t *fb)
@@ -449,12 +819,17 @@ int main(void)
         return 1;
     }
     HAC_RUN(every_reading_keeps_to_its_place);
-    HAC_RUN(every_layout_has_every_reading);
+    HAC_RUN(every_reading_keeps_to_its_place_in_nine_languages);
+    HAC_RUN(every_table_has_every_reading);
     HAC_RUN(no_two_places_meet);
-    HAC_RUN(every_status_is_seen_in_every_theme);
-    HAC_RUN(every_state_has_its_icon_in_every_theme);
+    HAC_RUN(the_cards_stand_evenly);
+    HAC_RUN(every_status_is_seen);
+    HAC_RUN(every_mark_is_seen);
+    HAC_RUN(a_warning_alone_is_white_on_black);
+    HAC_RUN(every_state_has_its_icon);
     HAC_RUN(no_text_lacks_a_character);
     HAC_RUN(the_word_stands_with_its_own_quantity);
+    HAC_RUN(a_digit_moves_nothing_beside_it);
     HAC_RUN(a_smaller_buffer_shows_a_part);
     free(g_with.pixels);
     free(g_without.pixels);

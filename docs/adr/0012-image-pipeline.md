@@ -158,6 +158,10 @@ or a dither.
   checkerboard before the grey ramp, where `board_notes.md`'s open item on
   residue says grey shows what white hides. It is a ready-made soak test for
   that item.
+- **A tap brings the next picture** (added 2026-12-28): pictures to compare on the glass want a person's pace, and a
+  minute between two of them was too long. The panel's minimum interval holds for the clock's changes alone, as in the
+  product, where taps pace the menu's full refreshes. With `CONFIG_HAC_SLIDESHOW_INTERVAL_S` at an hour a picture
+  stays until it is tapped.
 - **User pictures stay out of the repository.** `SLIDESHOW_IMAGES_DIR` points
   the build at any directory; photos of people, or anything not ours to
   publish, belong outside the tree.

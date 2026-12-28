@@ -10,11 +10,7 @@
 #include "ui/screen_diagnostics.h"
 #include "ui/screen_home.h"
 #include "ui/screen_menu.h"
-#include "ui/theme.h"
 #include "ui/view_model.h"
-
-// The home screen's: the one there is.
-static const theme_t *const k_theme = &theme_ordinary;
 
 screen_controller_config_t screen_controller_config_default(void)
 {
@@ -253,7 +249,7 @@ void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const 
     if (sc->screen == SCREEN_HOME) {
         view_model_t vm;
         view_model_build(&vm, in->reading, in->now_ms, in->zone, in->look);
-        screen_home_render(fb, &vm, home_layout_of(in->look), k_theme);
+        screen_home_render(fb, &vm, in->look);
         return;
     }
     if (sc->screen == SCREEN_MENU) {

@@ -29,7 +29,8 @@ static void nothing_kept_is_the_default(void)
     const look_t kept = look_load(empty_storage());
     const look_t want = look_default();
     HAC_CHECK(alike(&kept, &want));
-    HAC_CHECK_EQ_INT(want.chosen[LOOK_LAYOUT], LAYOUT_CO2_LARGE);
+    HAC_CHECK_EQ_INT(want.chosen[LOOK_LAYOUT], LAYOUT_AIR);
+    HAC_CHECK_EQ_INT(want.chosen[LOOK_STYLE], STYLE_CARDS);
     HAC_CHECK_EQ_INT(want.chosen[LOOK_TEMPERATURE], TEMPERATURE_CELSIUS);
     HAC_CHECK_EQ_INT(want.chosen[LOOK_PRESSURE], PRESSURE_HPA);
 }
@@ -54,27 +55,73 @@ static void each_choice_is_kept_by_itself(void)
 static void only_the_item_asked_for_is_saved(void)
 {
     port_storage_t *storage = empty_storage();
-    const look_t look = {{LAYOUT_ALL_ALIKE, TEMPERATURE_FAHRENHEIT, PRESSURE_KPA}};
+    const look_t look = {.chosen = {[LOOK_LAYOUT] = LAYOUT_CLIMATE,
+                                    [LOOK_STYLE] = STYLE_LIST,
+                                    [LOOK_TEMPERATURE] = TEMPERATURE_FAHRENHEIT,
+                                    [LOOK_PRESSURE] = PRESSURE_KPA}};
     HAC_CHECK_EQ_INT(look_save(storage, &look, LOOK_TEMPERATURE), HAL_OK);
     const look_t kept = look_load(storage);
-    HAC_CHECK_EQ_INT(kept.chosen[LOOK_LAYOUT], LAYOUT_CO2_LARGE);
+    HAC_CHECK_EQ_INT(kept.chosen[LOOK_LAYOUT], LAYOUT_AIR);
+    HAC_CHECK_EQ_INT(kept.chosen[LOOK_STYLE], STYLE_CARDS);
     HAC_CHECK_EQ_INT(kept.chosen[LOOK_TEMPERATURE], TEMPERATURE_FAHRENHEIT);
     HAC_CHECK_EQ_INT(kept.chosen[LOOK_PRESSURE], PRESSURE_HPA);
 }
 
-// By a newer firmware, before the older one came back: its layout is unknown here, and the
-// unit beside it is none the worse for that. Another shape is none either.
+// What the firmware before the styles kept: its units are the same, and of its layouts Climate
+// is; CO2 alone large, 0, and all five alike, 2, are Air now, and the style beside them is the
+// default.
+static void a_look_kept_before_there_were_styles_is_read(void)
+{
+    static const uint8_t k_layouts[] = {0u, 1u, 2u};
+    static const layout_id_t k_now[] = {LAYOUT_AIR, LAYOUT_CLIMATE, LAYOUT_AIR};
+    const uint8_t fahrenheit = 1u;
+    const uint8_t kpa = 3u;
+    for (size_t i = 0u; i < sizeof(k_layouts); ++i) {
+        port_storage_t *storage = empty_storage();
+        HAC_CHECK_EQ_INT(storage->kv_set(storage, "look_layout", &k_layouts[i], 1u), HAL_OK);
+        HAC_CHECK_EQ_INT(storage->kv_set(storage, "look_temp", &fahrenheit, 1u), HAL_OK);
+        HAC_CHECK_EQ_INT(storage->kv_set(storage, "look_pressure", &kpa, 1u), HAL_OK);
+        const look_t kept = look_load(storage);
+        HAC_CHECK_EQ_INT(kept.chosen[LOOK_LAYOUT], k_now[i]);
+        HAC_CHECK_EQ_INT(kept.chosen[LOOK_STYLE], STYLE_CARDS);
+        HAC_CHECK_EQ_INT(kept.chosen[LOOK_TEMPERATURE], TEMPERATURE_FAHRENHEIT);
+        HAC_CHECK_EQ_INT(kept.chosen[LOOK_PRESSURE], PRESSURE_KPA);
+    }
+}
+
+// A number is kept for good, so none may come to mean another option.
+static void what_is_kept_is_these_numbers(void)
+{
+    HAC_CHECK_EQ_INT(LAYOUT_AIR, 0);
+    HAC_CHECK_EQ_INT(LAYOUT_CLIMATE, 1);
+    HAC_CHECK_EQ_INT(STYLE_CARDS, 0);
+    HAC_CHECK_EQ_INT(STYLE_LINES, 1);
+    HAC_CHECK_EQ_INT(STYLE_LIST, 2);
+    port_storage_t *storage = empty_storage();
+    look_t look = look_default();
+    look.chosen[LOOK_STYLE] = STYLE_LIST;
+    HAC_CHECK_EQ_INT(look_save(storage, &look, LOOK_STYLE), HAL_OK);
+    uint8_t kept = 0u;
+    HAC_CHECK_EQ_INT(storage->kv_get(storage, "look_style", &kept, sizeof(kept)), HAL_OK);
+    HAC_CHECK_EQ_INT(kept, 2);
+}
+
+// By a newer firmware, before the older one came back: its layout and its style are unknown
+// here, and the unit beside them is none the worse for that. Another shape is none either.
 static void what_this_firmware_does_not_know_is_the_default(void)
 {
     port_storage_t *storage = empty_storage();
     const uint8_t unknown = LAYOUT_COUNT;
+    const uint8_t style = STYLE_COUNT;
     const uint8_t inches = PRESSURE_INHG;
     const uint16_t wide = 1u;
     HAC_CHECK_EQ_INT(storage->kv_set(storage, "look_layout", &unknown, sizeof(unknown)), HAL_OK);
+    HAC_CHECK_EQ_INT(storage->kv_set(storage, "look_style", &style, sizeof(style)), HAL_OK);
     HAC_CHECK_EQ_INT(storage->kv_set(storage, "look_pressure", &inches, sizeof(inches)), HAL_OK);
     HAC_CHECK_EQ_INT(storage->kv_set(storage, "look_temp", &wide, sizeof(wide)), HAL_OK);
     const look_t kept = look_load(storage);
-    HAC_CHECK_EQ_INT(kept.chosen[LOOK_LAYOUT], LAYOUT_CO2_LARGE);
+    HAC_CHECK_EQ_INT(kept.chosen[LOOK_LAYOUT], LAYOUT_AIR);
+    HAC_CHECK_EQ_INT(kept.chosen[LOOK_STYLE], STYLE_CARDS);
     HAC_CHECK_EQ_INT(kept.chosen[LOOK_TEMPERATURE], TEMPERATURE_CELSIUS);
     HAC_CHECK_EQ_INT(kept.chosen[LOOK_PRESSURE], PRESSURE_INHG);
 }
@@ -115,6 +162,8 @@ int main(void)
     HAC_RUN(nothing_kept_is_the_default);
     HAC_RUN(each_choice_is_kept_by_itself);
     HAC_RUN(only_the_item_asked_for_is_saved);
+    HAC_RUN(a_look_kept_before_there_were_styles_is_read);
+    HAC_RUN(what_is_kept_is_these_numbers);
     HAC_RUN(what_this_firmware_does_not_know_is_the_default);
     HAC_RUN(what_cannot_be_is_not_saved);
     HAC_RUN(every_choice_has_a_name);

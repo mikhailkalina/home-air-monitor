@@ -533,7 +533,7 @@ static void a_choice_is_handed_back_and_shown_at_once(void)
     // As many in a row as there are: none is held, none counts against the budget.
     for (unsigned i = 0u; i < 30u; ++i) {
         g_look.chosen[LOOK_PRESSURE] = (uint8_t)(i % 2u);
-        g_look.chosen[LOOK_LAYOUT] = (uint8_t)(1u + i % 2u);
+        g_look.chosen[LOOK_STYLE] = (uint8_t)(1u + i % 2u);
         const update_decision_t d = pass(250u, &note);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
         HAC_CHECK(!note.screen_changed);
@@ -549,18 +549,19 @@ static void a_choice_is_handed_back_and_shown_at_once(void)
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&g_policy), 0);
 }
 
-// The home screen in the look that was handed in: another picture for each layout.
+// The home screen in the look that was handed in: another picture for each style and layout.
 static void the_home_screen_is_drawn_in_the_look_it_is_given(void)
 {
-    static uint8_t pictures[LAYOUT_COUNT][PANEL_W / 2u * PANEL_H];
+    static uint8_t pictures[STYLE_COUNT * LAYOUT_COUNT][PANEL_W / 2u * PANEL_H];
     setup();
-    for (uint8_t layout = 0u; layout < LAYOUT_COUNT; ++layout) {
-        g_look.chosen[LOOK_LAYOUT] = layout;
+    for (unsigned i = 0u; i < STYLE_COUNT * LAYOUT_COUNT; ++i) {
+        g_look.chosen[LOOK_STYLE] = (uint8_t)(i / LAYOUT_COUNT);
+        g_look.chosen[LOOK_LAYOUT] = (uint8_t)(i % LAYOUT_COUNT);
         const screen_inputs_t in = inputs();
         screen_controller_render(&g_sc, &g_fb, &in);
-        memcpy(pictures[layout], g_pixels, sizeof(g_pixels));
-        for (uint8_t other = 0u; other < layout; ++other) {
-            HAC_CHECK(memcmp(pictures[layout], pictures[other], sizeof(g_pixels)) != 0);
+        memcpy(pictures[i], g_pixels, sizeof(g_pixels));
+        for (unsigned other = 0u; other < i; ++other) {
+            HAC_CHECK(memcmp(pictures[i], pictures[other], sizeof(g_pixels)) != 0);
         }
     }
 }
@@ -581,7 +582,7 @@ static void the_menu_goes_home_a_minute_after_the_last_touch(void)
     open_the_menu();
     screen_redraw_note_t note;
     fake_clock_advance(&g_clock, 50000u);
-    (void)tap(on_option(LOOK_LAYOUT, LAYOUT_ALL_ALIKE));
+    (void)tap(on_option(LOOK_STYLE, STYLE_LIST));
     const uint64_t due = g_clock.now_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
     fake_clock_advance(&g_clock, SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS - 1u);

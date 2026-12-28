@@ -10,6 +10,8 @@
 //   slideshow --time-scale 20            window; each minute passes in 3 s
 //   slideshow --headless --frames out/   one PNG per picture, no waiting
 //
+// A click in the window is a tap: the next picture at once.
+//
 // The pictures are apps/slideshow/images/ unless the build was configured
 // with -DSLIDESHOW_IMAGES_DIR=<dir> (apps/slideshow/slideshow_images.cmake).
 //
@@ -299,7 +301,7 @@ int main(int argc, char **argv)
             input_event_t ev;
             port_input_t *input = adp_input_sdl_port(&sdl_input);
             while (input->poll(input, &ev)) {
-                // Touch does nothing here; polling is what pumps SDL's events.
+                slideshow_input(&show, &ev);
             }
             adp_display_sdl_present(sdl_display);
             if (adp_input_sdl_quit_requested(&sdl_input)) {

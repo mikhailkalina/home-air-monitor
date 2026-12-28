@@ -28,7 +28,8 @@ static void the_menu_and_what_is_chosen(void)
 {
     look_t look = look_default();
     render(&look, "screen_menu");
-    look.chosen[LOOK_LAYOUT] = LAYOUT_CLIMATE_LARGE;
+    look.chosen[LOOK_LAYOUT] = LAYOUT_CLIMATE;
+    look.chosen[LOOK_STYLE] = STYLE_LINES;
     look.chosen[LOOK_TEMPERATURE] = TEMPERATURE_FAHRENHEIT;
     look.chosen[LOOK_PRESSURE] = PRESSURE_INHG;
     render(&look, "screen_menu_chosen");

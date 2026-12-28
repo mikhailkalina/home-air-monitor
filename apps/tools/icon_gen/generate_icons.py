@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 #
-# Draws the icons of theme_ordinary and writes core/ui/icons/icons_ordinary.generated.c: a
-# theme_icons_t (core/ui/theme.h), one-bit pictures by their role. Not part of the CMake
+# Draws the home screen's icons and writes core/ui/icons/home_icons.generated.c: a
+# home_icons_t (core/ui/home_icons.h), one-bit pictures by their role. Not part of the CMake
 # build: run it by hand after changing a drawing, and commit the result.
 #
 # Requires Pillow: pip install pillow
@@ -12,8 +12,8 @@
 #
 # Each is drawn eight times as large and brought down to one bit a pixel, so that a
 # slanted line is as even as one bit allows. The shapes are the ones that the owner agreed
-# to on 2026-12-27 (docs/phase-6-ui.md, "The home screen, as drawn"). What stands inside or
-# beside another shape keeps CLEAR of it: at one bit closer things grow together.
+# to (docs/adr/0057-the-home-screen-in-icons.md, 0060-styles-and-layouts.md). What stands
+# inside or beside another shape keeps CLEAR of it: at one bit closer things grow together.
 
 import datetime
 import math
@@ -24,7 +24,7 @@ import subprocess
 from PIL import Image, ImageDraw
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
-OUT_PATH = ROOT / "core" / "ui" / "icons" / "icons_ordinary.generated.c"
+OUT_PATH = ROOT / "core" / "ui" / "icons" / "home_icons.generated.c"
 
 SCALE = 8
 THRESHOLD = 128
@@ -79,19 +79,121 @@ def drawn(width, height, draw, size=None):
     return one_bit(image.resize(size or (width, height), Image.LANCZOS))
 
 
-# --- the marks beside a name ---------------------------------------------------
+# --- before a name: what is measured --------------------------------------------
+
+
+class Grid:
+    """A symbol's own units, forty to its side, from its middle; no line under 2.4 pixels."""
+
+    def __init__(self, pen, side):
+        self.p, self.middle, self.scale = pen, side / 2, side / 40
+
+    def _at(self, x, y):
+        return self.middle + x * self.scale, self.middle + y * self.scale
+
+    def _width(self, width):
+        return max(2.4, width * self.scale)
+
+    def line(self, x0, y0, x1, y1, width=3.5, ink=255):
+        self.p.line([self._at(x0, y0), self._at(x1, y1)], self._width(width), ink)
+
+    def disc(self, x, y, r, ink=255):
+        self.p.disc(*self._at(x, y), r * self.scale, ink)
+
+    def arc(self, x, y, r, start, end, width=3.5):
+        for step in range(int((end - start) / 2) + 1):  # with round ends
+            a = math.radians(min(start + 2 * step, end))
+            self.p.disc(*self._at(x + r * math.cos(a), y + r * math.sin(a)),
+                        self._width(width) / 2)
+
+    def curve(self, *points):  # Bezier's, cubic
+        for step in range(141):
+            t = step / 140
+            weights = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
+            x, y = (sum(w * p[axis] for w, p in zip(weights, points)) for axis in (0, 1))
+            self.disc(x, y, 1.8)
+
+
+def wind(g):
+    g.line(-18, 0, 12, 0)
+    g.arc(12, -6, 6, -160, 90)
+    g.line(-15, -9, -6, -9)
+    g.arc(-6, -13, 4, -140, 90)
+    g.line(-10, 9, 5, 9)
+    g.arc(5, 13, 4, -90, 140)
+
+
+def thermometer(g):
+    g.line(0, -13, 0, 8, 12)
+    g.disc(0, 9, 10)
+    g.line(0, -13, 0, 8, 6, 0)
+    g.disc(0, 9, 7, 0)
+    g.line(0, -5, 0, 9, 3.3)
+    g.disc(0, 9, 4)
+    for y, end in ((-14, 15), (-8, 13), (-2, 15)):
+        g.line(10, y, end, y, 2.7)
+
+
+def drop(g):
+    g.arc(0, 5, 13, -35, 215)
+    for side in (-1, 1):
+        g.line(side * 10.65, -2.45, 0, -18)
+    g.arc(0, 5, 7, 95, 165, 3)
+
+
+def gauge(g):
+    g.arc(0, 0, 17, 0, 360, 3.3)
+    for degrees in (180, 225, 270, 315, 360):
+        a = math.radians(degrees)
+        g.disc(11.3 * math.cos(a), 11.3 * math.sin(a), 1.8)
+    g.disc(0, 4, 3)
+    g.line(0, 4, 5, -6, 3)
+
+
+def leaf(g):
+    g.curve((-11, 11), (-22, -13), (2, -9), (16, -17))
+    g.curve((16, -17), (18, 6), (8, 22), (-11, 11))
+    g.curve((-17, 17), (-12, 10), (-4, 6), (5, -3))
+
+
+def molecule(g):
+    atoms = ((-11, -9), (10, -11), (0, 12))
+    for i, (x, y) in enumerate(atoms):
+        g.line(x, y, *atoms[i - 1])
+    for x, y in atoms:
+        g.disc(x, y, 7.3)
+        g.disc(x, y, 3.9, 0)
+
+
+SYMBOLS = {
+    "QUANTITY_TEMPERATURE": thermometer,
+    "QUANTITY_HUMIDITY": drop,
+    "QUANTITY_PRESSURE": gauge,
+    "QUANTITY_CO2": wind,
+    "QUANTITY_IAQ": leaf,
+    "QUANTITY_GAS_RESISTANCE": molecule,
+}
+
+
+def symbols(side):
+    return {quantity: drawn(side, side, lambda p, symbol=symbol: symbol(Grid(p, side)))
+            for quantity, symbol in SYMBOLS.items()}
+
+
+# --- after a name: its marks ----------------------------------------------------
 
 
 def stale(p):  # a clock: the number is real, and old
-    p.disc(16, 16, 14)
-    p.disc(16, 16, 11, 0)
-    p.line([(16, 10), (16, 17), (21, 17)], 3)
+    p.disc(16, 16, 16)
+    p.disc(16, 16, 12.5, 0)
+    p.line([(16, 8), (16, 16), (22.5, 20)], 3.6)
 
 
 def not_calibrated(p):  # a question mark
-    p.arc(16, 9.5, 7.5, 180, 90, 4)
-    p.box(14, 13, 18, 21.5)
-    p.disc(16, 27.5, 2.6)
+    p.disc(16, 16, 16)
+    p.arc(16, 12.2, 6.2, 180, 90, 3.8, 0)
+    p.box(14.1, 14.7, 17.9, 19.8, 0, 0)
+    p.disc(16, 24.3, 2.4, 0)
 
 
 # --- what stands in a number's place ---------------------------------------------
@@ -116,30 +218,104 @@ def no_sensor(p):  # a dash
     p.box(5, 30, 59, 37, 3)
 
 
+# --- before a word: a face that says the same -----------------------------------
+
+
+def face(level):
+    def draw(p, side):
+        r = side / 2
+        stroke = min(max(0.135 * r, 2.7), 6)
+
+        def dot(x, y, size):
+            p.disc(r + x * r, r + y * r, size * r)
+
+        def bend(x, y, size, start, end, width):
+            for degrees in range(start, end + 1, 2):  # with round ends
+                a = math.radians(degrees)
+                p.disc(r + (x + size * math.cos(a)) * r, r + (y + size * math.sin(a)) * r,
+                       width / 2)
+
+        p.disc(r, r, r)
+        p.disc(r, r, r - stroke, 0)
+        for eye in (-1, 1):
+            if level == "EXCELLENT":
+                bend(eye * 0.33, -0.11, 0.133, 195, 345, stroke * 0.84)
+            else:
+                dot(eye * 0.32, -0.18, 0.097)
+        if level in ("EXCELLENT", "GOOD"):
+            bend(0, -0.025, 0.5, 40, 140, stroke)
+        elif level == "FAIR":
+            p.line([(r - 0.32 * r, r + 0.32 * r), (r + 0.32 * r, r + 0.32 * r)], stroke)
+        elif level == "POOR":
+            bend(0, 0.67, 0.44, 220, 320, stroke)
+        else:
+            dot(0, 0.31, 0.19)
+
+    return draw
+
+
+def faces(side):
+    return {f"AIR_LEVEL_{level}": drawn(side, side, lambda p, draw=face(level): draw(p, side))
+            for level in ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR")}
+
+
 # --- the bar ---------------------------------------------------------------------
+#
+# Every icon there is BAR_H of ink from its first row to its last, whatever it says, so that they
+# stand in one line, but for USB's two, which lie on their side, and the menu's stripes, as high as
+# the text.
+BAR_H = 44
 
 
-def strike(p, width, height, around=9):  # crossed out, the line clear of what it crosses
-    ends = [(3, height - 4), (width - 4, 3)]
+def standing(height, box, draw):
+    """`draw`n, and what is within `box`, in the drawing's own units, brought to `height`."""
+    x0, y0, x1, y1 = box
+    image = Image.new("L", (math.ceil(x1) * SCALE, math.ceil(y1) * SCALE), 0)
+    draw(Pen(ImageDraw.Draw(image)))
+    size = (round((x1 - x0) * height / (y1 - y0)), height)
+    icon = one_bit(image.resize(size, Image.LANCZOS, [edge * SCALE for edge in box]))
+    _, top, _, bottom = icon.getbbox()
+    assert (top, bottom) == (0, height), f"ink in the rows {top} to {bottom} of {height}"
+    return icon
+
+
+def in_the_middle(icon, of):
+    canvas = Image.new("L", of.size, 0)
+    canvas.paste(icon, ((of.width - icon.width) // 2, (of.height - icon.height) // 2))
+    return canvas
+
+
+def strike(p, box, around, stroke):  # crossed out, corner to corner, clear of what it crosses
+    x0, y0, x1, y1 = box
+    r = stroke / 2
+    ends = [(x0 + r, y1 - r), (x1 - r, y0 + r)]
     p.line(ends, around, 0)
-    p.line(ends, 3)
+    p.line(ends, stroke)
+
+
+def menu(p):  # three stripes, the last one shorter
+    for y, end in ((3, 37), (16.5, 37), (30, 25)):
+        p.line([(2.5, y), (end, y)], 4.6)
+
+
+UPDATED_BOX = (1, 1, 37, 45.5)
 
 
 def updated(p):  # an arrow that comes round
-    p.arc(15, 17, 11, -20, 270, 3.5)
-    p.polygon([(14, 1), (14, 14.5), (24, 7.75)])
+    p.arc(19, 27.5, 18, -20, 270, 5)
+    p.polygon([(18, 1), (18, 23), (34, 12)])
 
 
 # A dot and two arcs in a phone's proportions, all heavy; what the signal does not reach is
 # hollow. An arc is its radius, how high its middle stands and half its angle.
-WIFI_W, WIFI_H = 54, 40
+WIFI_BOX = (0.5, 0.5, 53.5, 38.5)
 WIFI_STROKE = 8
 WIFI_ARCS = ((15, 19, 45), (35, 4.5, 39.5))
 WIFI_DOT = (33.5, 5)  # how high, the radius
 
 
 def wifi(level, lost=False):
-    middle = WIFI_W / 2
+    middle = (WIFI_BOX[0] + WIFI_BOX[2]) / 2
 
     def arc(p, r, top, half, width, ink):
         p.arc(middle, top + r, r + width / 2, 270 - half, 270 + half, width, ink)
@@ -157,9 +333,13 @@ def wifi(level, lost=False):
             if level < i + 2:
                 arc(p, r, top, half, WIFI_STROKE - 2 * HOLLOW, 0)
         if lost:
-            strike(p, WIFI_W, WIFI_H, 13)  # or a splinter is left of the smaller arc
+            strike(p, WIFI_BOX, 14, 3.6)  # or a splinter is left of the smaller arc
 
-    return drawn(WIFI_W, WIFI_H, draw)
+    return standing(BAR_H, WIFI_BOX, draw)
+
+
+CLOUD_BOX = (4, 3, 50, 35)
+CLOUD_LINE = 3.4
 
 
 def cloud(kind):
@@ -171,9 +351,9 @@ def cloud(kind):
 
     def draw(p):
         shape(p, 0, 255)
-        shape(p, 3, 0)
+        shape(p, CLOUD_LINE, 0)
         if kind == "sent":
-            p.line([(20, 19.5), (25, 24.5), (33, 14.5)], 3.5)
+            p.line([(20, 19.5), (25, 24.5), (33, 14.5)], 3.8)
         if kind == "behind":
             for x in (18, 27, 36):
                 p.disc(x, 23, 2.6)
@@ -181,71 +361,40 @@ def cloud(kind):
             p.box(25, 9, 29, 21, 1)
             p.box(25, 24, 29, 28, 1)
         if kind == "none":
-            strike(p, 52, 40)
+            strike(p, CLOUD_BOX, 10, CLOUD_LINE)
 
-    return drawn(52, 40, draw)
-
-
-# A finger that taps, drawn by hand, a pixel a character.
-FINGER = [
-    ".......########..............",
-    ".....############............",
-    "....####......####...........",
-    "...###..........###..........",
-    "...##............##..........",
-    "..##......##......##.........",
-    "..##....######....##.........",
-    ".###...###..###...###........",
-    ".##....##....##....##........",
-    ".##....##....##....##........",
-    ".##....##....##....##........",
-    ".##....##....##....##........",
-    "..##...##....##...##.........",
-    ".......##....##..............",
-    ".......##....##..............",
-    ".......##....##..............",
-    ".......##....##..............",
-    ".......##....###.............",
-    ".......##....########........",
-    ".......##.....###########....",
-    "...##..##............######..",
-    ".########................###.",
-    ".########.................###",
-    "###...###..................##",
-    ".##....##..................##",
-    ".##........................##",
-    ".###.......................##",
-    "..###.....................##.",
-    "...###....................##.",
-    "....###...................##.",
-    ".....###..................##.",
-    "......###.................##.",
-    ".......###...............##..",
-    ".........###.............##..",
-    "..........#################..",
-    "...........###############...",
-]
-TOUCH_SIDE = 40
-FINGER_AT = (6, 2)
-THUMB = (6, 20, 14, 28)
+    return standing(BAR_H, CLOUD_BOX, draw)
 
 
-def touch(works):
-    image = Image.new("L", (TOUCH_SIDE, TOUCH_SIDE), 0)
-    for y, row in enumerate(FINGER):
-        for x, pixel in enumerate(row):
-            if pixel == "#":
-                image.putpixel((FINGER_AT[0] + x, FINGER_AT[1] + y), 255)
-    if not works:
-        ends = [(3, TOUCH_SIDE - 4), (TOUCH_SIDE - 4, 3)]
-        image.paste(0, (0, 0), drawn(TOUCH_SIDE, TOUCH_SIDE, lambda p: p.line(ends, 9)))
-        image.paste(0, THUMB)  # what the line leaves of it is a speck
-        image.paste(255, (0, 0), drawn(TOUCH_SIDE, TOUCH_SIDE, lambda p: p.line(ends, 3)))
-    return image
+TOUCH_BOX = (0.9, 0, 37.1, 38.7)
 
 
-# What the cable is for: a serial port on somebody's PC, or its disk. One place, one size.
-USB_W, USB_H = 52, 40
+def touch(works):  # a finger that taps, and the wave it makes, clear of it
+    x, y = 20, 20
+
+    def draw(p):
+        def bend(cx, cy, r, start, end):
+            for degrees in range(start, end + 1, 2):  # with round ends
+                a = math.radians(degrees)
+                p.disc(cx + r * math.cos(a), cy + r * math.sin(a), 1.7)
+
+        bend(x - 5, y - 6, 12.35, 176, 364)
+        bend(x - 5, y - 6, 4, 180, 360)
+        p.line([(x - 9, y - 6), (x - 9, y + 6)], 3.4)
+        p.line([(x - 1, y - 6), (x - 1, y + 1), (x + 12, y + 5), (x + 14, y + 8),
+                (x + 12, y + 17), (x - 6, y + 17), (x - 16, y + 7)], 3.4)
+        bend(x - 13, y + 6, 3, 155, 300)
+        p.line([(x - 12, y + 3), (x - 9, y + 6)], 3.4)
+        if not works:
+            strike(p, TOUCH_BOX, 9, 3.6)
+
+    return standing(BAR_H, TOUCH_BOX, draw)
+
+
+# What the cable is for: a serial port on somebody's PC, or its disk, which is black all over and
+# so a little less. One place, one size.
+USB_H, USB_BOX = 34, (1, 6.5, 52, 34)
+DISK_H, DISK_BOX = 30, (0, 8, 52, 33)
 
 
 def usb(p):  # the trident
@@ -259,65 +408,53 @@ def usb(p):  # the trident
 
 
 def disk(p):  # a memory stick, its plug to the right
-    p.box(1, 8, 36, 33, 6)
-    p.box(33, 11, 51, 30, 1.5)
-    p.box(36, 14, 48, 27, 0, 0)
+    p.box(0, 8, 36, 33, 6)
+    p.box(33, 11, 52, 30, 1.5)
+    p.box(36, 14, 49, 27, 0, 0)
     for y in (16, 22):  # the plug's two windows
         p.box(40, y, 44, y + 3)
 
 
-# A battery in a phone's proportions: a wall and, CLEAR of it, the contact; then how much of
-# it is full: its ends stand beside the two digits of a percentage and between them, none cut.
-BATTERY_H = 44
-WALL = 3
-CORNER = 14
-BODY_W = 80
-CONTACT_W, CONTACT_H = 5, 20
-CHARGE_ENDS = (18, 41, 63, BODY_W - WALL)  # by its bars (core/domain/measurement.h)
-BATTERY_W = BODY_W + CLEAR + CONTACT_W
-
-
-def inside(p, ink):
-    p.box(WALL, WALL, BODY_W - WALL, BATTERY_H - WALL, CORNER - WALL, ink)
+# The battery: a line, white within it, then what is charged, round one centre at a corner, and the
+# contact as far from the line. The white keeps them apart on the panel, and the icon as light as
+# those beside it.
+SHELL_W, SHELL_CORNER, SHELL_LINE = 69, 12, 4
+SHELL_WHITE = 2  # less than CLEAR, the owner's choice
+CONTACT_W, CONTACT_H = 4, 18
+BATTERY_W = SHELL_W + SHELL_WHITE + CONTACT_W
+# How far each of the bars reaches: between two of the percentage's digits, which are 18 px
+# apart, beside them, and all the way.
+CHARGE_ENDS = (17, 35, 53, SHELL_W)
 
 
 def battery(p):
-    left, top = BATTERY_W - CONTACT_W, (BATTERY_H - CONTACT_H) / 2
-    p.oval(left - CONTACT_W, top, BATTERY_W, top + CONTACT_H)
-    p.box(0, top, left, top + CONTACT_H, 0, 0)  # its right half is the contact
-    p.box(0, 0, BODY_W, BATTERY_H, CORNER)
-    inside(p, 0)
+    p.box(0, 0, SHELL_W, BAR_H, SHELL_CORNER)
+    within = SHELL_LINE
+    p.box(within, within, SHELL_W - within, BAR_H - within, SHELL_CORNER - within, 0)
+    top, bottom = (BAR_H - CONTACT_H) / 2, (BAR_H + CONTACT_H) / 2
+    p.box(SHELL_W + SHELL_WHITE, top, BATTERY_W, bottom, 3)
+    p.box(SHELL_W + SHELL_WHITE, top, BATTERY_W - 2, bottom, 1)  # square on the shell's side
 
 
 def charge(end):
     def draw(p):
-        inside(p, 255)
-        p.box(end, 0, BATTERY_W, BATTERY_H, 0, 0)
+        within = SHELL_LINE + SHELL_WHITE
+        p.box(within, within, SHELL_W - within, BAR_H - within, SHELL_CORNER - within)
+        p.box(end, 0, BATTERY_W, BAR_H, 0, 0)
 
-    return drawn(BATTERY_W, BATTERY_H, draw)
+    return drawn(BATTERY_W, BAR_H, draw)
 
 
-# In the percentage's place.
+# In the percentage's place, the middle of the shell.
 def bolt(p):
-    p.polygon([(47, 6), (25, 24), (37, 24), (32, 38), (55, 19), (43, 19)])
+    p.polygon([(41, 9), (22.5, 23.5), (32.5, 23.5), (28.5, 35), (47, 19.5), (37.5, 19.5)])
 
 
 def no_charge(p):
-    p.box(29, 20, 51, 24, 2)
+    p.box(24, 20, 45, 24, 2)
 
 
 # --- the table -------------------------------------------------------------------
-
-# The mark beside a name of 32 and of 40 px, and what stands in the place of a number, as high
-# as its digits, by how the reading is drawn (core/ui/home_layout.h, home_widget_kind_t).
-MARK_SIDES = (28, 35)
-STATE_SIDES = {
-    "HOME_HEADLINE": 148,
-    "HOME_CELL_SMALL": 65,
-    "HOME_CELL_MEDIUM": 80,
-    "HOME_CELL_LARGE": 86,
-}
-
 
 def by_status(side):
     return {
@@ -334,16 +471,20 @@ def by_mark(side):
     }
 
 
-# theme_icons_t's members in its order: a picture, or a table by an enumerator, of pictures or
+# home_icons_t's members in its order: a picture, or a table by an enumerator, of pictures or
 # of tables.
 ICONS = {
-    "mark": by_mark(MARK_SIDES[0]),
-    "large_mark": by_mark(MARK_SIDES[1]),
-    "state": {kind: by_status(side) for kind, side in STATE_SIDES.items()},
-    "updated": drawn(32, 32, updated),
+    **{f"symbol_{side}": symbols(side) for side in (34, 40)},
+    **{f"mark_{side}": by_mark(side) for side in (28, 34)},
+    **{f"state_{side}": by_status(side) for side in (60, 72, 110, 130)},
+    "face_32": faces(32),
+    "dot": drawn(9, 9, lambda p: p.disc(4.5, 4.5, 4.4)),
+    "menu": drawn(40, 33, menu),
+    "updated": standing(BAR_H, UPDATED_BOX, updated),
     "usb": {
-        "USB_LINK_SERIAL": drawn(USB_W, USB_H, usb),
-        "USB_LINK_DISK": drawn(USB_W, USB_H, disk),
+        "USB_LINK_SERIAL": standing(USB_H, USB_BOX, usb),
+        "USB_LINK_DISK": in_the_middle(standing(DISK_H, DISK_BOX, disk),
+                                       standing(USB_H, USB_BOX, usb)),
     },
     "touch": {"false": touch(False), "true": touch(True)},
     "broker": {
@@ -360,10 +501,10 @@ ICONS = {
         "VM_WIFI_FAIR": wifi(2),
         "VM_WIFI_STRONG": wifi(3),
     },
-    "battery": drawn(BATTERY_W, BATTERY_H, battery),
+    "battery": drawn(BATTERY_W, BAR_H, battery),
     "charge": {str(bars): charge(end) for bars, end in enumerate(CHARGE_ENDS, 1)},
-    "bolt": drawn(BATTERY_W, BATTERY_H, bolt),
-    "no_charge": drawn(BATTERY_W, BATTERY_H, no_charge),
+    "bolt": drawn(BATTERY_W, BAR_H, bolt),
+    "no_charge": drawn(BATTERY_W, BAR_H, no_charge),
 }
 
 
@@ -388,7 +529,7 @@ def main():
         "#include <stdbool.h>",
         "#include <stdint.h>",
         "",
-        '#include "ui/icons/icons_ordinary.h"',
+        '#include "ui/home_icons.h"',
         "",
     ]
     table = []
@@ -413,7 +554,7 @@ def main():
 
     for role, icon in ICONS.items():
         table.append(f"    .{role} = {value(f'k_{role}', icon)},")
-    lines += ["const theme_icons_t icons_ordinary = {"] + table + ["};", ""]
+    lines += ["const home_icons_t home_icons = {"] + table + ["};", ""]
 
     OUT_PATH.write_text("\n".join(lines), encoding="ascii")
     print(f"wrote {OUT_PATH} ({total} bytes of pictures)")

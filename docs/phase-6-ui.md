@@ -1,8 +1,10 @@
-# Phase 6: themes and a home screen that its user arranges
+# Phase 6: a home screen that its user chooses
 
 Written 2026-12-25, before the phase. It says what the code offers for the owner's vision, what is
 missing, and what the owner has decided since ("Decided"). "A shape for it" has the order of work, begun on
 2026-12-27, and how far it has come; "What is missing" and the trials are of the code before it.
+
+What this file called a theme is **a style** since 2026-12-28, in the menu, the code and here (ADR 0060).
 
 **The vision** (the owner's, 2026-12-25). The look is a theme that a designer replaces: an ordinary
 one, winter, digital, retro. Within any theme the user arranges the home screen: which quantity goes
@@ -13,15 +15,20 @@ another, pressure as a barometer's needle or as a number.
 
 The owner's, 2026-12-26 and 27:
 
-- **Themes and layouts are ready-made and chosen in a menu on the device**, and built into the
+- **Styles and layouts are ready-made and chosen in a menu on the device**, and built into the
   firmware: a new one comes with an update. No free arrangement.
 - **Readings are numbers only for now**: no needle, bar or picture. A barometer's dial waits.
-- **Three layouts**: CO2 large; temperature and humidity large; all five alike.
+- **Two layouts, which say which readings are large** (2026-12-28): CO2 and IAQ, "Air"; temperature and
+  humidity, "Climate". Both show all five. "All five alike" went first and then CO2 alone, whose row of four
+  others had room for small type only.
+- **Three styles, and each has both layouts** (2026-12-28, ADR 0060): A, a card for each reading on a grey
+  ground; B, thin lines on white; C, the large ones at the left and a list at the right. All in Roboto. A
+  device that was never asked starts in A with Air.
 - **States are icons, not words**, and what words are left stand alone, so that no language has to
   bend them: no "ERR", "warm", "online", "USB" or "all sensors OK".
 - **The unit stands beside the quantity's name**, the name short enough for both, and the numbers
   grow. The footer goes, its room to the readings and what it said to the bar.
-- **The bar**: "Home Air", for now, and four icons, from the right edge: the battery; Wi-Fi with its
+- **The bar**: three stripes and "Home Air", for now, and four icons, from the right edge: the battery; Wi-Fi with its
   last level; how the last exchange with the broker ended; touch, crossed out while it does not work.
   **An icon is always there, in its place, and says how things are.** A fifth joined them once the
   screen was built, left of touch, and only while a PC is at the end of the cable: USB for the serial
@@ -36,7 +43,10 @@ The owner's, 2026-12-26 and 27:
   until another is chosen, whatever the language, and English until another language is.
 - **The time stays in the bar**, an arrow before it, with the date when it is of another day.
 - **Four words for the air, the same for CO2 and IAQ**, and the worst with "!"; white on black from
-  "Poor" on. None for temperature, humidity and pressure. The limits stay as they are:
+  "Poor" on, and beside the reading that it is about; in Climate, but for style C, a face in the word's
+  place (2026-12-28), or its numbers would be smaller. No space before the "!" in any language. None for
+  temperature, humidity and pressure. The
+  limits stay as they are:
 
   | | Excellent | Good | Fair | Poor | Poor! |
   |---|---|---|---|---|---|
@@ -56,14 +66,14 @@ this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 
 ## The home screen, as drawn
 
-Mocks at the panel's size, agreed on with the owner on 2026-12-27, the icons' and marks' shapes with
-them. The words in other languages than English and Russian are drafts. What was built since is in the
-golden frames, `tests/golden/screen_home_*.png`: the fifth icon, and the battery and Wi-Fi in other
-shapes than here.
+**The six screens as they are now are in the golden frames**, `tests/golden/screen_home_cards_*.png`, `lines` and
+`list`, and the menu in `screen_menu*.png`. The mocks here are the first ones, agreed on with the owner on
+2026-12-27 and built that week. ADR 0060 replaced their looks a day later: the places, the sizes, the typeface and
+"all five alike". What they say of each state holds, and so does all of this section but where it says otherwise.
 
 ![Each layout as it is on an ordinary day, and with its readings in other states](phase-6-home-screen.png)
 
-**What stands where** is the same in all three layouts, so a state is looked for in one place:
+**What a place can show** is the same in every style and layout:
 
 ![The places of the bar and of a reading, what each can show, and the menu](phase-6-home-map.png)
 
@@ -72,18 +82,16 @@ shapes than here.
 | Name and unit, above the number | always there, in every state |
 | Mark, right after the unit | nothing for a fresh reading; a clock for an old one, whose number is grey too; a question mark for one not calibrated yet |
 | Number | the number; or in its place, as large, an hourglass for warming up, a cross for a failure, a dash for no such sensor |
-| Word | CO2 and IAQ only, and only with a number: under it, or in a frame beside it where CO2 is large. White on black from "Poor" on |
+| Word | CO2 and IAQ only, and only with a number: beside its name, under the number or opposite it, by the style and the layout. White on black from "Poor" on |
 
 - **Temperature, humidity and pressure have no word**, large or small: there are no limits for them
   in the requirements. Their marks and states are as every other reading's.
 - **It fits in all nine languages and every unit**, by the widest name, unit and word of any and by
   "40000", "-40.0", "100", "29.92" and "500".
-- **The numbers grow** from 160 to 200 px and from 72 to 88 in the first layout. The second has 200
-  and 108, the third 116 for all five. It is the width that bounds them, not the height. The mark
-  beside the name and the units with decimals took 8 px of the 96 that the first mock had. The
-  columns are not equal, each as wide as what it can say.
-- **What is left to translate is seven words**: three names -- "CO2" and "IAQ" are the same
-  everywhere -- and four for how good the air is. The menu has six more, and the themes' names.
+- **It is the width that bounds the numbers**, not the height: Roboto at 150 to 172 px for the large
+  ones, 82 to 118 for the others. The columns are not equal, each as wide as what it can say.
+- **What is left to translate**: three names, two of them in full as well -- "CO2" and "IAQ" are the same
+  everywhere --, four words for how good the air is, and the menu's seven. A style is a letter.
 - **An image without BSEC** has gas resistance in IAQ's place, in kOhm up to 999 and in MOhm from
   there: 1,118 kOhm, seen once, is "1.1", and no wider than IAQ's three digits.
 
@@ -166,8 +174,8 @@ The second showed three things:
 
 ## What is missing
 
-As the code was before the first step. Of it, the first two, the sixth, the seventh and the ninth are done, and of the
-fifth a hidden quantity asks for nothing any more ("In this order").
+As the code was before the first step. Of it, the first two, the sixth, the seventh, the ninth and, but for the
+languages, the eleventh are done, and of the fifth a hidden quantity asks for nothing any more ("In this order").
 
 1. **A theme.** Inks are macros of `view_model.h`, and the view model itself gives each field its
    ink; the typeface is named in each `screen_*.c`; the marks are `static` in `screen_home.c`.
@@ -203,14 +211,14 @@ fifth a hidden quantity asks for nothing any more ("In this order").
 11. **Tests over combinations** of theme, layout and language. `test_screen_home_layout.c` knows this
     one layout's coordinates.
 
-## What the panel asks of a theme
+## What the panel asks of a style
 
 - A changing value stands on plain white or black. Residue showed in greys and along fine patterns
   (`board_log.md`, "Residue that survives full refreshes"), so a picture goes around the values, not
-  under them.
+  under them. Style A's grey ground lies around its cards for that reason.
 - Whatever does not change stays where it is, whatever the reading's width (ADR 0021).
-- Greys 0 and 1 look alike, and the table of the others is of the old full refresh: measure it again
-  before choosing inks (`board_notes.md`, open items).
+- Greys 0 to 6 look black or nearly so, and the useful ones are 8 to 14: `EPD_SIM_LEVEL_LIGHTNESS_PERMILLE`
+  has how light each is (ADR 0013, amended).
 - In a partial refresh a changed pixel goes through white (ADR 0035): on black, digits blink white.
   Nobody has looked at a dark screen on this glass yet.
 
@@ -219,8 +227,9 @@ fifth a hidden quantity asks for nothing any more ("In this order").
 Measured 2026-12-26 with `font_gen`'s own way of drawing DejaVu Sans, over **draft translations that
 no native speaker has read**.
 
-**The fonts cost nothing.** The nine alphabets, the degree sign, the subscript two and a few marks
-are 257 characters, 162 of them beyond ASCII, and DejaVu Sans has all.
+**The fonts cost little.** The nine alphabets, the degree sign, the subscript two and a few marks
+are 257 characters, 162 of them beyond ASCII, and DejaVu Sans has all. The table is of the screen before
+ADR 0060; Roboto, which has them too, takes 88 KB today, and the nine alphabets some 50 more, an ESTIMATE.
 
 | Fonts of one theme | KB |
 |---|---|
@@ -231,7 +240,7 @@ are 257 characters, 162 of them beyond ASCII, and DejaVu Sans has all.
 The second is the one to take, and with icons for the states no word stands at a number's size. At
 200 px a digit is 148 px high, and `font_glyph_t`'s `y_offset` ends at 128: the format grows anyway.
 
-**The present screen is too narrow for them**, which the new one answers. In pixels:
+**The screen before phase 6 was too narrow for them**, which the new one answers. In pixels:
 
 | Place | Room | What does not fit |
 |---|---|---|
@@ -248,7 +257,7 @@ So:
   than one plural, and an adjective follows its noun's gender: a word alone, or a number after it;
 - buffers count bytes, and a Cyrillic letter is two;
 - the decimal sign, a comma in all but English, and the date's order belong to the language;
-- **a theme's typeface must have all 257**, Belarusian's "ў" and Lithuanian's "ė" among them, and
+- **a style's typeface must have all 257**, Belarusian's "ў" and Lithuanian's "ė" among them, and
   many decorative ones do not. The digits may have a typeface of their own, seven segments for one.
 
 **The words for the air.** The Russian ones are the owner's choice; the others but English are drafts:
@@ -262,28 +271,46 @@ So:
 | Polish | Świetnie | Dobrze | Średnio | Źle | Źle! | Znośnie, Umiarkowanie*, Dostatecznie* |
 | Spanish | Excelente | Bien | Regular | Mal | ¡Mal! | Aceptable, Moderado |
 | Italian | Ottimo | Buono | Medio | Scarso | Scarso! | Discreto, Accettabile* |
-| French | Excellent | Bon | Moyen | Mauvais | Mauvais ! | Correct, Passable, Acceptable* |
+| French | Excellent | Bon | Moyen | Mauvais | Mauvais! | Correct, Passable, Acceptable* |
 | German | Sehr gut | Gut | Mäßig | Schlecht | Schlecht! | Mittel, Akzeptabel* |
 
-**A word with a star is wide**: one of them, in one language, takes CO2's number from 200 px to
-between 192 and 167 in every language, for a layout has one size.
+**A word with a star is wide**: one of them, in one language, makes a word's or a number's size smaller in
+every language, for a place has one size.
+
+**The names**, drafts too but for English and Russian. "CO2" and "IAQ" are the same everywhere. `font_gen` measures all
+of these in the home screen's fonts, and a test holds every place to the widest
+(`tests/support/nine_languages.generated.h`):
+
+| | Temperature | in full | Humidity | in full | Pressure | Gas resistance |
+|---|---|---|---|---|---|---|
+| English | Temp. | Temperature | Humid. | Humidity | Press. | Gas |
+| Russian | Темп. | Температура | Влажн. | Влажность | Давл. | Газ |
+| Belarusian | Тэмп. | Тэмпература | Вільг. | Вільготнасць | Ціск | Газ |
+| Lithuanian | Temp. | Temperatūra | Drėgn. | Drėgmė | Slėgis | Dujos |
+| Polish | Temp. | Temperatura | Wilg. | Wilgotność | Ciśn. | Gaz |
+| Spanish | Temp. | Temperatura | Hum. | Humedad | Pres. | Gas |
+| Italian | Temp. | Temperatura | Umid. | Umidità | Press. | Gas |
+| French | Temp. | Température | Humid. | Humidité | Press. | Gaz |
+| German | Temp. | Temperatur | Feuchte | Feuchte | Druck | Gas |
+
+**The layouts' names**, drafts as well: Air and Climate, Воздух and Климат, Паветра and Клімат, Oras and
+Klimatas, Powietrze and Klimat, Aire and Clima, Aria and Clima, Air and Climat, Luft and Klima.
 
 ## A shape for it
 
-Four things, each replaceable without the others:
+Three things, each replaceable without the others. A style and a layout were two of four until the second look
+came: no size and no place belonged to one of them alone (ADR 0060).
 
 - **The view model** says for each quantity its value, status, band and text, and no longer an ink.
-- **A theme** is a `const` table: inks, fonts and icons by role, the frame and its pictures. All of
-  it is a designer's alone. A reading is a number in every theme; another kind of indicator, when
-  one is wanted, is code once, and every theme's afterwards.
-- **A layout** is a `const` table too: for each widget a quantity, a size and a place. The
-  combinations of theme, layout and language are finite, so a test draws every one at its widest and
-  holds each widget to its place. The status of a value is always drawn: no theme or layout turns it
-  off.
+- **A style in a layout** is a `const` table: for each widget a quantity, a place, and the fonts and
+  icons that it is drawn with there; the lines between them, or that they are cards. A reading is a
+  number in every one; another kind of indicator, when one is wanted, is code once. The combinations
+  with the languages are finite, so a test draws every one at its widest and holds each widget to its
+  place. The status of a value is always drawn: no table turns it off.
 - **A language** is a table of words by an enum, with its decimal sign and date order. A word
   missing in one is a failed build or test, not a blank.
 
-What is stored is five numbers that never change their meaning, each under a key of its own: the theme, the layout, the
+What is stored is five numbers that never change their meaning, each under a key of its own: the style, the layout, the
 language and the two units. One that the firmware does not know, after a step back to an older image, is the
 default.
 
@@ -299,11 +326,13 @@ In this order:
    2026-12-27, ADR 0057, and accepted on the panel the same day.*
 4. The other two layouts, the units, the choice stored, and the menu. *Built 2026-12-27, accepted on the
    board on 2026-12-28, ADR 0058.*
-5. The languages.
-6. A second theme, by a designer: the test of whether the seam is in the right place.
+5. Three styles in two layouts, by the owner's own mocks, and the menu's line for them: this was to
+   come after the languages, as "a second theme, by a designer", and be the test of whether the seam is in
+   the right place. The seam was not, and ADR 0060 moved it. *Built 2026-12-28.*
+6. The languages.
 7. History, and a graph for a tap on a reading.
 
-The update and empty-cell screens get the languages, and need no themes.
+The update and empty-cell screens get the languages, and need no styles.
 
 The first two steps change nothing that is seen. What is seen changes in the third.
 

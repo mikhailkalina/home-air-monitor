@@ -30,6 +30,8 @@ void slideshow_init(slideshow_t *s, const image_t *const *images, const char *co
     if (s->cfg.interval_ms < panel_min_full_refresh_interval_ms) {
         s->cfg.interval_ms = panel_min_full_refresh_interval_ms;
     }
+    const tap_config_t tap = tap_config_default();
+    tap_init(&s->tap, &tap);
 }
 
 uint32_t slideshow_interval_ms(const slideshow_t *s)
@@ -39,10 +41,18 @@ uint32_t slideshow_interval_ms(const slideshow_t *s)
 
 uint64_t slideshow_next_due_ms(const slideshow_t *s)
 {
-    if (!s->have_flushed) {
+    if (!s->have_flushed || s->asked) {
         return 0u;
     }
     return s->last_flush_ms + (uint64_t)s->cfg.interval_ms;
+}
+
+void slideshow_input(slideshow_t *s, const input_event_t *ev)
+{
+    tap_event_t tap;
+    if (tap_feed(&s->tap, ev, &tap)) {
+        s->asked = true;
+    }
 }
 
 size_t slideshow_current(const slideshow_t *s)
@@ -120,6 +130,7 @@ void slideshow_render(const slideshow_t *s, framebuffer_t *fb)
 void slideshow_flushed(slideshow_t *s, uint64_t now_ms, bool ok)
 {
     s->have_flushed = true;
+    s->asked = false;
     s->last_flush_ms = now_ms;
     if (ok && s->count > 0u) {
         s->current = (s->current + 1u) % s->count;

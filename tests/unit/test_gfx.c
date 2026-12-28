@@ -84,6 +84,40 @@ static void lines_clip_at_the_buffer_edge_instead_of_crashing(void)
     HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 19, 0), FG);
 }
 
+// Whole bytes or not, from an odd pixel or an even one: the same pixels, no other, and the
+// same dirty rectangle.
+static void check_a_run(int32_t x, int32_t length, pixel_format_t format)
+{
+    uint8_t at_once[3 * 6];
+    uint8_t one_by_one[sizeof(at_once)];
+    framebuffer_t fb[2];
+    framebuffer_init(&fb[0], at_once, sizeof(at_once), 11, 3, format);
+    framebuffer_init(&fb[1], one_by_one, sizeof(one_by_one), 11, 3, format);
+    for (size_t i = 0u; i < 2u; ++i) {
+        framebuffer_clear(&fb[i], 5u);
+        framebuffer_reset_dirty(&fb[i]);
+    }
+    gfx_hline(&fb[0], x, 1, length, FG);
+    const int32_t from = (length < 0) ? x + length + 1 : x;
+    const int32_t to = (length < 0) ? x + 1 : x + length;
+    for (int32_t i = from; i < to; ++i) {
+        framebuffer_set_pixel(&fb[1], i, 1, FG);
+    }
+    HAC_CHECK(memcmp(at_once, one_by_one, fb[0].stride * 3u) == 0);
+    HAC_CHECK(fb[0].dirty == fb[1].dirty);
+    HAC_CHECK(memcmp(&fb[0].dirty_rect, &fb[1].dirty_rect, sizeof(rect_t)) == 0);
+}
+
+static void a_run_is_the_same_as_its_pixels_one_by_one(void)
+{
+    for (int32_t x = -4; x < 14; ++x) {
+        for (int32_t length = -14; length < 18; ++length) {
+            check_a_run(x, length, PIXFMT_GRAY4);
+            check_a_run(x, length, PIXFMT_MONO1);
+        }
+    }
+}
+
 // --- rect / fill_rect ------------------------------------------------------
 
 static void rect_draws_the_outline_only(void)
@@ -117,6 +151,45 @@ static void fill_rect_draws_every_pixel_in_the_area(void)
             const bool inside = (x >= 1 && x < 4 && y >= 1 && y < 3);
             HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, x, y), inside ? FG : BG);
         }
+    }
+}
+
+// How many pixels of the row `y` are drawn; -1 unless they are one run in the middle of `w`.
+static int32_t run_in(const framebuffer_t *fb, int32_t w, int32_t y)
+{
+    int32_t drawn = 0;
+    for (int32_t x = 0; x < w; ++x) {
+        const bool here = framebuffer_get_pixel(fb, x, y) == FG;
+        if (here != (framebuffer_get_pixel(fb, w - 1 - x, y) == FG)) {
+            return -1;
+        }
+        drawn += here ? 1 : 0;
+    }
+    return drawn;
+}
+
+// A quarter of a circle off each corner, all four alike: by the pixels' middles, so radius 4
+// takes 2, 1, 0 and 0 of them -- and half the shorter side at most.
+static void a_round_rect_loses_its_corners_alone(void)
+{
+    static const struct {
+        int32_t w, h, radius;
+        int32_t rows[8];
+    } k_cases[] = {
+        {12, 8, 4, {8, 10, 12, 12, 12, 12, 10, 8}},
+        {12, 8, 100, {8, 10, 12, 12, 12, 12, 10, 8}},
+        {7, 8, 0, {7, 7, 7, 7, 7, 7, 7, 7}},
+        {8, 8, 1, {8, 8, 8, 8, 8, 8, 8, 8}},
+    };
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        uint8_t storage[8 * 8];
+        framebuffer_t fb;
+        make_fb(&fb, storage, sizeof(storage), 16, 8);
+        gfx_fill_round_rect(&fb, 0, 0, k_cases[i].w, k_cases[i].h, k_cases[i].radius, FG);
+        for (int32_t y = 0; y < 8; ++y) {
+            HAC_CHECK_EQ_INT(run_in(&fb, k_cases[i].w, y), k_cases[i].rows[y]);
+        }
+        HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, k_cases[i].w, 4), BG);
     }
 }
 
@@ -507,9 +580,11 @@ int main(void)
     HAC_RUN(a_negative_length_draws_to_the_left_of_the_start_point);
     HAC_RUN(vline_draws_length_pixels_starting_at_y);
     HAC_RUN(lines_clip_at_the_buffer_edge_instead_of_crashing);
+    HAC_RUN(a_run_is_the_same_as_its_pixels_one_by_one);
 
     HAC_RUN(rect_draws_the_outline_only);
     HAC_RUN(fill_rect_draws_every_pixel_in_the_area);
+    HAC_RUN(a_round_rect_loses_its_corners_alone);
     HAC_RUN(a_non_positive_width_or_height_draws_nothing);
 
     HAC_RUN(blit_paints_set_bits_and_leaves_clear_bits_untouched);
