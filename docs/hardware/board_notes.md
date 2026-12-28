@@ -906,9 +906,6 @@ its entry.
 - **Why a grey is lighter on a white screen than on a chart** (ADR 0013, amended): by how many rows are driven it is not.
   It matters when greys are chosen, or a photograph is prepared, by the table alone. ("How light each grey level really
   is")
-- **What silenced the touch controller for a minute on USB**, once, until the power was taken away: nothing answered at
-  either address (2026-12-28). The driver looks again every minute by itself; whether that brings it back without a power
-  cut has not been seen. ("The three styles on the board")
 - **The diagnostics screen's device lines** by eye: `asleep` after
   `touch_sleep`, `no time` after `rtc_stop`. ("Touch, RTC and battery on the
   diagnostics screen")

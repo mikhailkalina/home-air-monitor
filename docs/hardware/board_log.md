@@ -4944,14 +4944,12 @@ By the card's log it then ran for four minutes on USB, half an hour on a battery
 24 wakes by the timer, CO2 followed from 1486 ppm down to 527 and back, six more sessions, 27 redraws, 3 of them full,
 none with an error, and no restart but the one that plugging USB in brings.
 
-**The touch controller fell silent once, and the power went a minute later**, on the third image, at 14:21:23 UTC: on
-USB, in the second minute after the flash, a read of the GT911 was refused, and 35 looks at both its addresses found
-nothing. The sign of touch was crossed out 4 s later. The log ends at 14:21:36, and the next boot, at 14:22:39, says
-`previous reset reason=BROWNOUT` and `source=battery`; the SCD41 was not measuring any more, so `VDD3V3` had been down.
-That boot found the GT911 at `0x14` where it had been at `0x5D`, and the owner's first tap on it came 8 s later. So the
-power was most likely taken away by hand, and brought the touch back; what silenced the controller is not known. It is
-the only such line, and the only brownout, in the card's logs copied since 2026-12-25, and nothing on this branch touches
-the drivers, the adapters or the power.
+**The touch panel's flex pulled out of `P2`**, by accident, on the third image, at 14:21:23 UTC: on USB, in the second
+minute after the flash, a read of the GT911 was refused, and 35 looks at both its addresses found nothing. The sign of
+touch was crossed out 4 s later, and the sensors went on. The owner then switched the board off and put the flex back.
+That is the next boot's `previous reset reason=BROWNOUT`, at 14:22:39 with `source=battery`, the only one in the card's
+logs copied since 2026-12-25: the supply taken away, no fault of it. That boot found the GT911 at `0x14` where it had been
+at `0x5D`, and the first tap came 8 s later.
 
 **The fifth**, 15:52 UTC: the menu in Roboto. At the broker in 18 s after two failed attempts at the Wi-Fi, its first two
 redraws without an error, 3,428 bytes of the event loop's stack left.
