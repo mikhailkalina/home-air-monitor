@@ -1276,7 +1276,10 @@ broker, before the board could be puzzled by it.
 On the host, and with the simulator on a battery against mosquitto, a command left at the broker is taken at the
 next report, answered, cleared, and the measurements go on at the new pace. The state message is some 30 bytes
 longer, and a session's start has eighteen messages where it had fifteen. On USB the board
-and a Home Assistant did all of it on 2026-12-27; on a battery it is still to be seen (`board_notes.md`, the open items).
+and a Home Assistant did all of it on 2026-12-27, and so did a command left for a battery's report, the same afternoon:
+taken once, stored, cleared, and the measurements every ten minutes from then on (`board_log.md`, "The battery mode on
+the board"). That run also had a report that failed, and what it says of a broker that does not answer is in
+the open items.
 
 ## Phase 6, step 1: a theme and a layout
 

@@ -5,8 +5,8 @@ Date: 2026-12-27
 ## Status
 
 Accepted, phase 5e (`docs/phase-5-plan.md`). Verified on the host, and against mosquitto 2.0.22 with the
-simulator on a battery. Seen on the board and in a Home Assistant on 2026-12-27, on USB; a command that waits
-for a battery's report is in the open items of `docs/hardware/board_notes.md`.
+simulator on a battery. Seen on the board and in a Home Assistant on 2026-12-27, on USB and with a command that
+waited for a battery's report (`docs/hardware/board_log.md`, "The battery mode on the board").
 
 ## Context
 
@@ -36,7 +36,8 @@ console is told the same way.
 thing in a session. `settled()` of `port_telemetry` now promises that what the broker kept for a subscription can
 be polled once a message published after it has been acknowledged. MQTT does not say so. mosquitto does it, and
 the port's contract checks it. So the reporter waits for the acknowledgements, as it did, empties its inbox once
-more, and says goodbye only if that brought nothing to do. Without a command a report lasts no longer than it did.
+more, and says goodbye only if that brought nothing to do. Without a command a report lasts no longer than it did;
+with one, a second longer (MEASURED, 2026-12-27).
 
 **Two entities**, both of the `config` category: a number, 60 to 600 seconds in steps of 10, and a switch. They
 have no `expire_after`: a setting stays true in silence. On a battery they are announced as `optimistic`:
