@@ -4487,6 +4487,27 @@ started it again:
 - The run's 25 refreshes `epd_draw_error=0`, and on the battery not an error but the refused connections.
 - *By the owner*: dots, tick, dots, crossed out, tick, in that order; the dots are easy to see and to tell from the tick.
 
+**A night of it, 2026-12-28** (02:06:50 to 08:12:09 UTC, 6 h 5 min, the same image; the card's log, no PPK2): **222 wakes,
+221 by the timer and the last by USB, no reset, no error line, every report at its first attempt, 41 redraws without a
+failure.**
+- *The reports*: 13 and the goodbye's, all 13 within 1.2 s after their CO2. Two came an hour after the last, the shortest gap was 5
+  minutes, and each had an address in 4.2-4.4 s and the radio off in 5.4-5.7.
+- *The tick alone* came up twice, at 03:09:29 and 03:34:27: a report due in a wake that changed no number enough for a
+  redraw. Everything on the screen is drawn anew then, so the partial one covered 432 rows, and the second was a full one,
+  the partial budget being used up. The other eleven reports had the tick in their wake's own redraw.
+- *The dots* stood 71 % of the time, in ten stretches of 12 to 55 minutes. CO2 and IAQ are drawn at half the change that is
+  reported, and in still air the next report is the hour's.
+- *What was redrawn for*: CO2 23 times, IAQ 12, temperature 2, the pulled cable 2, the tick 2. Four were full.
+- *CO2 scattered from shot to shot all night*: from 03:00 to 07:50, 14 of 61 steps of five minutes passed 50 ppm and two
+  100, about a level that hardly moved, 840 ppm with a standard deviation of 36. Five recorded nights of the
+  periodic mode, taken every five minutes, had 3 of 295. Most of a quiet night's redraws are this scatter, and so are the
+  reports of 04:54 and 04:59, 929 and 804 ppm. Whether anybody was near the device is not noted.
+- *What it drew*: some 1.7 mA by the charges in the table above, an ESTIMATE, 10 mAh in all. The cell went from 4.164 to
+  4.150 V.
+- *The clocks*: `now_ms()` 0.199 % fast at 21-22 C, 43.7 s over the night. The RTC was 965 ms behind SNTP: 0.5 s from the
+  landing of its last write, the rest its 21 ppm.
+- *USB in the morning* woke it with its state kept, a session 7.8 s later, and the SCD41's first start went through.
+
 **Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)
