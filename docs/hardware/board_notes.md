@@ -837,13 +837,12 @@ its entry.
   cut-off on a bench supply")
 - **A boot after a brownout on a battery that reads low**, taken for an empty cell at once, against a worn
   cell's reboots (ADR 0054): the owner waits for the run on a cell, which shows how far it sags.
-- **The settings from Home Assistant** (ADR 0055), seen on USB on 2026-12-27 ("The battery mode on the board"): on
-  a battery a command left for the next report: `asked for a setting ... kept=true` and `settings stored=ok` in the
-  card's log, the slider staying where it was put, the measurements at the new pace after it, and the command
-  gone from the broker. And how much longer such a report is than its 7 s.
+- **A broker that does not answer costs a battery's report its whole 30 s**, though esp-mqtt gives up after 5: 18 s
+  of radio for nothing, some 1.4 C by an ESTIMATE, once in 44 reports. The core learns only that there is no session
+  yet. Whether to end such a report at once, or to try again in what is left of it, is the owner's. ("The battery mode
+  on the board")
 - **The battery's policy** (ADR 0052):
-  - the SCD41 taking its self-calibration's periods for another interval than 5 minutes, one log
-    line, `self-calibration set`; and the first week's lowest CO2, which should be fresh air's
+  - the first week's lowest CO2, which should be fresh air's
     (ADR 0053): 345 ppm once in the first two days, 425 and more in every later airing. Whether its looks count as
     shots is Sensirion's to say;
   - whether 4 minutes are enough after USB is pulled out (`SCD4X_RHT_WARMUP_MS`): the one first shot seen, at

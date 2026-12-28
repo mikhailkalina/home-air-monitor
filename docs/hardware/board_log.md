@@ -4415,7 +4415,34 @@ Wi-Fi and MQTT; the console's log, and the owner at Home Assistant):
   understood=true kept=false`, each with `settings stored=ok` within 25 ms, and Home Assistant showing the answer
   within the second. Nothing went back.
 - Eight messages received: the four commands, and the four empty ones that cleared them.
-- 300 s at the console afterwards: `stored=ok`, the dynamic mode left as it was.
+- 300 s at the console afterwards: `stored=ok`, the dynamic mode left as it was, and Home Assistant showing it
+  within the second.
+
+**A command left for a battery's report, and an afternoon at 600 s, 2026-12-27** (the same image, people about; the
+card's log, 12:53 to 18:39 UTC, 5 h 46 min):
+- *The command*: set in Home Assistant while the board slept, at the broker until the next report at 12:53:36 UTC,
+  `asked for a setting setting=interval understood=true kept=true`, `settings stored=ok interval_s=600` 17 ms later.
+  None of the thirteen sessions after it was given it again, the last one on USB: it had been cleared.
+  Whether the slider stayed where it was put until then is not in the log: the owner's to say.
+- *What it costs the report*: 1.2 s from the session to the radio off, where the twelve reports after it had 0.13
+  to 0.42.
+- *The sensor*: `self-calibration set interval_ms=600000 initial_h=24 standard_h=80` just before the first
+  measurement after it, once; back to 44 and 156 h at the USB plug.
+- *The pace*: from 13:23 to 18:05, which was quiet, 28 measurements of CO2 599 to 605 s apart, five looks between
+  each two. The BME680 every 299 to 305 s throughout. When CO2 rose after 18:05 a look found it five minutes before
+  the next measurement was due, 528 ppm where 482 had been; that one found 646, and the next came a minute later.
+- In all 211 wakes, every one by the timer: 167 looks, 7 of which found the room changed, 49 measurements of CO2, 34
+  of them due, 7 by a look and 8 because CO2 was on the move. No reset; awake 2.4 % of the time, light sleep in it.
+- 36 redraws, 3 of them full, and 12 reports. By the charges of `board_notes.md` 1.6 mA, and 1.2 in the quiet part,
+  where the night before at 300 s had 1.8; ESTIMATES, and of different hours.
+- *One report failed*, the first of 44 since the night before: an address at 18:15:46, then the broker did not
+  take the connection within 5 s (`ESP_ERR_ESP_TLS_CONNECTION_TIMEOUT`). The client had given up at 18:15:51, but
+  the radio stayed on until the report's time was over at 18:16:10, 18 s for nothing and some 1.4 C by an ESTIMATE,
+  three reports' worth. `no-broker` on the screen, the next try 300 s later as it should be, and that one went
+  through.
+- The report with the command had to look for the access point twice (`no_ap_found` at first): 10.1 s to an
+  address, where the others took 4.2.
+- USB plugged in at 18:39:09: awake by it, an address after 6.6 s, a session, 14 configs, the SCD41 periodic again.
 
 **Still to see**: what `board_notes.md` lists under "Power".
 
