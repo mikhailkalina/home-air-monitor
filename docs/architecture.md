@@ -263,6 +263,8 @@ typedef struct {               /* what the device knows now, for its screens */
     power_source_t    power_source;   /* USB, the battery, or unknown (ADR 0043) */
 
     bool touch_works;          /* a touch of the screen would be answered (ADR 0025) */
+    bool unreported;           /* on a battery: the numbers drawn are newer than the last
+                                  report's (ADR 0057) */
     usb_link_t usb;            /* what it is to a PC: a serial port, a disk, nothing (ADR 0057) */
     link_status_t link;        /* held a minute, or how the last report ended (ADR 0031) */
     int8_t wifi_rssi_dbm;      /* when it was last up */

@@ -8,6 +8,10 @@ Accepted, phase 6, its third step (`docs/phase-6-ui.md`, "The home screen, as dr
 the owner agreed to). Seen on the panel and accepted by the owner the same day. It changes what ADR 0021, 0023, 0025, 0031 and
 0043 say of the screen, each noted there.
 
+**Amended 2026-12-28**: a session kept has the tick too, the full cloud is gone, and on a battery a cloud with three
+dots says that the numbers are newer than the last report's ("The cloud says whether Home Assistant has these
+numbers" below).
+
 ## Context
 
 The device is to speak nine languages, and the home screen said its states in English words: "ERR", "warm", "no
@@ -49,13 +53,35 @@ answered and was then lost.
 
 | `link_status_t` | The cloud | Wi-Fi |
 |---|---|---|
-| `LINK_ONLINE` | full | its level |
-| `LINK_SENT` | a tick | its level at the last report |
+| `LINK_ONLINE` | a tick | its level |
+| `LINK_SENT` | a tick, or three dots | its level at the last report |
 | `LINK_FAILED` | "!" | the same |
 | `LINK_NO_WIFI` | "!" | crossed out |
 | `LINK_NO_BROKER` | crossed out | its level |
 | `LINK_UNKNOWN`, the first minute | an outline | an outline, or its level |
 | `LINK_OFF`, an image without telemetry | crossed out | an outline |
+
+**The cloud says whether Home Assistant has these numbers.** On a battery a redraw need not be followed by a report:
+CO2 and IAQ are drawn at half the change that is reported, two reports are four minutes apart, and since the
+same day a report waits for a CO2 measurement (ADR 0052). The tick of the last report then stood beside numbers that
+it had not carried. Now:
+
+- **Three dots: a number on the screen reads otherwise than in the last report** (`air_reading_t`'s `unreported`). It
+  is said on a battery alone; on USB the session has every number within the minute. It is no promise of a report: a
+  change too small for one keeps the dots until the hour's.
+- **They ask for no redraw.** A redraw of the numbers decides between the dots and the tick, by the numbers as they are
+  drawn, so one for the button's sign leaves the tick unless a number changed with it.
+- **A redraw that a report follows at once has the tick already**, or every report would cost two. If the report fails,
+  the redraw that says so corrects it.
+- **A report that is over takes the dots off, with a redraw of its own.** Nothing else may be redrawn for an hour.
+- **A failure says more, and hides them**: "!" and the crossed-out cloud stay until a report gets through, and the
+  outline until the first one.
+- **A session kept and a report delivered are one picture**, for they say the same. The full cloud told them apart, a
+  difference for the log, where `online` and `sent` stay; and between the two there is no redraw.
+- **It goes through a deep sleep** with the rest of what is on the glass. `PERSISTED_STATE_VERSION` is 10.
+
+On the owner's 32 recorded days this costs 15 redraws a day, 119 before and 134 with it, and by the energy model
+1.73 mA becomes 1.76.
 
 **Wi-Fi's level asks for no redraw.** It trembles, and would spend the panel's partial refreshes; whatever else
 redraws brings it up to date. `wifi_rssi_dbm` in the reading is the level when the network was last up, and goes

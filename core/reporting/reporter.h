@@ -258,6 +258,13 @@ void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms);
 // is a report under way held up. In force until the next call, and not kept through a sleep.
 void reporter_wait_until(reporter_t *r, uint64_t at_ms);
 
+// With a session per report: whether the state message to come is of `air`, for a report that
+// the next step at `now_ms` begins with it, or one under way that has not sent it yet.
+bool reporter_sends(const reporter_t *r, const air_sample_t *air, uint64_t now_ms);
+
+// What the last state message carried, NULL before any and after a report that failed.
+const air_sample_t *reporter_last_sent(const reporter_t *r);
+
 // Whether a report is under way, which a deep sleep would cut short. Never with
 // REPORTER_CONTINUOUS.
 bool reporter_busy(const reporter_t *r);

@@ -84,6 +84,12 @@ static bool wall_time_known(const air_reading_t *r)
     return r->wall_time_ms != 0u;
 }
 
+// A session kept and a report delivered are one picture (core/ui/view_model.h).
+static link_status_t drawn_link(const air_reading_t *r)
+{
+    return (r->link == LINK_ONLINE) ? LINK_SENT : r->link;
+}
+
 // The quantities the home screen shows, a bit for each (home_layout_quantities()).
 typedef struct {
     uint32_t now;    // with this reading
@@ -117,28 +123,32 @@ static bool compares(shown_t shown, quantity_t q)
 // (docs/adr/0031-the-network-on-the-screen.md). The power source is drawn:
 // on USB a bolt in the battery (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md).
 //
+// That the numbers are newer than the last report is drawn with them and asks for nothing;
+// that it is over does, for nothing else may be redrawn for an hour.
+//
 // The Wi-Fi's signal is drawn and is not here: it trembles, and would spend the panel's
 // partial refreshes. Each redraw for something else brings it up to date.
-static bool statuses_differ(const air_reading_t *a, const air_reading_t *b, shown_t shown)
+static bool statuses_differ(const air_reading_t *now, const air_reading_t *drawn, shown_t shown)
 {
     if (shown.now != shown.drawn) {
         return true;
     }
     for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
         if (compares(shown, (quantity_t)q) &&
-            draws_another_status(&a->air.by_quantity[q], &b->air.by_quantity[q])) {
+            draws_another_status(&now->air.by_quantity[q], &drawn->air.by_quantity[q])) {
             return true;
         }
     }
-    if (batteries_compare(a, b) && draws_another_status(&a->battery_percent, &b->battery_percent)) {
+    if (batteries_compare(now, drawn) &&
+        draws_another_status(&now->battery_percent, &drawn->battery_percent)) {
         return true;
     }
-    if (a->power_source == POWER_SOURCE_USB && a->battery_bars != b->battery_bars) {
+    if (now->power_source == POWER_SOURCE_USB && now->battery_bars != drawn->battery_bars) {
         return true;  // a charge's few steps; on a battery the bars are the percentage's
     }
-    return a->power_source != b->power_source || a->link != b->link ||
-           a->touch_works != b->touch_works || a->usb != b->usb ||
-           wall_time_known(a) != wall_time_known(b);
+    return now->power_source != drawn->power_source || drawn_link(now) != drawn_link(drawn) ||
+           (drawn->unreported && !now->unreported) || now->touch_works != drawn->touch_works ||
+           now->usb != drawn->usb || wall_time_known(now) != wall_time_known(drawn);
 }
 
 // --- an offset that persists ------------------------------------------------

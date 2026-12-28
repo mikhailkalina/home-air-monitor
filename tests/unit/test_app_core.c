@@ -167,10 +167,12 @@ static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint6
     HAC_CHECK_EQ_INT(changes, g_told.links);
 }
 
-static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials, uint64_t now_ms)
+static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials, bool unreported,
+                          uint64_t now_ms)
 {
     (void)ctx;
     (void)partials;
+    (void)unreported;
     HAC_CHECK(d->action != UPDATE_NONE);
     HAC_CHECK_EQ_U64(now_ms, g_clock.now_ms);
     g_told.begun++;
@@ -1489,6 +1491,152 @@ static void the_first_report_on_a_battery_does_not_wait(void)
     HAC_CHECK_EQ_INT(g_room.reads, 1);
 }
 
+// --- numbers that are newer than the last report (docs/adr/0057) ---
+
+// What the glass says of the last report: that the numbers beside it are newer.
+static bool dots_on_the_glass(void)
+{
+    const air_reading_t *drawn = &g_core.policy.kept.last_rendered;
+    return drawn->link == LINK_SENT && drawn->unreported;
+}
+
+// A redraw that no report follows says so, on through the sleep, and the report that
+// comes in the end takes it off again.
+static void numbers_newer_than_the_last_report_say_so_until_the_next(void)
+{
+    start_with_a_report_held();
+    HAC_CHECK(dots_on_the_glass());
+    const uint32_t flushes = g_panel.flushes;
+    uint64_t wake_ms = 0u;
+    boot_reporting_at(FREE_AT_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK(dots_on_the_glass());
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
+
+    boot_reporting_at(wake_ms);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+    HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.link, LINK_SENT);
+    HAC_CHECK(!dots_on_the_glass());
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+}
+
+// What is worth a redraw need not be worth a report: the wakes after it find it said.
+static void numbers_that_nobody_is_to_have_stay_marked(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    const uint32_t redraws = g_told.begun;
+    g_room.co2_ppm += UPDATE_POLICY_DEFAULT_CO2_DELTA_PPM + 1.0f;
+    for (unsigned i = 0u; i < 4u; ++i) {
+        boot_reporting_at(wake_ms);
+        HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+        HAC_CHECK(dots_on_the_glass());
+        HAC_CHECK_EQ_INT(g_told.begun, redraws + 1u);
+    }
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+}
+
+// The redraw of a wake that reports what it draws, and no other after it.
+static void a_redraw_that_a_report_follows_says_nothing_of_it(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    const uint32_t flushes = g_panel.flushes;
+    g_room.temperature_c += 1.0f;
+    boot_reporting_at(wake_ms);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_NETWORK);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+    HAC_CHECK(!dots_on_the_glass());
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+}
+
+// Numbers that move too little to be drawn ask for no redraw to say that nobody has them.
+// With another redraw they are drawn, and then it says so: a button that changes no number
+// leaves the tick.
+static void only_a_redraw_of_other_numbers_says_so(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    uint32_t flushes = g_panel.flushes;
+    boot_reporting_at(wake_ms);
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.flushes, ++flushes);  // the button's sign
+    HAC_CHECK(!dots_on_the_glass());
+
+    g_touch = DIAG_DEVICE_ASLEEP;
+    fake_clock_advance(&g_clock, CYCLE_MS);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_panel.flushes, ++flushes);
+    g_room.co2_ppm += 10.0f;
+    boot_reporting_at(wake_ms);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes);
+    HAC_CHECK(!dots_on_the_glass());
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+    HAC_CHECK(dots_on_the_glass());
+}
+
+// A failure says more than that, whatever is drawn after it.
+static void a_failed_report_is_not_covered_by_newer_numbers(void)
+{
+    start_reporting_on_battery();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    adp_net_sim_set_link(&g_net, false);
+    fake_clock_advance(&g_clock, wake_ms - g_clock.now_ms);
+    g_room.temperature_c += 1.0f;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.link, LINK_NO_WIFI);
+    const uint32_t flushes = g_panel.flushes;
+    fake_clock_advance(&g_clock, 100u * SECOND_MS);  // sooner than the next try
+    g_room.temperature_c += 1.0f;
+    sensor_manager_measure_now(&g_sensors, g_room.port.id);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+    HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.link, LINK_NO_WIFI);
+}
+
+// On USB the session has whatever is drawn within the minute.
+static void on_usb_nothing_is_behind(void)
+{
+    start_with_a_report_held();
+    HAC_CHECK(dots_on_the_glass());
+    fake_clock_advance(&g_clock, 2u * CYCLE_MS);
+    adp_power_sim_set(&g_power_port, POWER_SOURCE_USB, 3900u);
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.power_source, POWER_SOURCE_USB);
+    HAC_CHECK(!g_core.policy.kept.last_rendered.unreported);
+    g_room.temperature_c += 1.0f;
+    sensor_manager_measure_now(&g_sensors, g_room.port.id);
+    run_until(g_clock.now_ms + 5u * MINUTE_MS);
+    const air_reading_t *drawn = &g_core.policy.kept.last_rendered;
+    HAC_CHECK_EQ_F32(drawn->air.temperature_c.value, 24.0f, 0.01f);
+    HAC_CHECK(!drawn->unreported);
+
+    // Nor while the next state message, a minute after the last, has yet to come.
+    for (const unsigned states = g_told.states; g_told.states == states;) {
+        run_until(g_clock.now_ms + SECOND_MS);
+    }
+    g_room.co2_ppm += 10.0f;
+    sensor_manager_measure_now(&g_sensors, g_room.port.id);
+    fake_clock_advance(&g_clock, CYCLE_MS);
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    HAC_CHECK(drawn->touch_works);
+    HAC_CHECK(drawn->air.co2_ppm.value > reporter_last_sent(&g_reporter)->co2_ppm.value + 9.0f);
+    HAC_CHECK(!drawn->unreported);
+}
+
 // Nothing else would wake a device whose sensors are all gone.
 static void without_a_sensor_it_still_wakes_to_report(void)
 {
@@ -2387,6 +2535,12 @@ int main(void)
     HAC_RUN(so_does_the_next_try_after_a_failure);
     HAC_RUN(with_a_co2_sensor_that_fails_a_report_waits_for_nothing);
     HAC_RUN(the_first_report_on_a_battery_does_not_wait);
+    HAC_RUN(numbers_newer_than_the_last_report_say_so_until_the_next);
+    HAC_RUN(numbers_that_nobody_is_to_have_stay_marked);
+    HAC_RUN(a_redraw_that_a_report_follows_says_nothing_of_it);
+    HAC_RUN(only_a_redraw_of_other_numbers_says_so);
+    HAC_RUN(a_failed_report_is_not_covered_by_newer_numbers);
+    HAC_RUN(on_usb_nothing_is_behind);
     HAC_RUN(without_a_sensor_it_still_wakes_to_report);
     HAC_RUN(with_nowhere_to_sleep_a_battery_is_used_as_usb_is);
     HAC_RUN(the_glass_says_whether_touch_works);

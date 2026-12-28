@@ -214,6 +214,22 @@ static void build_fields(vm_field_view_t fields[VM_FIELD_COUNT], const air_sampl
     }
 }
 
+bool view_model_same_numbers(const air_sample_t *a, const air_sample_t *b, const look_t *look)
+{
+    vm_field_view_t of_a[VM_FIELD_COUNT];
+    vm_field_view_t of_b[VM_FIELD_COUNT];
+    memset(of_a, 0, sizeof(of_a));
+    memset(of_b, 0, sizeof(of_b));
+    build_fields(of_a, a, look);
+    build_fields(of_b, b, look);
+    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
+        if (strcmp(of_a[i].text, of_b[i].text) != 0 || strcmp(of_a[i].unit, of_b[i].unit) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 const char *view_model_word(air_level_t level)
 {
     static const char *const k_words[AIR_LEVEL_COUNT] = {
@@ -249,13 +265,12 @@ static vm_wifi_t wifi_of(link_status_t link, int8_t rssi_dbm)
     return (rssi_dbm >= VM_WIFI_FAIR_FROM_DBM) ? VM_WIFI_FAIR : VM_WIFI_WEAK;
 }
 
-static vm_broker_t broker_of(link_status_t link)
+static vm_broker_t broker_of(link_status_t link, bool unreported)
 {
     switch (link) {
         case LINK_ONLINE:
-            return VM_BROKER_ONLINE;
         case LINK_SENT:
-            return VM_BROKER_SENT;
+            return unreported ? VM_BROKER_BEHIND : VM_BROKER_SENT;
         case LINK_FAILED:
         case LINK_NO_WIFI:
             return VM_BROKER_FAILED;
@@ -358,7 +373,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     build_fields(vm->fields, &reading->air, look);
     build_battery(&vm->battery, reading);
     vm->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
-    vm->broker = broker_of(reading->link);
+    vm->broker = broker_of(reading->link, reading->unreported);
     vm->touch = reading->touch_works;
     vm->usb = reading->usb;
 

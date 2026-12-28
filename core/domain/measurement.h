@@ -171,6 +171,10 @@ typedef struct {
 
     usb_link_t usb;  // drawn; a PC gone for a moment is still there (core/app/app_core.h)
 
+    // Drawn: on a battery, a number on the screen reads otherwise than in the last report
+    // (docs/adr/0057-the-home-screen-in-icons.md). Decided at each redraw.
+    bool unreported;
+
     link_status_t link;     // held, so that a flapping one redraws nothing (core/app/link_hold.h)
     int8_t wifi_rssi_dbm;   // the Wi-Fi's signal when it was last up; 0 when not known
     uint64_t wall_time_ms;  // real time, if synchronized; 0 otherwise

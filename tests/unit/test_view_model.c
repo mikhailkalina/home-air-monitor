@@ -534,7 +534,7 @@ static void the_link_is_two_icons(void)
         {LINK_NO_BROKER, VM_BROKER_NONE, VM_WIFI_STRONG},
         {LINK_FAILED, VM_BROKER_FAILED, VM_WIFI_STRONG},
         {LINK_SENT, VM_BROKER_SENT, VM_WIFI_STRONG},
-        {LINK_ONLINE, VM_BROKER_ONLINE, VM_WIFI_STRONG},
+        {LINK_ONLINE, VM_BROKER_SENT, VM_WIFI_STRONG},
     };
     for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         air_reading_t r = normal_reading(1000u);
@@ -545,6 +545,59 @@ static void the_link_is_two_icons(void)
         const char *name = link_status_name(cases[i].link);
         hac_test_check(vm.broker == cases[i].broker, name, __FILE__, __LINE__);
         hac_test_check(vm.wifi == cases[i].wifi, name, __FILE__, __LINE__);
+    }
+}
+
+// Newer numbers than the last report's are news only while that one got through.
+static void a_report_behind_the_numbers_has_an_icon(void)
+{
+    static const struct {
+        link_status_t link;
+        vm_broker_t broker;
+    } cases[] = {
+        {LINK_SENT, VM_BROKER_BEHIND},     {LINK_FAILED, VM_BROKER_FAILED},
+        {LINK_NO_WIFI, VM_BROKER_FAILED},  {LINK_NO_BROKER, VM_BROKER_NONE},
+        {LINK_UNKNOWN, VM_BROKER_UNKNOWN}, {LINK_OFF, VM_BROKER_NONE},
+    };
+    for (size_t i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        air_reading_t r = normal_reading(1000u);
+        r.link = cases[i].link;
+        r.unreported = true;
+        view_model_t vm;
+        view_model_build(&vm, &r, 1000u, &k_utc, &k_look);
+        hac_test_check(vm.broker == cases[i].broker, link_status_name(cases[i].link), __FILE__,
+                       __LINE__);
+    }
+}
+
+// As they are drawn, in the units chosen: what the screen does not tell apart is the same.
+static void the_same_numbers_are_those_that_read_the_same(void)
+{
+    const air_sample_t a = normal_reading(1000u).air;
+    air_sample_t b = a;
+    for (unsigned q = 0u; q < (unsigned)QUANTITY_COUNT; ++q) {
+        b.by_quantity[q].ts_ms += 300000u;
+    }
+    b.temperature_c.value -= 0.01f;
+    b.co2_ppm.status = VAL_STALE;
+    HAC_CHECK(view_model_same_numbers(&a, &b, &k_look));
+
+    b = a;
+    b.pressure_hpa.value += 0.4f;
+    look_t inches = k_look;
+    inches.chosen[LOOK_PRESSURE] = PRESSURE_INHG;
+    HAC_CHECK(view_model_same_numbers(&a, &b, &k_look));
+    HAC_CHECK(!view_model_same_numbers(&a, &b, &inches));
+
+    const quantity_t shown[] = {QUANTITY_CO2, QUANTITY_TEMPERATURE, QUANTITY_HUMIDITY,
+                                QUANTITY_PRESSURE, QUANTITY_IAQ};
+    for (size_t i = 0u; i < sizeof(shown) / sizeof(shown[0]); ++i) {
+        b = a;
+        b.by_quantity[shown[i]].value += 1.0f;
+        HAC_CHECK(!view_model_same_numbers(&a, &b, &k_look));
+        b = a;
+        b.by_quantity[shown[i]].status = VAL_ERROR;  // the number is gone
+        HAC_CHECK(!view_model_same_numbers(&a, &b, &k_look));
     }
 }
 
@@ -730,6 +783,8 @@ int main(void)
     HAC_RUN(the_bar_says_whether_touch_works);
     HAC_RUN(the_bar_says_what_the_device_is_to_a_pc);
     HAC_RUN(the_link_is_two_icons);
+    HAC_RUN(a_report_behind_the_numbers_has_an_icon);
+    HAC_RUN(the_same_numbers_are_those_that_read_the_same);
     HAC_RUN(wifi_has_a_level_by_its_signal);
     HAC_RUN(negative_and_rounded_values_format_correctly);
     HAC_RUN(every_status_has_its_own_treatment);

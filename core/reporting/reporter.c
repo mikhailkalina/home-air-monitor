@@ -610,14 +610,21 @@ static uint64_t no_report_before(const reporter_t *r)
     return (first || r->not_before_ms > r->wait_until_ms) ? r->not_before_ms : r->wait_until_ms;
 }
 
+// Why a report is to begin with `air`, if one may.
+static publish_reason_t report_due(const reporter_t *r, const air_sample_t *air, uint64_t now_ms)
+{
+    publish_decision_t d;
+    publish_policy_evaluate(&r->policy, air, now_ms, &d);
+    return (d.due && now_ms >= no_report_before(r)) ? d.reason : PUBLISH_REASON_NONE;
+}
+
 // Begins a report when one is due and takes the one under way further. Returns when to
 // go on, or when the next is due.
 static uint64_t step_reports(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
 {
-    publish_decision_t d;
-    publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
-    if (!r->reporting && d.due && now_ms >= no_report_before(r)) {
-        begin_report(r, d.reason, now_ms, note);
+    const publish_reason_t why = report_due(r, &r->latest.air, now_ms);
+    if (!r->reporting && why != PUBLISH_REASON_NONE) {
+        begin_report(r, why, now_ms, note);
     }
     if (r->reporting) {
         advance_report(r, now_ms, note);
@@ -626,6 +633,7 @@ static uint64_t step_reports(reporter_t *r, uint64_t now_ms, reporter_note_t *no
         const bool soon = r->state == REPORTER_ONLINE || r->saying_goodbye;
         return soon ? now_ms + REPORT_SETTLE_POLL_MS : r->report_until_ms;
     }
+    publish_decision_t d;
     publish_policy_evaluate(&r->policy, &r->latest.air, now_ms, &d);
     const uint64_t before_ms = no_report_before(r);
     return (d.next_deadline_ms > before_ms) ? d.next_deadline_ms : before_ms;
@@ -662,6 +670,19 @@ void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms)
 void reporter_wait_until(reporter_t *r, uint64_t at_ms)
 {
     r->wait_until_ms = at_ms;
+}
+
+bool reporter_sends(const reporter_t *r, const air_sample_t *air, uint64_t now_ms)
+{
+    if (r == NULL || r->telemetry == NULL || r->pace == REPORTER_CONTINUOUS) {
+        return false;
+    }
+    return r->reporting ? !r->state_sent : report_due(r, air, now_ms) != PUBLISH_REASON_NONE;
+}
+
+const air_sample_t *reporter_last_sent(const reporter_t *r)
+{
+    return (r != NULL && r->policy.kept.have_last) ? &r->policy.kept.last : NULL;
 }
 
 bool reporter_busy(const reporter_t *r)

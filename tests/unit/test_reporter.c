@@ -1001,6 +1001,42 @@ static void a_report_waits_for_what_it_is_to_carry(void)
     HAC_CHECK_EQ_U64(step(&r, NULL), retry_ms + 1u);
 }
 
+// Whether numbers drawn now are to reach the broker with the next message, and what the
+// last one had: what the screen says of a report needs both.
+static void it_says_what_a_report_will_carry_and_what_the_last_did(void)
+{
+    rig_up(true);
+    const air_sample_t r = reading(800.0f);
+    HAC_CHECK(!reporter_sends(&g.rep, &r, now()));  // a session that is kept
+    HAC_CHECK(reporter_last_sent(&g.rep) == NULL);
+
+    on_battery(true, REPORTER_ON_CHANGE);
+    HAC_CHECK(reporter_last_sent(&g.rep) == NULL);
+    HAC_CHECK(reporter_sends(&g.rep, &r, now()));  // due
+    while (g.states == 0u) {
+        (void)step(&r, NULL);
+        HAC_CHECK(g.states != 0u || reporter_sends(&g.rep, &r, now()));  // on its way
+        drive(now() + 50u, NULL, &r);
+    }
+    const air_sample_t risen = reading(950.0f);
+    HAC_CHECK(reporter_busy(&g.rep) && !reporter_sends(&g.rep, &risen, now()));
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_F32(reporter_last_sent(&g.rep)->co2_ppm.value, 800.0f, 0.0f);
+
+    HAC_CHECK(!reporter_sends(&g.rep, &risen, now()));  // too soon after it
+    fake_clock_advance(&g.clock, REPORT_BATTERY_MIN_INTERVAL_MS);
+    HAC_CHECK(!reporter_sends(&g.rep, &r, now()));
+    HAC_CHECK(reporter_sends(&g.rep, &risen, now()));
+    reporter_wait_until(&g.rep, now() + 1u);
+    HAC_CHECK(!reporter_sends(&g.rep, &risen, now()));
+    reporter_wait_until(&g.rep, 0u);
+
+    adp_net_sim_set_link(&g.net, false);
+    (void)step(&risen, NULL);
+    (void)finish_the_report(&risen);
+    HAC_CHECK(reporter_last_sent(&g.rep) == NULL);
+}
+
 static void what_a_report_began_for_goes_out_though_the_air_moved_back(void)
 {
     on_battery(true, REPORTER_ON_CHANGE);
@@ -1452,6 +1488,7 @@ int main(void)
     HAC_RUN(discovery_expects_the_slower_heartbeat);
     HAC_RUN(the_next_report_is_for_a_change_or_near_the_hour);
     HAC_RUN(a_report_waits_for_what_it_is_to_carry);
+    HAC_RUN(it_says_what_a_report_will_carry_and_what_the_last_did);
     HAC_RUN(what_a_report_began_for_goes_out_though_the_air_moved_back);
     HAC_RUN(co2_and_iaq_have_to_move_further_for_a_batterys_report);
     HAC_RUN(a_low_battery_reports_statuses_and_the_hour_alone);

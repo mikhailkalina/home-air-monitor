@@ -182,8 +182,8 @@ typedef enum {
     UPDATE_REASON_SETTLE,  // an offset of more than half a delta held settle_after_ms
     // Of what is on the screen, a value_status_t, an accuracy mark, the link the bar
     // shows, its signs of touch and of a PC, or whether the wall time is known, changed; or
-    // which quantities are on it -- or, on a screen that compares its own content, that
-    // content.
+    // a report caught up with the numbers; or which quantities are on it -- or, on a screen
+    // that compares its own content, that content.
     UPDATE_REASON_STATUS,
     UPDATE_REASON_REQUEST,  // update_policy_request(): a change of screen, a failed flush
 } update_reason_t;
