@@ -191,7 +191,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| Nine languages, then graphs: `docs/phase-6-ui.md` | 6 |
+| Ten languages, then graphs, then what else phase 6 was to have -- the network's settings on the device, firmware over the network, a crash's dump, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 

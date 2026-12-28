@@ -394,7 +394,8 @@ what the layout shows (ADR 0056), its states in icons, with fonts of any charact
 menu that "Home Air" opens, for the layout and the units (ADR 0058), and three styles in each of
 two layouts, a table for each (ADR 0060).
 
-Next: the rest of phase 6. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
+Next: the rest of phase 6: the languages, the graphs, and what its plan lists under "What the phase was to
+have before this plan". Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open
 items of `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over
 unattended days, which are the acceptance of requirements 16, "Phase 3", and the sensors'
