@@ -837,10 +837,11 @@ its entry.
   cut-off on a bench supply")
 - **A boot after a brownout on a battery that reads low**, taken for an empty cell at once, against a worn
   cell's reboots (ADR 0054): the owner waits for the run on a cell, which shows how far it sags.
-- **A broker that does not answer costs a battery's report its whole 30 s**, though esp-mqtt gives up after 5: 18 s
-  of radio for nothing, some 1.4 C by an ESTIMATE, once in 44 reports. The core learns only that there is no session
-  yet. Whether to end such a report at once, or to try again in what is left of it, is the owner's. ("The battery mode
-  on the board")
+- **A connection that the broker's host refuses at once still costs both attempts their 6 s**, 12 s of radio and some
+  1.2 C by an ESTIMATE: `port_telemetry` says only that there is no session yet, not that an attempt is over. Whether
+  that is worth a word more in the port is the owner's. ("The battery mode on the board")
+- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: three of three so
+  far; over a day, none later than 15 s after a measurement of it. ("The battery mode on the board")
 - **The battery's policy** (ADR 0052):
   - the first week's lowest CO2, which should be fresh air's
     (ADR 0053): 345 ppm once in the first two days, 425 and more in every later airing. Whether its looks count as
@@ -882,6 +883,8 @@ its entry.
     stays in. `board_battery_charging_mv` is an ESTIMATE from one tired cell;
   - on a battery: an outline cloud in the first frame after a power-on, a tick after the first report, and "!" after
     one that failed, with Wi-Fi crossed out if that was why;
+  - on a battery: a redraw that brings the tick back after three dots with no number changed, which has not come yet,
+    and how many of them a day has: 15 by the recorded days, an ESTIMATE;
   - from -67 and -75 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do.
 - **The diagnostics screen's device lines** by eye: `asleep` after
   `touch_sleep`, `no time` after `rtc_stop`. ("Touch, RTC and battery on the

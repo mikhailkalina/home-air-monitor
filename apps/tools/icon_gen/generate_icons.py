@@ -171,10 +171,12 @@ def cloud(kind):
 
     def draw(p):
         shape(p, 0, 255)
-        if kind != "online":
-            shape(p, 3, 0)
+        shape(p, 3, 0)
         if kind == "sent":
             p.line([(20, 19.5), (25, 24.5), (33, 14.5)], 3.5)
+        if kind == "behind":
+            for x in (18, 27, 36):
+                p.disc(x, 23, 2.6)
         if kind == "failed":
             p.box(25, 9, 29, 21, 1)
             p.box(25, 24, 29, 28, 1)
@@ -349,7 +351,7 @@ ICONS = {
         "VM_BROKER_NONE": cloud("none"),
         "VM_BROKER_FAILED": cloud("failed"),
         "VM_BROKER_SENT": cloud("sent"),
-        "VM_BROKER_ONLINE": cloud("online"),
+        "VM_BROKER_BEHIND": cloud("behind"),
     },
     "wifi": {
         "VM_WIFI_UNKNOWN": wifi(0),

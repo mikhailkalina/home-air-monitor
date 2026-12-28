@@ -100,8 +100,9 @@ typedef struct {
     void (*paced)(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms);
     // The link the screen shows is another one, for the `changes`-th time.
     void (*link_changed)(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms);
-    // A redraw begins; `partials` as in app_redraw_t, before it.
-    void (*redraw_begins)(void *ctx, const update_decision_t *d, uint32_t partials,
+    // A redraw begins; `partials` as in app_redraw_t, before it. `unreported`: it says that
+    // its numbers are newer than the last report's (air_reading_t).
+    void (*redraw_begins)(void *ctx, const update_decision_t *d, uint32_t partials, bool unreported,
                           uint64_t now_ms);
     void (*redraw_ended)(void *ctx, const app_redraw_t *r);
     // A full refresh is due and the panel's minimum interval holds it, on a
@@ -234,6 +235,7 @@ typedef struct {
     uint64_t rendered_ms;      // when what is there was drawn
     uint64_t others_due_ms;    // what the last step returned but for the sensors' and ...
     uint64_t report_due_ms;    // ... the reporter's
+    bool report_follows;       // a report is to carry what this step draws
     uint32_t sleeps;           // deep sleeps since the last cold start
     bool about_to_sleep;       // the touch sign is to go: APP_SLEEP_TOUCH_SHOWN was said, or
                                // nobody closed the last screen

@@ -4459,6 +4459,34 @@ the card's log:
   nothing, 40 mC, each time the cable is pulled: left so.
 - USB plugged in: awake by it, periodic at once, a session after 7 s with twelve configs.
 
+**Reports with fresh CO2, the dots and a second attempt, 2026-12-28** (ELF `68d2c8cbd...`, ADR 0052 and 0057, amended;
+with BSEC, Wi-Fi and MQTT). Flashed over USB at 01:34 UTC on a device that had been on USB for 45 minutes. On USB, by the
+console:
+- Up without an error, the first two refreshes `epd_draw_error=0`. The access point refused the first attempt and the
+  second failed, as at the flash of `6597bb3` an hour before; the third had an address 15 s after the radio's start.
+- One attempt at the broker, a session 0.2 s after the address, fifteen messages, all acknowledged.
+- `unreported=false` on the redraw, as it must be on USB. Every task's least stack and the least internal RAM free are
+  within 90 bytes of that flash's.
+- The cloud's tick came with one redraw, `link on the screen shown=online`, once the session had held its minute.
+
+On a battery from 01:38:45 to 01:56:36 UTC, the card's log; the owner breathed on the sensors twice, stopped mosquitto and
+started it again:
+- *The dots*: five redraws with `unreported=true`, each asked for by a number and none for the dots. The first was for
+  the BME680's temperature 41 s after the goodbye's report; the next report went with CO2 five minutes later, and its
+  redraw had the tick already. Then 2151 ppm, 1321 and 1050 in the four minutes after a report, a redraw each, all with dots.
+  A redraw for the tick alone has not come up yet.
+- *The reports*: all three that began on the battery had the CO2 of their wake, 1 s old as the radio started. The BME680's
+  reading of one wake came 6 s after the report, the board having stayed awake for it, so the tick was dots again at once.
+- *The broker stopped*, its host up: an address at 01:49:35.27, the connection refused 30 ms later, `the broker did not
+  answer attempt=1` at 41.27, the second attempt at 42.27, refused as well, and `a report failed got_to=no-broker` at
+  48.27, 13.0 s after the address. The radio was off 50 ms later, and one redraw crossed the cloud out. The first client
+  was stopped long before the second attempt, and no answer of its was taken for the second's.
+- So the cloud had the tick for the 19 s from the wake's redraw to the failure's, as a redraw that a report follows has.
+- *The next try* was due at 01:54:48 and went at 01:56:15, with the first CO2 after that. The broker was back, a session
+  0.23 s after the address, the tick in one redraw. The redraws in between left the cloud crossed out.
+- The run's 25 refreshes `epd_draw_error=0`, and on the battery not an error but the refused connections.
+- *By the owner*: dots, tick, dots, crossed out, tick, in that order; the dots are easy to see and to tell from the tick.
+
 **Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)

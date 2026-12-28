@@ -451,12 +451,15 @@ static void each_icon_changes_its_own_place_alone(void)
     to.wifi_rssi_dbm = -80;
     check_only_the_sign(&from, &to, SIGN_WIFI, "a weaker Wi-Fi");
 
-    static const link_status_t k_links[] = {LINK_UNKNOWN, LINK_NO_BROKER, LINK_FAILED, LINK_SENT};
+    static const link_status_t k_links[] = {LINK_UNKNOWN, LINK_NO_BROKER, LINK_FAILED};
     for (size_t i = 0u; i < COUNT_OF(k_links); ++i) {
         to = from;
         to.link = k_links[i];
         check_only_the_sign(&from, &to, SIGN_BROKER, link_status_name(k_links[i]));
     }
+    to = from;
+    to.unreported = true;
+    check_only_the_sign(&from, &to, SIGN_BROKER, "numbers newer than the last report");
 
     to = from;
     to.battery_bars = 2u;

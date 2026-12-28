@@ -57,6 +57,7 @@ static void go_on_after_a_sleep(app_core_t *c)
     screen_controller_resume(&c->screens, was->duty.policy.mode == POWER_MODE_CRITICAL);
     link_hold_resume(&c->link, was->link_shown);
     c->reading.link = was->link_shown;
+    c->reading.unreported = was->policy.last_rendered.unreported;
     c->reading.wifi_rssi_dbm = was->reporter.last_rssi_dbm;
     c->look = was->look;
     c->policy.kept = was->policy;
@@ -321,11 +322,22 @@ static void tell_first_redraw(app_core_t *c, app_redraw_result_t result)
     }
 }
 
+// Whether the numbers are newer than what the last report carried, as the screen tells them
+// apart. Not said on USB, whose session has them within the minute.
+static bool numbers_unreported(const app_core_t *c)
+{
+    const air_sample_t *sent = on_battery(c) ? reporter_last_sent(c->deps.reporter) : NULL;
+    return sent != NULL && !view_model_same_numbers(&c->reading.air, sent, &c->look);
+}
+
 static void redraw(app_core_t *c, const update_decision_t *d, uint64_t now_ms)
 {
+    // A report that follows at once carries what is drawn here.
+    c->reading.unreported = !c->report_follows && numbers_unreported(c);
     if (c->deps.observer.redraw_begins != NULL) {
         c->deps.observer.redraw_begins(c->deps.observer.ctx, d,
-                                       update_policy_partials_since_full(&c->policy), now_ms);
+                                       update_policy_partials_since_full(&c->policy),
+                                       c->reading.unreported, now_ms);
     }
     const app_hooks_t *h = &c->deps.hooks;
     if (h->around_redraw != NULL) {
@@ -433,6 +445,15 @@ static uint64_t step_sensors(app_core_t *c)
     return sensor_manager_poll(m, &c->reading.air);
 }
 
+// A report is over, and the glass may still say that its numbers are newer than the last
+// one's. After one that failed it says that alone.
+static uint64_t show_report_over(app_core_t *c, uint64_t now_ms)
+{
+    const bool said = c->reading.unreported;
+    c->reading.unreported = numbers_unreported(c);
+    return (said && !c->reading.unreported) ? now_ms : APP_CORE_NO_DEADLINE;
+}
+
 // The link as it is now, or how far a battery's last report got, to the screen.
 static uint64_t show_link(app_core_t *c, uint64_t now_ms)
 {
@@ -458,6 +479,7 @@ static uint64_t show_link(app_core_t *c, uint64_t now_ms)
 static uint64_t step_network(app_core_t *c, uint64_t now_ms)
 {
     const app_observer_t *o = &c->deps.observer;
+    uint64_t due = APP_CORE_NO_DEADLINE;
     c->report_due_ms = APP_CORE_NO_DEADLINE;
     if (c->deps.reporter != NULL) {
         reporter_note_t note;
@@ -465,9 +487,10 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
         if (o->reported != NULL) {
             o->reported(o->ctx, c->deps.reporter, &note, now_ms);
         }
+        due = note.report_ended ? show_report_over(c, now_ms) : APP_CORE_NO_DEADLINE;
     }
     reporter_status(c->deps.reporter, &c->network);
-    return show_link(c, now_ms);
+    return earlier(due, show_link(c, now_ms));
 }
 
 // Whether the glass is to say that touch works: while the controller answers, but not on
@@ -550,9 +573,15 @@ static uint64_t step_outputs_on_battery(app_core_t *c, uint64_t sensors_due_ms, 
     const bool wait = waits_for_a_reading(c, sensors_due_ms, now_ms);
     const bool sign =
         c->policy.kept.have_last_rendered && c->reading.touch_works && !touch_on_the_glass(c);
+    const bool network = !wait || reporter_busy(c->deps.reporter);
+    if (c->deps.reporter != NULL) {
+        reporter_wait_until(c->deps.reporter, duty_cycle_co2_awaited_ms(&c->duty, now_ms));
+    }
+    c->report_follows = reporter_sends(c->deps.reporter, &c->reading.air, now_ms);
     c->report_due_ms = APP_CORE_NO_DEADLINE;  // while it waits, its time is the reading's
     uint64_t due = (wait && !sign) ? APP_CORE_NO_DEADLINE : step_redraw(c, now_ms);
-    if (!wait || reporter_busy(c->deps.reporter)) {
+    c->report_follows = false;
+    if (network) {
         due = earlier(due, step_network(c, now_ms));
     }
     return due;

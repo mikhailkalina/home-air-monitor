@@ -15,6 +15,9 @@ hour's charges since 2026-12-25, and the days in the tables below are by them.
 **Amended 2026-12-28 by ADR 0059**: the two settings are gone. CO2 is measured every 5 minutes, and the looks, the
 "dynamic mode" below, are always on, but for a low battery. The tables keep the other intervals, as what was weighed.
 
+**Amended 2026-12-28**: a report follows a CO2 measurement, and a broker that does not answer is asked once more
+("A report follows a CO2 measurement" and "A second attempt at the broker" below).
+
 ## Context
 
 A battery's day is a few seconds awake every five minutes. What the device does in them --
@@ -79,7 +82,8 @@ goodbye, so that the will is not published; and takes the network down.
 - **`port_telemetry` gained `settled()`**: nothing accepted is still on its way. `publish()`
   returning `HAL_OK` says only that the adapter's queue took it, and the radio must not go off
   over a queue.
-- **30 s at most**, 7 of which the board needs. What fails is owed whole, and tried again
+- **30 s at most**, 7 of which the board needs, and 6 for each of two attempts at the broker ("A second attempt at
+  the broker" below). What fails is owed whole, and tried again
   after 5 minutes, 10, 20, 40, then every hour: a night without Wi-Fi costs some twelve
   attempts.
 - **Discovery** goes out in the first report, when the supply changes -- `expire_after` is
@@ -96,6 +100,58 @@ which are twice as large: 100 ppm and 10. The reports' have a price, below.
 **`--power battery` in the simulator now sleeps** whenever it may, as the board will;
 `--deep-sleep` is gone, since a battery that stays awake is nobody's device.
 `--power profile:<file>` plays a supply that changes (`scenarios/battery_drain.csv`).
+
+## A report follows a CO2 measurement
+
+Amended 2026-12-28. A report that was due but held by the least time between two of them went out at the
+first wake after it, a look among them, which measures no CO2; and awake after a press of the button, whenever
+the four minutes were over. In 31 hours on the board, 2026-12-25 and 26, 13 of 136 reports went out so, with
+CO2 100 to 200 s old and the next measurement as near; two of them were more than 100 ppm off, and Home
+Assistant had to wait four minutes more to hear of it. Two on the evening of the 26th began 15 s before the
+end of a measurement.
+
+**On a battery a report goes out only after a CO2 measurement**: `duty_cycle_co2_awaited_ms()` says until when
+to wait, `reporter_wait_until()` holds the report. It is for a change, the hour and the next try after a
+failure alike.
+
+- **What will not come is not waited for**: no CO2 source, one that fails, or a next measurement more than 5
+  minutes away.
+- **The first report on a battery waits for nothing**: until it is there Home Assistant goes by USB's
+  `expire_after`, 3 minutes.
+- **A reading is the wake's own for 15 s**, by its own time, which goes through a sleep: a wake gathers what
+  is due within ten seconds and may redraw the whole panel before it reports.
+- **It adds no wake**: the wait's end is the measurement's time, for which the device wakes anyway.
+- **What is left as it is**: a measurement that comes half a minute after a report, 5 times in those 136, by
+  31 to 77 ppm. To wait for it would hold up every other report.
+
+On the owner's 32 recorded days, before and after: CO2 older than 15 s went from one report in ten to none;
+77 reports a day and 76; 1.74 mA and 1.73; Home Assistant more than 100 ppm off 1.54 % of the time in
+both. What a held report loses by waiting it gains by what it then carries.
+
+## A second attempt at the broker
+
+Amended 2026-12-28. A broker that did not answer cost a report its whole 30 s with the radio on, though esp-mqtt gives
+up after 5: on the board, once in 44 reports, 18 s of radio for nothing, some 1.4 C by an ESTIMATE. The next report
+then had to join the network again, which is most of what one costs.
+
+**The broker has 6 s to answer. If it does not, the reporter lets go, waits a second and asks once more over the same
+network**; after the second time the report has failed as before, and the next is 5 minutes away, then 10, 20, 40, an
+hour.
+
+- **Only for a broker that did not answer or refused.** A session that was there and broke is a failure at once:
+  how much of the report arrived is not known, and the next one says all of it.
+- **6 s is what the measurements leave room for**: the first attempt of 264 sessions on the board took 2.7 s at the
+  most and 0.23 as a rule. It is more than esp-mqtt's own 5, so its client is idle when it is stopped.
+- **The pause is a deadline of the step's**, not a wait in the core. It is there for the adapter, which stops the old
+  client first and starts the next one after it; what the broker still says to the old one counts for nothing
+  (`adp_mqtt_pure.h`).
+- **30 s stay the bound of the whole report**, whatever its network left of them.
+- **The screen is told once**, how the report ended. The log has both attempts.
+- **On USB nothing changes**: there the session is sought for as long as it takes, at growing waits (ADR 0030).
+
+A broker that is away costs 13 s of radio after the join at each try, where it was the rest of the 30: seen on the
+board the same day. It costs as much when the broker's host refuses the connection at once, for the port says only
+that there is no session.
 
 ## What it costs
 
@@ -167,6 +223,8 @@ beside people the gain is larger: of the 38 steps of the first hour on the board
   the first few. A person comes in: seen within three minutes with looks and at the next
   measurement without. CO2 that rises alone, which no look can see. A night without Wi-Fi,
   USB in and out, a cell run empty. The charge is held to bounds, six weeks (P8) among them.
+- **`tests/unit/test_app_core.c`** has the report that waits, through a deep sleep too, and those that do not;
+  **`tests/unit/test_reporter.c`** a broker that answers the second time, and one that never does.
 - **The day of ADR 0051**, awake and asleep to the same bit, now has the reporter in it.
 - **The contracts** of `port_sensor` and `port_telemetry` have the new calls, on the host and
   on the board.

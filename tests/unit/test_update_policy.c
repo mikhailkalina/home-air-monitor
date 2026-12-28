@@ -550,6 +550,39 @@ static void a_change_of_the_held_link_redraws(void)
     }
 }
 
+// A session kept and a report delivered are one picture.
+static void a_session_after_a_report_asks_for_no_redraw(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    r.link = LINK_SENT;
+    draw(&f, &r);
+    fake_clock_advance(&f.clock, 5000u);
+    r.link = LINK_ONLINE;
+    HAC_CHECK_EQ_INT((int)reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &r),
+                     (int)UPDATE_REASON_NONE);
+}
+
+// That the numbers are newer than the last report comes with a redraw of them; that it is
+// over is a redraw of its own.
+static void only_a_report_that_caught_up_redraws(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    fake_clock_advance(&f.clock, 5000u);
+    r.unreported = true;
+    HAC_CHECK_EQ_INT((int)reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &r),
+                     (int)UPDATE_REASON_NONE);
+    r.air.co2_ppm.value += 100.0f;
+    draw(&f, &r);
+    fake_clock_advance(&f.clock, 5000u);
+    r.unreported = false;
+    HAC_CHECK_EQ_INT((int)reason_for(&f, &home_layouts[LAYOUT_CO2_LARGE], &r),
+                     (int)UPDATE_REASON_STATUS);
+}
+
 // The signal trembles: it is drawn with what else is redrawn, and asks for nothing.
 static void the_wifis_signal_asks_for_no_redraw(void)
 {
@@ -1873,6 +1906,8 @@ int main(void)
     HAC_RUN(another_quantity_on_the_screen_redraws);
     HAC_RUN(every_quantity_a_layout_can_show_has_a_delta);
     HAC_RUN(a_change_of_the_held_link_redraws);
+    HAC_RUN(a_session_after_a_report_asks_for_no_redraw);
+    HAC_RUN(only_a_report_that_caught_up_redraws);
     HAC_RUN(the_wifis_signal_asks_for_no_redraw);
     HAC_RUN(the_batterys_bars_redraw_only_on_usb);
     HAC_RUN(touch_coming_and_going_redraws);

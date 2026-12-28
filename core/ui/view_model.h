@@ -66,14 +66,18 @@
 // docs/adr/0031-the-network-on-the-screen.md):
 //
 //   link_status_t    the broker's        Wi-Fi's
-//   LINK_ONLINE      a session           its level
-//   LINK_SENT        the last report's   its level when it was last up
-//                    all there
-//   LINK_FAILED      ... not all there   ... as above
-//   LINK_NO_WIFI     ... not all there   lost
+//   LINK_ONLINE      all it is told      its level
+//   LINK_SENT        all it was told,    its level when it was last up
+//                    or behind
+//   LINK_FAILED      not all there       ... as above
+//   LINK_NO_WIFI     not all there       lost
 //   LINK_NO_BROKER   none                its level
 //   LINK_UNKNOWN     not known           not known, or its level
 //   LINK_OFF         none                not known
+//
+// A session kept and a report delivered are drawn alike: Home Assistant has what is on the
+// screen. It is behind while the numbers drawn are newer than the last report's
+// (air_reading_t's `unreported`), which happens on a battery alone.
 //
 // Touch: whether a touch of the screen would be answered
 // (docs/adr/0025-touch-input-gt911.md) -- on USB whenever the controller answers; on a
@@ -143,8 +147,8 @@ typedef enum {
     VM_BROKER_UNKNOWN = 0,
     VM_BROKER_NONE,    // it does not answer, or there is none to ask
     VM_BROKER_FAILED,  // the last report did not get through
-    VM_BROKER_SENT,    // ... did, and its session is over
-    VM_BROKER_ONLINE,  // a session
+    VM_BROKER_SENT,    // ... did, or a session is kept
+    VM_BROKER_BEHIND,  // ... did, and the numbers drawn are newer than its
     VM_BROKER_COUNT,
 } vm_broker_t;
 
@@ -179,6 +183,10 @@ typedef struct {
     // "15.10 23:58" from an earlier day; "--:--" when that is not known.
     char updated_text[VM_UPDATED_TEXT_MAX];
 } view_model_t;
+
+// Whether both would show the same numbers, in the units of `look`. A mark that says that one
+// is old is no other number.
+bool view_model_same_numbers(const air_sample_t *a, const air_sample_t *b, const look_t *look);
 
 // The quantity a field shows of `air`: its own, but for gas resistance in IAQ's place
 // (above, "The IAQ cell").

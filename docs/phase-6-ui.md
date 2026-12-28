@@ -126,6 +126,8 @@ What the icons can and cannot say on this board:
   minute later, as now (ADR 0031). On a battery the level is the last report's, one more thing to
   keep through a sleep.
 - **"Sent" is new to the core**: `link_status_t` has online, no broker and no Wi-Fi.
+- **The tick says that Home Assistant has the numbers on the screen**, by a report or by the session that USB keeps.
+  Three dots in its place, on a battery: they are newer than the last report (since 2026-12-28, ADR 0057).
 - **An outline alone is "not known yet"**, the cloud's and Wi-Fi's in the first minute after a start.
 - **On a battery touch is crossed out nearly always**: it works for the button's minute. It costs no
   redraw more than the sign that comes and goes today.

@@ -42,6 +42,15 @@ extern "C" {
 // of its interval: a tenth keeps every interval near the one set.
 #define DUTY_CYCLE_ALIGN_SHARE 10u
 
+// CHOICE: a CO2 reading this old is still the wake's own, to be reported without another.
+// By then a wake has gathered its measurements, DUTY_CYCLE_GATHER_MS, and redrawn the whole
+// panel, some 2 s.
+#define DUTY_CYCLE_CO2_FRESH_MS 15000u
+
+// CHOICE, the owner's of 2026-12-28: a report waits this long for a CO2 measurement and no
+// longer, which is from one to the next.
+#define DUTY_CYCLE_CO2_WAIT_MS DUTY_CYCLE_BATTERY_MS
+
 #define DUTY_CYCLE_NO_DEADLINE UINT64_MAX
 
 // What duty_cycle_extras() did, for the log.
@@ -81,6 +90,12 @@ void duty_cycle_extras(duty_cycle_t *d, uint64_t now_ms, duty_cycle_note_t *note
 // After the poll: what the CO2 source has measured is taken in. Returns when the next
 // extra is due, DUTY_CYCLE_NO_DEADLINE for none.
 uint64_t duty_cycle_next_ms(duty_cycle_t *d, uint64_t now_ms);
+
+// After duty_cycle_next_ms(): until when a report is to wait for a CO2 measurement, so that it
+// carries what the room has now (docs/adr/0052-the-battery-policy.md). 0 for no longer: one
+// has just been taken, or none is to come within DUTY_CYCLE_CO2_WAIT_MS, its source failing
+// or not there at all.
+uint64_t duty_cycle_co2_awaited_ms(const duty_cycle_t *d, uint64_t now_ms);
 
 // When a sleeping device is to wake for its sensors: when the first is due, or as much
 // later as the others need to be due with it. DUTY_CYCLE_NO_DEADLINE when none is, and

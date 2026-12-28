@@ -3,7 +3,7 @@
 // The home screen at the panel's real 960x540, byte-compared against
 // tests/golden/screen_home_*.bin.
 //
-// Thirteen readings in the first layout, chosen because they are the ones the requirements
+// Fourteen readings in the first layout, chosen because they are the ones the requirements
 // care about and the ones a rendering change is most likely to break
 // (docs/adr/0057-the-home-screen-in-icons.md has what each icon says):
 //
@@ -36,6 +36,7 @@
 //   touch    on a battery after a press of the button: a touch is answered
 //            (docs/adr/0025-touch-input-gt911.md), and the last report is with the broker,
 //            its session over (docs/adr/0052-the-battery-policy.md)
+//   behind   on a battery: the numbers are newer than the last report's, the cloud's dots
 //
 // And the look that the menu can choose (docs/adr/0058-the-menu-and-the-look.md): the first
 // layout in Fahrenheit and inches of mercury, and each of the other two with a settled room
@@ -245,6 +246,14 @@ static void touch_works(void)
     render_and_check(&r, "screen_home_touch");
 }
 
+static void behind_the_numbers(void)
+{
+    air_reading_t r = base_reading();
+    r.link = LINK_SENT;
+    r.unreported = true;
+    render_and_check(&r, "screen_home_behind");
+}
+
 static void everything_warming_up(void)
 {
     air_reading_t r;
@@ -319,6 +328,7 @@ int main(void)
     HAC_RUN(on_usb);
     HAC_RUN(the_card_is_a_usb_disk);
     HAC_RUN(touch_works);
+    HAC_RUN(behind_the_numbers);
     HAC_RUN(in_fahrenheit_and_inches);
     HAC_RUN(the_other_layouts);
     return hac_test_summary();

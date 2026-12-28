@@ -27,6 +27,10 @@ broker's and Wi-Fi's, and no longer in a word; a report's end has two states of 
 own, `LINK_SENT` and `LINK_FAILED`; and the signal is on the bar, as it was at the last
 redraw. What a link costs the panel is as decided here.
 
+**Amended 2026-12-28 by ADR 0057**: a session and a report delivered are drawn alike, so
+a change from one to the other is no redraw; on a battery the cloud also says when the
+numbers are newer than the last report's, and a report that catches up is a redraw.
+
 Answers ADR 0030's "Not decided here: the status bar", and departs from its
 "the network reaches the message, never the screen".
 

@@ -28,13 +28,16 @@
 //     refused.
 //
 // On a battery a session is kept for a report alone (reporter_set_pace(),
-// docs/adr/0052-the-battery-policy.md): when one is due, the network is asked for, a
-// session begun, "online", whatever discovery is owed and the state sent, the broker's
-// acknowledgements waited for, and the session and the network ended; all within
-// reports.timeout_ms, or the report has failed and the next is later each time. The
-// will is not published by a session that ends so, and Home Assistant's expire_after
-// follows the heartbeat. Nobody listens between two reports, so Home Assistant's birth
-// is not subscribed to: the broker keeps the discovery for it.
+// docs/adr/0052-the-battery-policy.md): when one is due, and the measurement that it is to
+// carry is there (reporter_wait_until()), the network is asked for, a session begun,
+// "online", whatever discovery is owed and the state sent, the broker's acknowledgements
+// waited for, and the session and the network ended; all within reports.timeout_ms, or the
+// report has failed and the next is later each time. A broker that does not answer is asked
+// again after a moment, over the same network, reports.attempts times in all; a session that
+// ends before its time is not begun again. The will is not published by a session
+// that ends so, and Home Assistant's expire_after follows the heartbeat. Nobody listens
+// between two reports, so Home Assistant's birth is not subscribed to: the broker keeps the
+// discovery for it.
 //
 // The state message carries the air the screen shows and the supply, and what the
 // reporter adds of the device: the network's signal strength, from port_net, and the
@@ -94,7 +97,10 @@ typedef enum {
 typedef struct {
     publish_policy_config_t policy;  // its heartbeat is what discovery announces
     uint32_t early_ms;               // a heartbeat goes out this much sooner than that
-    uint32_t timeout_ms;
+    uint32_t timeout_ms;             // of a report, whatever it waits for
+    uint32_t attempts;               // to get a session, in one report ...
+    uint32_t connect_timeout_ms;     // ... each given up after this ...
+    uint32_t reconnect_pause_ms;     // ... and the next so much later
     uint32_t retry_first_ms;
     uint32_t retry_max_ms;
     uint32_t discovery_ms;  // discovery again after this long
@@ -127,7 +133,7 @@ typedef struct {
 typedef struct {
     bool attempted;               // a connection attempt began
     hal_status_t attempt_status;  // connect()'s answer, when attempted
-    bool attempt_given_up;        // an attempt reached connect_timeout_ms
+    bool attempt_given_up;        // an attempt got no answer in its connect_timeout_ms
     bool session_started;         // a session began
     bool session_ended;           // one ended: dropped, or the network went
     bool network_lost;            // ... because the network is not up
@@ -196,6 +202,7 @@ typedef struct {
     reporter_pace_t pace;
     bool reporting;            // one is under way ...
     publish_reason_t why;      // ... for this
+    uint32_t report_attempts;  // ... having asked for a session so many times
     uint64_t report_until_ms;  // ... given up at
     bool state_sent;           // ... its state accepted by the adapter
     bool saying_goodbye;       // ... its session ended, the broker being told
@@ -204,6 +211,7 @@ typedef struct {
     link_status_t outcome;     // the last report's
     uint64_t not_before_ms;    // the next report, after one that failed
     uint32_t report_retry_ms;  // the last wait after a failure; 0 before any
+    uint64_t wait_until_ms;    // reporter_wait_until()
 
     // Owed in this session, in this order.
     bool need_subscribe;
@@ -249,6 +257,19 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps,
 // report. The caller asks for the network only until the first call with another pace
 // than REPORTER_CONTINUOUS: from then on the reporter does.
 void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms);
+
+// With a session per report: none begins before `at_ms`, when there is a measurement worth
+// waiting for (core/app/duty_cycle.h); 0 for no wait. The first one after a session that was
+// kept waits for nothing: Home Assistant expires what it has by that session's heartbeat. Nor
+// is a report under way held up. In force until the next call, and not kept through a sleep.
+void reporter_wait_until(reporter_t *r, uint64_t at_ms);
+
+// With a session per report: whether the state message to come is of `air`, for a report that
+// the next step at `now_ms` begins with it, or one under way that has not sent it yet.
+bool reporter_sends(const reporter_t *r, const air_sample_t *air, uint64_t now_ms);
+
+// What the last state message carried, NULL before any and after a report that failed.
+const air_sample_t *reporter_last_sent(const reporter_t *r);
 
 // Whether a report is under way, which a deep sleep would cut short. Never with
 // REPORTER_CONTINUOUS.

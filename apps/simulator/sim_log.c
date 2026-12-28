@@ -84,7 +84,8 @@ static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint6
 
 // `now_ms` is the virtual clock's, so a log can say how long a change took to
 // reach the glass -- as the firmware's own decision line does.
-static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials, uint64_t now_ms)
+static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partials, bool unreported,
+                          uint64_t now_ms)
 {
     sim_log_t *l = ctx;
     l->panel_before_ms = l->panel->simulated_ms_total;
@@ -94,9 +95,9 @@ static void redraw_begins(void *ctx, const update_decision_t *d, uint32_t partia
     } else if (d->partial_past_budget) {
         note = "  (past the budget: the full refresh waits for the panel's minimum interval)";
     }
-    printf("[policy] %-8s reason=%-12s partials=%u now_ms=%llu%s\n",
+    printf("[policy] %-8s reason=%-12s partials=%u now_ms=%llu%s%s\n",
            update_policy_action_name(d->action), update_policy_reason_name(d->reason), partials,
-           (unsigned long long)now_ms, note);
+           (unsigned long long)now_ms, unreported ? " unreported" : "", note);
 }
 
 // The screen that changed, and under a tap how long it took: the time the
