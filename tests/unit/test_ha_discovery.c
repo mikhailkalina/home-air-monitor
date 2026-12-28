@@ -47,7 +47,6 @@ static ha_discovery_t discovery(sensor_caps_t caps)
         .has_rssi = true,
         .has_battery = true,
         .has_power_source = true,
-        .has_settings = true,
         .heartbeat_s = HEARTBEAT_S,
     };
 }
@@ -166,54 +165,6 @@ static void the_supply(void)
                             "\"entity_category\":\"diagnostic\",\"device\""));
 }
 
-// What the owner sets: a number and a switch, which show what the device has and publish what
-// it is to have. Neither expires: a setting is as true an hour later.
-static void the_settings_byte_for_byte(void)
-{
-    const ha_discovery_t d = discovery(BSEC_CAPS);
-    char buf[HA_DISCOVERY_CONFIG_MAX];
-    size_t len = 0u;
-    HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, HA_ENTITY_INTERVAL, &len));
-    const char *interval =
-        "{\"~\":\"homeair/hac-a1b2c3d4e5f6\",\"name\":\"Battery measurement interval\","
-        "\"unique_id\":\"hac-a1b2c3d4e5f6_interval\",\"state_topic\":\"~/state\","
-        "\"value_template\":\"{{ value_json.interval }}\","
-        "\"availability_topic\":\"~/status\",\"command_topic\":\"~/interval/set\","
-        "\"qos\":1,\"retain\":true,\"min\":60,\"max\":600,\"step\":10,"
-        "\"device_class\":\"duration\",\"unit_of_measurement\":\"s\","
-        "\"entity_category\":\"config\",\"device\":{";
-    HAC_CHECK(strncmp(buf, interval, strlen(interval)) == 0);
-
-    HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, HA_ENTITY_DYNAMIC, &len));
-    const char *dynamic = "{\"~\":\"homeair/hac-a1b2c3d4e5f6\",\"name\":\"Battery dynamic mode\","
-                          "\"unique_id\":\"hac-a1b2c3d4e5f6_dynamic\",\"state_topic\":\"~/state\","
-                          "\"value_template\":\"{{ value_json.dynamic }}\","
-                          "\"availability_topic\":\"~/status\",\"command_topic\":\"~/dynamic/set\","
-                          "\"qos\":1,\"retain\":true,\"payload_on\":\"on\",\"payload_off\":\"off\","
-                          "\"entity_category\":\"config\",\"device\":{";
-    HAC_CHECK(strncmp(buf, dynamic, strlen(dynamic)) == 0);
-}
-
-// Home Assistant shows what was asked for until the device says what it has, where that may
-// take an hour; elsewhere it waits for the answer.
-static void what_is_answered_late_is_shown_as_asked(void)
-{
-    ha_discovery_t d = discovery((sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS));
-    char buf[HA_DISCOVERY_CONFIG_MAX];
-    size_t len = 0u;
-    for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
-        const bool set = e == (unsigned)HA_ENTITY_INTERVAL || e == (unsigned)HA_ENTITY_DYNAMIC;
-        d.answers_late = false;
-        HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, (ha_entity_t)e, &len));
-        HAC_CHECK(!contains(buf, "optimistic"));
-        HAC_CHECK(contains(buf, "\"command_topic\"") == set);
-        HAC_CHECK(contains(buf, "\"expire_after\"") == !set);
-        d.answers_late = true;
-        HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, (ha_entity_t)e, &len));
-        HAC_CHECK(contains(buf, "\"retain\":true,\"optimistic\":true,") == set);
-    }
-}
-
 // A battery that is read and a source that is not told, as on a board without the sense
 // line; and neither.
 static void what_the_device_cannot_tell_is_not_there(void)
@@ -227,11 +178,6 @@ static void what_the_device_cannot_tell_is_not_there(void)
     HAC_CHECK(!ha_discovery_provides(&d, HA_ENTITY_BATTERY));
     HAC_CHECK(!ha_discovery_provides(&d, HA_ENTITY_BATTERY_MV));
     HAC_CHECK(ha_discovery_provides(&d, HA_ENTITY_RSSI));
-    HAC_CHECK(ha_discovery_provides(&d, HA_ENTITY_INTERVAL));
-    HAC_CHECK(ha_discovery_provides(&d, HA_ENTITY_DYNAMIC));
-    d.has_settings = false;
-    HAC_CHECK(!ha_discovery_provides(&d, HA_ENTITY_INTERVAL));
-    HAC_CHECK(!ha_discovery_provides(&d, HA_ENTITY_DYNAMIC));
 }
 
 // Which entities each build provides; the rest get an empty message, which
@@ -244,25 +190,22 @@ static void a_build_provides_what_its_sources_measure(void)
         bool provided[HA_ENTITY_COUNT];
     } BUILDS[] = {
         // SCD41 and BSEC, on Wi-Fi, with a battery: everything.
-        {(sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS), true, {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
+        {(sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS), true, {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
         // SCD41 and the plain BME68x source: no IAQ, no IAQ accuracy.
-        {(sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS),
-         true,
-         {1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1}},
+        {(sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS), true, {1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1}},
         // BSEC without the SCD41: no CO2 -- BSEC's own estimate is never one.
-        {BSEC_CAPS, true, {1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
+        {BSEC_CAPS, true, {1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1}},
         // The SCD41 alone, no network signal and no battery: CO2, temperature,
         // humidity, uptime.
-        {SCD4X_CAPS, false, {1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0}},
+        {SCD4X_CAPS, false, {1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0}},
         // Nothing at all: uptime still.
-        {(sensor_caps_t)0, false, {0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0}},
+        {(sensor_caps_t)0, false, {0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
     };
     for (size_t b = 0u; b < sizeof(BUILDS) / sizeof(BUILDS[0]); ++b) {
         ha_discovery_t d = discovery(BUILDS[b].caps);
         d.has_rssi = BUILDS[b].on_wifi_with_a_battery;
         d.has_battery = BUILDS[b].on_wifi_with_a_battery;
         d.has_power_source = BUILDS[b].on_wifi_with_a_battery;
-        d.has_settings = BUILDS[b].on_wifi_with_a_battery;
         for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
             char buf[HA_DISCOVERY_CONFIG_MAX];
             size_t len = 99u;
@@ -282,9 +225,8 @@ static void every_entity_has_its_topic_and_a_distinct_unique_id(void)
 {
     const ha_discovery_t d = discovery((sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS));
     static const char *const OBJECT_IDS[] = {
-        "temperature",    "humidity",     "pressure", "co2",     "iaq",
-        "gas_resistance", "iaq_accuracy", "rssi",     "uptime",  "battery",
-        "battery_mv",     "power_source", "interval", "dynamic",
+        "temperature",  "humidity", "pressure", "co2",     "iaq",        "gas_resistance",
+        "iaq_accuracy", "rssi",     "uptime",   "battery", "battery_mv", "power_source",
     };
     _Static_assert(sizeof(OBJECT_IDS) / sizeof(OBJECT_IDS[0]) == (size_t)HA_ENTITY_COUNT,
                    "an entity whose object id is not written down here");
@@ -292,12 +234,7 @@ static void every_entity_has_its_topic_and_a_distinct_unique_id(void)
         HAC_CHECK(strcmp(ha_entity_object_id((ha_entity_t)e), OBJECT_IDS[e]) == 0);
         char topic[MQTT_TOPIC_MAX];
         char expected[MQTT_TOPIC_MAX];
-        const char *component = (e == (unsigned)HA_ENTITY_INTERVAL)  ? "number"
-                                : (e == (unsigned)HA_ENTITY_DYNAMIC) ? "switch"
-                                                                     : "sensor";
-        strcpy(expected, "homeassistant/");
-        strcat(expected, component);
-        strcat(expected, "/hac-a1b2c3d4e5f6/");
+        strcpy(expected, "homeassistant/sensor/hac-a1b2c3d4e5f6/");
         strcat(expected, OBJECT_IDS[e]);
         strcat(expected, "/config");
         HAC_CHECK_EQ_U64(ha_discovery_topic(topic, sizeof(topic), &d, (ha_entity_t)e),
@@ -475,8 +412,6 @@ static void the_longest_messages_fit(void)
         .has_rssi = true,
         .has_battery = true,
         .has_power_source = true,
-        .has_settings = true,
-        .answers_late = true,
         .heartbeat_s = HA_DISCOVERY_HEARTBEAT_MAX_S,
     };
     size_t longest = 0u;
@@ -547,8 +482,6 @@ int main(void)
     HAC_RUN(the_iaq_and_its_accuracy);
     HAC_RUN(the_diagnostics);
     HAC_RUN(the_supply);
-    HAC_RUN(the_settings_byte_for_byte);
-    HAC_RUN(what_is_answered_late_is_shown_as_asked);
     HAC_RUN(what_the_device_cannot_tell_is_not_there);
     HAC_RUN(a_build_provides_what_its_sources_measure);
     HAC_RUN(every_entity_has_its_topic_and_a_distinct_unique_id);

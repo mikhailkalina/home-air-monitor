@@ -676,9 +676,9 @@ model made of these).
 
 The Pi's `/etc/mosquitto/acl` gives the boards' user, `hac-board`, `pattern
 readwrite homeair/%c/#` and `homeassistant/+/%c/#`, `%c` being the client id,
-which is the device id. The second was `homeassistant/sensor/%c/#` until 2026-12-27:
-with it mosquitto drops the configs of the settings' two entities (ADR 0055), acknowledges
-them all the same, and Home Assistant shows neither. **So a new board needs nothing at the broker**: the same
+which is the device id. The firmware needs `homeassistant/sensor/%c/#` of the second and no
+more since ADR 0059. **A config outside the ACL is lost in silence**: mosquitto drops it and
+acknowledges it all the same (seen 2026-12-27). **So a new board needs nothing at the broker**: the same
 image, the same user, topics of its own. mosquitto applies a `pattern` to every
 user, so any of them could write a board's topics by connecting with its id.
 Left so on purpose, the owner's decision of 2026-12-26: lines naming each board

@@ -182,19 +182,6 @@ static void look_chosen(void *ctx, look_item_t item, uint8_t option, hal_status_
                    "look chosen", fields, COUNT_OF(fields));
 }
 
-// By the console or by Home Assistant, whose command the reporter has logged just before.
-static void settings_asked(void *ctx, const settings_t *asked, hal_status_t stored)
-{
-    const loop_log_t *l = ctx;
-    const log_field_t fields[] = {
-        log_str("stored", hal_status_name(stored)),
-        log_u64("interval_s", asked->interval_s),
-        log_bool("dynamic", asked->dynamic),
-    };
-    port_log_write(l->log, (stored == HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, LOOP_TAG,
-                   "settings", fields, COUNT_OF(fields));
-}
-
 // A battery's extra measurement, or a look at the SCD41's temperature and humidity and
 // what came of it: `moved` calls for a measurement (core/app/duty_cycle.h).
 static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
@@ -311,7 +298,6 @@ app_observer_t loop_log_observer(loop_log_t *l)
         .tapped = tapped,
         .reported = reported,
         .mode_changed = mode_changed,
-        .settings_asked = settings_asked,
         .look_chosen = look_chosen,
         .paced = paced,
         .link_changed = link_changed,

@@ -29,10 +29,8 @@ static void members_and_nesting_get_their_commas_and_colons(void)
     json_array_close(&w);
     json_member_fixed(&w, "d", 21.5, 2u);
     json_member_null(&w, "e");
-    json_member_true(&w, "f");
     json_object_close(&w);
-    const char *expected =
-        "{\"a\":\"x\",\"b\":-61,\"c\":[1,null,{}],\"d\":21.50,\"e\":null,\"f\":true}";
+    const char *expected = "{\"a\":\"x\",\"b\":-61,\"c\":[1,null,{}],\"d\":21.50,\"e\":null}";
     HAC_CHECK_EQ_U64(json_end(&w), strlen(expected));
     HAC_CHECK(strcmp(buf, expected) == 0);
 }

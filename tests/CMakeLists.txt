@@ -26,7 +26,6 @@ set(HAC_UNIT_TESTS
     test_power_status
     test_power_policy
     test_duty_cycle
-    test_settings
     test_look
     test_energy_model
     test_energy_meter
@@ -70,7 +69,6 @@ endforeach()
 # under its own binary directory for the duration of one check.
 target_link_libraries(test_adp_clock_virtual PRIVATE hac_platform_host)
 target_link_libraries(test_power_status PRIVATE hac_platform_host)
-target_link_libraries(test_settings PRIVATE hac_platform_host)
 target_link_libraries(test_look PRIVATE hac_platform_host)
 target_link_libraries(test_energy_model PRIVATE hac_platform_host)
 target_link_libraries(test_energy_meter PRIVATE hac_platform_host)
@@ -206,16 +204,6 @@ target_include_directories(test_battery_rest PRIVATE ${HAC_ROOT}/apps/firmware_e
 target_link_libraries(test_battery_rest PRIVATE hac_test_support)
 hac_apply_warnings(test_battery_rest)
 add_test(NAME test_battery_rest COMMAND test_battery_rest)
-
-# The console's `settings` command, read.
-add_executable(test_settings_command
-    unit/test_settings_command.c
-    ${HAC_ROOT}/apps/firmware_esp32/main/settings_command.c
-)
-target_include_directories(test_settings_command PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
-target_link_libraries(test_settings_command PRIVATE hac_test_support)
-hac_apply_warnings(test_settings_command)
-add_test(NAME test_settings_command COMMAND test_settings_command)
 
 # What that loop says in the log, through the board's port_log: the lines as the
 # card holds them (docs/adr/0047-app-core.md).
@@ -529,7 +517,7 @@ add_test(NAME simulator_taps
             -DSCENARIOS=${HAC_ROOT}/scenarios
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_taps.cmake)
 
-# The simulated board on a battery: its sleeps, settings, reports and its cell's end
+# The simulated board on a battery: its sleeps, reports and its cell's end
 # (tests/cli/simulator_battery.cmake, docs/adr/0052-the-battery-policy.md).
 add_test(NAME simulator_battery
     COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
@@ -779,8 +767,7 @@ find_program(HAC_MOSQUITTO_PASSWD mosquitto_passwd)
 # The simulator in front of that broker: it appears, Home Assistant's birth
 # brings the configs again, a broker restart and the run's end recover and
 # leave the will, a broker with a password logs in and the password is printed
-# nowhere; and on a battery it takes the settings that broker keeps for it
-# (tests/cli/simulator_broker.py). Skipped -- "not exercised" -- without
+# nowhere (tests/cli/simulator_broker.py). Skipped -- "not exercised" -- without
 # a broker or without libmosquitto.
 if(Python3_Interpreter_FOUND)
     set(broker_args "")
@@ -793,14 +780,11 @@ if(Python3_Interpreter_FOUND)
     if(HAC_MOSQUITTO_PASSWD)
         list(APPEND broker_args --mosquitto-passwd ${HAC_MOSQUITTO_PASSWD})
     endif()
-    foreach(part session settings)
-        add_test(NAME simulator_broker_${part}
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_broker.py
-                    --part ${part}
-                    --simulator $<TARGET_FILE:simulator> --scenarios ${HAC_ROOT}/scenarios
-                    --work ${CMAKE_CURRENT_BINARY_DIR}/simulator_broker_${part} ${broker_args})
-        set_tests_properties(simulator_broker_${part} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
-    endforeach()
+    add_test(NAME simulator_broker
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_broker.py
+                --simulator $<TARGET_FILE:simulator> --scenarios ${HAC_ROOT}/scenarios
+                --work ${CMAKE_CURRENT_BINARY_DIR}/simulator_broker ${broker_args})
+    set_tests_properties(simulator_broker PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
 endif()
 
 add_subdirectory(golden)

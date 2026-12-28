@@ -5,9 +5,8 @@
 // is to wake.
 //
 //   * On USB every source is measured at the interval the composition gave it.
-//   * On a battery the CO2 source is measured at the setting's interval
-//     (core/config/settings.h), any other no more often than every
-//     DUTY_CYCLE_OTHERS_MS; and the extra measurements and looks come in between.
+//   * On a battery none is measured more often than every DUTY_CYCLE_BATTERY_MS; the
+//     CO2 source's extra measurements and looks come in between.
 //   * A wake is a whole boot, so what is due a few seconds apart is
 //     done in one, and the CO2 source's times are moved, a little at a time, until
 //     they fall on the slowest source's, which has its own.
@@ -22,7 +21,6 @@
 #include <stdint.h>
 
 #include "app/power_policy.h"
-#include "config/settings.h"
 #include "domain/measurement.h"
 #include "sensing/sensor_manager.h"
 
@@ -30,9 +28,11 @@
 extern "C" {
 #endif
 
-// CHOICE: the interval of the sources that no setting names: BSEC's, which it asks for
-// itself (its ULP mode), and what the makers of both sensors design for.
-#define DUTY_CYCLE_OTHERS_MS 300000u
+// CHOICE, the owner's of 2026-12-28 (docs/adr/0059-one-pace-on-a-battery.md): from one
+// measurement to the next on a battery. It is what the makers of both sensors design for:
+// BSEC asks for it itself (its ULP mode), and the SCD41's self-calibration counts single
+// shots so far apart.
+#define DUTY_CYCLE_BATTERY_MS 300000u
 
 // CHOICE: what is due this soon after a wake is waited for instead of slept to: two
 // measurements' lengths, and what the grids of two sources wander apart in a day.
@@ -54,7 +54,6 @@ typedef struct {
 
 typedef struct {
     sensor_manager_t *sensors;
-    settings_t settings;
     power_policy_t policy;
     uint8_t co2_id;                                    // 0: no source measures CO2
     uint32_t composed_ms[SENSOR_MANAGER_MAX_SOURCES];  // the composition's intervals
@@ -68,10 +67,7 @@ typedef struct {
 
 // `sensors` set up, every source and priority added, and not yet taken up after a
 // sleep: its intervals are the composition's now.
-void duty_cycle_init(duty_cycle_t *d, sensor_manager_t *sensors, const settings_t *settings);
-
-// Other settings, in force from the next duty_cycle_supply().
-void duty_cycle_change_settings(duty_cycle_t *d, const settings_t *settings);
+void duty_cycle_init(duty_cycle_t *d, sensor_manager_t *sensors);
 
 // Before the poll: the supply as it is now, and each source's interval by the mode that
 // follows, which it returns.

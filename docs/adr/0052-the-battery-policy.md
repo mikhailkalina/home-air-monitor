@@ -12,6 +12,9 @@ more than the model had (`docs/hardware/board_log.md`, "The battery mode on the 
 doubled what counts as CO2 that has moved, for the extras and for the reports. The model has had that
 hour's charges since 2026-12-25, and the days in the tables below are by them.
 
+**Amended 2026-12-28 by ADR 0059**: the two settings are gone. CO2 is measured every 5 minutes, and the looks, the
+"dynamic mode" below, are always on, but for a low battery. The tables keep the other intervals, as what was weighed.
+
 ## Context
 
 A battery's day is a few seconds awake every five minutes. What the device does in them --
@@ -30,7 +33,7 @@ wake.
 | Mode | When | Sensors | Reports |
 |---|---|---|---|
 | USB | USB is sensed, or the supply is unknown | the composition's intervals | one session, kept |
-| battery | no USB | CO2 at the setting's interval, the BME680 every 300 s, the extras below | one session each: for a change, or the hour |
+| battery | no USB | CO2 and the BME680 every 300 s, the extras below | one session each: for a change, or the hour |
 | low | 3.6 V or less, until 0.1 V more | the same without looks | for a status, or the hour |
 | critical | 3.5 V or less for ten minutes | none | none: a last frame, and it sleeps until USB comes (ADR 0054) |
 
@@ -40,7 +43,7 @@ a report's current, which sags a cell for seconds, from ending its life early; t
 median of five comes before them, so at a wake in five minutes an empty cell is left alone
 some 25 minutes after, about 1 mAh later.
 
-**Two settings of the owner's**, in `core/config/settings.h`, kept by `port_storage`: the
+**Two settings of the owner's** (until ADR 0059), in `core/config/settings.h`, kept by `port_storage`: the
 interval between full measurements, 1 to 10 minutes, 5 by default, and the dynamic mode, on by
 default since 5e measured what a wake costs (2026-12-24, ADR 0053). The simulator sets them with
 `--interval` and `--dynamic on|off`, the board's console with `settings`.
@@ -170,14 +173,13 @@ beside people the gain is larger: of the 38 steps of the first hour on the board
 
 ## Consequences
 
-- **The dynamic mode costs a week** of eight: on by default all the same.
+- **The dynamic mode costs a week** of eight: on all the same.
 - **With the deltas as they are, the owner's days come to seven weeks** by the model, and the worst of them
   to the six that P8 asks for, measured.
 - **A device whose sensors have all failed still reports**, an interval after a report is due:
   nothing else would wake it.
-- **An interval under five minutes wears the SCD41's self-calibration**, whose memory is made
-  for a shot every five minutes: at one a minute it lasts a fifth of the sensor's life. The
-  simulator says so when it starts, and the board's console at `settings`.
+- **An interval under five minutes would wear the SCD41's self-calibration**, whose memory is made
+  for a shot every five minutes: at one a minute it lasts a fifth of the sensor's life.
 - **What the model leaves out**: the cell's voltage, its resistance and its age. 5g's discharge is what
   it is held to then.
 - **The board's composition leaves the network to the reporter on a battery** (ADR 0053); on USB

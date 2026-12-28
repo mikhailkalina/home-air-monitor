@@ -59,8 +59,6 @@ typedef enum {
     PUBLISH_REASON_PRESSURE,
     PUBLISH_REASON_IAQ,
     PUBLISH_REASON_HEARTBEAT,
-    PUBLISH_REASON_SETTINGS,  // the reporter's own, never this policy's: the owner's settings
-                              // changed, or Home Assistant asked for others (reporter.h)
     PUBLISH_REASON_COUNT,
 } publish_reason_t;
 
@@ -106,7 +104,7 @@ void publish_policy_evaluate(const publish_policy_t *p, const air_sample_t *air,
 void publish_policy_commit(publish_policy_t *p, const air_sample_t *published, uint64_t now_ms);
 
 // "none", "session", "status", "co2", "temperature", "humidity", "pressure",
-// "iaq", "heartbeat", "settings"; never NULL.
+// "iaq", "heartbeat"; never NULL.
 const char *publish_policy_reason_name(publish_reason_t reason);
 
 #ifdef __cplusplus

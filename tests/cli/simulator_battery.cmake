@@ -2,10 +2,10 @@
 #
 # The simulated device on a battery, from the command line (--power battery,
 # docs/adr/0051-what-survives-a-deep-sleep.md, 0052-the-battery-policy.md): most of an
-# hour of still air is twelve deep sleeps and one first frame, in both sensor modes, and a
-# touch in between goes nowhere, which the glass says from before the first sleep; the
-# settings; a report for each session; the cell that runs down by a profile, and USB that
-# wakes the device; and what is refused.
+# hour of still air is three dozen deep sleeps and one first frame, in both sensor modes, and a
+# touch in between goes nowhere, which the glass says from before the first sleep; a
+# report for each session; the cell that runs down by a profile, and USB that wakes the
+# device; and what is refused.
 
 file(WRITE ${WORK_DIR}/still_air.csv
      "t_offset_s,temperature_c,humidity_rh,pressure_hpa,co2_ppm,gas_res_ohm,status\n"
@@ -47,17 +47,18 @@ function(refuse pattern)
 endfunction()
 
 foreach(sensors IN ITEMS replay fake-i2c)
-    simulate(text --duration 3500 --sensors ${sensors} --power battery:3900 --dynamic off
+    simulate(text --duration 3500 --sensors ${sensors} --power battery:3900
              --taps "100:60,30")
     expect_count("${text}" "reason=first-frame" 1 "${sensors}: first frames")
     expect_count("${text}" "\\[sleep\\] stays awake" 0 "${sensors}: reasons to stay awake")
     expect_count("${text}" "the device is asleep" 1 "${sensors}: touches lost")
     expect_count("${text}" "rect=642,11 36x35" 1 "${sensors}: the touch sign taken off, once")
     expect_count("${text}" "\\[screen\\]" 0 "${sensors}: changes of screen")
-    expect_count("${text}" "\\[pace\\]" 0 "${sensors}: extra measurements")
-    expect("${text}" "\\[sleep\\] summary: 1[23] deep sleeps, 3[45][0-9][0-9] of 3500 s asleep"
+    expect_count("${text}" "the room has changed|on the move" 0 "${sensors}: extra measurements")
+    expect("${text}" "\\[sleep\\] summary: 3[3-6] deep sleeps, 34[0-9][0-9] of 3500 s asleep"
            "${sensors}: asleep for most of the hour")
-    expect("${text}" "summary: 3500 s, 1[12] wakes, 1[23] CO2 and 12 air measurements, 0 looks"
+    # No looks while the SCD41 warms up, which the replay does not do.
+    expect("${text}" "summary: 3500 s, 3[2-5] wakes, 12 CO2 and 12 air measurements, 2[1-4] looks"
            "${sensors}: what the battery was spent on")
 endforeach()
 
@@ -88,11 +89,6 @@ foreach(file IN LISTS files)
     expect("${rows}" "\n0[.,].*\n300[.,].*\n3300[.,]" "${file}: an hour's times")
 endforeach()
 
-# Every ten minutes, and the looks in between, which are there unless they are put off.
-simulate(text --duration 3500 --power battery:3900 --interval 600)
-expect("${text}" "CO2 every 600 s, looks on" "the settings")
-expect("${text}" " 6 CO2 and 12 air measurements, 30 looks" "the settings' day")
-
 # A session for each report, the first with the discovery, and no will.
 simulate(text --duration 7000 --power battery:3900 --telemetry loopback)
 expect_count("${text}" "online, [1-9][0-9]* discovery configs" 1 "sessions with the discovery")
@@ -118,9 +114,5 @@ expect_count("${text}" "\\[screen\\]" 2 "changes of screen")
 simulate(text --duration 1200 --power usb)
 expect_count("${text}" "\\[sleep\\]|\\[battery\\]|\\[power\\]" 0 "a battery's lines on USB")
 
-refuse("--interval must be 60 to 600 whole seconds" --power battery:3900 --interval 59)
-refuse("--interval must be 60 to 600 whole seconds" --power battery:3900 --interval 5m)
-refuse("they need --power" --dynamic off)
-refuse("--dynamic must be on or off, not 300" --power battery:3900 --dynamic 300)
 refuse("--power must be usb" --power battery:full)
 refuse("the header is not" --power profile:${SCENARIOS}/normal_day.csv)

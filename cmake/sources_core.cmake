@@ -29,7 +29,6 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/app/tap.c
     ${HAC_ROOT}/core/app/update_policy.c
     ${HAC_ROOT}/core/config/look.c
-    ${HAC_ROOT}/core/config/settings.c
     ${HAC_ROOT}/core/frame/framebuffer.c
     ${HAC_ROOT}/core/recording/log_file.c
     ${HAC_ROOT}/core/recording/record_files.c

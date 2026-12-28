@@ -236,9 +236,8 @@ static void other_numbers_count_from_the_same_message(void)
 
 static void reasons_have_names(void)
 {
-    static const char *const names[] = {"none",        "session",  "status",   "co2",
-                                        "temperature", "humidity", "pressure", "iaq",
-                                        "heartbeat",   "settings"};
+    static const char *const names[] = {"none",     "session",  "status", "co2",      "temperature",
+                                        "humidity", "pressure", "iaq",    "heartbeat"};
     for (unsigned i = 0u; i < (unsigned)PUBLISH_REASON_COUNT; ++i) {
         HAC_CHECK(strcmp(publish_policy_reason_name((publish_reason_t)i), names[i]) == 0);
     }

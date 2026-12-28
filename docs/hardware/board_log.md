@@ -4444,6 +4444,21 @@ card's log, 12:53 to 18:39 UTC, 5 h 46 min):
   address, where the others took 4.2.
 - USB plugged in at 18:39:09: awake by it, an address after 6.6 s, a session, 14 configs, the SCD41 periodic again.
 
+**One pace, 2026-12-28** (`6597bb3`, ADR 0059, with BSEC, Wi-Fi and MQTT; people in the room). Flashed at 00:18 UTC over
+the device that had its interval stored: `settings` is no command any more, twelve configs, all acknowledged, and Home
+Assistant lost the two old entities once their configs were cleared by hand. On a battery from 00:22:59 to 00:47:25 UTC,
+the card's log:
+- *The pace*: CO2 at 00:28:31, 33:43, 38:43 and 43:42, each beside the BME680's reading, which came every 300 s. Two
+  looks between each two. The one at 00:30:11 found the room changed, by 0.6 % RH, and was followed by a measurement
+  at once: 1055 ppm where 1002 had been.
+- *A window opened* before 00:43:42: 816 ppm where 1006 had been, then a measurement every 65 s, 601, 558 and 433.
+- *The self-calibration*: not a line about it, on the way to single shots or back.
+- In all 16 wakes by the timer, 8 looks, 8 measurements of CO2, and three reports, 0.2 s from an address to the session.
+  Every one of the run's 22 refreshes `epd_draw_error=0`, no error in the log but those of every cold start.
+- The first two looks after USB was out fell into the SCD41's 4 minutes of warm-up and had nothing to say. Two wakes for
+  nothing, 40 mC, each time the cable is pulled: left so.
+- USB plugged in: awake by it, periodic at once, a session after 7 s with twelve configs.
+
 **Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)

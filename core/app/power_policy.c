@@ -4,10 +4,9 @@
 
 #include <string.h>
 
-void power_policy_init(power_policy_t *p, bool dynamic)
+void power_policy_init(power_policy_t *p)
 {
     memset(p, 0, sizeof(*p));
-    p->dynamic = dynamic;
 }
 
 // --- the supply --------------------------------------------------------------------
@@ -93,8 +92,7 @@ static power_extra_t wanted(const power_policy_t *p, uint32_t *after_ms)
         return POWER_EXTRA_MEASUREMENT;
     }
     // While the sensor warms up there is nothing to compare a look with.
-    if (p->dynamic && k->mode == POWER_MODE_BATTERY &&
-        measurement_has_value(&k->measured.temperature_c)) {
+    if (k->mode == POWER_MODE_BATTERY && measurement_has_value(&k->measured.temperature_c)) {
         *after_ms = POWER_POLICY_LOOK_MS;
         return POWER_EXTRA_LOOK;
     }

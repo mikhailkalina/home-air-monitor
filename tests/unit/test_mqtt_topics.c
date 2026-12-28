@@ -24,7 +24,6 @@ static void the_topics_follow_the_prefix_and_the_device_id(void)
     HAC_CHECK(strcmp(t.state, "homeair/hac-a1b2c3d4e5f6/state") == 0);
     HAC_CHECK(strcmp(t.status, "homeair/hac-a1b2c3d4e5f6/status") == 0);
     HAC_CHECK(strcmp(t.ha_status, "homeassistant/status") == 0);
-    HAC_CHECK(strcmp(t.commands, "homeair/hac-a1b2c3d4e5f6/+/set") == 0);
     HAC_CHECK(strcmp(t.device_id, "hac-a1b2c3d4e5f6") == 0);
 
     char topic[MQTT_TOPIC_MAX];
@@ -38,24 +37,6 @@ static void the_topics_follow_the_prefix_and_the_device_id(void)
     HAC_CHECK(strcmp(t.ha_status, "ha/disc/status") == 0);
 }
 
-static void each_setting_has_a_command_topic(void)
-{
-    mqtt_topics_t t;
-    HAC_CHECK_EQ_INT(mqtt_topics_init(&t, "homeair", "id", "homeassistant"), HAL_OK);
-    char topic[MQTT_TOPIC_MAX];
-    HAC_CHECK_EQ_U64(mqtt_topics_command(&t, "interval", topic, sizeof(topic)), 23u);
-    HAC_CHECK(strcmp(topic, "homeair/id/interval/set") == 0);
-    HAC_CHECK_EQ_U64(mqtt_topics_command(&t, "interval", topic, 24u), 23u);
-    HAC_CHECK_EQ_U64(mqtt_topics_command(&t, "interval", topic, 23u), 0u);
-    HAC_CHECK_EQ_U64(mqtt_topics_command(&t, "a/b", topic, sizeof(topic)), 0u);
-    HAC_CHECK_EQ_U64(mqtt_topics_command(&t, "+", topic, sizeof(topic)), 0u);
-    HAC_CHECK(topic[0] == '\0');
-
-    mqtt_topics_t empty;
-    memset(&empty, 0, sizeof(empty));
-    HAC_CHECK_EQ_U64(mqtt_topics_command(&empty, "interval", topic, sizeof(topic)), 0u);
-}
-
 static void the_payloads_and_flags_are_home_assistants_defaults(void)
 {
     // Discovery leaves payload_available and payload_not_available out.
@@ -66,9 +47,7 @@ static void the_payloads_and_flags_are_home_assistants_defaults(void)
     HAC_CHECK_EQ_U64(MQTT_STATE_QOS, 1u);
     HAC_CHECK_EQ_U64(MQTT_STATUS_QOS, 1u);
     HAC_CHECK_EQ_U64(MQTT_DISCOVERY_QOS, 1u);
-    HAC_CHECK_EQ_U64(MQTT_COMMAND_QOS, 1u);
-    HAC_CHECK(MQTT_STATE_RETAIN && MQTT_STATUS_RETAIN && MQTT_DISCOVERY_RETAIN &&
-              MQTT_COMMAND_RETAIN);
+    HAC_CHECK(MQTT_STATE_RETAIN && MQTT_STATUS_RETAIN && MQTT_DISCOVERY_RETAIN);
 }
 
 static void a_level_is_one_or_more_safe_characters(void)
@@ -127,7 +106,6 @@ static void the_longest_parts_fit_every_topic(void)
     HAC_CHECK_EQ_INT(mqtt_topics_init(&t, PREFIX_48, ID_32, DISCOVERY_32), HAL_OK);
     HAC_CHECK_EQ_U64(strlen(t.state), 48u + 1u + 32u + 1u + 5u);
     HAC_CHECK_EQ_U64(strlen(t.status), 48u + 1u + 32u + 1u + 6u);
-    HAC_CHECK_EQ_U64(strlen(t.commands), 48u + 1u + 32u + 1u + 5u);
 
     char topic[MQTT_TOPIC_MAX];
     const char *object_32 = "abcdefghijabcdefghijabcdefghijab";
@@ -186,7 +164,6 @@ static void the_boards_id_is_its_mac_and_is_recognised(void)
 int main(void)
 {
     HAC_RUN(the_topics_follow_the_prefix_and_the_device_id);
-    HAC_RUN(each_setting_has_a_command_topic);
     HAC_RUN(the_payloads_and_flags_are_home_assistants_defaults);
     HAC_RUN(a_level_is_one_or_more_safe_characters);
     HAC_RUN(a_prefix_has_no_wildcard_and_no_empty_level);

@@ -184,7 +184,7 @@ fifth a hidden quantity asks for nothing any more ("In this order").
      while the cell shows IAQ. Nothing is flushed, but the rail rises for it, 5 mC;
    - the VOC index has no delta, so a widget of it would stand still;
    - a style finer than the delta lags: humidity with a decimal, a long needle.
-6. **A place for the choice.** `settings_t` is two numbers, and a record of another size is taken for
+6. **A place for the choice.** `settings_t` (gone since, ADR 0059) is two numbers, and a record of another size is taken for
    none: a field added there loses what the owner has set. The theme, the layout, the language
    and the two units want a key of their own.
 7. **A menu**, and touch by place for it. A tap anywhere changes the screen, though `tap_event_t` has
@@ -312,5 +312,5 @@ The first two steps change nothing that is seen. What is seen changes in the thi
 
 ## Until then
 
-Nothing of phase 5 needs changing for this. Two things not to spend: the 1.1 KB left in the retained
-block, and `settings_t`, which is no place for the look.
+Nothing of phase 5 needs changing for this. One thing not to spend: the 1.1 KB left in the retained
+block.

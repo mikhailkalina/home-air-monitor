@@ -19,7 +19,6 @@ idf_component_register(
         i2c_scan.c
         wall_clock.c
         console.c
-        settings_command.c
         # The microSD card's task and the log's tee into it (docs/adr/0024).
         card_writer.c
         log_ring.c

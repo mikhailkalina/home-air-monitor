@@ -9,7 +9,6 @@
 #include <string.h>
 
 #include "adp_storage_host.h"
-#include "config/settings.h"
 #include "hac_test.h"
 
 static adp_storage_host_t g_storage;
@@ -92,19 +91,6 @@ static void what_cannot_be_is_not_saved(void)
     HAC_CHECK_EQ_INT(look_load(storage).chosen[LOOK_PRESSURE], PRESSURE_KPA);  // the old one
 }
 
-// The battery's settings and the look are apart: neither is lost by the other.
-static void the_settings_are_apart(void)
-{
-    port_storage_t *storage = empty_storage();
-    const settings_t settings = {.interval_s = 120u, .dynamic = false};
-    HAC_CHECK_EQ_INT(settings_save(storage, &settings), HAL_OK);
-    look_t look = look_default();
-    look.chosen[LOOK_LAYOUT] = LAYOUT_ALL_ALIKE;
-    HAC_CHECK_EQ_INT(look_save(storage, &look, LOOK_LAYOUT), HAL_OK);
-    HAC_CHECK_EQ_INT(settings_load(storage).interval_s, 120);
-    HAC_CHECK_EQ_INT(look_load(storage).chosen[LOOK_LAYOUT], LAYOUT_ALL_ALIKE);
-}
-
 // Every one of them, and each different from the others of its kind: the log is read by them.
 static void every_choice_has_a_name(void)
 {
@@ -131,7 +117,6 @@ int main(void)
     HAC_RUN(only_the_item_asked_for_is_saved);
     HAC_RUN(what_this_firmware_does_not_know_is_the_default);
     HAC_RUN(what_cannot_be_is_not_saved);
-    HAC_RUN(the_settings_are_apart);
     HAC_RUN(every_choice_has_a_name);
     return hac_test_summary();
 }

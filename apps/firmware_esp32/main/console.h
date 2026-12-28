@@ -91,17 +91,6 @@
 //                failures since boot; the event loop's longest call into the
 //                port, and the two tasks' stacks
 //
-// The owner's settings for a battery (core/config/settings.h, docs/adr/0052), every line
-// starting "SETTINGS":
-//
-//   settings [interval <seconds> | dynamic on|off]
-//                what they are, or one of them changed: from one full
-//                measurement to the next, 60 to 600 s, and the quick looks
-//                between two of them. The event loop stores them and logs
-//                its "settings" line; on USB neither applies. Home Assistant
-//                may change them too: these are the ones in force, whoever
-//                set them.
-//
 // The firmware itself:
 //
 //   restart      a software reset, the card's files closed first

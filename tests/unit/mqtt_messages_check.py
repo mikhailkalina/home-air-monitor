@@ -8,13 +8,11 @@ it checks what a parser that is not ours can see and the C tests cannot:
   - strict JSON: no NaN or Infinity, no duplicate key, no raw control
     character inside a string;
   - every state message has the same keys in the same order, a value only
-    beside "ok", a battery's charge never on USB, only the status, accuracy
-    and power source words the ADRs list, and settings a device may have;
+    beside "ok", a battery's charge never on USB, and only the status, accuracy
+    and power source words the ADRs list;
   - every config's "~" expands to the topics its device publishes, each
     template names only keys the state message has, its topic and unique id
     agree with its object id, and it stays under 1024 bytes;
-  - what the owner sets has a command topic of the device's, whose commands the
-    broker keeps, and never expires; a sensor has none, and does;
   - nothing but the co2 entity mentions CO2 (requirements 13.3);
   - escaped text comes back as it went in.
 
@@ -34,9 +32,7 @@ CONFIG_MAX = 1024
 # mqtt_messages_dump.c's ESCAPING_NAME.
 ESCAPING_NAME = 'Air "monitor" \\ tab\t nl\n bell\x07 é'
 LABELS = {"bsec", "plain", "statuses", "escaping", "longest"}
-ENTITIES = 14
-# What the owner sets, and Home Assistant's component for it; all else is a sensor.
-CONTROLS = {"interval": "number", "dynamic": "switch"}
+ENTITIES = 12
 
 failures = []
 
@@ -110,30 +106,13 @@ def check_state(label, topic, payload, state_keys):
         fail(f"{where}: rssi is {data.get('rssi')!r}")
     if not (isinstance(data.get("uptime"), int) and data["uptime"] >= 0):
         fail(f"{where}: uptime is {data.get('uptime')!r}")
-    settings = (data.get("interval", "missing"), data.get("dynamic", "missing"))
-    if settings != (None, None) and not (
-        isinstance(settings[0], int) and 60 <= settings[0] <= 600 and settings[1] in ("on", "off")
-    ):
-        fail(f"{where}: settings {settings!r}")
-
-
-def check_control(where, config, command_topic):
-    if expand(config, config.get("command_topic")) != command_topic:
-        fail(f"{where}: command_topic {config.get('command_topic')!r}, not {command_topic}")
-    if config.get("retain") is not True or config.get("qos") != 1:
-        fail(f"{where}: a command the broker may lose")
-    if "expire_after" in config:
-        fail(f"{where}: a setting that expires")
-    if config.get("entity_category") != "config":
-        fail(f"{where}: entity_category {config.get('entity_category')!r}")
 
 
 def check_config(label, topic, payload, state_topic, state_key_set, unique_ids):
     where = f"config {label} {topic}"
     levels = topic.split("/")
-    component = CONTROLS.get(levels[-2], "sensor") if len(levels) >= 5 else None
-    if component is None or levels[-1] != "config" or levels[-4] != component:
-        fail(f"{where}: not <prefix>/{component}/<id>/<object>/config")
+    if len(levels) < 5 or levels[-1] != "config" or levels[-4] != "sensor":
+        fail(f"{where}: not <prefix>/sensor/<id>/<object>/config")
         return
     device_id, object_id = levels[-3], levels[-2]
     if payload == "":
@@ -166,13 +145,8 @@ def check_config(label, topic, payload, state_topic, state_key_set, unique_ids):
     device = config.get("device", {})
     if device.get("identifiers") != [device_id]:
         fail(f"{where}: identifiers {device.get('identifiers')!r}")
-    if component == "sensor":
-        if not isinstance(config.get("expire_after"), int) or config["expire_after"] <= 0:
-            fail(f"{where}: expire_after {config.get('expire_after')!r}")
-        if "command_topic" in config:
-            fail(f"{where}: a sensor with a command topic")
-    else:
-        check_control(where, config, state_topic[: -len("state")] + object_id + "/set")
+    if not isinstance(config.get("expire_after"), int) or config["expire_after"] <= 0:
+        fail(f"{where}: expire_after {config.get('expire_after')!r}")
     if "object_id" in config or "default_entity_id" in config:
         fail(f"{where}: sets the entity id")
     if config.get("options") != OPTIONS.get(object_id) or (

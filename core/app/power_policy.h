@@ -6,9 +6,8 @@
 //   * the mode: USB, a battery, one that is low, one that is not to be drained
 //     further;
 //   * the extra measurements between two regular ones: after a CO2 that has moved,
-//     one a minute until it holds still; and, with the dynamic setting, a look at
-//     temperature and humidity every 100 s, and a measurement as soon as either has
-//     moved.
+//     one a minute until it holds still; and a look at temperature and humidity
+//     every 100 s, and a measurement as soon as either has moved.
 //
 // It decides and does nothing: core/app/duty_cycle.h carries it out. Pure: no clock,
 // no I/O, every time from the caller.
@@ -95,12 +94,10 @@ typedef struct {
 } power_policy_kept_t;
 
 typedef struct {
-    bool dynamic;
     power_policy_kept_t kept;
 } power_policy_t;
 
-// `dynamic`: the setting of core/config/settings.h.
-void power_policy_init(power_policy_t *p, bool dynamic);
+void power_policy_init(power_policy_t *p);
 
 // The supply as it is now, and the mode that follows. A battery whose voltage is not
 // known (`battery_mv` not VAL_OK) stays in the mode that it was in; critical is left

@@ -55,7 +55,8 @@ start-up, which no timer of the firmware's own sees. The charge is the Power Pro
 battery firmware adds in each wake, setting up the core and the drivers and laying the board down again, is not
 in these figures. By its own recording, the same day, a look's whole wake is 20 mC in 0.4 s.
 
-**The SCD41's self-calibration is told how often it measures.** It takes the lowest CO2 of a
+**The SCD41's self-calibration is told how often it measures** (until ADR 0059: at one pace of five minutes the
+factory's periods are right, and the driver writes none). It takes the lowest CO2 of a
 period, 44 hours at first and 156 after, for fresh air's, and in single shots tells the time by
 counting them, five minutes each (Sensirion's operation guide for low power, 4.2.2). At one every
 ten minutes its week would be two. So `drivers/scd4x/scd4x_source.c` writes both periods for the
@@ -168,8 +169,8 @@ seconds of a lean wake it restarts the board, since that boot has no console, no
 become a USB device's; the SCD41's warm-up and the day's history of the policy start over. By the
 time awake that is one plug in some forty.
 
-**The settings are changed at the console and stored by the event loop.** `settings interval <60..600>`
-and `settings dynamic on|off` go through `app_core_change_settings()`: stored in flash and in force
+**The settings are changed at the console and stored by the event loop** (until ADR 0059, which has none).
+`settings interval <60..600>` and `settings dynamic on|off` go through `app_core_change_settings()`: stored in flash and in force
 from the next step. The console's task does not store them itself, because a flash write by a task
 beside a panel being driven spoils the drive (`ports/port_storage.h`). At an interval under five
 minutes the console says what that costs the SCD41 (ADR 0052).
@@ -188,7 +189,8 @@ no storage, and a battery is used as USB is.
   reset still checks it.
 - **On a battery the RTC chip keeps the time alone**: 1.8 s lost a day (`board_notes.md`, "The RTC"),
   until USB, the button or a power-on brings SNTP back.
-- The settings from Home Assistant, left out here, came on 2026-12-27 (ADR 0055).
+- The settings from Home Assistant, left out here, came on 2026-12-27 (ADR 0055) and went, with the console's, the
+  day after (ADR 0059).
 - RTC slow memory holds 6,464 of its 8,192 bytes, the core's block the most of them. The linker
   refuses more than there is.
 - A crash during a wake is an ordinary reset: the block is gone with the RTC memory, and the device

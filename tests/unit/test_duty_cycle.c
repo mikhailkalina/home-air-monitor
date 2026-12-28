@@ -98,7 +98,8 @@ static void test_source(test_source_t *t, uint8_t id, int caps, uint32_t takes_m
     t->source.impl = t;
 }
 
-static void rig(uint32_t interval_s, bool dynamic)
+// The CO2 source composed to be measured every `co2_ms`.
+static void rig_composed(uint32_t co2_ms)
 {
     memset(&g, 0, sizeof(g));
     fake_clock_init(&g.clock);
@@ -106,12 +107,23 @@ static void rig(uint32_t interval_s, bool dynamic)
     test_source(&g.air, AIR_ID, SENS_CAP_TEMPERATURE, AIR_MS);
     const sensor_manager_config_t cfg = sensor_manager_config_default();
     sensor_manager_init(&g.sensors, &g.clock.port, NULL, &cfg);
-    (void)sensor_manager_add(&g.sensors, &g.co2.source, 5000u);
+    (void)sensor_manager_add(&g.sensors, &g.co2.source, co2_ms);
     (void)sensor_manager_add(&g.sensors, &g.air.source, 5000u);
     const uint8_t air_first[] = {AIR_ID, CO2_ID};
     (void)sensor_manager_set_priority(&g.sensors, QUANTITY_TEMPERATURE, air_first, 2u);
-    const settings_t settings = {.interval_s = interval_s, .dynamic = dynamic};
-    duty_cycle_init(&g.duty, &g.sensors, &settings);
+    duty_cycle_init(&g.duty, &g.sensors);
+}
+
+static void rig(void)
+{
+    rig_composed(5000u);
+}
+
+// Only the regular measurements and what CO2 asks for.
+static void rig_without_looks(void)
+{
+    rig();
+    g.co2.source.look = NULL;
 }
 
 // One pass, as app_core makes it: the supply, the extras, the poll, the next deadline.
@@ -150,49 +162,34 @@ static uint32_t reads(size_t index)
 
 static void each_supply_has_its_intervals(void)
 {
-    rig(120u, false);
+    rig();
     (void)step(POWER_SOURCE_USB, 4200.0f);
     HAC_CHECK_EQ_INT(interval_ms(0u), 5000);
     HAC_CHECK_EQ_INT(interval_ms(1u), 5000);
     (void)step(POWER_SOURCE_BATTERY, 3900.0f);
-    HAC_CHECK_EQ_INT(interval_ms(0u), 120000);  // the setting's
-    HAC_CHECK_EQ_INT(interval_ms(1u), DUTY_CYCLE_OTHERS_MS);
+    HAC_CHECK_EQ_INT(interval_ms(0u), DUTY_CYCLE_BATTERY_MS);
+    HAC_CHECK_EQ_INT(interval_ms(1u), DUTY_CYCLE_BATTERY_MS);
     (void)step(POWER_SOURCE_USB, 4200.0f);
     HAC_CHECK_EQ_INT(interval_ms(0u), 5000);
     HAC_CHECK_EQ_INT(interval_ms(1u), 5000);
-}
-
-static void changed_settings_hold_from_the_next_step(void)
-{
-    rig(300u, false);
-    run_until(POWER_SOURCE_BATTERY, 3900.0f, 250000u);
-    HAC_CHECK_EQ_INT(g.co2.looks, 0);
-    const settings_t settings = {.interval_s = 600u, .dynamic = true};
-    duty_cycle_change_settings(&g.duty, &settings);
-    (void)step(POWER_SOURCE_BATTERY, 3900.0f);
-    HAC_CHECK_EQ_INT(interval_ms(0u), 600000);
-    run_until(POWER_SOURCE_BATTERY, 3900.0f, 500000u);
-    HAC_CHECK(g.co2.looks > 0u);
 }
 
 static void a_source_slower_than_that_stays_so(void)
 {
-    rig(300u, false);
+    rig_without_looks();
     g.sensors.slots[1].interval_ms = 900000u;
-    const settings_t settings = settings_default();
-    duty_cycle_init(&g.duty, &g.sensors, &settings);
+    duty_cycle_init(&g.duty, &g.sensors);
     (void)step(POWER_SOURCE_BATTERY, 3900.0f);
     HAC_CHECK_EQ_INT(interval_ms(1u), 900000);
 }
 
 static void without_a_co2_source_there_is_nothing_to_pace(void)
 {
-    rig(60u, true);
+    rig();
     g.co2.source.caps = SENS_CAP_TEMPERATURE;
-    const settings_t settings = {.interval_s = 60u, .dynamic = true};
-    duty_cycle_init(&g.duty, &g.sensors, &settings);
+    duty_cycle_init(&g.duty, &g.sensors);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 1000000u);
-    HAC_CHECK_EQ_INT(interval_ms(0u), DUTY_CYCLE_OTHERS_MS);
+    HAC_CHECK_EQ_INT(interval_ms(0u), DUTY_CYCLE_BATTERY_MS);
     HAC_CHECK_EQ_INT(g.co2.looks, 0);
     HAC_CHECK_EQ_INT(g.extras, 0);
 }
@@ -201,7 +198,7 @@ static void without_a_co2_source_there_is_nothing_to_pace(void)
 
 static void co2_that_moves_is_measured_a_minute_later(void)
 {
-    rig(300u, false);
+    rig_without_looks();
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 299000u);
     HAC_CHECK_EQ_INT(reads(0u), 1);
     g.co2.co2_ppm = 800.0f;
@@ -218,7 +215,7 @@ static void co2_that_moves_is_measured_a_minute_later(void)
 
 static void a_look_that_finds_a_change_is_followed_by_a_measurement(void)
 {
-    rig(300u, true);
+    rig();
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 90000u);
     HAC_CHECK_EQ_INT(reads(0u), 1);
     HAC_CHECK_EQ_INT(g.co2.looks, 0);
@@ -239,7 +236,7 @@ static void a_look_that_finds_a_change_is_followed_by_a_measurement(void)
 
 static void a_look_that_fails_is_no_failure_of_the_source(void)
 {
-    rig(300u, true);
+    rig();
     g.co2.look_result = HAL_ERR_IO;
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 90000u);
     g.co2.temperature_c = 25.0f;  // what it left behind is not believed
@@ -249,9 +246,20 @@ static void a_look_that_fails_is_no_failure_of_the_source(void)
     HAC_CHECK_EQ_INT(sensor_manager_slot(&g.sensors, 0u)->failures, 0);
 }
 
+static void a_source_that_cannot_look_is_not_woken_for_it(void)
+{
+    rig_without_looks();
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 60000u);
+    HAC_CHECK_EQ_U64(duty_cycle_wake_ms(&g.duty, g.clock.now_ms),
+                     sensor_manager_slot(&g.sensors, 0u)->next_start_ms);
+    run_until(POWER_SOURCE_BATTERY, 3900.0f, 290000u);
+    HAC_CHECK_EQ_INT(reads(0u), 1);
+    HAC_CHECK_EQ_INT(g.extras, 0);
+}
+
 static void a_failing_source_is_asked_for_nothing_extra(void)
 {
-    rig(300u, true);
+    rig();
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 90000u);
     g.co2.read_result = HAL_ERR_IO;
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 310000u);
@@ -264,7 +272,7 @@ static void a_failing_source_is_asked_for_nothing_extra(void)
 
 static void on_usb_there_are_no_extras(void)
 {
-    rig(300u, true);
+    rig();
     run_until(POWER_SOURCE_USB, 4200.0f, 20000u);
     g.co2.co2_ppm = 900.0f;
     run_until(POWER_SOURCE_USB, 4200.0f, 400000u);
@@ -281,7 +289,7 @@ static void on_usb_there_are_no_extras(void)
 
 static void what_is_due_a_few_seconds_apart_shares_a_wake(void)
 {
-    rig(300u, false);
+    rig_without_looks();
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 60000u);
     sensor_manager_move_next(&g.sensors, CO2_ID, 300000u);
     sensor_manager_move_next(&g.sensors, AIR_ID, 300000u + DUTY_CYCLE_GATHER_MS);
@@ -292,7 +300,7 @@ static void what_is_due_a_few_seconds_apart_shares_a_wake(void)
 
 static void a_look_wakes_it_too(void)
 {
-    rig(300u, true);
+    rig();
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 60000u);
     const uint64_t measured_ms = g.duty.policy.kept.last_ms;
     HAC_CHECK_EQ_U64(duty_cycle_wake_ms(&g.duty, g.clock.now_ms),
@@ -301,7 +309,7 @@ static void a_look_wakes_it_too(void)
 
 static void an_empty_cell_is_not_woken(void)
 {
-    rig(300u, false);
+    rig_without_looks();
     run_until(POWER_SOURCE_BATTERY, 3000.0f, POWER_POLICY_CRITICAL_HOLD_MS - 1000u);
     HAC_CHECK(duty_cycle_wake_ms(&g.duty, g.clock.now_ms) != DUTY_CYCLE_NO_DEADLINE);
     run_until(POWER_SOURCE_BATTERY, 3000.0f, 2u * POWER_POLICY_CRITICAL_HOLD_MS);
@@ -319,12 +327,11 @@ static uint64_t apart_ms(uint32_t grid_ms)
     return (d < grid_ms - d) ? d : grid_ms - d;
 }
 
-static void check_aligns(uint32_t interval_s, uint32_t grid_ms, uint64_t offset_ms)
+static void check_aligns(uint32_t interval, uint64_t offset_ms)
 {
-    rig(interval_s, false);
+    rig_composed(interval);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 20000u);
     sensor_manager_move_next(&g.sensors, AIR_ID, 300000u + offset_ms);
-    const uint32_t interval = interval_s * 1000u;
     uint64_t last_ms = sensor_manager_slot(&g.sensors, 0u)->next_start_ms - interval;
     uint32_t seen = reads(0u);
     while (g.clock.now_ms < 6000000u) {
@@ -334,27 +341,26 @@ static void check_aligns(uint32_t interval_s, uint32_t grid_ms, uint64_t offset_
             continue;
         }
         seen = co2->reads;
-        // Never more than a tenth from the interval that was set.
+        // Never more than a tenth from its interval.
         const uint64_t taken_ms = co2->next_start_ms - last_ms;
         HAC_CHECK(taken_ms >= 2u * interval - interval / 10u);
         HAC_CHECK(taken_ms <= 2u * interval + interval / 10u + interval / 10u);
         last_ms = co2->next_start_ms - interval;
     }
-    HAC_CHECK(apart_ms(grid_ms) <= 100u);
+    HAC_CHECK(apart_ms(DUTY_CYCLE_BATTERY_MS) <= 100u);
 }
 
 static void the_co2s_times_move_onto_the_others(void)
 {
-    check_aligns(300u, 300000u, 100000u);  // later
-    check_aligns(300u, 300000u, 200000u);  // sooner, by the shorter way
-    check_aligns(60u, 60000u, 25000u);     // each fifth falls on it
-    check_aligns(600u, 300000u, 100000u);  // every other one of its
+    check_aligns(300000u, 100000u);  // later
+    check_aligns(300000u, 200000u);  // sooner, by the shorter way
+    check_aligns(600000u, 100000u);  // every other one of its
 }
 
 // A little past the other's time it is moved back to it, not on to the next one.
 static void it_moves_the_shorter_way(void)
 {
-    rig(300u, false);
+    rig_without_looks();
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 20000u);
     const uint64_t air_ms = sensor_manager_slot(&g.sensors, 1u)->next_start_ms;
     sensor_manager_move_next(&g.sensors, CO2_ID, air_ms + 20000u);
@@ -366,11 +372,10 @@ static void it_moves_the_shorter_way(void)
 // wakes then serves all three.
 static void the_slowest_of_the_others_sets_the_times(void)
 {
-    rig(300u, false);
+    rig_without_looks();
     test_source(&g.third, THIRD_ID, SENS_CAP_PRESSURE, AIR_MS);
     (void)sensor_manager_add(&g.sensors, &g.third.source, 900000u);
-    const settings_t settings = {.interval_s = 300u, .dynamic = false};
-    duty_cycle_init(&g.duty, &g.sensors, &settings);
+    duty_cycle_init(&g.duty, &g.sensors);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 20000u);
     sensor_manager_move_next(&g.sensors, THIRD_ID, 300000u + 100000u);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 6000000u);
@@ -381,7 +386,7 @@ static void the_slowest_of_the_others_sets_the_times(void)
 
 static void intervals_with_no_common_step_are_left_alone(void)
 {
-    rig(420u, false);
+    rig_composed(420000u);
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 400000u);
     const uint64_t first_ms = sensor_manager_slot(&g.sensors, 0u)->next_start_ms;
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 800000u);
@@ -392,14 +397,13 @@ static void intervals_with_no_common_step_are_left_alone(void)
 
 static void it_goes_on_after_a_sleep(void)
 {
-    rig(300u, true);
+    rig();
     run_until(POWER_SOURCE_BATTERY, 3900.0f, 60000u);
     duty_cycle_kept_t kept;
     duty_cycle_keep(&g.duty, &kept);
     const uint64_t wake_ms = duty_cycle_wake_ms(&g.duty, g.clock.now_ms);
-    const settings_t settings = g.duty.settings;
     memset(&g.duty, 0xA5, sizeof(g.duty));
-    duty_cycle_init(&g.duty, &g.sensors, &settings);
+    duty_cycle_init(&g.duty, &g.sensors);
     duty_cycle_resume(&g.duty, &kept);
     HAC_CHECK_EQ_U64(duty_cycle_wake_ms(&g.duty, g.clock.now_ms), wake_ms);
     // What was read before it is not taken for a new reading.
@@ -410,12 +414,12 @@ static void it_goes_on_after_a_sleep(void)
 int main(void)
 {
     HAC_RUN(each_supply_has_its_intervals);
-    HAC_RUN(changed_settings_hold_from_the_next_step);
     HAC_RUN(a_source_slower_than_that_stays_so);
     HAC_RUN(without_a_co2_source_there_is_nothing_to_pace);
     HAC_RUN(co2_that_moves_is_measured_a_minute_later);
     HAC_RUN(a_look_that_finds_a_change_is_followed_by_a_measurement);
     HAC_RUN(a_look_that_fails_is_no_failure_of_the_source);
+    HAC_RUN(a_source_that_cannot_look_is_not_woken_for_it);
     HAC_RUN(a_failing_source_is_asked_for_nothing_extra);
     HAC_RUN(on_usb_there_are_no_extras);
     HAC_RUN(what_is_due_a_few_seconds_apart_shares_a_wake);

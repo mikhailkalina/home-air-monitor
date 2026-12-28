@@ -17,7 +17,6 @@
 #include "adp_storage_host.h"
 #include "app/app_core.h"
 #include "app/persisted_state.h"
-#include "config/settings.h"
 #include "domain/civil_time.h"
 #include "event_loop.h"
 #include "fake_clock.h"
@@ -351,62 +350,6 @@ static void a_wait_slept_through_is_not_waited_again(void)
     stop();
 }
 
-static uint32_t interval_told(void)
-{
-    settings_t s;
-    HAC_CHECK(event_loop_settings(&s));
-    return s.interval_s;
-}
-
-// The console's task only leaves them: the flash is the loop's to write.
-static void settings_are_stored_by_the_loop(void)
-{
-    start();
-    HAC_CHECK_EQ_INT(interval_told(), SETTINGS_INTERVAL_DEFAULT_S);
-    fake_rtos_run_until(MINUTE_MS);
-    HAC_CHECK(event_loop_change_setting(SETTING_INTERVAL, "60"));
-    HAC_CHECK(event_loop_change_setting(SETTING_DYNAMIC, "off"));
-    HAC_CHECK(event_loop_change_setting(SETTING_INTERVAL, "120"));
-    port_storage_t *storage = adp_storage_host_port(&g_storage);
-    HAC_CHECK_EQ_INT(settings_load(storage).interval_s, SETTINGS_INTERVAL_DEFAULT_S);
-    fake_rtos_run_until(g_clock.now_ms + TICK_MS);
-    HAC_CHECK_EQ_INT(settings_load(storage).interval_s, 120);
-    HAC_CHECK(!settings_load(storage).dynamic);
-    HAC_CHECK(!g_core.duty.settings.dynamic);
-    HAC_CHECK_EQ_INT(interval_told(), 120);
-    stop();
-}
-
-// Home Assistant may have changed one since: the console says what holds, and changing the
-// other leaves it alone.
-static void a_setting_changed_elsewhere_is_told_and_kept(void)
-{
-    start();
-    fake_rtos_run_until(MINUTE_MS);
-    const settings_t elsewhere = {.interval_s = 600u, .dynamic = true};
-    HAC_CHECK_EQ_INT(app_core_change_settings(&g_core, &elsewhere), HAL_OK);
-    HAC_CHECK(event_loop_change_setting(SETTING_DYNAMIC, "off"));
-    fake_rtos_run_until(g_clock.now_ms + SECOND_MS);
-    HAC_CHECK_EQ_INT(interval_told(), 600);
-    HAC_CHECK_EQ_INT(settings_load(adp_storage_host_port(&g_storage)).interval_s, 600);
-    HAC_CHECK(!g_core.duty.settings.dynamic);
-    stop();
-}
-
-static void no_setting_waits_that_cannot_be_kept(void)
-{
-    start();
-    HAC_CHECK(!event_loop_change_setting(SETTING_INTERVAL, "300000000"));
-    unsigned taken = 0u;
-    while (taken < 100u && event_loop_change_setting(SETTING_INTERVAL, "60")) {
-        ++taken;
-    }
-    HAC_CHECK(taken >= 2u && taken < 100u);
-    fake_rtos_run_until(MINUTE_MS);
-    HAC_CHECK(event_loop_change_setting(SETTING_INTERVAL, "60"));
-    stop();
-}
-
 // What was posted during a step is looked at before anything sleeps.
 static void nothing_sleeps_while_something_is_posted(void)
 {
@@ -436,9 +379,6 @@ int main(void)
     HAC_RUN(with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone);
     HAC_RUN(a_failing_panel_does_not_keep_the_loop_awake);
     HAC_RUN(a_wait_slept_through_is_not_waited_again);
-    HAC_RUN(settings_are_stored_by_the_loop);
-    HAC_RUN(a_setting_changed_elsewhere_is_told_and_kept);
-    HAC_RUN(no_setting_waits_that_cannot_be_kept);
     HAC_RUN(nothing_sleeps_while_something_is_posted);
     return hac_test_summary();
 }
