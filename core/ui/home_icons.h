@@ -41,10 +41,13 @@ typedef struct {
     // Before a word, or in its place, saying the same; none for AIR_LEVEL_UNKNOWN.
     icon_t face_32[AIR_LEVEL_COUNT];
     icon_t dot;  // between a name and its word
-    // Before the names of the menu's lines; a unit's line has its quantity's symbol_34.
+    // Before the names of the lines of the menu and of its pages; a unit's line has its quantity's
+    // symbol_34.
+    icon_t screen;
     icon_t layout;
     icon_t style;
     icon_t language;
+    icon_t firmware;
     icon_t diagnostics;
     icon_t back;  // before the title of a page that the menu leads to, and its own
     icon_t on;    // at the end of a line that leads to one

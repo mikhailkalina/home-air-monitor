@@ -18,7 +18,7 @@ is what is there" below). Until then a crossed-out cloud and Wi-Fi were black al
 was not known had the units' grey, which is nearly black on this panel, and an arc out of reach was a thin black line.
 The hand is crossed out only when the controller does not answer: asleep, it turns grey with the menu's stripes. Its
 picture, USB's and the memory stick's are new, and what is charged of the battery is round at both ends. The bar is drawn
-to the owner's page, `docs/status-bar/`. The five icons are in the menu's header too, without the time (ADR 0058, amended).
+to the owner's page, `docs/status-bar/`. The five icons are in the header of the menu and of all its pages too, without the time (ADR 0058, amended).
 
 **Amended by ADR 0060**, 2026-12-28, in what the states look like and not in what they say. The bar is 72 px high, its
 icons are drawn heavier, all from one line to another in its middle, and three stripes before "Home Air" say that it

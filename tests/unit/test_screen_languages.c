@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The page of the languages (core/ui/screen_languages.h): each has a button, the one that is
-// chosen is the black one, and a finger on a button chooses what is written there. How it looks
-// is the golden frames' (tests/golden/).
+// chosen is the black one, and a finger on a button chooses what is written there. Its header is
+// test_menu_header.c's; how it looks, the golden frames' (tests/golden/).
 
 #include "ui/screen_languages.h"
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <string.h>
 
 #include "config/look.h"
 #include "empty_box.h"
 #include "fingers.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
-#include "ui/bar_signs.h"
+#include "pixels.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/ink.h"
 #include "ui/language.h"
@@ -33,21 +32,20 @@ static const vm_signs_t k_signs = {.battery = {.percent = "87", .bars = 3u},
                                    .broker = VM_BROKER_SENT,
                                    .touch = TOUCH_WORKS};
 
+static menu_answer_t answer(uint16_t x, uint16_t y)
+{
+    const look_t look = look_default();
+    return screen_languages_answer(&look, x, y);
+}
+
 static menu_answer_t answer_at(finger_at_t at)
 {
-    return screen_languages_answer(at.x, at.y);
+    return answer(at.x, at.y);
 }
 
 static bool all(uint8_t gray, int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 {
-    for (int32_t y = y0; y < y1; ++y) {
-        for (int32_t x = x0; x < x1; ++x) {
-            if (framebuffer_get_pixel(&g_fb, x, y) != gray) {
-                return false;
-            }
-        }
-    }
-    return true;
+    return pixels_all(&g_fb, gray, x0, y0, x1, y1);
 }
 
 // Its frame alone, for that is what `on_language()` finds its middle by.
@@ -68,7 +66,7 @@ static void every_language_has_a_button_and_answers_all_over_it(void)
         const uint16_t xs[] = {r.x, (uint16_t)(r.x + r.w - 1u)};
         const uint16_t ys[] = {r.y, (uint16_t)(r.y + r.h - 1u)};
         for (size_t corner = 0u; corner < 4u; ++corner) {
-            const menu_answer_t a = screen_languages_answer(xs[corner % 2u], ys[corner / 2u]);
+            const menu_answer_t a = answer(xs[corner % 2u], ys[corner / 2u]);
             HAC_CHECK_EQ_INT(a.action, MENU_CHOICE);
             HAC_CHECK_EQ_INT(a.item, LOOK_LANGUAGE);
             HAC_CHECK_EQ_INT(a.option, i);
@@ -98,7 +96,7 @@ static void the_chosen_one_alone_is_black_and_each_name_fits(void)
     }
 }
 
-// Each name is black on white in all looks but one, and the title in all of them.
+// Each name is black on white in all looks but one.
 static void no_character_of_it_is_missing(void)
 {
     look_t look = look_default();
@@ -106,35 +104,16 @@ static void no_character_of_it_is_missing(void)
         look.chosen[LOOK_LANGUAGE] = chosen;
         screen_languages_render(&g_fb, &look, &k_signs);
         HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
-        HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
     }
 }
 
-// The word that the menu's line has for it, in the language that is chosen, and so another one
-// the moment another is; and in the header with it the bar's signs.
-static void its_title_is_what_the_menu_calls_it(void)
+static void beside_the_buttons_is_nothing(void)
 {
-    static uint8_t title[PANEL_W / 2 * PANEL_H];
-    framebuffer_t of_title;
-    framebuffer_init(&of_title, title, sizeof(title), PANEL_W, PANEL_H, PIXFMT_GRAY4);
-    look_t look = look_default();
-    for (uint8_t chosen = 0u; chosen < LANGUAGE_COUNT; ++chosen) {
-        look.chosen[LOOK_LANGUAGE] = chosen;
-        screen_languages_render(&g_fb, &look, &k_signs);
-        menu_draw_page(&of_title, languages[chosen].words[WORD_LANGUAGE]);
-        bar_signs_draw(&of_title, &k_signs);
-        HAC_CHECK(memcmp(title, g_pixels, (size_t)MENU_HEADER_H * g_fb.stride) == 0);
-    }
-}
-
-static void the_header_leads_back_and_beside_the_buttons_is_nothing(void)
-{
-    HAC_CHECK_EQ_INT(answer_at(on_title()).action, MENU_BACK);
-    HAC_CHECK_EQ_INT(screen_languages_answer(PANEL_W - 1, 72u).action, MENU_BACK);
-    HAC_CHECK_EQ_INT(screen_languages_answer(0u, 100u).action, MENU_NOTHING);
-    HAC_CHECK_EQ_INT(screen_languages_answer(PANEL_W - 1, 100u).action, MENU_NOTHING);
+    HAC_CHECK_EQ_INT(answer(600u, 72u).action, MENU_NOTHING);
+    HAC_CHECK_EQ_INT(answer(0u, 100u).action, MENU_NOTHING);
+    HAC_CHECK_EQ_INT(answer(PANEL_W - 1, 100u).action, MENU_NOTHING);
     HAC_CHECK_EQ_INT(answer_at(in_menu_line(SCREEN_LANGUAGES_ROWS, 300u)).action, MENU_NOTHING);
-    HAC_CHECK_EQ_INT(screen_languages_answer(300u, PANEL_H - 1).action, MENU_NOTHING);
+    HAC_CHECK_EQ_INT(answer(300u, PANEL_H - 1).action, MENU_NOTHING);
 }
 
 int main(void)
@@ -143,7 +122,6 @@ int main(void)
     HAC_RUN(every_language_has_a_button_and_answers_all_over_it);
     HAC_RUN(the_chosen_one_alone_is_black_and_each_name_fits);
     HAC_RUN(no_character_of_it_is_missing);
-    HAC_RUN(its_title_is_what_the_menu_calls_it);
-    HAC_RUN(the_header_leads_back_and_beside_the_buttons_is_nothing);
+    HAC_RUN(beside_the_buttons_is_nothing);
     return hac_test_summary();
 }

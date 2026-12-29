@@ -273,6 +273,14 @@ def ring(p, across):  # as high as the picture, `across` wide
     p.oval(left + LINE_PX, LINE_PX, right - LINE_PX, LINE_SIDE - LINE_PX, 0)
 
 
+def display(p):  # on its foot
+    middle = LINE_SIDE / 2
+    p.box(0, 2, LINE_SIDE, 27, 5)
+    p.box(LINE_PX, 2 + LINE_PX, LINE_SIDE - LINE_PX, 27 - LINE_PX, 2, 0)
+    p.box(middle - LINE_PX / 2, 27, middle + LINE_PX / 2, 32)
+    p.line([(10, 31.5), (LINE_SIDE - 10, 31.5)], LINE_PX)
+
+
 def panes(p):  # a screen in three parts
     top, bottom, middle = 2, LINE_SIDE - 2, 16
     p.box(0, top, LINE_SIDE, bottom, 5)
@@ -297,6 +305,13 @@ def globe(p):
     ring(p, LINE_SIDE)
     ring(p, LINE_SIDE / 2)
     p.box(0, middle - LINE_PX / 2, LINE_SIDE, middle + LINE_PX / 2)
+
+
+def update(p):  # what comes down into the device
+    middle = LINE_SIDE / 2
+    p.line([(middle, 3), (middle, 22)], LINE_PX)
+    p.line([(middle - 8, 14.5), (middle, 22.5), (middle + 8, 14.5)], LINE_PX)
+    p.line([(2, 23), (2, 31.5), (LINE_SIDE - 2, 31.5), (LINE_SIDE - 2, 23)], LINE_PX)
 
 
 def pulse(p):  # a heart's, as a doctor sees it
@@ -553,9 +568,11 @@ ICONS = {
     **{f"state_{side}": by_status(side) for side in (60, 72, 110, 130)},
     "face_32": faces(32),
     "dot": drawn(9, 9, lambda p: p.disc(4.5, 4.5, 4.4)),
+    "screen": drawn(LINE_SIDE, LINE_SIDE, display),
     "layout": drawn(LINE_SIDE, LINE_SIDE, panes),
     "style": drawn(LINE_SIDE, LINE_SIDE, palette),
     "language": drawn(LINE_SIDE, LINE_SIDE, globe),
+    "firmware": drawn(LINE_SIDE, LINE_SIDE, update),
     "diagnostics": drawn(LINE_SIDE, LINE_SIDE, pulse),
     "back": angle_back(),
     "on": angle_back().transpose(Image.Transpose.FLIP_LEFT_RIGHT),

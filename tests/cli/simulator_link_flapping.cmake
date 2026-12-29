@@ -14,8 +14,8 @@
 #     state longer than the minute the screen holds -- and every change
 #     reaches the glass, a minute late, never two within a minute of each
 #     other, each costing at most a redraw and what it shifts;
-#   * the diagnostics screen up while the held link changes: no redraw for
-#     it, since the screen does not draw it (ADR 0034). Its first version
+#   * the diagnostics screen up while the held link changes: one redraw for
+#     it, of the sign in the header (ADR 0058). The screen's first version
 #     compared the held link without drawing it, and the redraw due came out
 #     an empty diff, skipped and tried again every second until the screen
 #     timed out -- seen by the owner in the window. No run here may skip a
@@ -154,11 +154,12 @@ message(STATUS "slow: ${changes} changes of the link, ${n_policy_slow} redraws "
 
 # Taps at 125 and 130 s bring the diagnostics screen, through the menu; the network went at 100 s, so
 # the bar's link changes at 160 s while it is up; the check ends at 190 s, the
-# screen still up. Its own states -- "joining", "offline" -- hold throughout.
+# screen still up. Its own states -- "joining", "offline" -- hold throughout, and the signs in its
+# header (docs/adr/0058-the-menu-and-the-look.md) are what the change is drawn for, once.
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 230 --wall-time 2026-10-16T12:00:00Z
             --scenario-env ${SCENARIOS}/normal_day.csv --telemetry loopback
-            --net-script "100:down" --taps "125:60,30;130:60,495"
+            --net-script "100:down" --taps "125:60,30;130:600,265"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the diagnostics run failed (${result}):\n${out}")
@@ -176,11 +177,12 @@ foreach(d IN LISTS decisions)
     endif()
 endforeach()
 list(LENGTH while_up n_while_up)
-if(NOT n_while_up EQUAL 0 OR out MATCHES "partial refresh skipped")
-    message(FATAL_ERROR "the diagnostics screen redrew while the link changed: "
-                        "\"${while_up}\", where nothing it draws changed:\n${out}")
+if(NOT n_while_up EQUAL 1 OR out MATCHES "partial refresh skipped" OR
+   NOT while_up MATCHES "partial +reason=status +partials=[0-9]+ now_ms=1600[0-9][0-9]$")
+    message(FATAL_ERROR "the diagnostics screen's redraws for the link's change were "
+                        "\"${while_up}\", not one partial one at 160 s:\n${out}")
 endif()
-message(STATUS "diagnostics: no redraw for the link's change, none skipped")
+message(STATUS "diagnostics: one redraw for the link's change, none skipped")
 
 # --- the diagnostics screen up while the network goes and comes back --------------------
 
@@ -195,7 +197,7 @@ message(STATUS "diagnostics: no redraw for the link's change, none skipped")
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 260 --wall-time 2026-10-16T12:00:00Z
             --scenario-env ${SCENARIOS}/normal_day.csv --telemetry loopback
-            --net-script "150:down;200:up" --taps "125:60,30;130:60,495"
+            --net-script "150:down;200:up" --taps "125:60,30;130:600,265"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the outage run failed (${result}):\n${out}")

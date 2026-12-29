@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The menu (core/ui/screen_menu.h) and the page of its languages (core/ui/screen_languages.h)
-// at the panel's real 960x540, byte-compared against tests/golden/screen_menu*.bin and
-// screen_languages*.bin: with the default look, with another option chosen on each line, and
-// in another language.
+// The menu (core/ui/screen_menu.h), the page of the look (core/ui/screen_look.h) and that of the
+// languages (core/ui/screen_languages.h) at the panel's real 960x540, byte-compared against
+// tests/golden/screen_menu*.bin, screen_look*.bin and screen_languages*.bin: with the default
+// look, with another option chosen on each line, and in another language.
 
 #include <stdint.h>
 
@@ -12,6 +12,7 @@
 #include "golden_check.h"
 #include "hac_test.h"
 #include "ui/screen_languages.h"
+#include "ui/screen_look.h"
 #include "ui/screen_menu.h"
 #include "ui/view_model.h"
 
@@ -29,6 +30,11 @@ static const vm_signs_t k_signs = {.battery = {.percent = "87", .bars = 3u},
 static void draw_menu(framebuffer_t *fb, const look_t *look)
 {
     screen_menu_render(fb, look, &k_signs, "f47154f-dirty");
+}
+
+static void draw_look(framebuffer_t *fb, const look_t *look)
+{
+    screen_look_render(fb, look, &k_signs);
 }
 
 static void draw_languages(framebuffer_t *fb, const look_t *look)
@@ -49,11 +55,12 @@ static void the_menu_and_what_is_chosen(void)
 {
     look_t look = look_default();
     render(draw_menu, &look, "screen_menu");
+    render(draw_look, &look, "screen_look");
     look.chosen[LOOK_LAYOUT] = LAYOUT_CLIMATE;
     look.chosen[LOOK_STYLE] = STYLE_LINES;
     look.chosen[LOOK_TEMPERATURE] = TEMPERATURE_FAHRENHEIT;
     look.chosen[LOOK_PRESSURE] = PRESSURE_INHG;
-    render(draw_menu, &look, "screen_menu_chosen");
+    render(draw_look, &look, "screen_look_chosen");
 }
 
 static void in_the_language_that_is_chosen(void)
@@ -63,6 +70,7 @@ static void in_the_language_that_is_chosen(void)
     look.chosen[LOOK_LANGUAGE] = LANGUAGE_UKRAINIAN;
     look.chosen[LOOK_PRESSURE] = PRESSURE_MMHG;
     render(draw_menu, &look, "screen_menu_ukrainian");
+    render(draw_look, &look, "screen_look_ukrainian");
     render(draw_languages, &look, "screen_languages_ukrainian");
 }
 

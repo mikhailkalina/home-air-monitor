@@ -5,18 +5,18 @@
 // it as it calls sensor_manager_poll() and update_policy, and it says when it
 // next wants to be called.
 //
-// Four ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h), its
-// languages (core/ui/screen_languages.h) and diagnostics (core/ui/screen_diagnostics.h). A tap
-// (core/app/tap.h) on the home screen's title opens the menu, two of whose lines open the other
-// two, and the header of each leads one level back: of the languages and the diagnostics to the
-// menu, of the menu home. A tap on nothing does nothing. All three go home on their own
+// Five ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h), and its
+// pages: the look (core/ui/screen_look.h), the languages (core/ui/screen_languages.h) and the
+// diagnostics (core/ui/screen_diagnostics.h). A tap (core/app/tap.h) on the home screen's title
+// opens the menu, whose lines open the pages, and the title of each leads one level back: of a page
+// to the menu, of the menu home. A tap on nothing does nothing. All of them go home on their own
 // once nothing has touched the panel for a while -- a screen left up would otherwise hide the
 // readings the device exists to show (docs/adr/0058-the-menu-and-the-look.md).
 //
-// A choice in the menu or among its languages is the caller's to carry out:
+// A choice on a page is the caller's to carry out:
 // screen_controller_input() says which, and the look that is then in force comes back with
-// screen_inputs_t. Those screens show it with a partial refresh, the home screen, drawn anew,
-// with its full one.
+// screen_inputs_t. The page shows it with a partial refresh, the home screen, drawn anew, with
+// its full one.
 //
 // A tap counts for the screen that was on the glass under it: one made before a new screen
 // has come is for neither.
@@ -33,8 +33,8 @@
 // While a screen is up, what makes it redraw is that screen's own business:
 // the home screen's is update_policy_evaluate() over the reading; the
 // diagnostics screen compares the view it would draw with the one it drew
-// (diag_view_equal()), the menu and its languages the look and the bar's signs
-// (update_policy_signs_differ()), and each asks update_policy_evaluate_partial_content().
+// (diag_view_equal()), the menu and its other pages the look, all of them the signs in their
+// header (update_policy_signs_differ()), and each asks update_policy_evaluate_partial_content().
 //
 // A firmware update is modal (ui/screen_firmware_update.h): milestones
 // redraw immediately, while touch and the diagnostics timeout are ignored.
@@ -78,8 +78,8 @@ extern "C" {
 // (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
 #define SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS 300000u
 
-// CHOICE: the menu and its languages go home after this long untouched. Long enough to look
-// from one line to the next, and nothing is lost by it: each choice is in force already.
+// CHOICE: the menu, the look and the languages go home after this long untouched. Long enough to
+// look from one line to the next, and nothing is lost by it: each choice is in force already.
 #define SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS 60000u
 
 // CHOICE: while the diagnostics screen is up, the loop looks at what it would
@@ -98,6 +98,7 @@ extern "C" {
 typedef enum {
     SCREEN_HOME = 0,
     SCREEN_MENU,
+    SCREEN_LOOK,
     SCREEN_LANGUAGES,
     SCREEN_DIAGNOSTICS,
     SCREEN_FIRMWARE_UPDATE,
@@ -186,7 +187,7 @@ typedef struct {
     bool have_shown_diag;
     diag_view_t pending_diag;
 
-    // The same for the menu and its languages.
+    // The look that the screen on the glass is drawn in, and that of the one being drawn now.
     look_t shown_look;
     look_t pending_look;
 
@@ -224,7 +225,7 @@ void screen_controller_resume(screen_controller_t *sc, bool cell_empty);
 screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
                                      const input_event_t *ev);
 
-// At `now_ms`: the menu's, its languages' and the diagnostics screen's timeouts. Returns when it
+// At `now_ms`: the menu's and its pages' timeouts. Returns when it
 // next needs calling without an event -- on the diagnostics screen the next look
 // (SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS) if that comes before the timeout;
 // SCREEN_CONTROLLER_NO_DEADLINE on the home and the battery-empty screen.
@@ -254,7 +255,8 @@ screen_id_t screen_controller_screen(const screen_controller_t *sc);
 // another: nothing of the screens is lost if they start from it again.
 bool screen_controller_at_rest(const screen_controller_t *sc);
 
-// "home", "menu", "languages", "diagnostics", "firmware_update", "battery_empty"; never NULL.
+// "home", "menu", "look", "languages", "diagnostics", "firmware_update", "battery_empty"; never
+// NULL.
 const char *screen_controller_screen_name(screen_id_t screen);
 
 // "tap", "timeout", "firmware", "supply"; never NULL.

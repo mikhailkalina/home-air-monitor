@@ -5057,3 +5057,12 @@ answer again, as before.
 
 **The names answer again**, 11:26 UTC (`6a20cee-dirty`, 1,555,440 bytes). On USB, at the broker in 18 s after two failed attempts at the
 Wi-Fi, -61 dBm, 3,460 bytes of the event loop's stack left at the first frame, no line of an error or a warning in its first 40 s.
+
+**The menu in sections**, 11:56 UTC (`df3372d-dirty`, 1,553,696 bytes; ADR 0058, amended). On USB, at the broker in 18 s after two
+failed attempts at the Wi-Fi, -57 dBm, 3,468 bytes of the event loop's stack left at the first frame, no line of an error or a
+warning in its first 45 s. It ran for 58 minutes. *By the owner*: beside "Screen" what the page is for, not what is chosen
+there; the firmware's line at the foot; and a few words beside the diagnostics too.
+
+**The pages described, the firmware last**, 12:59 UTC (`df3372d-dirty`, 1,554,560 bytes; ADR 0058, amended). On USB, at the broker in
+18 s after two failed attempts at the Wi-Fi, -63 dBm, 3,356 bytes of the event loop's stack left at the first frame, no line of
+an error or a warning in its first 35 s. No finger on it yet.

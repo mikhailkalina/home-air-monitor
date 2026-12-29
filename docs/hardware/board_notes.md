@@ -913,8 +913,10 @@ its entry.
   - the page of them: a tap on each, and the menu's globe told for what it is by whoever cannot read the word;
   - the pictures before the menu's lines (ADR 0058, amended), accepted by the owner, but not yet asked of anybody who has
     to guess them;
-  - the header of the menu and its pages, with the bar's icons, and the way back by one level; an icon that changes while
-    the menu is up, seen in the log once and not yet by eye; the diagnostics' lines, 2 px closer together;
+  - the menu in sections (ADR 0058, amended): the page "Screen", the pictures before it and before the firmware; that a finger
+    is answered by the angle with the page's name and, on a line, right of what the line is called, and nowhere else;
+  - one header on all pages, the diagnostics too, whose signs now redraw that screen; an icon that changes there, seen in
+    the log once and not yet by eye; the diagnostics' lines, 2 px closer together;
   - the comma of the large numbers, raised by a twenty-fourth of their size, at a glance and close up;
   - Cyrillic and Lithuanian letters at the sizes of names and words, "ў", "ї" and "ė" above all, whose marks are thin;
   - a date before the time with a PC on the cable, which comes to 5 px from the trident in German, 12 with "28/12";

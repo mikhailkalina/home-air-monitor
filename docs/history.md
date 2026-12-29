@@ -1549,3 +1549,26 @@ the names beside them.
 
 On the host: the same nine frames, and not one of the home screen's, which so shows that moving its icons changed nothing.
 Twenty-eight faults put in on purpose are each found.
+
+**Pages under the menu**, the owner's question that evening: what is still to come needs lines, and the menu had none left. Of
+three drawings -- pages by subject, the lines on pages turned to the left and right, and scrolled -- they took the first. The
+layout, the style and the units moved to a page "Screen", and the menu has four lines with room for two more: that page, the
+languages, the firmware's version, the diagnostics. By the owner too: one header with the bar's icons on every page, so the
+diagnostics screen gave up the version, which has the menu's line to itself; and only what says so to lead somewhere, the
+angle with the page's name, and of a line what is right of its name. The whole header and the icons alone had both been tried
+that day.
+
+The header is one function now, and one test holds four pages in ten languages to it, column by column. The first draft had
+a finger on the header's icons choose a language: the line under a finger was counted from the first one down, and what is
+above it came to the first one too. The version's font went, for the menu's own has all of ASCII now. The Polish
+"Oprogramowanie" is too long for a line's name, and "Firmware" stands there until a native speaker has read it.
+
+More once the owner had seen it: beside "Screen" what the page is for, "Layout, style, units", and not what is chosen there;
+beside the diagnostics, which had nothing, "Sensors, network, battery"; and the firmware's line at the foot, where it is to
+stay whatever is added. With the first the Russian for the layout became the owner's own word, "Компоновка", on the page too.
+A sheet of the menu in all ten showed the Belarusian "Дыягностыка" and what stands beside it 10 px apart, read as one: in a
+language with so long a name the whole column begins further right.
+
+On the host: the menu's two golden frames and the diagnostics' four changed, the page "Screen" has three, and not one of the
+home screen's or of the languages' changed. Thirty-five faults put in on purpose are each found, two of them only after a test was
+written for it: a version too long for its line, and a tap on a page whose new language the panel had failed to draw.

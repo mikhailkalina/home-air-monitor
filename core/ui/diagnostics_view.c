@@ -435,7 +435,6 @@ void diag_view_build(diag_view_t *v, const diag_facts_t *facts)
 
     v->clock_set = r->wall_time_ms != 0u;
     v->clock_source = v->clock_set ? facts->clock_source : NULL;
-    v->version = facts->version;
 
     const size_t len = append(v->recorder_text, sizeof(v->recorder_text), 0u, "Recording: ");
     (void)append(v->recorder_text, sizeof(v->recorder_text), len, recorder_word(facts->recorder));
@@ -457,8 +456,8 @@ static bool same_text(const char *a, const char *b)
 
 bool diag_view_equal(const diag_view_t *a, const diag_view_t *b)
 {
-    if (a->slot_count != b->slot_count || !same_text(a->version, b->version) ||
-        a->clock_set != b->clock_set || !same_text(a->clock_source, b->clock_source) ||
+    if (a->slot_count != b->slot_count || a->clock_set != b->clock_set ||
+        !same_text(a->clock_source, b->clock_source) ||
         a->recorder_trouble != b->recorder_trouble ||
         !same_text(a->recorder_text, b->recorder_text)) {
         return false;

@@ -5,7 +5,6 @@
 #include <stddef.h>
 
 #include "ui/fonts/font_dejavu_sans.h"
-#include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/ink.h"
 
@@ -184,21 +183,16 @@ static void draw_foot(framebuffer_t *fb, const diag_view_t *v)
                         tone(fb, v->recorder_trouble));
 }
 
-// At the other end of the header, in its typeface.
-static void draw_version(framebuffer_t *fb, const char *version)
+menu_answer_t screen_diagnostics_answer(const language_t *language, uint16_t x, uint16_t y)
 {
-    const font_t *font = &font_roboto_version_30;
-    const int32_t right = (int32_t)fb->width - SCREEN_DIAG_MARGIN;
-    if (version != NULL) {
-        (void)gfx_draw_text(fb, right - gfx_measure_text_ink(font, version), MENU_TITLE_BASELINE,
-                            font, version, ink_in(fb, INK_PRIMARY));
-    }
+    const bool back = menu_leads_back(language->words[WORD_DIAGNOSTICS], x, y);
+    return (menu_answer_t){.action = back ? MENU_BACK : MENU_NOTHING};
 }
 
-void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language)
+void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language,
+                               const vm_signs_t *signs)
 {
-    menu_draw_page(fb, language->words[WORD_DIAGNOSTICS]);
-    draw_version(fb, v->version);
+    menu_draw_page(fb, language->words[WORD_DIAGNOSTICS], signs);
     draw_slots(fb, v);
     draw_fields(fb, v);
     draw_network(fb, v);

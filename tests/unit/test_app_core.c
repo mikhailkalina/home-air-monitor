@@ -345,6 +345,14 @@ static void go_to_the_diagnostics(void)
     tap_and_look(on_diagnostics());
 }
 
+static void go_to_the_look(void)
+{
+    tap_and_look(on_title());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_the_look());
+    fake_clock_advance(&g_clock, SECOND_MS);
+}
+
 // --- the first frame ---------------------------------------------------------------
 
 static void the_first_frame_calls_both_hooks_once_it_is_on_the_glass(void)
@@ -2189,15 +2197,15 @@ static void start_with_a_storage(void)
     init_core(&deps);
 }
 
-// The menu shows a choice with a partial refresh; the home screen comes back in it with a
+// The page shows a choice with a partial refresh; the home screen comes back in it with a
 // full one, and so it does after a power cut.
 static void a_choice_is_in_force_at_once_and_after_a_restart(void)
 {
     start_with_a_storage();
     run_until(MINUTE_MS);
-    tap_and_look(on_title());
-    HAC_CHECK_EQ_INT(g_panel.fulls, 2);
-    run_until(g_clock.now_ms + SECOND_MS);
+    go_to_the_look();
+    HAC_CHECK_EQ_INT(g_panel.fulls, 3);
+    HAC_CHECK_EQ_INT(g_told.taps, 2);
 
     fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE), g_clock.now_ms);
     HAC_CHECK(app_core_take_input(&g_core));  // a loop that waits steps now
@@ -2208,7 +2216,7 @@ static void a_choice_is_in_force_at_once_and_after_a_restart(void)
     HAC_CHECK_EQ_INT(g_told.item, LOOK_LAYOUT);
     HAC_CHECK_EQ_INT(g_told.option, LAYOUT_CLIMATE);
     HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_OK);
-    HAC_CHECK_EQ_INT(g_told.taps, 1);  // no change of screen
+    HAC_CHECK_EQ_INT(g_told.taps, 2);  // no change of screen
 
     // What is chosen already is nothing to do.
     run_until(g_clock.now_ms + SECOND_MS);
@@ -2218,7 +2226,10 @@ static void a_choice_is_in_force_at_once_and_after_a_restart(void)
 
     run_until(g_clock.now_ms + SECOND_MS);
     tap_and_look(on_title());
-    HAC_CHECK_EQ_INT(g_panel.fulls, 3);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_MENU);
+    run_until(g_clock.now_ms + SECOND_MS);
+    tap_and_look(on_title());
+    HAC_CHECK_EQ_INT(g_panel.fulls, 5);
     HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
     HAC_CHECK_EQ_INT(update_policy_partials_since_full(&g_core.policy), 0);
 
@@ -2248,14 +2259,15 @@ static void a_choice_that_cannot_be_kept_is_in_force_all_the_same(void)
     tap_and_look(on_title());  // held down over the end of the redraw: nothing yet
     HAC_CHECK_EQ_INT(screen(), SCREEN_MENU);
     fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_the_look());
+    fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_option(LOOK_PRESSURE, PRESSURE_MMHG));
     HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_PRESSURE], PRESSURE_MMHG);
     HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_ERR_IO);
     HAC_CHECK_EQ_INT(g_panel.partials, 1);
 
     start();  // nowhere to keep it
-    tap_and_look(on_title());
-    fake_clock_advance(&g_clock, SECOND_MS);
+    go_to_the_look();
     tap_and_look(on_option(LOOK_TEMPERATURE, TEMPERATURE_FAHRENHEIT));
     HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_TEMPERATURE], TEMPERATURE_FAHRENHEIT);
     HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_ERR_UNSUPPORTED);
@@ -2268,9 +2280,10 @@ static void a_choice_goes_through_a_deep_sleep(void)
     start_on_battery();
     (void)app_core_step(&g_core);
     g_storage.port.kv_set = broken_kv_set;
-    tap_and_look(on_title());
-    fake_clock_advance(&g_clock, SECOND_MS);
+    go_to_the_look();
     tap_and_look(on_option(LOOK_STYLE, STYLE_LINES));
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_title());
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_title());
     fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS);

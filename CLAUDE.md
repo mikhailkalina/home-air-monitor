@@ -172,11 +172,12 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-env scenarios/normal_day.csv --time-scale 60 --duration 600
 
 # Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
-# title, which opens the menu, mmHg, and the title again; Diagnostics is at 60,495. The window's
+# title, which opens the menu, its line Screen, mmHg, and the title twice, to the menu and home;
+# Languages is at 600,188, Diagnostics at 600,265, and a line answers right of its name. The window's
 # clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --taps "30:60,30;40:523,337;50:60,30"
+    --taps "30:60,30;35:600,111;40:523,337;50:60,30;55:60,30"
 
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump

@@ -20,35 +20,49 @@ noted there. The battery's settings that it speaks of went on 2026-12-28 (ADR 00
 every language: a screen in panes, a palette, the thermometer and the gauge that the home screen has before the same
 two quantities, a globe, a pulse. The options begin 12 px further right for it and are 157 px wide, not 160.
 
-**Amended on 2026-12-29 again**, by the owner's description of how one gets about in the menu:
+**Amended on 2026-12-29 again**, by the owner's description of how one gets about in the menu, and by what they said of
+each image that day:
 
-- **Back is one level up.** The page of the languages and the diagnostics screen lead back to the menu, and the menu
-  leads home. The minute, and the diagnostics screen's five, lead home from every one of them, as before.
+- **The menu opens pages, and nothing is chosen on it.** Six lines were all that the panel holds, and the network, the
+  sensors' calibration and the rest of `docs/phase-6-ui.md` are to come. So the layout, the style and the two units have
+  a page, "Screen", beside the languages' own, and the menu a line for each page. Beside its name stands what there is to
+  choose, "Layout, style, units", in the words of the page itself; what is chosen, "Air, A, °C, hPa", stood there first,
+  and told nobody what the page is for. Beside the diagnostics stands what that screen tells of, "Sensors, network,
+  battery", in the language that is chosen, though the screen itself stays English. The languages' line has the one that
+  is chosen, which is how one finds the way out of a language that one cannot read. A unit is one tap and one full
+  refresh further away than it was. Pages turned to the left and right, or scrolled, were drawn for the owner too: one
+  would have to look for a line through them, and each turn is a full refresh.
+- **Back is one level up.** Each page leads back to the menu, and the menu leads home. The minute, and the diagnostics
+  screen's five, lead home from every one of them, as before.
 - **The product's name is the home screen's alone**, and it is "Pavetra" there now, a working name, where this ADR says
-  "Home Air". Every page behind it has one header, 73 px high: an angle of 18 x 32 px, without a shaft or a frame, and
-  beside it the page's own name, "Menu" or what the menu's line calls it, in the language that is chosen and in the type
-  of the product's name. All of the header leads back, for nobody should have to hit an angle. Turned over, the same
-  angle ends the two lines that open a page, and all of such a line opens it. The angles and the three stripes alone, with
-  2 mm around them and the names dead, were on the board for some minutes that day: the owner had it undone.
-- **The menu's header, and its languages', has the home screen's five signs**, each where it is there
-  (`core/ui/bar_signs.h`), so that none moves as the menu opens: what the device is to a PC, touch, the way to Home
-  Assistant, the Wi-Fi, the battery. Not the time, which is that of readings, and none is here. A sign that changes
-  while the menu is up is drawn at once, by a partial refresh, and by the home screen's rule for what is a reason
-  (`update_policy_signs_differ()`): the signal and the percentage come with the next redraw.
+  "Home Air". Every page behind it, the diagnostics too, has one header, 73 px high, drawn by one function
+  (`core/ui/menu_parts.h`): an angle of 18 x 32 px, without a shaft or a frame, beside it the page's own name, "Menu" or
+  what the menu's line calls it, in the language that is chosen and in the type of the product's name, and at the right end
+  the home screen's five signs, each where it is there (`core/ui/bar_signs.h`), so that none moves as one goes through the
+  pages: what the device is to a PC, touch, the way to Home Assistant, the Wi-Fi, the battery. Not the time, which is that of
+  readings, and none is here. A sign that changes while a page is up is drawn at once, by a partial refresh, and by the
+  home screen's rule for what is a reason (`update_policy_signs_differ()`): the signal and the percentage come with the
+  next redraw.
+- **What leads somewhere is what says so.** The angle and the name lead back, to 20 px past the name's end and over the
+  header's height; the signs lead nowhere. A line of the menu opens its page at the right of its name: on what is chosen
+  there, on the angle that ends the line, which is the header's turned over, and between the two. Two others were on the
+  board that day and undone by the owner: the whole header and the whole line, and the angles alone, with 2 mm around them.
+  How far a name reaches is the language's, so a finger is judged by the look that the glass has.
+- **The menu says the firmware's version, and no other screen does**: a line "Firmware" that opens nothing and has no angle. A
+  page for it comes with something to do there. **It is the menu's last line, whatever is added**: a new line goes above it,
+  and nothing builds otherwise (`core/ui/screen_menu.c`). The owner's rule. The version is what ESP-IDF takes from git and Home Assistant shows; until
+  that day nothing on the glass said it. Where it stood before -- in a grey in the menu's header, on the line of the
+  diagnostics, in that screen's header -- it was too light to read or in another's place. The composition gives it to the
+  core with the other facts that only it knows (`app_hooks_t::facts`), and there is room for all 31 characters that ESP-IDF
+  lets one have.
 - **The diagnostics screen is touched without leaving.** Nothing under its header leads anywhere, and "tap to return" is
   gone. Its lines stay English (ADR 0061), and stand 34 px apart where they were 36: thirteen of them have to do with 27
   px less.
-- **The menu says the firmware's version on the line of the diagnostics**, "Firmware: f47154f", where the line above has
-  the language, and the diagnostics screen has it at its header's other end. It is what ESP-IDF takes from git and Home
-  Assistant shows; until now nothing on the glass said it. It is black, in thinner letters than a line's name: a grey,
-  11, 10 and 9 one after another, was too light to read on the panel. The composition gives
-  it to the core with the other facts that only it knows (`app_hooks_t::facts`). In the menu a long one, as of a branch's
-  tag, is cut to its place; the diagnostics screen has room for all 31 characters that ESP-IDF lets one have.
-- **The clock's state has a line of the diagnostics screen**, for the version has its place in the header: "Clock  set
-  from sntp" under the network's two. The room is gas resistance's, which has IAQ's line now, and only where nothing
-  gives an IAQ, by the home screen's own rule (`view_model_quantity()`). Both are of one sensor and warm up together, and
-  the screen never had their numbers, so a line for each said the same twice. What it no longer says is a gas reading
-  that BSEC marks invalid beside an IAQ that goes on; the log has that.
+- **The clock's state has a line of the diagnostics screen**: "Clock  set  from sntp" under the network's two. The room is
+  gas resistance's, which has IAQ's line now, and only where nothing gives an IAQ, by the home screen's own rule
+  (`view_model_quantity()`). Both are of one sensor and warm up together, and the screen never had their numbers, so a line
+  for each said the same twice. What it no longer says is a gas reading that BSEC marks invalid beside an IAQ that goes on;
+  the log has that.
 - The menu's lines are 77 px high for the header's sake, not 79.
 
 ## Context
@@ -69,9 +83,11 @@ a word. A tap on a reading does nothing until there are graphs.
 **Every choice is one tap, and in force at once**: nothing to confirm, nothing to leave with "OK" or "Cancel". The
 menu has a line for the layout, one for each unit, and the diagnostics screen as its last, which opens from
 nowhere else. The theme and the language get their lines with the second theme and the languages. *Both have them: the
-style since ADR 0060, and the language, whose line opens a page of its own, since ADR 0061.*
+style since ADR 0060, and the language, whose line opens a page of its own, since ADR 0061. Since 2026-12-29 the layout,
+the style and the units are on a page too.*
 
-**One table draws the menu and says what is under a finger** (`core/ui/screen_menu.c`), so the two cannot disagree. A
+**One table draws the menu and says what is under a finger** (`core/ui/screen_menu.c`; the options' is
+`core/ui/screen_look.c` since 2026-12-29), so the two cannot disagree. A
 layout's option is a picture drawn from the layout's own table, and needs no word in nine languages.
 
 **A choice is a partial refresh, the way home a full one.** On the menu only black and white rectangles turn over, on
@@ -137,13 +153,14 @@ as large as "40000", "-40.0", "1100" and "29.92" allow in their columns.
 ## Consequences
 
 - The diagnostics screen is two taps and two full refreshes away, some 4 s, where it was one. Any tap there goes home,
-  not back to the menu. *Since 2026-12-29 its header leads back to the menu, and a tap under it nowhere.*
+  not back to the menu. *Since 2026-12-29 its title leads back to the menu, and no other tap anywhere.*
 - On a battery the menu can be opened within the button's minute only, as touch works no longer (ADR 0053), or within
   the ten seconds after it was closed. While it is up the device is awake: a menu forgotten costs a minute of that, some
   2.5 C by an ESTIMATE, as much as twenty measurements of CO2.
 - `PERSISTED_STATE_VERSION` is 8. The retained block has 5,032 of its 6,144 bytes taken, as built on a PC.
 - Two number fonts more, 108 and 116 px, digits alone.
-- **Tests**: `test_screen_menu` asks the drawing for each option's place and taps its corners; `test_home_layouts` and
+- **Tests**: `test_screen_look` asks the drawing for each option's place and taps its corners; `test_menu_header` holds
+  all four pages to one header, in every language, and asks every column of it where it leads; `test_home_layouts` and
   `test_screen_home_layout` draw every layout in every unit at its widest; `test_look`, `test_screen_controller`,
   `test_app_core` for the rest, a choice through a sleep, one that cannot be stored, and who gets the ten seconds among it;
   `simulator_taps` and `simulator_battery` go through the menu from the command line. Twenty-five faults put in on

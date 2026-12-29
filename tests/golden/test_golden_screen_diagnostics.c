@@ -46,6 +46,7 @@
 #include "ui/diagnostics_view.h"
 #include "ui/language.h"
 #include "ui/screen_diagnostics.h"
+#include "ui/view_model.h"
 
 #define PANEL_WIDTH 960
 #define PANEL_HEIGHT 540
@@ -68,7 +69,9 @@ static void render_and_check(const diag_facts_t *facts, language_id_t language, 
     framebuffer_init(&fb, g_pixels, sizeof(g_pixels), PANEL_WIDTH, PANEL_HEIGHT, PIXFMT_GRAY4);
     diag_view_t v;
     diag_view_build(&v, facts);
-    screen_diagnostics_render(&fb, &v, &languages[language]);
+    vm_signs_t signs;
+    view_model_build_signs(&signs, facts->reading);
+    screen_diagnostics_render(&fb, &v, &languages[language], &signs);
     HAC_CHECK(golden_check_framebuffer(&fb, HAC_GOLDEN_DIR, HAC_DUMP_DIR, name));
 }
 
@@ -84,6 +87,7 @@ static air_reading_t fresh(void)
     r.air.iaq.accuracy = ACC_HIGH;
     r.air.gas_resistance_ohm = measurement_ok(153000.0f, TS_MS, 2u);
     r.wall_time_ms = WALL_MS;
+    r.touch = TOUCH_WORKS;
     return r;
 }
 
@@ -114,7 +118,10 @@ static void normal(void)
 {
     air_reading_t r = fresh();
     r.link = LINK_ONLINE;
+    r.wifi_rssi_dbm = -61;
+    r.power_source = POWER_SOURCE_BATTERY;
     r.battery_percent = measurement_ok(74.0f, TS_MS, BATTERY_SOURCE_ID);
+    r.battery_bars = 3u;
     r.battery_mv = measurement_ok(3976.0f, TS_MS, BATTERY_SOURCE_ID);
     const diag_network_t n = online();
     const diag_facts_t f = {
@@ -123,7 +130,6 @@ static void normal(void)
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
         .clock_source = "sntp",
-        .version = "f47154f-dirty",
         .network = n,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,
@@ -137,6 +143,9 @@ static void on_usb(void)
 {
     air_reading_t r = fresh();
     r.link = LINK_ONLINE;
+    r.wifi_rssi_dbm = -61;
+    r.usb = USB_LINK_SERIAL;
+    r.battery_bars = 2u;
     r.power_source = POWER_SOURCE_USB;
     r.battery_percent = measurement_ok(100.0f, TS_MS, BATTERY_SOURCE_ID);
     r.battery_mv = measurement_ok(4224.0f, TS_MS, BATTERY_SOURCE_ID);
@@ -147,7 +156,6 @@ static void on_usb(void)
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
         .clock_source = "sntp",
-        .version = "f47154f-dirty",
         .follows =
             {[QUANTITY_TEMPERATURE] = {FOLLOW_MOVED, 1u}, [QUANTITY_HUMIDITY] = {FOLLOW_MOVED, 1u}},
         .network = n,
@@ -170,7 +178,6 @@ static void no_telemetry(void)
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
         .clock_source = "rtc",
-        .version = "f47154f-dirty",
         .follows =
             {[QUANTITY_TEMPERATURE] = {FOLLOW_WAITS, 1u}, [QUANTITY_HUMIDITY] = {FOLLOW_WAITS, 1u}},
         .now_ms = NOW_MS,
@@ -198,6 +205,7 @@ static void trouble(void)
     // the last message has no local time.
     r.wall_time_ms = 0u;
     r.link = LINK_NO_WIFI;
+    r.touch = TOUCH_FAILED;
     diag_network_t n = online();
     n.net = NET_CONNECTING;
     n.rssi_dbm = PORT_NET_RSSI_NONE;
@@ -212,7 +220,6 @@ static void trouble(void)
         .sources = {k_scd4x, bme68x},
         .source_count = 2u,
         .recorder = DIAG_RECORDER_NO_MEDIUM,
-        .version = "f47154f-dirty",
         .network = n,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,

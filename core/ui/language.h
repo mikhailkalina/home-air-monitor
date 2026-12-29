@@ -43,17 +43,20 @@ typedef enum {
     WORD_KILOOHM,
     WORD_MEGAOHM,
     WORD_MMHG,
-    // The menu (ui/screen_menu.h), and "Temperature" as above. Two of its lines are named as the
-    // pages that they open.
+    // The menu (ui/screen_menu.h) and its pages, and "Temperature" as above. Each of its lines is
+    // named as the page that it opens.
     WORD_MENU,
+    WORD_SCREEN,
+    WORD_SCREEN_HOLDS,  // what there is to choose on that page, beginning with WORD_LAYOUT
     WORD_LAYOUT,
     WORD_STYLE,
     WORD_PRESSURE,
     WORD_LANGUAGE,
     WORD_DIAGNOSTICS,
-    WORD_FIRMWARE,  // {}: its version
-    WORD_AIR,       // the layout with CO2 and IAQ large
-    WORD_CLIMATE,   // ... with temperature and humidity
+    WORD_DIAGNOSTICS_HOLDS,  // what that screen tells of, in its order
+    WORD_FIRMWARE,
+    WORD_AIR,      // the layout with CO2 and IAQ large
+    WORD_CLIMATE,  // ... with temperature and humidity
     // An update from the card (ui/screen_firmware_update.h).
     WORD_FIRMWARE_UPDATE,
     WORD_CHECKING_IMAGE,

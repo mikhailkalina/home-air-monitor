@@ -34,7 +34,6 @@
 //     adapter refused, and the local time the last state message went;
 //   * whether the wall clock is set, and from where when the composition
 //     says;
-//   * the firmware's version;
 //   * the recorder's state;
 //   * the devices beside the sensors that no sensor manager drives -- the
 //     touch controller and the RTC -- as the composition finds them: a state
@@ -224,7 +223,6 @@ typedef struct {
     diag_device_view_t devices[DIAG_DEVICE_COUNT];
     uint8_t device_count;
     diag_field_view_t fields[VM_FIELD_COUNT];
-    const char *version;                // the firmware's, as it is given; NULL for none
     bool recorder_trouble;              // no medium, full, failed
     char recorder_text[DIAG_LINE_MAX];  // "Recording: on", ...
 
@@ -264,7 +262,6 @@ typedef struct {
     // Where the wall clock came from, in the composition's word -- "rtc",
     // "sntp", "--wall-time" -- or NULL. Shown only while it is set.
     const char *clock_source;
-    const char *version;  // the firmware's, as git has it; may be NULL
     diag_network_t network;
     // port_clock's time at which reading->wall_time_ms was read, and the zone
     // the time of the last message is shown in; without a zone it is not.

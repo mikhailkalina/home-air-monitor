@@ -18,8 +18,6 @@
 // "3 / 4  " before a stage of an update (ui/screen_firmware_update.c), the longest that is put
 // before a word; a date and a time are the longest put into one.
 #define STEP_BYTES 7u
-// As long as ESP-IDF lets a firmware's version be (esp_app_desc_t).
-#define VERSION_BYTES 31u
 
 static const char *g_name;  // of the language that is looked at, for a failure
 
@@ -67,12 +65,9 @@ static void check_every_word(const language_t *language)
         }
         check(is_utf8(word), word, __LINE__);
         check(word[0] != ' ' && word[strlen(word) - 1u] != ' ', word, __LINE__);
-        const bool filled =
-            i == WORD_WRITTEN || i == WORD_NO_MEASUREMENTS_SINCE || i == WORD_FIRMWARE;
+        const bool filled = i == WORD_WRITTEN || i == WORD_NO_MEASUREMENTS_SINCE;
         check(count_of(word, "{}") == (filled ? 1u : 0u), word, __LINE__);
-        const size_t more = (i == WORD_FIRMWARE) ? VERSION_BYTES
-                            : filled             ? VM_UPDATED_TEXT_MAX
-                                                 : STEP_BYTES;
+        const size_t more = filled ? VM_UPDATED_TEXT_MAX : STEP_BYTES;
         check(strlen(word) + more < LANGUAGE_TEXT_MAX, word, __LINE__);
     }
 }
@@ -100,6 +95,22 @@ static void check_the_airs_words(const language_t *language)
 static void the_airs_words_are_five(void)
 {
     in_every_language(check_the_airs_words);
+}
+
+// The menu says in three words what is behind a line of it, and calls the first line of the page
+// "Screen" as that does.
+static void check_what_the_pages_hold(const language_t *language)
+{
+    const char *holds = language->words[WORD_SCREEN_HOLDS];
+    const size_t first = strlen(language->words[WORD_LAYOUT]);
+    check(strncmp(holds, language->words[WORD_LAYOUT], first) == 0, "the layout first", __LINE__);
+    check(holds[first] == ',' && count_of(holds, ", ") == 2u, "and two things more", __LINE__);
+    check(count_of(language->words[WORD_DIAGNOSTICS_HOLDS], ", ") == 2u, "three things", __LINE__);
+}
+
+static void the_pages_are_described_in_three_words(void)
+{
+    in_every_language(check_what_the_pages_hold);
 }
 
 static void check_numbers_and_dates(const language_t *language)
@@ -153,6 +164,7 @@ int main(void)
 {
     HAC_RUN(no_language_lacks_a_word);
     HAC_RUN(the_airs_words_are_five);
+    HAC_RUN(the_pages_are_described_in_three_words);
     HAC_RUN(numbers_and_dates_can_be_written);
     HAC_RUN(every_language_has_a_name_of_its_own);
     HAC_RUN(the_chosen_one_is_spoken);

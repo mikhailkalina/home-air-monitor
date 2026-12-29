@@ -4,7 +4,7 @@
 // facts -- how they are read out of the modules that know them is
 // tests/unit/test_diagnostics_facts.c's: each
 // source's state, failures and restarts; each reading's status, accuracy and
-// source; the clock, the version and the recorder; the network; the touch controller, the
+// source; the clock and the recorder; the network; the touch controller, the
 // RTC and the battery -- and diag_view_equal(), which decides whether the
 // screen redraws: for everything it draws, the network's signal and the
 // battery's millivolts included, and for nothing it does not -- the readings'
@@ -46,11 +46,10 @@ static diag_facts_t facts(void)
     return f;
 }
 
-static diag_view_t build(const char *version, diag_recorder_state_t recorder)
+static diag_view_t build(diag_recorder_state_t recorder)
 {
     diag_facts_t f = facts();
     f.recorder = recorder;
-    f.version = version;
     diag_view_t v;
     diag_view_build(&v, &f);
     return v;
@@ -62,7 +61,7 @@ static void every_source_with_its_state_and_counts(void)
     g_sources[1].state = DIAG_SOURCE_FAILING;
     g_sources[1].failures = 7u;
     g_sources[1].restarts = 2u;
-    const diag_view_t v = build("f47154f", DIAG_RECORDER_ON);
+    const diag_view_t v = build(DIAG_RECORDER_ON);
     HAC_CHECK_EQ_INT(v.slot_count, 2);
     HAC_CHECK(strcmp(v.slots[0].name, "scd4x") == 0);
     HAC_CHECK(strcmp(v.slots[0].state, "running") == 0);
@@ -90,7 +89,7 @@ static void each_source_state_its_word_and_what_is_trouble(void)
     };
     for (size_t i = 0u; i < sizeof(k_states) / sizeof(k_states[0]); ++i) {
         g_sources[0].state = k_states[i].state;
-        const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
+        const diag_view_t v = build(DIAG_RECORDER_NONE);
         hac_test_check(strcmp(v.slots[0].state, k_states[i].word) == 0 &&
                            v.slots[0].trouble == k_states[i].trouble,
                        "a source's word and trouble", k_states[i].word, __LINE__);
@@ -102,7 +101,7 @@ static void a_source_without_a_name_is_a_question_mark(void)
 {
     setup();
     g_sources[0].name = NULL;
-    const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
+    const diag_view_t v = build(DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(v.slots[0].name, "?") == 0);
     HAC_CHECK(strcmp(v.fields[VM_FIELD_CO2].source, "?") == 0);
 }
@@ -113,7 +112,7 @@ static void counts_stop_at_999_plus(void)
     g_sources[0].failures = 999u;
     g_sources[1].failures = 1000u;
     g_sources[1].restarts = 4000000000u;
-    const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
+    const diag_view_t v = build(DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(v.slots[0].failures, "999") == 0);
     HAC_CHECK(strcmp(v.slots[1].failures, "999+") == 0);
     HAC_CHECK(strcmp(v.slots[1].restarts, "999+") == 0);
@@ -128,7 +127,7 @@ static void every_reading_with_status_accuracy_and_source(void)
     g_r.air.iaq = measurement_ok(55.0f, 100u, 2u);
     g_r.air.iaq.accuracy = ACC_LOW;
     g_r.air.pressure_hpa = measurement_status(VAL_STALE, 100u, 2u);
-    const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
+    const diag_view_t v = build(DIAG_RECORDER_NONE);
 
     const diag_field_view_t *f = v.fields;
     HAC_CHECK(strcmp(f[VM_FIELD_CO2].label, "CO2") == 0);
@@ -147,12 +146,12 @@ static void every_reading_with_status_accuracy_and_source(void)
     // Nothing provides it, nor the gas resistance: no source.
     g_r.air.iaq = measurement_unavailable();
     g_r.air.gas_resistance_ohm = measurement_unavailable();
-    const diag_view_t w = build(NULL, DIAG_RECORDER_NONE);
+    const diag_view_t w = build(DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(w.fields[VM_FIELD_IAQ].status, "n/a") == 0);
     HAC_CHECK(strcmp(w.fields[VM_FIELD_IAQ].source, "") == 0);
     // A source id none of them has.
     g_r.air.co2_ppm.source_id = 9u;
-    const diag_view_t u = build(NULL, DIAG_RECORDER_NONE);
+    const diag_view_t u = build(DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(u.fields[VM_FIELD_CO2].source, "") == 0);
 }
 
@@ -165,7 +164,7 @@ static void one_line_for_iaq_or_the_gas(void)
         setup();
         g_r.air.iaq = measurement_status(k_given[i], 100u, 1u);
         g_r.air.gas_resistance_ohm = measurement_ok(153000.0f, 100u, 2u);
-        const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
+        const diag_view_t v = build(DIAG_RECORDER_NONE);
         HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].label, "IAQ") == 0);
         HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].source, "scd4x") == 0);
     }
@@ -244,58 +243,54 @@ static void how_a_reading_goes_on_between_its_source_s(void)
     }
 }
 
-static void the_version_and_the_recorder(void)
+static void what_the_recorder_does(void)
 {
     setup();
-    diag_view_t v = build("f47154f", DIAG_RECORDER_ON);
-    HAC_CHECK(strcmp(v.version, "f47154f") == 0);
+    diag_view_t v = build(DIAG_RECORDER_ON);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: on") == 0);
     HAC_CHECK(!v.recorder_trouble);
 
-    v = build(NULL, DIAG_RECORDER_NO_MEDIUM);
-    HAC_CHECK(v.version == NULL);
+    v = build(DIAG_RECORDER_NO_MEDIUM);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: no medium") == 0);
     HAC_CHECK(v.recorder_trouble);
 
-    v = build(NULL, DIAG_RECORDER_NONE);
+    v = build(DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: off") == 0);
 
-    v = build(NULL, DIAG_RECORDER_FULL);
+    v = build(DIAG_RECORDER_FULL);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: full") == 0);
-    v = build(NULL, DIAG_RECORDER_FAILED);
+    v = build(DIAG_RECORDER_FAILED);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: failed") == 0);
-    v = build(NULL, DIAG_RECORDER_WAITING);
+    v = build(DIAG_RECORDER_WAITING);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: waiting") == 0);
 }
 
 static void equal_ignores_what_the_screen_does_not_draw(void)
 {
     setup();
-    const diag_view_t a = build("f47154f", DIAG_RECORDER_ON);
+    const diag_view_t a = build(DIAG_RECORDER_ON);
     // A new reading, its time, the wall clock moving: none of it drawn, the
     // same picture.
     g_r.air.co2_ppm = measurement_ok(735.0f, 5100u, 1u);
     g_r.wall_time_ms += 5000u;
-    const diag_view_t b = build("f47154f", DIAG_RECORDER_ON);
+    const diag_view_t b = build(DIAG_RECORDER_ON);
     HAC_CHECK(diag_view_equal(&a, &b));
 
     // A failure is not.
     g_sources[0].failures = 1u;
-    const diag_view_t c = build("f47154f", DIAG_RECORDER_ON);
+    const diag_view_t c = build(DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&a, &c));
-    // Nor a status, an accuracy, the recorder, the version.
+    // Nor a status, an accuracy, the recorder.
     setup();
     g_r.air.iaq = measurement_ok(55.0f, 100u, 2u);
     g_r.air.iaq.accuracy = ACC_MEDIUM;
-    const diag_view_t d = build("f47154f", DIAG_RECORDER_ON);
+    const diag_view_t d = build(DIAG_RECORDER_ON);
     g_r.air.iaq.accuracy = ACC_HIGH;
-    const diag_view_t e = build("f47154f", DIAG_RECORDER_ON);
+    const diag_view_t e = build(DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&d, &e));
     HAC_CHECK(!diag_view_equal(&d, &(diag_view_t){0}));
-    const diag_view_t g = build("f47154f", DIAG_RECORDER_FULL);
+    const diag_view_t g = build(DIAG_RECORDER_FULL);
     HAC_CHECK(!diag_view_equal(&e, &g));
-    const diag_view_t h = build(NULL, DIAG_RECORDER_ON);
-    HAC_CHECK(!diag_view_equal(&e, &h));
 }
 
 static void without_sources_there_are_no_lines_for_them(void)
@@ -651,7 +646,7 @@ static diag_view_t build_battery(measurement_f32_t percent, measurement_f32_t mv
 {
     g_r.battery_percent = percent;
     g_r.battery_mv = mv;
-    return build("f47154f", DIAG_RECORDER_ON);
+    return build(DIAG_RECORDER_ON);
 }
 
 // The gauge's four states (core/app/battery_gauge.h, battery_gauge_fill()).
@@ -759,7 +754,7 @@ int main(void)
     HAC_RUN(how_a_reading_goes_on_between_its_source_s);
     HAC_RUN(one_line_for_iaq_or_the_gas);
     HAC_RUN(the_clock);
-    HAC_RUN(the_version_and_the_recorder);
+    HAC_RUN(what_the_recorder_does);
     HAC_RUN(equal_ignores_what_the_screen_does_not_draw);
     HAC_RUN(without_sources_there_are_no_lines_for_them);
     HAC_RUN(a_working_session_and_its_network);

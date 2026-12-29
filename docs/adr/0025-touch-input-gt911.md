@@ -46,7 +46,7 @@ touch works", at its end.
 
 **Amended 2026-12-27 by ADR 0058**: a tap counts by its place. On the home
 screen the title opens the menu and nothing else answers; the diagnostics
-screen opens from the menu. **Since 2026-12-29** its header leads back there,
+screen opens from the menu. **Since 2026-12-29** its title leads back there,
 and a tap under it does nothing (ADR 0058, amended).
 
 **Amended 2026-10-21 by ADR 0031** (phase 4d): the diagnostics screen has

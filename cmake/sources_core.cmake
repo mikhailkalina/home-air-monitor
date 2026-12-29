@@ -57,6 +57,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c
     ${HAC_ROOT}/core/ui/screen_languages.c
+    ${HAC_ROOT}/core/ui/screen_look.c
     ${HAC_ROOT}/core/ui/screen_menu.c
     ${HAC_ROOT}/core/ui/fonts/font.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_16.generated.c
@@ -85,7 +86,6 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/fonts/font_roboto_narrow_82.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_time_40.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_percent_28.generated.c
-    ${HAC_ROOT}/core/ui/fonts/font_roboto_version_30.generated.c
     ${HAC_ROOT}/core/ui/icons/home_icons.generated.c
 )
 

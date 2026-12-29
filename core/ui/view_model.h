@@ -183,7 +183,7 @@ typedef struct {
     uint8_t bars;                       // 0 to BATTERY_BARS
 } vm_battery_t;
 
-// The bar's five icons, which the menu has too (ui/bar_signs.h).
+// The bar's five icons, which the menu and its pages have too (ui/bar_signs.h).
 typedef struct {
     vm_battery_t battery;
     vm_wifi_t wifi;

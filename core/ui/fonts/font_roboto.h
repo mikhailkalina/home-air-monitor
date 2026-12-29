@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The typeface of the home screen, in every style (core/ui/home_layouts.c), of the menu and of
-// the page of its languages: Roboto, rasterized by apps/tools/font_gen/generate_fonts.py from
-// third_party/fonts/roboto/. Each font has only the characters that are written with it, in
-// all the languages (core/ui/languages.c); the other screens are in DejaVu Sans.
+// its pages, but of the diagnostics the title alone: Roboto, rasterized by
+// apps/tools/font_gen/generate_fonts.py from third_party/fonts/roboto/. Each font has only the
+// characters that are written with it, in all the languages (core/ui/languages.c); the other
+// screens are in DejaVu Sans.
 
 #ifndef HAC_CORE_UI_FONTS_FONT_ROBOTO_H
 #define HAC_CORE_UI_FONTS_FONT_ROBOTO_H
@@ -43,10 +44,6 @@ extern const font_t font_roboto_narrow_82;
 // battery's full part ends between two of them.
 extern const font_t font_roboto_time_40;
 extern const font_t font_roboto_percent_28;
-
-// The firmware's version, which may be of any ASCII, and the menu's word for it: as light as
-// a unit.
-extern const font_t font_roboto_version_30;
 
 #ifdef __cplusplus
 }

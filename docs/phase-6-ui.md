@@ -38,11 +38,12 @@ The owner's, 2026-12-26 and 27:
 - **The battery has its charge inside twice**, as a percentage and as how much of it is black, the
   digits white over the black. On USB a bolt takes the digits' place, and the black says about how
   full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
-- **The menu**, as drawn below: the title opens it, every choice but the language is one tap, and the
-  diagnostics screen is its last line and opens from nowhere else. Every page behind the home screen has a header with an
-  angle and the page's name, and all of it leads one level back. The menu's has the bar's icons too, and the line of the
-  diagnostics says the firmware's version (2026-12-29, ADR 0058, amended).
-- **The languages have a page of their own, which a line of the menu opens** (2026-12-29): ten buttons in two columns,
+- **The menu**: the title opens it, and each of its lines opens a page, but for the firmware's, which only says the
+  version. "Screen" has the layout, the style and the units, a tap for each choice; then the languages, and the diagnostics
+  screen, which opens from nowhere else. Every page has one header: an angle and its name, which lead one level back, and
+  the bar's icons (2026-12-29, ADR 0058, amended). What is to come gets a line of its own with what it does: the network,
+  the sensors.
+- **The languages have a page of their own** (2026-12-29): ten buttons in two columns,
   English first and the others by the alphabet of their own names ("What the languages ask", at its end).
 - **A tap on a reading opens its graph**, once there are graphs, and does nothing until then.
 - **The units are the user's choice**: Celsius or Fahrenheit; hPa, mmHg, inHg or kPa. Celsius and hPa
@@ -73,7 +74,7 @@ this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 ## The home screen, as drawn
 
 **The six screens as they are now are in the golden frames**, `tests/golden/screen_home_cards_*.png`, `lines` and
-`list`, and the menu in `screen_menu*.png`. The mocks here are the first ones, agreed on with the owner on
+`list`, and the menu and its pages in `screen_menu*.png`, `screen_look*.png` and `screen_languages*.png`. The mocks here are the first ones, agreed on with the owner on
 2026-12-27 and built that week. ADR 0060 replaced their looks a day later: the places, the sizes, the typeface and
 "all five alike". What they say of each state holds, and so does all of this section but where it says otherwise.
 
@@ -97,7 +98,7 @@ this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 - **It is the width that bounds the numbers**, not the height: Roboto at 150 to 172 px for the large
   ones, 82 to 118 for the others. The columns are not equal, each as wide as what it can say.
 - **What is left to translate**: three names, two of them in full as well -- "CO2" and "IAQ" are the same
-  everywhere --, four words for how good the air is, and the menu's eight, "Language" among them. A style is a letter.
+  everywhere --, four words for how good the air is, and the menu's ten, "Language" among them. A style is a letter.
 - **An image without BSEC** has gas resistance in IAQ's place, in kOhm up to 999 and in MOhm from
   there: 1,118 kOhm, seen once, is "1.1", and no wider than IAQ's three digits.
 
@@ -304,9 +305,8 @@ every language, for a place has one size. `test_home_layouts` says so when it do
   puts no language above another by anybody's judgement, and one is found where a reader of it looks. Each is written in
   itself, and there are no flags, which stand for countries.
 - **They need a page of their own.** The longest name is 172 px wide in the menu's type and an option there 157, and ten
-  in one line would be 59 px each, less than a finger. So the menu has a sixth line, for which there is room, 535 of
-  540 px: a globe, for whoever cannot read the language that is on, "Language", the one in force, and the arrow that
-  "Diagnostics" has. It is the one choice of two taps and not one.
+  in one line would be 59 px each, less than a finger. So the menu has a line for it: a globe, for whoever cannot read
+  the language that is on, "Language", the one in force, and the angle of every line that opens a page.
 - **The number that is stored is not the place in the menu.** 0 is English, and a language added later is last among the
   numbers and in its alphabetical place on the page.
 

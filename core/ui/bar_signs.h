@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The five signs at the right of the home screen's bar and of the menu's header
+// The five signs at the right of the home screen's bar and of the header of the menu and its pages
 // (docs/adr/0057-the-home-screen-in-icons.md, docs/adr/0058-the-menu-and-the-look.md): what the
 // device is to a PC, whether touch works, the way to Home Assistant, the Wi-Fi and the battery.
 // Each has one place, the same on every screen that has them, whatever it says and the others say:

@@ -19,6 +19,7 @@
 #include "fingers.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "ui/language.h"
 #include "ui/menu_parts.h"
 #include "ui/screen_menu.h"
 #include "ui/view_model.h"
@@ -387,7 +388,6 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     in.recorder.present = true;
     in.recorder.state = RECORDER_NO_MEDIUM;
     in.clock_source = "sntp";
-    in.version = "f47154f";
     in.network = &network;
     in.touch.state = DIAG_DEVICE_RUNNING;
     in.rtc.state = DIAG_DEVICE_NO_TIME;
@@ -398,7 +398,6 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     HAC_CHECK(strcmp(v->fields[VM_FIELD_CO2].source, "scd4x") == 0);
     HAC_CHECK(strcmp(v->recorder_text, "Recording: no medium") == 0);
     HAC_CHECK(strcmp(v->clock_source, "sntp") == 0);
-    HAC_CHECK(strcmp(v->version, "f47154f") == 0);
     HAC_CHECK(strcmp(v->broker_state, "online") == 0);
     HAC_CHECK(strcmp(v->sent, "sent 412") == 0);
     HAC_CHECK(strcmp(v->last, "last 14:07") == 0);
@@ -522,17 +521,47 @@ static void open_the_menu(void)
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
 }
 
-// What the controller hands back is the caller's to put in force; the menu then shows it with
-// a partial refresh, the way home with a full one.
+static void open_the_look(void)
+{
+    screen_redraw_note_t note;
+    open_the_menu();
+    HAC_CHECK_EQ_INT(tap(on_the_look()).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_LOOK);
+}
+
+// Every header is one level up, as a full refresh.
+static void one_tap_leads_back_to(screen_id_t screen)
+{
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, screen);
+    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TAP);
+}
+
+// The menu of now, whose lines say what is chosen, is what was drawn last.
+static bool the_menu_is_drawn_in_the_look(void)
+{
+    static uint8_t menu[PANEL_W / 2u * PANEL_H];
+    memcpy(menu, g_pixels, sizeof(menu));
+    vm_signs_t signs;
+    view_model_build_signs(&signs, &g_reading);
+    screen_menu_render(&g_fb, &g_look, &signs, inputs().version);
+    return memcmp(menu, g_pixels, sizeof(menu)) == 0;
+}
+
+// What the controller hands back is the caller's to put in force; the page then shows it with
+// a partial refresh, the way back with a full one, and the menu has it on its line.
 static void a_choice_is_handed_back_and_shown_at_once(void)
 {
-    open_the_menu();
+    open_the_look();
     screen_redraw_note_t note;
     const screen_tap_t t = tap(on_option(LOOK_PRESSURE, PRESSURE_INHG));
     HAC_CHECK_EQ_INT(t.kind, SCREEN_TAP_CHOOSES);
     HAC_CHECK_EQ_INT(t.item, LOOK_PRESSURE);
     HAC_CHECK_EQ_INT(t.option, PRESSURE_INHG);
-    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_LOOK);
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);  // not in force yet
 
     // As many in a row as there are: none is held, none counts against the budget.
@@ -548,9 +577,9 @@ static void a_choice_is_handed_back_and_shown_at_once(void)
     g_reading.air.co2_ppm = measurement_ok(1900.0f, g_clock.now_ms, 1u);
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
 
-    (void)tap(on_title());
-    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
-    HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
+    one_tap_leads_back_to(SCREEN_MENU);
+    HAC_CHECK(the_menu_is_drawn_in_the_look());
+    one_tap_leads_back_to(SCREEN_HOME);
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&g_policy), 0);
 }
 
@@ -571,28 +600,33 @@ static void the_home_screen_is_drawn_in_the_look_it_is_given(void)
     }
 }
 
-// The menu and its languages have the home screen's signs, and one that changes while they are
+// The menu and its pages have the home screen's signs, and one that changes while they are
 // up is drawn at once, by a partial refresh of the header and of nothing under it; what only
 // trembles, or is on no sign, is not.
 static void the_signs_in_the_menus_header_are_of_now(void)
 {
     static uint8_t before[PANEL_W / 2u * PANEL_H];
-    static const screen_id_t k_pages[] = {SCREEN_MENU, SCREEN_LANGUAGES};
-    for (size_t i = 0u; i < 2u; ++i) {
+    const struct {
+        screen_id_t screen;
+        finger_at_t line;
+    } pages[] = {{SCREEN_MENU, on_a_reading()},
+                 {SCREEN_LOOK, on_the_look()},
+                 {SCREEN_LANGUAGES, on_the_languages()},
+                 {SCREEN_DIAGNOSTICS, on_diagnostics()}};
+    for (size_t i = 0u; i < sizeof(pages) / sizeof(pages[0]); ++i) {
         open_the_menu();
         screen_redraw_note_t note;
-        if (k_pages[i] == SCREEN_LANGUAGES) {
-            (void)tap(on_the_languages());
-            (void)pass(FULL_MS, &note);
-        }
+        (void)tap(pages[i].line);
+        (void)pass(FULL_MS, &note);
+        HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), pages[i].screen);
         g_reading.wifi_rssi_dbm = -80;
-        g_reading.wall_time_ms = 1792148862000u;
+        g_reading.air.co2_ppm = measurement_ok(1900.0f, g_clock.now_ms, 1u);
         HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
 
         memcpy(before, g_pixels, sizeof(before));
         g_reading.link = LINK_NO_WIFI;
         HAC_CHECK_EQ_INT(pass(250u, &note).action, UPDATE_PARTIAL);
-        HAC_CHECK_EQ_INT(note.screen, k_pages[i]);
+        HAC_CHECK_EQ_INT(note.screen, pages[i].screen);
         const size_t header = (size_t)MENU_HEADER_H * g_fb.stride;
         HAC_CHECK(memcmp(before, g_pixels, header) != 0);
         HAC_CHECK(memcmp(before + header, g_pixels + header, sizeof(before) - header) == 0);
@@ -602,23 +636,49 @@ static void the_signs_in_the_menus_header_are_of_now(void)
 
 static void a_tap_beside_the_options_does_nothing(void)
 {
-    open_the_menu();
+    open_the_look();
     screen_redraw_note_t note;
     HAC_CHECK_EQ_INT(tap(on_a_reading()).kind, SCREEN_TAP_NOTHING);
     HAC_CHECK_EQ_INT(tap(on_option(LOOK_TEMPERATURE, TEMPERATURE_UNIT_COUNT)).kind,
                      SCREEN_TAP_NOTHING);
-    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_LOOK);
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
 }
 
-// Every header is one level up, as a full refresh.
-static void one_tap_leads_back_to(screen_id_t screen)
+// The title of the page is as long as its word in the language on the glass, and the way back
+// with it: "Diagnostics" in Spanish reaches further than "Menu" in English.
+static void the_way_back_is_as_wide_as_the_title_on_the_glass(void)
 {
+    const finger_at_t past_a_short_one = {260u, 30u};
+    open_the_menu();
+    HAC_CHECK_EQ_INT(tap(past_a_short_one).kind, SCREEN_TAP_NOTHING);
+    g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_SPANISH;
     screen_redraw_note_t note;
-    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);
-    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
-    HAC_CHECK_EQ_INT(note.screen, screen);
-    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TAP);
+    (void)pass(250u, &note);
+    (void)tap(on_diagnostics());
+    (void)pass(FULL_MS, &note);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_DIAGNOSTICS);
+    HAC_CHECK_EQ_INT(tap(past_a_short_one).kind, SCREEN_TAP_CHANGES);
+}
+
+// ... and a flush that failed has left the old one there, whatever was drawn for it: "Language"
+// where "Język" was to be.
+static void the_way_back_is_the_glasss_after_a_flush_that_failed(void)
+{
+    uint16_t x = MENU_TITLE_X;
+    while (menu_leads_back(languages[LANGUAGE_POLISH].words[WORD_LANGUAGE], x, 30u)) {
+        ++x;
+    }
+    HAC_CHECK(menu_leads_back(languages[LANGUAGE_ENGLISH].words[WORD_LANGUAGE], x, 30u));
+    open_the_menu();
+    (void)tap(on_the_languages());
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_POLISH;
+    const screen_inputs_t in = inputs();
+    screen_controller_render(&g_sc, &g_fb, &in);
+    HAC_CHECK_EQ_INT(tap((finger_at_t){x, 30u}).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
 }
 
 // The languages stand on a page of their own, which leads back to the menu, and whatever is
@@ -646,20 +706,13 @@ static void the_languages_are_a_page_of_the_menu(void)
     const uint64_t due = g_sc.last_touch_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
     one_tap_leads_back_to(SCREEN_MENU);
-    static uint8_t menu[PANEL_W / 2u * PANEL_H];
-    memcpy(menu, g_pixels, sizeof(menu));
-    const screen_inputs_t in = inputs();
-    vm_signs_t signs;
-    view_model_build_signs(&signs, &g_reading);
-    screen_menu_render(&g_fb, &g_look, &signs, in.version);
-    HAC_CHECK_EQ_INT(g_look.chosen[LOOK_LANGUAGE], LANGUAGE_POLISH);
-    HAC_CHECK(memcmp(menu, g_pixels, sizeof(menu)) == 0);
+    HAC_CHECK(the_menu_is_drawn_in_the_look());
     one_tap_leads_back_to(SCREEN_HOME);
 }
 
 // ... and so do the diagnostics, whose lines can be touched all over: nothing there is a way
 // anywhere, though a finger on them begins the five minutes again.
-static void the_diagnostics_lead_back_to_the_menu_and_by_their_header_alone(void)
+static void the_diagnostics_lead_back_to_the_menu_and_by_their_title_alone(void)
 {
     setup();
     screen_redraw_note_t note;
@@ -676,10 +729,9 @@ static void the_diagnostics_lead_back_to_the_menu_and_by_their_header_alone(void
     fake_clock_advance(&g_clock, SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS - 1u);
     (void)screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
-    // Its last row, at the far end from the angle.
-    HAC_CHECK_EQ_INT(tap((finger_at_t){PANEL_W - 1u, MENU_HEADER_H - 1u}).kind, SCREEN_TAP_CHANGES);
-    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
-    HAC_CHECK_EQ_INT(note.screen, SCREEN_MENU);
+    // Not by the signs either, at the header's other end.
+    HAC_CHECK_EQ_INT(tap((finger_at_t){PANEL_W - 40u, 30u}).kind, SCREEN_TAP_NOTHING);
+    one_tap_leads_back_to(SCREEN_MENU);
     // The menu's own minute, from that tap.
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
                      g_sc.last_touch_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS);
@@ -692,7 +744,8 @@ static void the_pages_of_the_menu_go_home_by_themselves(void)
     const struct {
         finger_at_t line;
         uint32_t after_ms;
-    } pages[] = {{on_the_languages(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
+    } pages[] = {{on_the_look(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
+                 {on_the_languages(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_diagnostics(), SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS}};
     for (size_t i = 0u; i < sizeof(pages) / sizeof(pages[0]); ++i) {
         open_the_menu();
@@ -708,8 +761,8 @@ static void the_pages_of_the_menu_go_home_by_themselves(void)
     }
 }
 
-// The menu and the diagnostics say which firmware runs, and nothing where nobody has said.
-static void two_screens_say_the_version_they_are_given(void)
+// The menu alone says which firmware runs, and nothing where nobody has said.
+static void the_menu_alone_says_the_version_it_is_given(void)
 {
     static uint8_t without[PANEL_W / 2u * PANEL_H];
     for (int screen = (int)SCREEN_HOME; screen <= (int)SCREEN_BATTERY_EMPTY; ++screen) {
@@ -721,7 +774,7 @@ static void two_screens_say_the_version_they_are_given(void)
         in.version = "f47154f";
         screen_controller_render(&g_sc, &g_fb, &in);
         const bool another = memcmp(without, g_pixels, sizeof(without)) != 0;
-        HAC_CHECK(another == (screen == (int)SCREEN_MENU || screen == (int)SCREEN_DIAGNOSTICS));
+        HAC_CHECK(another == (screen == (int)SCREEN_MENU));
     }
 }
 
@@ -752,6 +805,7 @@ static void the_screens_speak_the_language_that_is_chosen(void)
     g_reading.air.temperature_c = measurement_ok(23.4f, g_clock.now_ms, 1u);
     HAC_CHECK(speaks(SCREEN_HOME));
     HAC_CHECK(speaks(SCREEN_MENU));
+    HAC_CHECK(speaks(SCREEN_LOOK));
     HAC_CHECK(speaks(SCREEN_LANGUAGES));
     HAC_CHECK(speaks(SCREEN_FIRMWARE_UPDATE));
     HAC_CHECK(speaks(SCREEN_BATTERY_EMPTY));
@@ -759,9 +813,9 @@ static void the_screens_speak_the_language_that_is_chosen(void)
     HAC_CHECK(!speaks_from(SCREEN_DIAGNOSTICS, MENU_HEADER_H));
 }
 
-static void the_menu_goes_home_a_minute_after_the_last_touch(void)
+static void the_look_goes_home_a_minute_after_the_last_touch(void)
 {
-    open_the_menu();
+    open_the_look();
     screen_redraw_note_t note;
     fake_clock_advance(&g_clock, 50000u);
     (void)tap(on_option(LOOK_STYLE, STYLE_LIST));
@@ -769,7 +823,7 @@ static void the_menu_goes_home_a_minute_after_the_last_touch(void)
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
     fake_clock_advance(&g_clock, SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS - 1u);
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
-    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_LOOK);
     fake_clock_advance(&g_clock, 1u);
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
                      SCREEN_CONTROLLER_NO_DEADLINE);
@@ -810,6 +864,7 @@ static void every_screen_has_a_name(void)
         HAC_CHECK(screen_controller_screen_name((screen_id_t)i)[0] != '?');
     }
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_MENU), "menu") == 0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_LOOK), "look") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_LANGUAGES), "languages") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_DIAGNOSTICS), "diagnostics") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_BATTERY_EMPTY), "battery_empty") == 0);
@@ -832,13 +887,15 @@ int main(void)
     HAC_RUN(a_choice_is_handed_back_and_shown_at_once);
     HAC_RUN(the_home_screen_is_drawn_in_the_look_it_is_given);
     HAC_RUN(a_tap_beside_the_options_does_nothing);
+    HAC_RUN(the_way_back_is_as_wide_as_the_title_on_the_glass);
+    HAC_RUN(the_way_back_is_the_glasss_after_a_flush_that_failed);
     HAC_RUN(the_languages_are_a_page_of_the_menu);
-    HAC_RUN(the_diagnostics_lead_back_to_the_menu_and_by_their_header_alone);
+    HAC_RUN(the_diagnostics_lead_back_to_the_menu_and_by_their_title_alone);
     HAC_RUN(the_pages_of_the_menu_go_home_by_themselves);
-    HAC_RUN(two_screens_say_the_version_they_are_given);
+    HAC_RUN(the_menu_alone_says_the_version_it_is_given);
     HAC_RUN(the_signs_in_the_menus_header_are_of_now);
     HAC_RUN(the_screens_speak_the_language_that_is_chosen);
-    HAC_RUN(the_menu_goes_home_a_minute_after_the_last_touch);
+    HAC_RUN(the_look_goes_home_a_minute_after_the_last_touch);
     HAC_RUN(a_tap_before_the_new_screen_has_come_counts_for_neither);
     HAC_RUN(every_screen_has_a_name);
     return hac_test_summary();

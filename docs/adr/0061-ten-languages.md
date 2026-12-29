@@ -47,7 +47,8 @@ once, by a partial refresh, as every choice of the menu (ADR 0058), and the titl
 back to the menu. The line has a globe and the language's own name, for whoever cannot read the word beside them.
 *Since the same day every line of the menu begins with such a picture (ADR 0058), and the globe moved there with them.
 And since the same day the page is titled with the menu's word for it, which changes with the choice, and leads back to the
-menu: "home, where it is seen" was one level more than a tap on "back" says.*
+menu: "home, where it is seen" was one level more than a tap on "back" says. It is the menu's second line since the layout,
+the style and the units have a page too.*
 
 **Which one is chosen is a number under a key of its own**, `look_language`, as ADR 0058 has it for the others. The number
 is not the place on the page: 0 is English, a new language gets the next number and stands on the page where its name
@@ -78,8 +79,8 @@ no font has is found as the empty box that it would be on the glass.
 - The update's and the empty cell's screens speak too. Their composition is what it was: icons in place of some of their
   words, as the owner has asked, are a step of their own.
 - `PERSISTED_STATE_VERSION` is 13. A device that updates while it sleeps on a battery starts as from a power-on, once.
-- Changing a word may need a run of `generate_fonts.py`. `test_home_layouts`, `test_screen_menu`, `test_screen_languages`
-  and `test_screen_texts` say so when it was forgotten.
+- Changing a word may need a run of `generate_fonts.py`. `test_home_layouts`, `test_menu_header`, `test_screen_menu`,
+  `test_screen_look`, `test_screen_languages` and `test_screen_texts` say so when it was forgotten.
 - A language more is a number and a name in `look.h/.c`, a row in `languages.c`, a place on the page, and a run of the
   generator. The page is full with ten: an eleventh takes a sixth row, for which there is room.
 - **Tests**: `test_languages` holds the table to being whole; `test_home_layouts` takes three times as long, some 16 s.

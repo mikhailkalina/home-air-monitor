@@ -8,23 +8,21 @@
 // name can be, the network's -- "joining", a network's name of 32 octets,
 // "-127 dBm", "255.255.255.255", "offline", "sent 999k+", "refused 999+",
 // "last 15.10 23:58" (docs/adr/0031-the-network-on-the-screen.md) --
-// the longest version at the header's end, the devices' lines --
+// the devices' lines --
 // "starting", "drift -99.9 ppm" -- "Battery 100 % 6600 mV" and "Recording:
 // no medium" (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md)
 // -- with every line of the sources' section filled, and checks by pixels that
 // nothing reaches the margins or a rule, that each column keeps clear of the
-// next, that every line stays a line of its own, and that the title, in every
-// language, and the version, as the two halves of the last line, never meet.
+// next, that every line stays a line of its own, and that the two halves of the
+// last line never meet. The header is test_menu_header.c's.
 
 #include <stdint.h>
 #include <string.h>
 
-#include "empty_box.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
 #include "ui/diagnostics_view.h"
 #include "ui/fonts/font_dejavu_sans.h"
-#include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/ink.h"
 #include "ui/language.h"
@@ -39,13 +37,19 @@
 #define LINE_CLEARANCE 2
 #define HALVES_CLEARANCE 24
 
-// As long as ESP-IDF lets one be (esp_app_desc_t), and as wide as git makes them.
-#define LONGEST_VERSION "phase-6-languages-88-g0b480a1-d"
-
 static uint8_t g_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_fb;
 static diag_view_t g_view;  // the view rendered last
-static const language_t *g_language = &languages[LANGUAGE_ENGLISH];
+
+static void render(const diag_view_t *v)
+{
+    static const vm_signs_t k_signs = {.battery = {.percent = "100", .bars = BATTERY_BARS},
+                                       .wifi = VM_WIFI_STRONG,
+                                       .broker = VM_BROKER_SENT,
+                                       .touch = TOUCH_WORKS,
+                                       .usb = USB_LINK_SERIAL};
+    screen_diagnostics_render(&g_fb, v, &languages[LANGUAGE_ENGLISH], &k_signs);
+}
 
 static bool inked(int32_t x, int32_t y)
 {
@@ -146,7 +150,6 @@ static diag_view_t widest(const char *recorder)
     v.fields[VM_FIELD_CO2].label = "Temperature";  // the widest label on every line
     v.clock_set = true;
     v.clock_source = "--wall-time";  // the simulator's, wider than any of the board's
-    v.version = LONGEST_VERSION;
     set(v.recorder_text, sizeof(v.recorder_text), recorder);
     v.recorder_trouble = true;
 
@@ -260,17 +263,6 @@ static void check_layout(const char *what)
     check_columns(clock_cols, v->clock_set ? 3u : 2u, LINE_TOP(clock_y), LINE_BOTTOM(clock_y),
                   what);
 
-    // The title is the menu's word for the page, and the version ends at the margin.
-    const char *title = g_language->words[WORD_DIAGNOSTICS];
-    const int32_t title_end = MENU_TITLE_X + gfx_measure_text_ink(&font_roboto_text_40, title);
-    const int32_t version_x = right - gfx_measure_text_ink(&font_roboto_version_30, v->version);
-    const int32_t header_bottom = MENU_HEADER_H - rule - 1;
-    ok = version_x - title_end >= HALVES_CLEARANCE &&
-         clear(title_end, 0, version_x - 1, header_bottom) &&
-         !clear(MENU_TITLE_X, 0, title_end - 1, header_bottom) &&
-         !clear(version_x, 0, version_x + 20, header_bottom) &&
-         !clear(right - 20, 0, right - 1, header_bottom);
-    hac_test_check(ok, "the title and the version stay apart", what, __LINE__);
     hac_test_check(widest_gap(LINE_TOP(SCREEN_DIAG_FOOT_BASELINE), PANEL_H - 1) >= HALVES_CLEARANCE,
                    "the last line's halves stay apart", what, __LINE__);
 }
@@ -280,55 +272,12 @@ static void the_widest_texts_fit(void)
     const char *recorders[] = {"Recording: no medium", "Recording: waiting", "Recording: off"};
     for (size_t i = 0u; i < 3u; ++i) {
         g_view = widest(recorders[i]);
-        screen_diagnostics_render(&g_fb, &g_view, g_language);
+        render(&g_view);
         check_layout(recorders[i]);
         g_view.clock_set = false;  // the longer word
         g_view.clock_source = NULL;
-        screen_diagnostics_render(&g_fb, &g_view, g_language);
+        render(&g_view);
         check_layout("the clock not set");
-    }
-}
-
-// The menu's header over it, with this page's name.
-static void the_title_fits_in_every_language(void)
-{
-    static uint8_t page[PANEL_W / 2 * PANEL_H];
-    framebuffer_t of_page;
-    framebuffer_init(&of_page, page, sizeof(page), PANEL_W, PANEL_H, PIXFMT_GRAY4);
-    for (size_t i = 0u; i < LANGUAGE_COUNT; ++i) {
-        g_language = &languages[i];
-        g_view = widest("Recording: no medium");
-        screen_diagnostics_render(&g_fb, &g_view, g_language);
-        check_layout(g_language->name);
-        HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
-
-        g_view.version = NULL;
-        screen_diagnostics_render(&g_fb, &g_view, g_language);
-        menu_draw_page(&of_page, g_language->words[WORD_DIAGNOSTICS]);
-        HAC_CHECK(memcmp(page, g_pixels, (size_t)MENU_HEADER_H * g_fb.stride) == 0);
-    }
-    g_language = &languages[LANGUAGE_ENGLISH];
-}
-
-// Whatever a tag is called: nobody asks the font first.
-static void a_version_of_any_characters_is_drawn_in_black(void)
-{
-    static const char *const parts[] = {"0123456789.-_+/", "abcdefghijklmnopqr", "stuvwxyz",
-                                        "ABCDEFGHIJKLMN", "OPQRSTUVWXYZ"};
-    for (size_t i = 0u; i < sizeof(parts) / sizeof(parts[0]); ++i) {
-        g_view = widest("Recording: on");
-        g_view.version = parts[i];
-        screen_diagnostics_render(&g_fb, &g_view, g_language);
-        HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_version_30, INK_PRIMARY, INK_BACKGROUND));
-        unsigned black = 0u;
-        for (int32_t y = 0; y < MENU_HEADER_H - SCREEN_DIAG_RULE_PX; ++y) {
-            for (int32_t x = PANEL_W / 2; x < PANEL_W; ++x) {
-                const uint8_t level = framebuffer_get_pixel(&g_fb, x, y);
-                HAC_CHECK(level == INK_BACKGROUND || level == INK_PRIMARY);
-                black += (level == INK_PRIMARY) ? 1u : 0u;
-            }
-        }
-        HAC_CHECK(black > 500u);
     }
 }
 
@@ -343,7 +292,7 @@ static void every_network_word_fits(void)
             g_view = widest("Recording: no medium");
             g_view.wifi_state = wifi[i];
             g_view.broker_state = broker[j];
-            screen_diagnostics_render(&g_fb, &g_view, g_language);
+            render(&g_view);
             check_layout(wifi[i]);
         }
     }
@@ -357,7 +306,7 @@ static void every_network_word_fits(void)
     g_view.sent[0] = '\0';
     g_view.refused[0] = '\0';
     g_view.last[0] = '\0';
-    screen_diagnostics_render(&g_fb, &g_view, g_language);
+    render(&g_view);
     check_layout("no telemetry");
 }
 
@@ -366,7 +315,7 @@ static void a_long_network_name_is_shortened_to_its_column(void)
 {
     g_view = widest("Recording: on");
     g_view.rssi[0] = '\0';  // nothing in the next column: only the name could be there
-    screen_diagnostics_render(&g_fb, &g_view, g_language);
+    render(&g_view);
     HAC_CHECK(clear(SCREEN_DIAG_NET_COUNT_X - SCREEN_DIAG_COLUMN_GAP,
                     LINE_TOP(SCREEN_DIAG_NET_BASELINE), PANEL_W - SCREEN_DIAG_MARGIN - 300,
                     LINE_BOTTOM(SCREEN_DIAG_NET_BASELINE)));
@@ -378,7 +327,7 @@ static void a_long_name_is_shortened_to_its_column(void)
 {
     diag_view_t v = widest("Recording: on");
     g_view = v;
-    screen_diagnostics_render(&g_fb, &v, g_language);
+    render(&v);
     // The name's column ends a gap before the state's.
     const int32_t top = MENU_HEADER_H;
     HAC_CHECK(clear(SCREEN_DIAG_SLOT_STATE_X - SCREEN_DIAG_COLUMN_GAP, top,
@@ -402,7 +351,7 @@ static void every_note_of_the_board_s_fits(void)
 
 static int source_section_lines(const diag_view_t *v)
 {
-    screen_diagnostics_render(&g_fb, v, g_language);
+    render(v);
     const int32_t top = MENU_HEADER_H;
     return count_bands(SCREEN_DIAG_MARGIN, top, PANEL_W - SCREEN_DIAG_MARGIN - 1,
                        SCREEN_DIAG_SLOTS_RULE_Y - 1, LINE_CLEARANCE);
@@ -447,22 +396,22 @@ static void every_battery_text_fits(void)
     for (size_t i = 0u; i < sizeof(texts) / sizeof(texts[0]); ++i) {
         g_view = widest("Recording: no medium");
         set(g_view.battery, sizeof(g_view.battery), texts[i]);
-        screen_diagnostics_render(&g_fb, &g_view, g_language);
+        render(&g_view);
         check_layout(texts[i]);
         g_view.battery_mv[0] = '\0';
-        screen_diagnostics_render(&g_fb, &g_view, g_language);
+        render(&g_view);
         check_layout(texts[i]);
     }
 }
 
-// The held link is not on this screen (docs/adr/0034): the MQTT line says
-// it. Same facts, only the held link differs -- the same picture, and
-// diag_view_equal() says so, so no redraw is due for it: one due for
+// The held link is in no line of this screen (docs/adr/0034): the MQTT line says
+// it, and the header has its sign. Same facts, only the held link differs -- the same lines, and
+// diag_view_equal() says so, so no redraw is due for them: one due for
 // something the screen does not draw renders the frame, raises the panel's
 // rail and finds nothing to flush. The first version of the network's lines
 // had such redraws (docs/adr/0031), then tried again every second until the
 // screen timed out (docs/adr/0044).
-static void the_held_link_is_not_on_the_screen(void)
+static void the_held_link_is_in_none_of_its_lines(void)
 {
     static const link_status_t k_links[] = {LINK_UNKNOWN, LINK_NO_WIFI, LINK_NO_BROKER,
                                             LINK_ONLINE};
@@ -476,7 +425,7 @@ static void the_held_link_is_not_on_the_screen(void)
         r.link = k_links[i];
         const diag_facts_t f = {.reading = &r, .network = n};
         diag_view_build(&views[i], &f);
-        screen_diagnostics_render(&g_fb, &views[i], g_language);
+        render(&views[i]);
         memcpy(frames[i], g_pixels, sizeof(g_pixels));
     }
     for (size_t i = 1u; i < N; ++i) {
@@ -490,11 +439,9 @@ int main(void)
 {
     framebuffer_init(&g_fb, g_pixels, sizeof(g_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
     HAC_RUN(the_widest_texts_fit);
-    HAC_RUN(the_title_fits_in_every_language);
-    HAC_RUN(a_version_of_any_characters_is_drawn_in_black);
     HAC_RUN(every_network_word_fits);
     HAC_RUN(a_long_network_name_is_shortened_to_its_column);
-    HAC_RUN(the_held_link_is_not_on_the_screen);
+    HAC_RUN(the_held_link_is_in_none_of_its_lines);
     HAC_RUN(a_long_name_is_shortened_to_its_column);
     HAC_RUN(every_note_of_the_board_s_fits);
     HAC_RUN(no_sources_says_so);

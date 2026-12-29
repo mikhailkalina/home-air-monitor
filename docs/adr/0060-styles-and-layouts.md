@@ -107,7 +107,7 @@ geometry, and the pictures follow the layout that is chosen above them.
 - **Licence**: Roboto is under the SIL Open Font License 1.1, its source and text in `third_party/`.
 - **Tests**: `test_home_layouts` draws every table with each reading in every state and unit, at its widest number and
   in the widest of nine languages, and holds it to its place, its parts apart from each other and from the lines;
-  `test_screen_home_layout` the bar; `test_screen_menu` every option's picture and touch from the one table;
+  `test_screen_home_layout` the bar; `test_screen_look` every option's picture and touch from the one table;
   `test_look` the defaults and the old keys. `test_home_layouts` also holds A's cards to even gaps, 16 px around them
   and 12 between, and what each says to one distance from its edges. The golden frames are a chosen set, not all combinations:
   the six on an ordinary day, each style in bad air and in trouble, the bar's states, the units and the menu.

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The diagnostics screen (docs/adr/0025-touch-input-gt911.md): the last line
-// of the menu brings it, its header leads back there, and five minutes
+// of the menu brings it, its title leads back there, and five minutes
 // untouched take it away (core/app/screen_controller.h). It draws a
 // diag_view_t (core/ui/diagnostics_view.h) under the menu's header
 // (core/ui/menu_parts.h), whose title alone is in the language that is chosen.
 //
-//   <  Diagnostics                                           f47154f-dirty
+//   <  Diagnostics                              (the home screen's signs)
 //   ----------------------------------------------------------------------
 //   scd4x        running      failures 0          restarts 0
 //   bme68x       failing      failures 3          restarts 1
@@ -37,15 +37,15 @@
 // sensor sources first, then the devices beside them -- the touch controller,
 // the RTC -- in the sources' columns, while room remains: with the board's two
 // sources, both. The battery has the last line's left half, the recorder its right one
-// (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md), and the firmware's
-// version the header's right end: there is room for the 31 characters that ESP-IDF lets one
-// have. The clock's line is of the time that the device goes by and not the RTC's: while that has
-// "no time" the network sets it all the same.
+// (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md). The clock's line is of the
+// time that the device goes by and not the RTC's: while that has "no time" the network sets it all
+// the same.
 //
 // Under the header there is room for these thirteen lines and no more: four of
 // sources and devices, five readings, the network's two
 // (docs/adr/0031-the-network-on-the-screen.md), the clock's and the battery's. The held link
-// is not among them: the MQTT line says the same, live (docs/adr/0038).
+// is not among them, for the MQTT line says the same, live (docs/adr/0038): it is a sign in the
+// header, as everywhere.
 
 #ifndef HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
 #define HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
@@ -54,6 +54,7 @@
 #include "ui/diagnostics_view.h"
 #include "ui/language.h"
 #include "ui/menu_parts.h"
+#include "ui/view_model.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -104,10 +105,14 @@ extern "C" {
 // What a column's text keeps clear of the next column.
 #define SCREEN_DIAG_COLUMN_GAP 14
 
-// Repaints the whole of `fb`, its title in `language`. Laid out for 960x540; every
-// primitive clips, so a smaller buffer renders a cropped screen rather than
+// What a tap at (x, y) asks for: MENU_BACK, or nothing, for nothing else on it leads anywhere.
+menu_answer_t screen_diagnostics_answer(const language_t *language, uint16_t x, uint16_t y);
+
+// Repaints the whole of `fb`, its title in `language`, `signs` beside it. Laid out for 960x540;
+// every primitive clips, so a smaller buffer renders a cropped screen rather than
 // corrupting memory.
-void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language);
+void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language,
+                               const vm_signs_t *signs);
 
 #ifdef __cplusplus
 }
