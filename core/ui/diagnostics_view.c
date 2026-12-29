@@ -213,13 +213,13 @@ static size_t append_size(char *dst, size_t cap, size_t len, uint32_t mb)
         len = text_append_u64(dst, cap, len, mb, 1u);
         return text_append_str(dst, cap, len, " MB");
     }
-    const uint64_t tenths = ((uint64_t)mb * 10u + MB_PER_GB / 2u) / MB_PER_GB;
     if (mb < GB_IN_TENTHS_MAX_MB) {
+        const uint64_t tenths = ((uint64_t)mb * 10u + MB_PER_GB / 2u) / MB_PER_GB;
         len = text_append_u64(dst, cap, len, tenths / 10u, 1u);
         len = text_append_char(dst, cap, len, '.');
         len = text_append_u64(dst, cap, len, tenths % 10u, 1u);
     } else {
-        len = text_append_u64(dst, cap, len, (tenths + 5u) / 10u, 1u);
+        len = text_append_u64(dst, cap, len, ((uint64_t)mb + MB_PER_GB / 2u) / MB_PER_GB, 1u);
     }
     return text_append_str(dst, cap, len, " GB");
 }

@@ -305,6 +305,12 @@ static void what_card_it_is(void)
         {"SDSC", 1023u, 1024u, "SDSC 1023 MB", "1.0 GB free"},
         {"SDXC", 102399u, 102400u, "SDXC 100.0 GB", "100 GB free"},
         {"SDXC", 121942u, 60000u, "SDXC 119 GB", "58.6 GB free"},
+        // To the nearest whole GB from the MB, not from the tenths: 100.45 GB up to 100.5.
+        {"SDXC", 102860u, 102860u, "SDXC 100 GB", "100 GB free"},
+        {"SDXC", 102861u, 102861u, "SDXC 100 GB", "100 GB free"},
+        {"SDXC", 102900u, 102900u, "SDXC 100 GB", "100 GB free"},
+        {"SDXC", 102911u, 102911u, "SDXC 100 GB", "100 GB free"},
+        {"SDXC", 102912u, 102912u, "SDXC 101 GB", "101 GB free"},
         {"SDXC", 2097152u, 1047552u, "SDXC 2048 GB", "1023 GB free"},
     };
     setup();

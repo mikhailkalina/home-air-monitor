@@ -210,11 +210,11 @@ static void an_hourglass_is_even(void)
         // Halfway from the lid to where the walls turn in.
         const int32_t y = hourglass->height / 6;
         int32_t x = 0;
-        while (!picture_has(hourglass, x, y)) {
+        while (x < hourglass->width && !picture_has(hourglass, x, y)) {
             ++x;
         }
         int32_t wall = 0;
-        while (picture_has(hourglass, x + wall, y)) {
+        while (x + wall < hourglass->width && picture_has(hourglass, x + wall, y)) {
             ++wall;
         }
         HAC_CHECK_EQ_INT(wall, k_side_walls[i]);
