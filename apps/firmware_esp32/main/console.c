@@ -372,8 +372,7 @@ static void print_card(void)
                (unsigned long)s_card.mount_attempts, (unsigned long)s_card.mounts);
         return;
     }
-    printf("SD mounted card=%s %s %llu MB, spi %lu kHz\n", s_card.card.name,
-           s_card.card.sdhc ? "SDHC/SDXC" : "SDSC",
+    printf("SD mounted card=%s %s %llu MB, spi %lu kHz\n", s_card.card.name, s_card.card_type,
            (unsigned long long)(s_card.card.capacity_bytes / BYTES_PER_MB),
            (unsigned long)s_card.card.freq_khz);
     if (s_card.card.free_known) {

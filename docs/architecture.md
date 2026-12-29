@@ -110,13 +110,15 @@ home-air-monitor/
 │   │                               #   IAQ's bands (ADR 0021); date and local time without time.h (ADR 0023)
 │   ├── text/                       # text without stdio; UTF-8, a character at a time
 │   ├── frame/                      # the framebuffer, port_display's too
-│   ├── config/                     # over port_storage: the look, which layout, style and units the
-│   │                               #   home screen has (ADR 0058, 0060)
+│   ├── config/                     # over port_storage: the look, which layout, style, units and
+│   │                               #   language the home screen has (ADR 0058, 0060, 0061)
 │   ├── ui/                         # view_model.c, diagnostics_view.c: what is said, decided;
 │   │                               #   home_layouts.c, where and how the home screen has it, a table
 │   │                               #   for each style and layout (ADR 0060); screen_*.c: drawn, with gfx.c,
-│   │                               #   fonts/ and icons/, both generated (ADR 0057); screen_menu.c
-│   │                               #   also says what is under a finger (ADR 0058)
+│   │                               #   fonts/ and icons/, both generated (ADR 0057); the menu's and
+│   │                               #   its pages', over menu_parts.c, also say what is under a finger,
+│   │                               #   which is a button.c wherever it leads somewhere
+│   │                               #   (ADR 0058); languages.c, every word in every language (ADR 0061)
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
 │   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024)
 │   ├── reporting/                  # what goes over MQTT and when: reporter.c between port_net and
@@ -191,7 +193,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| Ten languages, then graphs, then what else phase 6 was to have -- the network's settings on the device, firmware over the network, a crash's dump, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
+| Graphs, then what else phase 6 was to have -- the network's settings on the device, firmware over the network, a crash's dump, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 

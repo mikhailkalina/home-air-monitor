@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The simulator's scripted taps (docs/adr/0025-touch-input-gt911.md): a
-# headless run taps on a reading, which does nothing, opens the menu, chooses a unit and
-# goes home, then through the menu to the diagnostics and home by that screen's own timeout --
+# headless run taps on a reading and on the title, which do nothing, opens the menu by the stripes,
+# where neither a line's name nor the firmware's line does anything, and its page of the look,
+# chooses a unit and goes back, opens the page of the languages, chooses one and goes back, to the
+# menu and home, then through the menu to the diagnostics, where neither a reading nor the title
+# does anything, home from there by the house and in again, and home by that screen's own timeout --
 # and says, for each change a tap made, how long it took to reach the glass;
 # each change of screen is a redraw a person asked for, so it goes out at once as a
 # full refresh (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md), and a choice as a
@@ -22,7 +25,7 @@ execute_process(
     COMMAND ${SIMULATOR} --headless --duration 420 --wall-time 2026-10-16T12:00:00Z
             --scenario-co2 ${SCENARIOS}/co2_spike_meeting.csv
             --scenario-env ${SCENARIOS}/normal_day.csv
-            --taps "20:480,270;30:60,30;40:523,337;45:60,30;95:60,30;100:60,416"
+            --taps "20:480,270;22:150,36;30:60,30;32:60,111;34:600,342;36:600,111;40:523,337;43:200,36;46:600,188;50:712,179;55:200,36;60:60,30;80:60,30;85:600,265;90:480,270;92:480,30;95:60,30;98:60,30;102:600,265"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run with taps failed (${result}):\n${out}")
@@ -33,14 +36,37 @@ set(expected
     "\\[screen\\] tap at 60,30: menu next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] menu \\(tap\\) latency_ms=[0-9]+"
+    "\\[screen\\] tap at 600,111: look next"
+    "\\[policy\\] full     reason=request"
+    "\\[screen\\] look \\(tap\\) latency_ms=[0-9]+"
     "\\[look\\] pressure: mmhg, stored: ok"
     "\\[policy\\] partial  reason=status"
+    "\\[screen\\] tap at 200,36: menu next"
+    "\\[policy\\] full     reason=request"
+    "\\[screen\\] menu \\(tap\\) latency_ms=[0-9]+"
+    "\\[screen\\] tap at 600,188: languages next"
+    "\\[policy\\] full     reason=request"
+    "\\[screen\\] languages \\(tap\\) latency_ms=[0-9]+"
+    "\\[look\\] language: polish, stored: ok"
+    "\\[policy\\] partial  reason=status"
+    "\\[screen\\] tap at 200,36: menu next"
+    "\\[policy\\] full     reason=request"
+    "\\[screen\\] menu \\(tap\\) latency_ms=[0-9]+"
     "\\[screen\\] tap at 60,30: home next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] home \\(tap\\) latency_ms=[0-9]+"
     "\\[screen\\] tap at 60,30: menu next"
     "\\[policy\\] full     reason=request"
-    "\\[screen\\] tap at 60,416: diagnostics next"
+    "\\[screen\\] tap at 600,265: diagnostics next"
+    "\\[policy\\] full     reason=request"
+    "\\[screen\\] diagnostics \\(tap\\) latency_ms=[0-9]+"
+    "\\[screen\\] tap at 60,30: home next"
+    "\\[policy\\] full     reason=request"
+    "\\[screen\\] home \\(tap\\) latency_ms=[0-9]+"
+    "\\[screen\\] tap at 60,30: menu next"
+    "\\[policy\\] full     reason=request"
+    "\\[screen\\] menu \\(tap\\) latency_ms=[0-9]+"
+    "\\[screen\\] tap at 600,265: diagnostics next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] diagnostics \\(tap\\) latency_ms=[0-9]+"
     "\\[policy\\] full     reason=request"
@@ -57,9 +83,10 @@ foreach(line IN LISTS expected)
     string(SUBSTRING "${rest}" ${after} -1 rest)
 endforeach()
 
-# A reading is no way into anything yet.
-if(out MATCHES "tap at 480,270")
-    message(FATAL_ERROR "a tap on a reading changed the screen:\n${out}")
+# A reading is no way into anything yet, on the home screen or the diagnostics; nor is a line's
+# name, the firmware's line, or the title of either.
+if(out MATCHES "tap at (480,270|150,36|60,111|600,342|480,30)")
+    message(FATAL_ERROR "a tap on nothing changed the screen:\n${out}")
 endif()
 
 # No change of screen waited for the sensor cycle: none was ever held.
@@ -70,13 +97,13 @@ foreach(w IN LISTS waits)
     endif()
 endforeach()
 
-# Every change of screen is full: the four taps' and the timeout's.
+# Every change of screen is full: the eleven taps' and the timeout's.
 string(REGEX MATCHALL "\\[policy\\] [a-z]+ +reason=request" requests "${out}")
 string(REGEX REPLACE " +reason=request" "" requests "${requests}")
 string(REPLACE "[policy] " "" requests "${requests}")
-if(NOT requests STREQUAL "full;full;full;full;full")
+if(NOT requests STREQUAL "full;full;full;full;full;full;full;full;full;full;full;full")
     message(FATAL_ERROR "the changes of screen were \"${requests}\", not "
-                        "full five times:\n${out}")
+                        "full twelve times:\n${out}")
 endif()
 
 execute_process(

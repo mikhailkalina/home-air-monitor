@@ -1154,6 +1154,9 @@ clusters to it when the installed update is deleted; the card's logs name 21 ins
 MB in all. Left as it is: nothing but `sd` reads the count, FatFs refuses a write by it only at zero,
 and `CONFIG_FATFS_DONT_TRUST_FREE_CLUSTER_CNT` would cost a scan of the FAT, some 5 s here.
 
+*2026-12-29*: the diagnostics screen shows it too, to a tenth of a GB (ADR 0041, amended). With the card on the PC's cable Windows
+had 14,495 MB free, and the board a minute later, an update installed from it, 14,545: 50 MB too high, 14.2 GB both.
+
 ## The touch panel on the board (phase 3g)
 
 **Done 2026-10-20**:
@@ -4539,6 +4542,26 @@ failure.**
   landing of its last write, the rest its 21 ppm.
 - *USB in the morning* woke it with its state kept, a session 7.8 s later, and the SCD41's first start went through.
 
+**The next night, 2026-12-29** (2026-12-28 23:40:18 to 07:35:58 UTC, 7 h 56 min; `db5b623-dirty`, the bar as designed; the
+card's log, no PPK2): **290 wakes, 288 by the timer, one by the button and the last by USB, no reset, no error line, all 24
+reports at the first attempt and at a session's first try.** The figures below leave out the first two and a half minutes,
+in which the owner had the menu open.
+- *The reports*: the radio was asked for within 1.2 s after their CO2, an address came in 4.1-4.4 s and the radio was off
+  within 7.1 s of the CO2. The gaps between them were 5 to 60 minutes; an airing at the start and CO2 rising
+  in the morning made them more than the 13 of the night before.
+- *Redraws*: 67, 6 of them full, none with an error: CO2 38 times, IAQ 17, temperature 6, humidity 1, and the tick alone 5
+  times. The dots stood 58 % of the time.
+- *The looks* found the room changed 8 times in 186.
+- *IAQ* went from 139 at 02:00 to 170 at 05:00 while the gas resistance fell from 866 to 817 kOhm, so the air did get worse.
+  But at the same resistance and humidity the night before it was some 16 points better, with thirteen restarts between
+  the two: the scale's move that "BSEC's first reading after a start" has.
+- *An airing*, 23:45 to about 23:56, CO2 from 1,068 ppm to 450: its first reading of IAQ was no better than the one before,
+  171 after 169, and the next two 157 and 134, by the gas resistance's rise from 773 to 1,009 kOhm. With the window shut the
+  resistance fell to 813 in five minutes, and IAQ was 200, its accuracy `medium` for ten minutes; 159 and 149 came after it.
+  Another 200 with `medium` came at 06:55 without an airing, as the room got worse, 191 and 179 after it.
+- *What it drew*: some 1.85 mA by the charges in the table above, an ESTIMATE. The cell went from 4.152 to 4.142 V.
+- *The clocks*: `now_ms()` 0.200 % fast at 20-23 C. The RTC was 1,107 ms behind SNTP, 0.5 s of it its last write's landing.
+
 **Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)
@@ -4982,3 +5005,92 @@ controller that does not answer.
 
 **The cloud without its thorns**, 23:35 UTC: the owner saw a sharp corner inside it, beside the tick. At the broker in 18 s after
 two failed attempts at the Wi-Fi, all four devices on the bus, its first two redraws without an error.
+
+## The languages on the board (phase 6, ADR 0061)
+
+**2026-12-29, 07:40 UTC**: `6f77c39-dirty`, built 02:27 local, with BSEC, Wi-Fi and MQTT, 1,547,200 bytes, on USB. Up without an
+error line, all four devices on the bus, the card written to; at the broker in 25 s, after three failed attempts at the Wi-Fi at
+-64 to -70 dBm. 3,460 bytes of the event loop's stack left at the first frame, as with the image before.
+
+In the first 90 s the owner opened the page of languages three times and chose Russian, Belarusian and Ukrainian, each
+`stored=ok`:
+
+- from a tap to the finished screen: the menu 1.81-1.82 s, the page of languages 1.79, home 1.98, all full refreshes, as fast as
+  the menu and home were before;
+- the choice itself is a partial refresh of the buttons that change, 140 to 298 rows, 0.6 s from the tap to the glass;
+- none of its redraws with an error.
+
+*By the owner*, the same morning: everything works. What they thought of the letters' marks, the comma and the globe one by
+one is not noted.
+
+**The pictures before the menu's lines**, 07:54 UTC (`b0480a1-dirty`, 1,547,792 bytes; ADR 0058, amended). On USB, at the broker in
+18 s after two failed attempts at the Wi-Fi, its first two redraws without an error. In the next five minutes the owner
+opened the menu and closed it several times, by the controller's own count of touches without a failed read, and took the
+pictures; the arrow back beside the title they like less.
+
+**The menu's header and the firmware's version**, 10:13 UTC (`f47154f-dirty`, 1,554,384 bytes; ADR 0058, amended). On USB, at the
+broker in 18 s after two failed attempts at the Wi-Fi, -66 dBm, its first two redraws without an error, 3,460 bytes of the
+event loop's stack left at the first frame, as before. In the 34 minutes that it ran the owner's finger went through the pages,
+113 events of the controller without a failed read, on the header and on the lines. *By the owner*: the version's grey a
+level lighter, 11 where it was 10.
+
+**The title "Pavetra"**, 10:48 UTC (`f47154f-dirty`, 1,554,384 bytes), with the version in that grey. On USB, at the broker in 18 s
+after two failed attempts at the Wi-Fi, -64 dBm, its first two redraws without an error, 3,348 bytes of the event loop's stack
+left. *By the owner*: they had meant a level darker, not lighter.
+
+**The version's grey at 9**, 10:58 UTC (`6a20cee-dirty`). On USB, at the broker, 3,316 bytes of the event loop's stack left. It ran
+eleven minutes: the owner asked for the next image meanwhile.
+
+**The bar's icons in the menu, and the version on its line**, 11:09 UTC (`6a20cee-dirty`, 1,555,104 bytes; ADR 0058, amended). On USB,
+at the broker in 25 s after three failed attempts at the Wi-Fi, 3,468 bytes of the event loop's stack left at the first frame, no
+line of an error in what was read of its first 100 s, all but 20 of them. The owner's finger went through the pages, 82 interrupts of the controller without a failed
+read:
+
+- the menu is on the glass 1.82-1.86 s after a tap, the diagnostics 1.92-1.93 and home 1.97-1.98, as before;
+- **an icon that changed while the menu was up**: a minute after the session began the broker's cloud got its tick there, by a
+  partial refresh of 60 x 44 pixels at 706,14, that icon and nothing else.
+
+*By the owner*, after 58 events of the controller without a failed read: the version in black, on the menu's line and on the
+diagnostics; and only the icons to answer a finger, with a little room, and not the names beside them.
+
+**The icons alone lead, and the clock on the diagnostics**, 11:21 UTC (`6a20cee-dirty`, 1,555,520 bytes; ADR 0058, amended). On USB,
+at the broker in 17 s after two failed attempts at the Wi-Fi, -60 dBm, 3,460 bytes of the event loop's stack left at the first
+frame, no line of an error in its first 45 s. *By the owner*, after three minutes and 49 events without a failed read: the names are to
+answer again, as before.
+
+**The names answer again**, 11:26 UTC (`6a20cee-dirty`, 1,555,440 bytes). On USB, at the broker in 18 s after two failed attempts at the
+Wi-Fi, -61 dBm, 3,460 bytes of the event loop's stack left at the first frame, no line of an error or a warning in its first 40 s.
+
+**The menu in sections**, 11:56 UTC (`df3372d-dirty`, 1,553,696 bytes; ADR 0058, amended). On USB, at the broker in 18 s after two
+failed attempts at the Wi-Fi, -57 dBm, 3,468 bytes of the event loop's stack left at the first frame, no line of an error or a
+warning in its first 45 s. It ran for 58 minutes. *By the owner*: beside "Screen" what the page is for, not what is chosen
+there; the firmware's line at the foot; and a few words beside the diagnostics too.
+
+**The pages described, the firmware last**, 12:59 UTC (`df3372d-dirty`, 1,554,560 bytes; ADR 0058, amended). On USB, at the broker in
+18 s after two failed attempts at the Wi-Fi, -63 dBm, 3,356 bytes of the event loop's stack left at the first frame, no line of
+an error or a warning in its first 35 s. In its first six minutes the owner's finger went through the menu, 99 events of the
+controller without a failed read.
+
+**Buttons, and even letters**, 14:23 UTC (`07d8ff8-dirty`, 1,555,088 bytes; ADR 0057 and 0058, amended). On USB, at the broker in 18 s
+after two failed attempts at the Wi-Fi, -66 dBm, its first two redraws without an error, 3,468 bytes of the event loop's stack left at
+the first frame, no line of an error or a warning in its first 45 s. In the next two minutes the owner's finger went through
+the pages, back by the button at 183,32 and home by the house at 31,25 among it, 24 events of the controller without a failed read.
+*By the owner*: the degree's ring is crooked too.
+
+**The degree's ring**, 14:32 UTC (`07d8ff8-dirty`, 1,555,088 bytes; ADR 0057, amended). On USB, at the broker in 18 s after two failed
+attempts at the Wi-Fi, -61 dBm, its first two redraws without an error, 3,468 bytes of the event loop's stack left at the first frame,
+no line of an error or a warning in its first 45 s.
+
+**The icons redrawn, and Roboto everywhere**, 19:48 UTC (`7033eae-dirty`, 1,544,256 bytes; ADR 0057 and 0060, amended). Flashed over
+USB. Its first frame, the Wi-Fi at the third attempt and the session without an error, the touch controller at 0x14. Ten minutes
+on a battery followed, button wakes and lean ones among them, and USB again. *By the owner*: the drop has lost its light, and the
+palette looks like a bitten biscuit.
+
+**The drop's light and the palette, by an update from the card**, 20:11 UTC (`7033eae-dirty`, 1,544,256 bytes), at the owner's wish
+from the card and not over USB. Installed into ota_1, the restart, confirmed at its first frame; at the broker 9 s after it, at the
+first attempt. The owner's finger went through the menu and chose a layout, 1.75 to 1.99 s from a tap to the finished screen.
+
+**The diagnostics as one table, by an update from the card**, 20:25 UTC (`7033eae-dirty`, 1,545,472 bytes; ADR 0041, amended).
+Installed into ota_0 in 33 s, confirmed at its first frame; at the broker 9 s after the restart. The card's free space was there
+10 s after the mount and took 0 ms to count: 14,545 MB. No line of an error in its first minute but the SCD41's two refusals
+that every reset has which leaves it measuring.

@@ -59,7 +59,7 @@ static void a_normal_reading_becomes_numbers_and_units(void)
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_HUMIDITY], "45"));
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_PRESSURE], "1013"));
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "84"));
-    HAC_CHECK(strcmp(vm.battery.percent, "87") == 0);
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "87") == 0);
 
     static const char *const k_names[VM_FIELD_COUNT][2] = {
         [VM_FIELD_CO2] = {"CO₂", "ppm"},       [VM_FIELD_TEMPERATURE] = {"Temp.", "°C"},
@@ -543,8 +543,8 @@ static void the_link_is_two_icons(void)
         view_model_t vm;
         view_model_build(&vm, &r, 1000u, &k_utc, &k_look);
         const char *name = link_status_name(cases[i].link);
-        hac_test_check(vm.broker == cases[i].broker, name, __FILE__, __LINE__);
-        hac_test_check(vm.wifi == cases[i].wifi, name, __FILE__, __LINE__);
+        hac_test_check(vm.signs.broker == cases[i].broker, name, __FILE__, __LINE__);
+        hac_test_check(vm.signs.wifi == cases[i].wifi, name, __FILE__, __LINE__);
     }
 }
 
@@ -565,8 +565,8 @@ static void a_report_behind_the_numbers_has_an_icon(void)
         r.unreported = true;
         view_model_t vm;
         view_model_build(&vm, &r, 1000u, &k_utc, &k_look);
-        hac_test_check(vm.broker == cases[i].broker, link_status_name(cases[i].link), __FILE__,
-                       __LINE__);
+        hac_test_check(vm.signs.broker == cases[i].broker, link_status_name(cases[i].link),
+                       __FILE__, __LINE__);
     }
 }
 
@@ -616,7 +616,7 @@ static void wifi_has_a_level_by_its_signal(void)
         r.wifi_rssi_dbm = cases[i].rssi_dbm;
         view_model_t vm;
         view_model_build(&vm, &r, 1000u, &k_utc, &k_look);
-        HAC_CHECK_EQ_INT(vm.wifi, cases[i].wifi);
+        HAC_CHECK_EQ_INT(vm.signs.wifi, cases[i].wifi);
     }
 }
 
@@ -626,19 +626,20 @@ static void the_local_time_text_is_the_minute_and_a_date_from_another_day(void)
 {
     const uint64_t now = 1792148862000u;  // 2026-10-16T11:07:42Z
     char text[VM_UPDATED_TEXT_MAX];
-    view_model_local_time_text(text, sizeof(text), now - 30000u, now, &k_utc);
+    const language_t *english = &languages[LANGUAGE_ENGLISH];
+    view_model_local_time_text(text, sizeof(text), now - 30000u, now, &k_utc, english);
     HAC_CHECK(strcmp(text, "11:07") == 0);
-    view_model_local_time_text(text, sizeof(text), now - 12u * 3600000u, now, &k_utc);
+    view_model_local_time_text(text, sizeof(text), now - 12u * 3600000u, now, &k_utc, english);
     HAC_CHECK(strcmp(text, "15.10 23:07") == 0);
     const time_zone_t vilnius = time_zone_eu(120);
-    view_model_local_time_text(text, sizeof(text), now, now, &vilnius);
+    view_model_local_time_text(text, sizeof(text), now, now, &vilnius, english);
     HAC_CHECK(strcmp(text, "14:07") == 0);
-    view_model_local_time_text(text, 4u, now, now, &vilnius);  // cut short, terminated
+    view_model_local_time_text(text, 4u, now, now, &vilnius, english);  // cut short, terminated
     HAC_CHECK(strcmp(text, "14:") == 0);
     // For what is read days later the date is always there.
-    view_model_local_date_time_text(text, sizeof(text), now, &vilnius);
+    view_model_local_date_time_text(text, sizeof(text), now, &vilnius, english);
     HAC_CHECK(strcmp(text, "16.10 14:07") == 0);
-    view_model_local_date_time_text(text, sizeof(text), now + 10u * 3600000u, &vilnius);
+    view_model_local_date_time_text(text, sizeof(text), now + 10u * 3600000u, &vilnius, english);
     HAC_CHECK(strcmp(text, "17.10 00:07") == 0);
 }
 
@@ -650,28 +651,28 @@ static void the_battery_has_a_percentage_a_bolt_or_neither(void)
     air_reading_t r = normal_reading(0u);
     r.battery_bars = 3u;
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(!vm.battery.on_usb);  // a reading without a power port
-    HAC_CHECK(strcmp(vm.battery.percent, "87") == 0);
-    HAC_CHECK_EQ_INT(vm.battery.bars, 3);
+    HAC_CHECK(!vm.signs.battery.on_usb);  // a reading without a power port
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "87") == 0);
+    HAC_CHECK_EQ_INT(vm.signs.battery.bars, 3);
 
     r.power_source = POWER_SOURCE_USB;
     r.battery_bars = 2u;
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(vm.battery.on_usb);
-    HAC_CHECK(strcmp(vm.battery.percent, "") == 0);
-    HAC_CHECK_EQ_INT(vm.battery.bars, 2);
+    HAC_CHECK(vm.signs.battery.on_usb);
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "") == 0);
+    HAC_CHECK_EQ_INT(vm.signs.battery.bars, 2);
 
     r.power_source = POWER_SOURCE_BATTERY;
     r.battery_percent = measurement_ok(100.0f, 0u, 3u);
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(!vm.battery.on_usb);
-    HAC_CHECK(strcmp(vm.battery.percent, "100") == 0);
+    HAC_CHECK(!vm.signs.battery.on_usb);
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "100") == 0);
 
     r.battery_percent = measurement_status(VAL_ERROR, 0u, 3u);  // the gauge silent
     r.battery_bars = 0u;
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(!vm.battery.on_usb);
-    HAC_CHECK(strcmp(vm.battery.percent, "") == 0);
+    HAC_CHECK(!vm.signs.battery.on_usb);
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "") == 0);
 }
 
 static void the_bar_says_whether_touch_works(void)
@@ -681,7 +682,7 @@ static void the_bar_says_whether_touch_works(void)
     for (unsigned t = 0u; t < TOUCH_STATUS_COUNT; ++t) {
         r.touch = (touch_status_t)t;
         view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-        HAC_CHECK_EQ_INT(vm.touch, t);
+        HAC_CHECK_EQ_INT(vm.signs.touch, t);
     }
 }
 
@@ -690,10 +691,10 @@ static void the_bar_says_what_the_device_is_to_a_pc(void)
     view_model_t vm;
     air_reading_t r = normal_reading(0u);
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK_EQ_INT(vm.usb, USB_LINK_NONE);
+    HAC_CHECK_EQ_INT(vm.signs.usb, USB_LINK_NONE);
     r.usb = USB_LINK_DISK;
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK_EQ_INT(vm.usb, USB_LINK_DISK);
+    HAC_CHECK_EQ_INT(vm.signs.usb, USB_LINK_DISK);
 }
 
 // --- the units --------------------------------------------------------------------
@@ -751,7 +752,9 @@ static void pressure_has_four_units(void)
             HAC_CHECK(strcmp(vm.fields[VM_FIELD_PRESSURE].unit, k_cases[unit].unit) == 0);
             HAC_CHECK(text_is(&vm.fields[VM_FIELD_TEMPERATURE], "23.4"));
         }
-        HAC_CHECK(strcmp(view_model_pressure_unit((pressure_unit_t)unit), k_cases[unit].unit) == 0);
+        const char *name =
+            view_model_pressure_unit((pressure_unit_t)unit, &languages[LANGUAGE_ENGLISH]);
+        HAC_CHECK(strcmp(name, k_cases[unit].unit) == 0);
     }
 }
 
@@ -774,6 +777,48 @@ static void a_unit_changes_the_number_alone(void)
     HAC_CHECK_EQ_INT(p->status, VAL_ERROR);
     HAC_CHECK(text_is(p, ""));
     HAC_CHECK(strcmp(p->unit, "inHg") == 0);
+}
+
+// --- the languages ------------------------------------------------------------------
+
+// A number, a date and a word are the language's; the number behind them is not.
+static void a_language_writes_its_numbers_words_and_dates(void)
+{
+    static const struct {
+        language_id_t language;
+        const char *temperature;
+        const char *name;
+        const char *word;
+        const char *mmhg;
+        const char *updated;  // of the day before
+    } k_cases[] = {
+        {LANGUAGE_ENGLISH, "23.4", "Temp.", "Good", "mmHg", "15.10 23:07"},
+        {LANGUAGE_GERMAN, "23,4", "Temp.", "Gut", "mmHg", "15.10. 23:07"},
+        {LANGUAGE_FRENCH, "23,4", "Temp.", "Bon", "mmHg", "15/10 23:07"},
+        {LANGUAGE_LITHUANIAN, "23,4", "Temp.", "Gerai", "mmHg", "10-15 23:07"},
+        {LANGUAGE_RUSSIAN, "23,4", "Темп.", "Хорошо", "мм", "15.10 23:07"},
+    };
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        look_t look = look_default();
+        look.chosen[LOOK_LANGUAGE] = (uint8_t)k_cases[i].language;
+        look.chosen[LOOK_PRESSURE] = PRESSURE_MMHG;
+        const uint64_t now_ms = 12u * HOUR_MS;
+        air_reading_t r = normal_reading(0u);
+        r.wall_time_ms = WALL_MS;
+        view_model_t vm;
+        view_model_build(&vm, &r, now_ms, &k_utc, &look);
+        const vm_field_view_t *temperature = &vm.fields[VM_FIELD_TEMPERATURE];
+        const char *id = look_option_name(LOOK_LANGUAGE, look.chosen[LOOK_LANGUAGE]);
+        hac_test_check(text_is(temperature, k_cases[i].temperature), "number", id, __LINE__);
+        hac_test_check(strcmp(temperature->name, k_cases[i].name) == 0, "name", id, __LINE__);
+        hac_test_check(strcmp(vm.fields[VM_FIELD_CO2].word, k_cases[i].word) == 0, "word", id,
+                       __LINE__);
+        hac_test_check(strcmp(vm.fields[VM_FIELD_PRESSURE].unit, k_cases[i].mmhg) == 0, "unit", id,
+                       __LINE__);
+        hac_test_check(strcmp(vm.updated_text, k_cases[i].updated) == 0, "date", id, __LINE__);
+        HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "738"));
+        HAC_CHECK(strcmp(vm.fields[VM_FIELD_CO2].name, "CO₂") == 0);
+    }
 }
 
 int main(void)
@@ -808,5 +853,6 @@ int main(void)
     HAC_RUN(temperature_can_be_in_fahrenheit);
     HAC_RUN(pressure_has_four_units);
     HAC_RUN(a_unit_changes_the_number_alone);
+    HAC_RUN(a_language_writes_its_numbers_words_and_dates);
     return hac_test_summary();
 }

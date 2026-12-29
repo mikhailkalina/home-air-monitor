@@ -96,6 +96,15 @@ void gfx_fill_round_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int
     }
 }
 
+void gfx_round_box(framebuffer_t *fb, const rect_t *box, int32_t radius, int32_t line_px,
+                   uint8_t line, uint8_t inside)
+{
+    const int32_t inner = (radius > line_px) ? radius - line_px : 0;
+    gfx_fill_round_rect(fb, box->x, box->y, box->w, box->h, radius, line);
+    gfx_fill_round_rect(fb, box->x + line_px, box->y + line_px, box->w - 2 * line_px,
+                        box->h - 2 * line_px, inner, inside);
+}
+
 static bool bit_is_set(const uint8_t *bits, uint8_t width, uint8_t col, uint8_t row)
 {
     const size_t row_bytes = ((size_t)width + 7u) / 8u;
@@ -279,6 +288,34 @@ int32_t gfx_measure_text_ink(const font_t *font, const char *text)
         pen += g->x_advance;
     }
     return right;
+}
+
+gfx_ink_t gfx_text_ink(const font_t *font, const char *text)
+{
+    const char *p = text;
+    const font_glyph_t *first = font_glyph(font, utf8_next(&p));
+    const int32_t left = (first != NULL) ? first->x_offset : 0;
+    return (gfx_ink_t){.left = left, .width = gfx_measure_text_ink(font, text) - left};
+}
+
+void gfx_fit_text(char *dst, size_t cap, const font_t *font, const char *text, int32_t max_px)
+{
+    size_t len = 0u;
+    dst[0] = '\0';
+    for (const char *next = text; *text != '\0'; text = next) {
+        (void)utf8_next(&next);
+        const size_t bytes = (size_t)(next - text);
+        if (len + bytes >= cap) {
+            return;
+        }
+        memcpy(dst + len, text, bytes);
+        dst[len + bytes] = '\0';
+        if (gfx_measure_text_ink(font, dst) > max_px) {
+            dst[len] = '\0';
+            return;
+        }
+        len += bytes;
+    }
 }
 
 void gfx_draw_text_centred(framebuffer_t *fb, int32_t y, const font_t *font, const char *text,

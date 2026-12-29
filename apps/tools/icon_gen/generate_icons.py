@@ -16,6 +16,8 @@
 # inside or beside another shape keeps CLEAR of it: at one bit closer things grow together.
 
 import datetime
+import functools
+import itertools
 import math
 import pathlib
 import shutil
@@ -67,6 +69,31 @@ class Pen:
         self.d.rounded_rectangle(self._within(x0, y0, x1, y1), radius * SCALE, fill=ink)
 
 
+def bend(p, x, y, r, start, end, width, ink=255):
+    """An arc with round ends, `r` to the middle of its line."""
+    for degrees in range(start, end + 1):
+        a = math.radians(degrees)
+        aside, down = (round(r * f(a) * SCALE) / SCALE for f in (math.cos, math.sin))
+        p.disc(x + aside, y + down, width / 2, ink)  # on the canvas' pixels: both ends alike
+
+
+def stroke(p, start, *parts, width, ink=255):
+    """A line with round ends: through a point, or by a cubic Bezier of three."""
+    x, y = start
+    for part in parts:
+        if len(part) == 2:
+            p.line([(x, y), part], width, ink)
+        else:
+            a, b, c, d, e, f = part
+            for step in range(151):
+                t = step / 150
+                weights = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
+                along, down = (round(sum(w * v for w, v in zip(weights, of)) * SCALE) / SCALE
+                               for of in ((x, a, c, e), (y, b, d, f)))
+                p.disc(along, down, width / 2, ink)
+        x, y = part[-2:]
+
+
 def one_bit(image):
     return image.point(lambda v: 255 if v >= THRESHOLD else 0)
 
@@ -78,90 +105,154 @@ def drawn(width, height, draw, size=None):
     return one_bit(image.resize(size or (width, height), Image.LANCZOS))
 
 
+def mirrored(icon):
+    """Its left half, and the same turned over for the right one. What is slanted or bent falls
+    between the pixels in a way of its own on either side."""
+    half = icon.crop((0, 0, (icon.width + 1) // 2, icon.height))
+    icon.paste(half.transpose(Image.Transpose.FLIP_LEFT_RIGHT), (icon.width // 2, 0))
+    return icon
+
+
+def mirrored_both_ways(icon):
+    upright = mirrored(icon).transpose(Image.Transpose.ROTATE_90)
+    return mirrored(upright).transpose(Image.Transpose.ROTATE_270)
+
+
+def together(*icons):
+    return functools.reduce(ImageChops.lighter, icons)
+
+
 # --- before a name: what is measured --------------------------------------------
 
 
-class Grid:
-    """A symbol's own units, forty to its side, from its middle; no line under 2.4 pixels."""
-
-    def __init__(self, pen, side):
-        self.p, self.middle, self.scale = pen, side / 2, side / 40
-
-    def _at(self, x, y):
-        return self.middle + x * self.scale, self.middle + y * self.scale
-
-    def _width(self, width):
-        return max(2.4, width * self.scale)
-
-    def line(self, x0, y0, x1, y1, width=3.5, ink=255):
-        self.p.line([self._at(x0, y0), self._at(x1, y1)], self._width(width), ink)
-
-    def disc(self, x, y, r, ink=255):
-        self.p.disc(*self._at(x, y), r * self.scale, ink)
-
-    def arc(self, x, y, r, start, end, width=3.5):
-        for step in range(int((end - start) / 2) + 1):  # with round ends
-            a = math.radians(min(start + 2 * step, end))
-            self.p.disc(*self._at(x + r * math.cos(a), y + r * math.sin(a)),
-                        self._width(width) / 2)
-
-    def curve(self, *points):  # Bezier's, cubic
-        for step in range(141):
-            t = step / 140
-            weights = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
-            x, y = (sum(w * p[axis] for w, p in zip(weights, points)) for axis in (0, 1))
-            self.disc(x, y, 1.8)
+# Each has two sides, 34 and 40, and is drawn for either in its own pixels: shrunk from one drawing, a
+# line of three fell on two of them here and on four there. A line's middle is that of a pixel where
+# it is an odd number wide, and between two where it is an even one.
+SYMBOL_LINE = 3
 
 
-def wind(g):
-    g.line(-18, 0, 12, 0)
-    g.arc(12, -6, 6, -160, 90)
-    g.line(-15, -9, -6, -9)
-    g.arc(-6, -13, 4, -140, 90)
-    g.line(-10, 9, 5, 9)
-    g.arc(5, 13, 4, -90, 140)
+def wind(side):
+    # The three lines' middles; where the upper and the lower one bend, and how far to the bend's line.
+    upper, middle, lower, above, below = {
+        34: (12.5, 18.5, 24.5, (19.5, 7.5, 5), (21.5, 28.5, 4)),
+        40: (12.5, 19.5, 26.5, (23.5, 7.5, 5), (26.5, 31.5, 5)),
+    }[side]
+    end = SYMBOL_LINE / 2
+
+    def draw(p):
+        p.line([(end, middle), (side - end, middle)], SYMBOL_LINE)
+        p.line([(4 + end, upper), (above[0], upper)], SYMBOL_LINE)
+        bend(p, *above, -140, 90, SYMBOL_LINE)
+        p.line([(8 + end, lower), (below[0], lower)], SYMBOL_LINE)
+        bend(p, *below, -90, 140, SYMBOL_LINE)
+
+    return drawn(side, side, draw)
 
 
-def thermometer(g):
-    g.line(0, -13, 0, 8, 12)
-    g.disc(0, 9, 10)
-    g.line(0, -13, 0, 8, 6, 0)
-    g.disc(0, 9, 7, 0)
-    g.line(0, -5, 0, 9, 3.3)
-    g.disc(0, 9, 4)
-    for y, end in ((-14, 15), (-8, 13), (-2, 15)):
-        g.line(10, y, end, y, 2.7)
+def thermometer(side):
+    # One axis; the tube's top end and the bulb's middle, how large that is, and how much of it is full;
+    # where the column begins; the ticks, each to its own length.
+    axis, top, bulb, r, full, column, ticks = {
+        34: (14.5, 8.5, 23.5, 9.5, 3.5, 10, ((4, 8), (11, 6))),
+        40: (17.5, 8.5, 28.5, 10.5, 4.5, 11, ((4, 8), (11, 6), (18, 8))),
+    }[side]
+    line = SYMBOL_LINE
+    tube = 5 * line / 2  # a wall, white, the column, white and a wall
+
+    def draw(p):
+        for inset, ink in ((0, 255), (line, 0)):
+            p.disc(axis, top, tube - inset, ink)
+            p.disc(axis, bulb, r - inset, ink)
+            p.box(axis - tube + inset, top, axis + tube - inset, bulb, 0, ink)
+        p.box(axis - line / 2, column, axis + line / 2, bulb)
+        p.disc(axis, bulb, full)
+        for y, length in ticks:
+            p.box(axis + tube + line, y, axis + tube + line + length, y + line)
+
+    return drawn(side, side, draw)
 
 
-def drop(g):
-    g.arc(0, 5, 13, -35, 215)
-    for side in (-1, 1):
-        g.line(side * 10.65, -2.45, 0, -18)
-    g.arc(0, 5, 7, 95, 165, 3)
+def light(r, half):
+    """On a drop whose round end is of `r`: an arc along it at the lower left, CLEAR of it, `half`
+    degrees to either side of the slant; one half of it, and the same turned over about that."""
+    around = r - SYMBOL_LINE - CLEAR - SYMBOL_LINE / 2
+    arc = drawn(2 * r, 2 * r, lambda p: bend(p, r, r, around, 135 - half, 135, SYMBOL_LINE))
+    return together(arc, arc.transpose(Image.Transpose.TRANSVERSE))
 
 
-def gauge(g):
-    g.arc(0, 0, 17, 0, 360, 3.3)
-    for degrees in (180, 225, 270, 315, 360):
-        a = math.radians(degrees)
-        g.disc(11.3 * math.cos(a), 11.3 * math.sin(a), 1.8)
-    g.disc(0, 4, 3)
-    g.line(0, 4, 5, -6, 3)
+def drop(side):
+    # Its round end, the point from which its sides touch that, a little above the picture, and the
+    # half of its light.
+    y, r, point, half = {34: (21, 13, -1.5, 30), 40: (25, 15, -1.5, 36)}[side]
+    x = side / 2
+
+    def draw(p):
+        slant = math.asin(r / (y - point))  # of a side, from upright
+        for inset, ink in ((0, 255), (SYMBOL_LINE, 0)):
+            around = r - inset
+            aside, up = around * math.cos(slant), around * math.sin(slant)
+            p.disc(x, y, around, ink)
+            p.polygon([(x - aside, y - up), (x, y - around / math.sin(slant)), (x + aside, y - up)],
+                      ink)
+
+    icon = mirrored(drawn(side, side, draw))
+    icon.paste(255, (side // 2 - r, y - r), light(r, half))
+    return icon
 
 
-def leaf(g):
-    g.curve((-11, 11), (-22, -13), (2, -9), (16, -17))
-    g.curve((16, -17), (18, 6), (8, 22), (-11, 11))
-    g.curve((-17, 17), (-12, 10), (-4, 6), (5, -3))
+def gauge(side):
+    # The rim; from its middle to a mark's, and how much lower the two at its sides are; the needle, from
+    # its hub, and how large that is.
+    r, out, lower, hub, end, hub_r = {
+        34: (16, 8, 2, (17, 20), (22, 12), 3),
+        40: (19, 11, 0, (20, 23), (26, 13), 4),
+    }[side]
+    middle = side / 2
+
+    def dial(p):
+        p.disc(middle, middle, r)
+        p.disc(middle, middle, r - SYMBOL_LINE, 0)
+        for x, y in ((-out, lower), (0, -out), (out, lower)):
+            p.disc(middle + x, middle + y, 2)
+
+    def needle(p):
+        p.disc(*hub, hub_r)
+        p.line([hub, end], SYMBOL_LINE)
+
+    return together(mirrored(drawn(side, side, dial)), drawn(side, side, needle))
 
 
-def molecule(g):
-    atoms = ((-11, -9), (10, -11), (0, 12))
-    for i, (x, y) in enumerate(atoms):
-        g.line(x, y, *atoms[i - 1])
-    for x, y in atoms:
-        g.disc(x, y, 7.3)
-        g.disc(x, y, 3.9, 0)
+def leaf(side):
+    # Where its two edges meet at the stalk; by the one to the tip, and by the other back; the vein.
+    base, one, other, vein = {
+        34: ((7.5, 26.5), (-0.75, 6.25, 16.75, 9, 30.5, 2.5), (31.75, 21.5, 24.75, 33.25),
+             ((3.5, 30.5), (20.25, 14.5))),
+        40: ((9, 31.25), (-2.75, 5.5, 25.75, 10.5, 35, 3), (38.25, 24.5, 29, 39.25),
+             ((3.75, 36), (23.5, 17.5))),
+    }[side]
+
+    def draw(p):
+        stroke(p, base, one, (*other, *base), width=SYMBOL_LINE)
+        p.line(vein, SYMBOL_LINE)
+
+    return drawn(side, side, draw)
+
+
+def molecule(side):
+    # Two atoms above and one below, and the white in each.
+    (x, y), below, r, hole = {34: ((8, 8), 27, 6, 3), 40: ((9, 9), 32, 7, 4)}[side]
+    middle = side / 2
+    atoms = ((x, y), (side - x, y), (middle, below))
+
+    def draw(p):
+        p.line(atoms[:2], SYMBOL_LINE + 1)  # their middles are between two pixels
+        p.line([atoms[0], atoms[2]], SYMBOL_LINE)
+        for atom in atoms:
+            p.disc(*atom, r)
+        for atom in atoms:
+            p.disc(*atom, hole, 0)
+
+    return mirrored(drawn(side, side, draw))
 
 
 SYMBOLS = {
@@ -175,87 +266,196 @@ SYMBOLS = {
 
 
 def symbols(side):
-    return {quantity: drawn(side, side, lambda p, symbol=symbol: symbol(Grid(p, side)))
-            for quantity, symbol in SYMBOLS.items()}
+    return {quantity: symbol(side) for quantity, symbol in SYMBOLS.items()}
 
 
 # --- after a name: its marks ----------------------------------------------------
 
 
-def stale(p):  # a clock: the number is real, and old
-    p.disc(16, 16, 16)
-    p.disc(16, 16, 12.5, 0)
-    p.line([(16, 8), (16, 16), (22.5, 20)], 3.6)
+# Drawn for each side in its own pixels, as the symbols are.
 
 
-def not_calibrated(p):  # a question mark
-    p.disc(16, 16, 16)
-    p.arc(16, 12.2, 6.2, 180, 90, 3.8, 0)
-    p.box(14.1, 14.7, 17.9, 19.8, 0, 0)
-    p.disc(16, 24.3, 2.4, 0)
+def stale(side):  # a clock: the number is real, and old
+    r = side / 2
+    # Where its hands meet, a line of three in the middle of a pixel; their ends.
+    hub, minute, hour = {
+        28: ((14.5, 14.5), (14.5, 8.5), (18.5, 17.5)),
+        34: ((17.5, 17.5), (17.5, 8.5), (24, 20)),
+    }[side]
+
+    def rim(p):
+        p.disc(r, r, r)
+        p.disc(r, r, r - 3, 0)
+
+    return together(mirrored(drawn(side, side, rim)),
+                    drawn(side, side, lambda p: p.line([minute, hub, hour], 3)))
+
+
+def not_calibrated(side):  # a question mark, white in a disc
+    r = side / 2
+    # The hook: its arc, and the way down from the arc's end to the stem's; the dot.
+    width, arc, down, dot = {
+        28: (3.6, (14, 10, 4.2), (17, 13, 14, 12.5, 14, 14.8), (14, 22, 2)),
+        34: (4, (17, 11, 5), (20.5, 15, 17, 15, 17, 18.8), (17, 27, 3)),
+    }[side]
+    x, y, around = arc
+    end = 45
+
+    def draw(p):
+        p.disc(r, r, r)
+        bend(p, *arc, -180, end, width, 0)
+        turn = math.radians(end)
+        stroke(p, (x + around * math.cos(turn), y + around * math.sin(turn)), down, width=width, ink=0)
+        p.disc(*dot, 0)
+
+    return drawn(side, side, draw)
 
 
 # --- what stands in a number's place ---------------------------------------------
+#
+# Of 64 units a side, and what is straight in whole pixels.
 
 
-def warming_up(p):  # an hourglass
-    for y in (2, 57):
-        p.box(8, y, 56, y + 5, 2)
-    p.line([(15, 4), (15, 14), (28, 32), (15, 50), (15, 60)], 4)
-    p.line([(49, 4), (49, 14), (36, 32), (49, 50), (49, 60)], 4)
-    p.polygon([(23, 58), (41, 58), (32, 44)])
-    p.polygon([(24, 17), (40, 17), (32, 29)])
+def warming_up(side):  # an hourglass
+    unit = side / 64
+    wall = {60: 4, 72: 5, 110: 7, 130: 8}[side]  # the thickness of its glass
+    left = round(15 * unit - wall / 2) + wall / 2  # the glass' middle where it stands upright
+    top, edge, height = round(2 * unit), round(8 * unit), round(5 * unit)
+
+    def draw(p):
+        for y in (top, side - top - height):
+            p.box(edge, y, side - edge, y + height, 2 * unit)
+        glass = [(left, top + height / 2), (left, 14 * unit), (28 * unit, side / 2)]
+        p.line(glass, wall)
+        p.line([(x, side - y) for x, y in glass], wall)
+        p.polygon([(x * unit, y * unit) for x, y in ((23, 58), (41, 58), (32, 44))])
+        p.polygon([(x * unit, y * unit) for x, y in ((24, 17), (40, 17), (32, 29))])
+
+    return mirrored(drawn(side, side, draw))
 
 
-def failed(p):  # a cross, knocked out of a solid block
-    p.box(2, 2, 62, 62, 8)
-    p.line([(19, 19), (45, 45)], 7, 0)
-    p.line([(45, 19), (19, 45)], 7, 0)
+def failed(side):  # a cross, knocked out of a solid block
+    def cross(p, unit, start, end, width):
+        p.box(2 * unit, 2 * unit, 62 * unit, 62 * unit, 8 * unit)
+        p.line([(start, start), (end, end)], width, 0)
+        p.line([(end, start), (start, end)], width, 0)
+
+    if side == 130:  # brought down as the other three are, its strokes were uneven
+        return mirrored_both_ways(
+            drawn(side, side, lambda p: cross(p, side / 64, 39, 91, 14)))
+    return drawn(64, 64, lambda p: cross(p, 1, 19, 45, 7), (side, side))
 
 
-def no_sensor(p):  # a dash
-    p.box(5, 30, 59, 37, 3)
+def no_sensor(side):  # a dash
+    unit = side / 64
+    edge, half = round(5 * unit), round(3.5 * unit)  # half of its height: as much above the middle
+    return drawn(side, side, lambda p: p.box(edge, side / 2 - half, side - edge, side / 2 + half,
+                                             3 * unit))
 
 
 # --- before a word: a face that says the same -----------------------------------
 
 
+FACE = 32
+FACE_LINE = 3
+
+
 def face(level):
-    def draw(p, side):
-        r = side / 2
-        stroke = min(max(0.135 * r, 2.7), 6)
+    middle = FACE / 2
 
-        def dot(x, y, size):
-            p.disc(r + x * r, r + y * r, size * r)
-
-        def bend(x, y, size, start, end, width):
-            for degrees in range(start, end + 1, 2):  # with round ends
-                a = math.radians(degrees)
-                p.disc(r + (x + size * math.cos(a)) * r, r + (y + size * math.sin(a)) * r,
-                       width / 2)
-
-        p.disc(r, r, r)
-        p.disc(r, r, r - stroke, 0)
-        for eye in (-1, 1):
-            if level == "EXCELLENT":
-                bend(eye * 0.33, -0.11, 0.133, 195, 345, stroke * 0.84)
-            else:
-                dot(eye * 0.32, -0.18, 0.097)
-        if level in ("EXCELLENT", "GOOD"):
-            bend(0, -0.025, 0.5, 40, 140, stroke)
-        elif level == "FAIR":
-            p.line([(r - 0.32 * r, r + 0.32 * r), (r + 0.32 * r, r + 0.32 * r)], stroke)
-        elif level == "POOR":
-            bend(0, 0.67, 0.44, 220, 320, stroke)
+    def draw(p):
+        p.disc(middle, middle, middle)
+        p.disc(middle, middle, middle - FACE_LINE, 0)
+        if level == "EXCELLENT":  # its eyes are shut
+            bend(p, 10.5, 14, 2, 188, 352, 2.375)
         else:
-            dot(0, 0.31, 0.19)
+            p.disc(10, 13, 2)
+        if level in ("EXCELLENT", "GOOD"):
+            bend(p, middle, 15.5, 7, 35, 145, FACE_LINE)
+        elif level == "FAIR":
+            p.line([(10.5, 21.5), (FACE - 10.5, 21.5)], FACE_LINE)
+        elif level == "POOR":
+            bend(p, middle, 25.75, 6, 220, 320, FACE_LINE)
+        else:
+            p.disc(middle, 21, 3)
 
-    return draw
+    return mirrored(drawn(FACE, FACE, draw))
 
 
-def faces(side):
-    return {f"AIR_LEVEL_{level}": drawn(side, side, lambda p, draw=face(level): draw(p, side))
-            for level in ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR")}
+FACES = {f"AIR_LEVEL_{level}": face(level)
+         for level in ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR")}
+
+
+# --- the menu --------------------------------------------------------------------
+
+
+# Before the names of its lines, but for the units', which have their quantity's symbol. As heavy
+# as those.
+LINE_SIDE = 35  # odd: what stands in the middle is a line about it
+LINE_PX = 3
+
+
+def ring(p, across):  # as high as the picture, `across` wide
+    left, right = (LINE_SIDE - across) / 2, (LINE_SIDE + across) / 2
+    p.oval(left, 0, right, LINE_SIDE)
+    p.oval(left + LINE_PX, LINE_PX, right - LINE_PX, LINE_SIDE - LINE_PX, 0)
+
+
+def display(p):  # on its foot
+    middle = LINE_SIDE / 2
+    p.box(0, 2, LINE_SIDE, 27, 5)
+    p.box(LINE_PX, 2 + LINE_PX, LINE_SIDE - LINE_PX, 27 - LINE_PX, 2, 0)
+    p.box(middle - LINE_PX / 2, 27, middle + LINE_PX / 2, 32)
+    p.line([(10, 31.5), (LINE_SIDE - 10, 31.5)], LINE_PX)
+
+
+def panes(p):  # a screen in three parts
+    top, bottom, middle = 2, LINE_SIDE - 2, 16
+    p.box(0, top, LINE_SIDE, bottom, 5)
+    p.box(LINE_PX, top + LINE_PX, LINE_SIDE - LINE_PX, bottom - LINE_PX, 2, 0)
+    p.box(0, middle, LINE_SIDE, middle + LINE_PX)
+    p.box(middle, middle, middle + LINE_PX, bottom)
+
+
+def palette(p):  # a painter's: four paints on a round board, drawn in for the thumb
+    # One line all round, from its foot by the left. Nowhere a corner: with two, where a round bay
+    # was cut out of a ring, it was a biscuit that somebody had bitten.
+    stroke(p, (17.5, 33.5), (8.7, 33.5, 1.5, 26.3, 1.5, 17.5), (1.5, 8.7, 8.7, 1.5, 17.5, 1.5),
+           (26.3, 1.5, 33.5, 9.3, 33.5, 16), (33.5, 20.6, 30.1, 23.5, 26, 23.5), (22.8, 23.5),
+           (19.2, 23.5, 17.9, 26, 20, 28), (23.3, 30.2, 21.1, 33.5, 17.5, 33.5), width=LINE_PX)
+    for x, y in ((8.5, 18.5), (11.5, 10.5), (19.5, 8.5), (26.5, 14.5)):
+        p.disc(x, y, 2.5)
+
+
+def globe(p):
+    middle = LINE_SIDE / 2
+    ring(p, LINE_SIDE)
+    ring(p, LINE_SIDE / 2)
+    p.box(0, middle - LINE_PX / 2, LINE_SIDE, middle + LINE_PX / 2)
+
+
+def update(p):  # what comes down into the device
+    middle = LINE_SIDE / 2
+    p.line([(middle, 3.5), (middle, 22)], LINE_PX)
+    p.line([(9.5, 14), (middle, 22)], LINE_PX)
+    p.line([(2.5, 23.5), (2.5, 31.5), (middle, 31.5)], LINE_PX)
+
+
+def pulse(p):  # a heart's, as a doctor sees it: up and down at one slant
+    p.line([(1.5, 17.5), (9.5, 17.5), (13.5, 5.5), (21.5, 29.5), (25.5, 17.5), (33.5, 17.5)], LINE_PX)
+
+
+# The way back beside a page's title, and turned over at the end of a line that leads on: two
+# strokes at 45 degrees and as heavy as the home screen's stripes, of a size that the owner chose.
+ANGLE_W, ANGLE_H = 18, 32
+
+
+def angle_back():
+    across = (ANGLE_H - BAR_LINE) / 2  # from the point to the ends' middle, as far as it is up or down
+    point, ends = (ANGLE_W - across) / 2, (ANGLE_W + across) / 2
+    top, bottom = BAR_LINE / 2, ANGLE_H - BAR_LINE / 2
+    return drawn(ANGLE_W, ANGLE_H, lambda p: p.line(
+        [(ends, top), (point, ANGLE_H / 2), (ends, bottom)], BAR_LINE))
 
 
 # --- the bar ---------------------------------------------------------------------
@@ -279,30 +479,6 @@ def crossed():  # a line from corner to corner
     return sign(lambda p: p.line([(r, BAR_H - r), (SIGN_W - r, r)], BAR_LINE))
 
 
-def bend(p, x, y, r, start, end, width):  # an arc with round ends, `r` to the middle of its line
-    for degrees in range(start, end + 1):
-        a = math.radians(degrees)
-        aside, down = (round(r * f(a) * SCALE) / SCALE for f in (math.cos, math.sin))
-        p.disc(x + aside, y + down, width / 2)  # on the canvas' pixels: both ends alike
-
-
-def stroke(p, start, *parts):
-    """A line of BAR_LINE with round ends: through a point, or by a cubic Bezier of three."""
-    x, y = start
-    for part in parts:
-        if len(part) == 2:
-            p.line([(x, y), part], BAR_LINE)
-        else:
-            a, b, c, d, e, f = part
-            for step in range(151):
-                t = step / 150
-                weights = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
-                along, down = (round(sum(w * v for w, v in zip(weights, of)) * SCALE) / SCALE
-                               for of in ((x, a, c, e), (y, b, d, f)))
-                p.disc(along, down, BAR_LINE / 2)
-        x, y = part[-2:]
-
-
 def outline(shape):  # of what shape(inset, ink) fills as one
     shape(0, 255)
     shape(BAR_LINE, 0)
@@ -311,6 +487,21 @@ def outline(shape):  # of what shape(inset, ink) fills as one
 def menu(p):  # three stripes, the last one shorter
     for y, end in ((3.5, 36.5), (16.5, 36.5), (29.5, 24.5)):
         p.line([(BAR_LINE / 2, y), (end, y)], BAR_LINE)
+
+
+HOUSE_W = 39  # odd: the top of its roof is a pixel
+
+
+def house(p):  # the way home, its door open
+    def corner(start, by, end, steps=4):  # a quadratic Bezier; finer, Pillow's discs are uneven
+        for t in (step / steps for step in range(1, steps + 1)):
+            yield tuple((1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c
+                        for a, b, c in zip(start, by, end))
+
+    half = [(13.5, 29.5), (9.5, 29.5), *corner((9.5, 29.5), (5.5, 29.5), (5.5, 25.5)),
+            (5.5, 18), *corner((5.5, 18), (5.5, 16.5), (7, 15)), (HOUSE_W / 2, 2.5)]
+    p.line(half, BAR_LINE)
+    p.line([(HOUSE_W - x, y) for x, y in half], BAR_LINE)
 
 
 UPDATED_W = 43
@@ -380,10 +571,10 @@ def cloud(kind=None):
             p.line([(20, 25), (27, 32), (37.5, 19)], BAR_LINE)
         if kind == "behind":
             for x in (17, 29, 41):
-                p.disc(x, 28.5, 3.5)
+                p.disc(x, 28, 3)
         if kind == "failed":
-            p.box(26, 11, 32, 27, 1)
-            p.box(26, 31, 32, 37, 1)
+            p.box(26, 11, 32, 26)
+            p.box(26, 30, 32, 36)
 
     return sign(draw)
 
@@ -393,10 +584,13 @@ def touch(p):
     stroke(p, (23.5, 29.5), (23.5, 12.5), (23.5, 5, 34.5, 5, 34.5, 12.5),
            (34.5, 21), (45.5, 24), (51.5, 25.5, 52.5, 29, 51.5, 34), (51, 36),
            (50, 40.5, 48.5, 41.5, 45, 41.5), (31, 41.5), (27.5, 41.5, 26, 41, 23.5, 39.5),
-           (11.5, 31), (6.5, 27.5, 11.5, 20, 16.5, 23), (23.5, 27))
+           (11.5, 31), (6.5, 27.5, 11.5, 20, 16.5, 23), (23.5, 27), width=BAR_LINE)
     for side in (-1, 1):
-        stroke(p, (29 + side * 12, 6.5), (29 + side * 17, 2.5))
-        stroke(p, (29 + side * 18, 14.5), (29 + side * 26.5, 14.5))
+        stroke(p, (29 + side * 18, 14.5), (29 + side * 26.5, 14.5), width=BAR_LINE)
+
+
+def spray(p):  # above the tip, the left one of two
+    stroke(p, (17, 6.5), (12, 2.5), width=BAR_LINE)
 
 
 # What the cable is for: a serial port on somebody's PC, or its disk.
@@ -404,14 +598,14 @@ def touch(p):
 
 def usb(p):  # the trident
     p.disc(6.5, 22, 6.5)
-    stroke(p, (6.5, 22.5), (50, 22.5))
+    stroke(p, (6.5, 22.5), (50, 22.5), width=BAR_LINE)
     arrow = [(44.5, 16), (56.5, 22.5), (44.5, 29)]
     p.polygon(arrow)
     p.line([*arrow, arrow[0]], 3)
     # One arm is the other turned over about y = 22, within the shaft, and five pixels further along
     # it: begun on the shaft's own middle, half a pixel lower, one came out thinner at one bit.
     for x, y in ((12, 5.5), (17, 38.5)):
-        stroke(p, (x, 22), (x + 7, 22, x + 8.25, y, x + 15, y), (x + 20.5, y))
+        stroke(p, (x, 22), (x + 7, 22, x + 8.25, y, x + 15, y), (x + 20.5, y), width=BAR_LINE)
     p.disc(32.5, 5.5, 5.5)
     p.box(33, 33, 44, 44, 2)
 
@@ -466,6 +660,25 @@ def bolt():
     return icon
 
 
+# On USB with two bars the charge ends within the bolt. Turned over there, as a digit is that the charge
+# is under, the bolt was half black and half white and looked broken. So this is one picture of both: the
+# bolt whole and black, and BOLT_WHITE of the charge taken away around it. Under the bolt's lower point the
+# charge ends before it, or a tongue of it would reach out below.
+BOLT_WHITE = 2
+BOLT_POINT_X = 29
+
+
+def charge_with_bolt():
+    charged, lower_half = charge(CHARGE_ENDS[1]), (0, BAR_H // 2, BATTERY_W, BAR_H)
+    charged.paste(charge(BOLT_POINT_X).crop(lower_half), lower_half)
+    around = Image.new("L", charged.size, 0)
+    reach = range(-BOLT_WHITE, BOLT_WHITE + 1)
+    for dx, dy in itertools.product(reach, reach):
+        if abs(dx) + abs(dy) < 2 * BOLT_WHITE:  # a square without its corners
+            around.paste(255, (dx, dy), bolt())
+    return together(ImageChops.subtract(charged, around), bolt())
+
+
 def no_charge(p):
     p.box(25, 20, 44, 24, 2)
 
@@ -474,16 +687,16 @@ def no_charge(p):
 
 def by_status(side):
     return {
-        "VAL_WARMUP": drawn(64, 64, warming_up, (side, side)),
-        "VAL_ERROR": drawn(64, 64, failed, (side, side)),
-        "VAL_UNAVAILABLE": drawn(64, 64, no_sensor, (side, side)),
+        "VAL_WARMUP": warming_up(side),
+        "VAL_ERROR": failed(side),
+        "VAL_UNAVAILABLE": no_sensor(side),
     }
 
 
 def by_mark(side):
     return {
-        "VM_MARK_STALE": drawn(32, 32, stale, (side, side)),
-        "VM_MARK_LOW_ACCURACY": drawn(32, 32, not_calibrated, (side, side)),
+        "VM_MARK_STALE": stale(side),
+        "VM_MARK_LOW_ACCURACY": not_calibrated(side),
     }
 
 
@@ -493,16 +706,25 @@ ICONS = {
     **{f"symbol_{side}": symbols(side) for side in (34, 40)},
     **{f"mark_{side}": by_mark(side) for side in (28, 34)},
     **{f"state_{side}": by_status(side) for side in (60, 72, 110, 130)},
-    "face_32": faces(32),
-    "dot": drawn(9, 9, lambda p: p.disc(4.5, 4.5, 4.4)),
+    "face_32": FACES,
+    "dot": drawn(9, 9, lambda p: p.disc(4.5, 4.5, 4.5)),
+    "screen": drawn(LINE_SIDE, LINE_SIDE, display),
+    "layout": drawn(LINE_SIDE, LINE_SIDE, panes),
+    "style": drawn(LINE_SIDE, LINE_SIDE, palette),
+    "language": drawn(LINE_SIDE, LINE_SIDE, globe),
+    "firmware": mirrored(drawn(LINE_SIDE, LINE_SIDE, update)),
+    "diagnostics": drawn(LINE_SIDE, LINE_SIDE, pulse),
+    "back": angle_back(),
+    "on": angle_back().transpose(Image.Transpose.FLIP_LEFT_RIGHT),
     "menu": drawn(40, 33, menu),
+    "house": drawn(HOUSE_W, 32, house),
     "updated": drawn(UPDATED_W, BAR_H, updated),
     "usb": {
         "USB_LINK_SERIAL": sign(usb),
         "USB_LINK_DISK": sign(disk),
     },
     "touch": {
-        "TOUCH_WORKS": sign(touch),
+        "TOUCH_WORKS": together(sign(touch), mirrored(sign(spray))),
         "TOUCH_FAILED": crossed(),
     },
     "cloud": cloud(),
@@ -522,6 +744,7 @@ ICONS = {
     "battery": drawn(BATTERY_W, BAR_H, battery),
     "charge": {str(bars): charge(end) for bars, end in enumerate(CHARGE_ENDS, 1)},
     "bolt": bolt(),
+    "charge_with_bolt": charge_with_bolt(),
     "no_charge": drawn(BATTERY_W, BAR_H, no_charge),
 }
 

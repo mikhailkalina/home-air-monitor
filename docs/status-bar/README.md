@@ -10,7 +10,7 @@ in `core/ui/screen_home.h`, every point and radius in `apps/tools/icon_gen/gener
 
 | Icon | How it is drawn | Pixels |
 |---|---|---|
-| The way to the menu | Three stripes of 5 px, 8 px of white between them, as high as the text | 39 × 31 |
+| The way to the menu | Three stripes of 5 px, 8 px of white between them, as high as the text, in the middle of a frame of 65 × 55 (`core/ui/button.h`) | 39 × 31 |
 | USB | The trident lying down, its arms curved, one line with round ends | 58 × 44 |
 | The memory stick | An outline, two windows in its plug, no slot in its body | 58 × 40, in the middle |
 | Touch | One hand and four strokes about its fingertip | 58 × 44 |
@@ -36,7 +36,8 @@ line from corner to corner where it does not work. Touch has all three:
 | is asleep, or not looked for yet | grey | grey |
 | does not answer | grey, with the black line across | grey |
 
-On a battery it is asleep nearly always, by design, so that has no line: a line is for a fault.
+On a battery it is asleep nearly always, by design, so that has no line: a line is for a fault. The stripes' frame stays as
+it is in all three. The pictures here are from before it had one.
 
 ## The battery
 
@@ -45,7 +46,8 @@ On a battery it is asleep nearly always, by design, so that has no line: a line 
 What is charged has a shape of its own at each step, never a full one cut off: four round corners, 30 px high, the
 first step as wide as its corners' diameter. The corners' radii are 12 outside, 7 inside the line and 5 of the charge,
 about one centre. The digits stand in the middle of the body, the contact not counted, and are knocked out where the
-charge is under them. The same steps say about how full the cell is on USB, with a bolt in the digits' place.
+charge is under them. The same steps say about how full the cell is on USB, with a bolt in the digits' place. At two bars the
+charge ends within the bolt, and there the bolt is whole and black, with 2 px of white between it and the charge.
 
 ## Why the trident's arms do not begin on the shaft's middle
 
@@ -71,5 +73,6 @@ for x in range(26, 42):
 ## What holds it
 
 `tests/unit/test_screen_home_layout.c` has the icons' heights, widths and spacing, the stripes and the arcs alike, touch in its
-three states, the charge round at both ends and no digit cut by it; `tests/golden/screen_home_*.png` the whole screens. What
+three states, the charge round at both ends, no digit cut by it and the bolt whole; `tests/unit/test_home_icons.c` that a pair of
+touch's strokes is alike and that what a cloud says stands free in it; `tests/golden/screen_home_*.png` the whole screens. What
 only the panel can say is in the open items of `docs/hardware/board_notes.md`.

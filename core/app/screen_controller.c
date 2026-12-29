@@ -6,9 +6,13 @@
 
 #include "app/diagnostics_facts.h"
 #include "ui/home_layout.h"
+#include "ui/language.h"
+#include "ui/menu_parts.h"
 #include "ui/screen_battery_empty.h"
 #include "ui/screen_diagnostics.h"
 #include "ui/screen_home.h"
+#include "ui/screen_languages.h"
+#include "ui/screen_look.h"
 #include "ui/screen_menu.h"
 #include "ui/view_model.h"
 
@@ -93,24 +97,56 @@ static bool answers_touch(const screen_controller_t *sc, uint64_t at_ms)
     return sc->screen != SCREEN_FIRMWARE_UPDATE || !firmware_update_active(&sc->update);
 }
 
+// What a tap on the menu or on one of its pages asks for, as it is on the glass.
+static menu_answer_t menu_answer(const screen_controller_t *sc, const tap_event_t *tap)
+{
+    const look_t *glass = &sc->shown_look;
+    switch (sc->screen) {
+        case SCREEN_MENU:
+            return screen_menu_answer(glass, tap->x, tap->y);
+        case SCREEN_LOOK:
+            return screen_look_answer(glass, tap->x, tap->y);
+        case SCREEN_LANGUAGES:
+            return screen_languages_answer(glass, tap->x, tap->y);
+        case SCREEN_DIAGNOSTICS:
+            return screen_diagnostics_answer(language_of(glass), tap->x, tap->y);
+        case SCREEN_HOME:
+        case SCREEN_FIRMWARE_UPDATE:
+        case SCREEN_BATTERY_EMPTY:
+        default:
+            return (menu_answer_t){.action = MENU_NOTHING};
+    }
+}
+
+static bool to_choose_on(screen_id_t screen)
+{
+    return screen == SCREEN_MENU || screen == SCREEN_LOOK || screen == SCREEN_LANGUAGES;
+}
+
 // The screen that `tap` asks for: the one that is up for none.
 static screen_id_t next_screen(const screen_controller_t *sc, const tap_event_t *tap)
 {
     if (sc->screen == SCREEN_HOME) {
-        return screen_home_on_title(tap->x, tap->y) ? SCREEN_MENU : SCREEN_HOME;
+        return screen_home_opens_menu(tap->x, tap->y) ? SCREEN_MENU : SCREEN_HOME;
     }
-    if (sc->screen != SCREEN_MENU) {
+    if (sc->screen == SCREEN_FIRMWARE_UPDATE) {
         return rest_screen(sc);
     }
-    switch (screen_menu_answer(tap->x, tap->y).action) {
-        case MENU_CLOSE:
+    switch (menu_answer(sc, tap).action) {
+        case MENU_HOME:
             return rest_screen(sc);
+        case MENU_BACK:
+            return SCREEN_MENU;
+        case MENU_LOOK:
+            return SCREEN_LOOK;
+        case MENU_LANGUAGES:
+            return SCREEN_LANGUAGES;
         case MENU_DIAGNOSTICS:
             return SCREEN_DIAGNOSTICS;
         case MENU_CHOICE:
         case MENU_NOTHING:
         default:
-            return SCREEN_MENU;
+            return sc->screen;
     }
 }
 
@@ -127,11 +163,9 @@ screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *p
         return nothing;
     }
     sc->taps++;
-    if (sc->screen == SCREEN_MENU) {
-        const menu_answer_t answer = screen_menu_answer(tap.x, tap.y);
-        if (answer.action == MENU_CHOICE) {
-            return (screen_tap_t){SCREEN_TAP_CHOOSES, answer.item, answer.option};
-        }
+    const menu_answer_t answer = menu_answer(sc, &tap);
+    if (answer.action == MENU_CHOICE) {
+        return (screen_tap_t){SCREEN_TAP_CHOOSES, answer.item, answer.option};
     }
     const screen_id_t next = next_screen(sc, &tap);
     if (next == sc->screen) {
@@ -157,6 +191,8 @@ static uint64_t home_at(const screen_controller_t *sc)
 {
     switch (sc->screen) {
         case SCREEN_MENU:
+        case SCREEN_LOOK:
+        case SCREEN_LANGUAGES:
             return untouched_for(sc, sc->cfg.menu_timeout_ms);
         case SCREEN_DIAGNOSTICS:
             return untouched_for(sc, sc->cfg.diagnostics_timeout_ms);
@@ -201,6 +237,7 @@ static void build_diagnostics(screen_controller_t *sc, const screen_inputs_t *in
     diagnostics_facts_sources(&f, in->sensors);
     f.recorder =
         in->recorder.present ? diagnostics_facts_recorder(in->recorder.state) : DIAG_RECORDER_NONE;
+    f.card = in->card;
     f.clock_source = in->clock_source;
     diagnostics_facts_network(&f, in->network);
     f.now_ms = in->now_ms;
@@ -221,7 +258,7 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
         update_policy_evaluate(policy, in->reading, home_layout_of(in->look), out);
         return;
     }
-    if (sc->screen == SCREEN_MENU) {
+    if (to_choose_on(sc->screen)) {
         // A person's taps pace it, and the way home is a full refresh.
         const bool chosen = memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
         update_policy_evaluate_partial_content(policy, chosen, out);
@@ -240,10 +277,36 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
     update_policy_evaluate_partial_content(policy, changed, out);
 }
 
+// The menu, or the page of it that is up.
+static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
+{
+    switch (sc->screen) {
+        case SCREEN_MENU:
+            screen_menu_render(fb, in->look, in->version);
+            return;
+        case SCREEN_LOOK:
+            screen_look_render(fb, in->look);
+            return;
+        case SCREEN_LANGUAGES:
+            screen_languages_render(fb, in->look);
+            return;
+        case SCREEN_DIAGNOSTICS:
+            build_diagnostics(sc, in);
+            screen_diagnostics_render(fb, &sc->pending_diag, language_of(in->look));
+            return;
+        case SCREEN_HOME:
+        case SCREEN_FIRMWARE_UPDATE:
+        case SCREEN_BATTERY_EMPTY:
+        default:
+            return;
+    }
+}
+
 void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
 {
+    sc->pending_look = *in->look;
     if (sc->screen == SCREEN_FIRMWARE_UPDATE) {
-        screen_firmware_update_render(fb, &sc->update);
+        screen_firmware_update_render(fb, &sc->update, language_of(in->look));
         return;
     }
     if (sc->screen == SCREEN_HOME) {
@@ -252,17 +315,11 @@ void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const 
         screen_home_render(fb, &vm, in->look);
         return;
     }
-    if (sc->screen == SCREEN_MENU) {
-        sc->pending_look = *in->look;
-        screen_menu_render(fb, &sc->pending_look);
-        return;
-    }
     if (sc->screen == SCREEN_BATTERY_EMPTY) {
-        screen_battery_empty_render(fb, in->reading->wall_time_ms, in->zone);
+        screen_battery_empty_render(fb, in->reading->wall_time_ms, in->zone, language_of(in->look));
         return;
     }
-    build_diagnostics(sc, in);
-    screen_diagnostics_render(fb, &sc->pending_diag);
+    render_menu(sc, fb, in);
 }
 
 void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
@@ -305,6 +362,10 @@ const char *screen_controller_screen_name(screen_id_t screen)
             return "home";
         case SCREEN_MENU:
             return "menu";
+        case SCREEN_LOOK:
+            return "look";
+        case SCREEN_LANGUAGES:
+            return "languages";
         case SCREEN_DIAGNOSTICS:
             return "diagnostics";
         case SCREEN_FIRMWARE_UPDATE:

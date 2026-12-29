@@ -33,6 +33,7 @@ static void nothing_kept_is_the_default(void)
     HAC_CHECK_EQ_INT(want.chosen[LOOK_STYLE], STYLE_CARDS);
     HAC_CHECK_EQ_INT(want.chosen[LOOK_TEMPERATURE], TEMPERATURE_CELSIUS);
     HAC_CHECK_EQ_INT(want.chosen[LOOK_PRESSURE], PRESSURE_HPA);
+    HAC_CHECK_EQ_INT(want.chosen[LOOK_LANGUAGE], LANGUAGE_ENGLISH);
 }
 
 // Every option of each, with the others left as they are.
@@ -97,6 +98,13 @@ static void what_is_kept_is_these_numbers(void)
     HAC_CHECK_EQ_INT(STYLE_CARDS, 0);
     HAC_CHECK_EQ_INT(STYLE_LINES, 1);
     HAC_CHECK_EQ_INT(STYLE_LIST, 2);
+    static const language_id_t k_languages[] = {
+        LANGUAGE_ENGLISH, LANGUAGE_GERMAN,     LANGUAGE_SPANISH, LANGUAGE_FRENCH,
+        LANGUAGE_ITALIAN, LANGUAGE_LITHUANIAN, LANGUAGE_POLISH,  LANGUAGE_BELARUSIAN,
+        LANGUAGE_RUSSIAN, LANGUAGE_UKRAINIAN};
+    for (size_t i = 0u; i < sizeof(k_languages) / sizeof(k_languages[0]); ++i) {
+        HAC_CHECK_EQ_INT(k_languages[i], (int)i);
+    }
     port_storage_t *storage = empty_storage();
     look_t look = look_default();
     look.chosen[LOOK_STYLE] = STYLE_LIST;
@@ -104,6 +112,10 @@ static void what_is_kept_is_these_numbers(void)
     uint8_t kept = 0u;
     HAC_CHECK_EQ_INT(storage->kv_get(storage, "look_style", &kept, sizeof(kept)), HAL_OK);
     HAC_CHECK_EQ_INT(kept, 2);
+    look.chosen[LOOK_LANGUAGE] = LANGUAGE_POLISH;
+    HAC_CHECK_EQ_INT(look_save(storage, &look, LOOK_LANGUAGE), HAL_OK);
+    HAC_CHECK_EQ_INT(storage->kv_get(storage, "look_language", &kept, sizeof(kept)), HAL_OK);
+    HAC_CHECK_EQ_INT(kept, 6);
 }
 
 // By a newer firmware, before the older one came back: its layout and its style are unknown

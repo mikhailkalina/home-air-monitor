@@ -2,9 +2,9 @@
 //
 // The bar of the home screen, the same in every style and layout, and the lines and margins
 // that all it draws keeps clear of, by pixels, on the 960x540 panel: with the widest numbers,
-// marks and stand-ins, and with the widest "HH:MM" and "DD.MM HH:MM" its font draws. That each
-// reading keeps to its place is test_home_layouts.c's, and what the screen looks like the
-// golden tests' (tests/golden/).
+// marks and stand-ins, and with the widest time its font draws, with a date before it in every
+// language. That each reading keeps to its place is test_home_layouts.c's, and what the screen
+// looks like the golden tests' (tests/golden/).
 //
 // The bar's icons (docs/adr/0057-the-home-screen-in-icons.md) each have their place: a
 // change of one drives its own pixels and nothing else.
@@ -18,11 +18,15 @@
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "pictures.h"
+#include "ui/bar_signs.h"
+#include "ui/button.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/home_icons.h"
 #include "ui/home_layout.h"
 #include "ui/ink.h"
+#include "ui/language.h"
 #include "ui/screen_home.h"
 #include "ui/view_model.h"
 
@@ -39,13 +43,18 @@
 // What keeps clear of what: a text or a plate of a line above or below it, and of one beside it.
 #define RULE_CLEARANCE_DOWN 3
 #define RULE_CLEARANCE_ACROSS 13
-// ... and in the bar: the title of the arrow, the arrow of the time, the time and the icons
-// of the icons after them, and all of them of the bar's end.
+// ... and in the bar: the menu's button of the title, that of the arrow, the arrow of the time, the
+// time and the icons of the icons after them, and all of them of the bar's end.
 #define TITLE_CLEARANCE 14
 #define TIME_CLEARANCE 14
 #define ICONS_CLEARANCE 14
-#define BAR_TOP 10
-#define BAR_CONTENT_END 62
+// A date before the time takes up to eleven pixels more in other languages than in English, and
+// comes closest to the USB's icon. It is there for a moment after midnight, or when nothing has
+// been read since the day before.
+#define DATE_CLEARANCE 5
+#define BAR_TOP 9
+#define BAR_CONTENT_END 64
+#define MENU_ICON_X 32  // in its button (core/ui/button.h)
 #define BOTTOM_MARGIN 10
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
@@ -61,6 +70,7 @@ static time_zone_t g_zone;  // Vilnius, set in main()
 // The time to draw in place of the one the reading gives, or NULL:
 // how the widest time strings are put on the screen.
 static const char *g_updated_text;
+static bool g_dated;  // it has a date, in a language that need not be English
 
 static void build(view_model_t *vm, const air_reading_t *r)
 {
@@ -137,26 +147,27 @@ static span_t place_of(sign_t sign)
     const home_icons_t *icon = &home_icons;
     switch (sign) {
         case SIGN_USB:
-            return (span_t){SCREEN_HOME_USB_X,
-                            SCREEN_HOME_USB_X + icon->usb[USB_LINK_SERIAL].width};
+            return (span_t){BAR_SIGNS_USB_X, BAR_SIGNS_USB_X + icon->usb[USB_LINK_SERIAL].width};
         case SIGN_TOUCH:
-            return (span_t){SCREEN_HOME_TOUCH_X,
-                            SCREEN_HOME_TOUCH_X + icon->touch[TOUCH_WORKS].width};
+            return (span_t){BAR_SIGNS_TOUCH_X, BAR_SIGNS_TOUCH_X + icon->touch[TOUCH_WORKS].width};
         case SIGN_BROKER:
-            return (span_t){SCREEN_HOME_BROKER_X, SCREEN_HOME_BROKER_X + icon->cloud.width};
+            return (span_t){BAR_SIGNS_BROKER_X, BAR_SIGNS_BROKER_X + icon->cloud.width};
         case SIGN_WIFI:
-            return (span_t){SCREEN_HOME_WIFI_X,
-                            SCREEN_HOME_WIFI_X + icon->wifi[VM_WIFI_STRONG].width};
+            return (span_t){BAR_SIGNS_WIFI_X, BAR_SIGNS_WIFI_X + icon->wifi[VM_WIFI_STRONG].width};
         case SIGN_BATTERY:
         case SIGN_COUNT:
         default:
-            return (span_t){SCREEN_HOME_BATTERY_X, SCREEN_HOME_BATTERY_X + icon->battery.width};
+            return (span_t){BAR_SIGNS_BATTERY_X, BAR_SIGNS_BATTERY_X + icon->battery.width};
     }
 }
 
 static void check_bar(const char *what)
 {
     const int32_t bottom = BAR_CONTENT_END;
+    const int32_t button_end = BUTTON_CORNER_X + BUTTON_CORNER_W;
+    hac_test_check(!clear(button_end - 1, 0, button_end - 1, bottom) &&
+                       clear(button_end, 0, button_end + TITLE_CLEARANCE - 1, bottom),
+                   "the menu's button stays clear of the title", what, __LINE__);
     hac_test_check(
         clear(SCREEN_HOME_UPDATED_X - TITLE_CLEARANCE, 0, SCREEN_HOME_UPDATED_X - 1, bottom),
         "the title stays clear of the arrow", what, __LINE__);
@@ -166,14 +177,14 @@ static void check_bar(const char *what)
         const span_t at = place_of((sign_t)i);
         hac_test_check(i == SIGN_USB || !clear(at.x, 0, at.end - 1, bottom), "every icon is there",
                        what, __LINE__);
-        hac_test_check(clear(at.x - ICONS_CLEARANCE, 0, at.x - 1, bottom), "the icons stay apart",
-                       what, __LINE__);
+        const int32_t apart = (i == SIGN_USB && g_dated) ? DATE_CLEARANCE : ICONS_CLEARANCE;
+        hac_test_check(clear(at.x - apart, 0, at.x - 1, bottom), "the icons stay apart", what,
+                       __LINE__);
     }
     hac_test_check(place_of(SIGN_BATTERY).end == PANEL_W - SCREEN_HOME_MARGIN,
                    "the battery ends at the margin", what, __LINE__);
-    const int32_t m = SCREEN_HOME_MARGIN;
-    hac_test_check(clear(0, 0, m - 1, SCREEN_HOME_BAR_H - 1) &&
-                       clear(PANEL_W - m, 0, PANEL_W - 1, SCREEN_HOME_BAR_H - 1) &&
+    hac_test_check(clear(0, 0, BUTTON_CORNER_X - 1, SCREEN_HOME_BAR_H - 1) &&
+                       clear(PANEL_W - SCREEN_HOME_MARGIN, 0, PANEL_W - 1, SCREEN_HOME_BAR_H - 1) &&
                        clear(0, 0, PANEL_W - 1, BAR_TOP - 1) &&
                        clear(0, bottom, PANEL_W - 1, SCREEN_HOME_BAR_H - 1),
                    "the bar keeps its margins", what, __LINE__);
@@ -214,7 +225,7 @@ static void check_rule(const char *what, const rect_t *r)
 static void check_lines(const char *what, const home_layout_t *layout)
 {
     const int32_t m = SCREEN_HOME_MARGIN;
-    hac_test_check(clear(0, 0, m - 1, PANEL_H - 1) &&
+    hac_test_check(clear(0, SCREEN_HOME_BAR_H, m - 1, PANEL_H - 1) &&
                        clear(PANEL_W - m, 0, PANEL_W - 1, PANEL_H - 1),
                    "nothing in the left or right margin", what, __LINE__);
     hac_test_check(clear(0, PANEL_H - BOTTOM_MARGIN, PANEL_W - 1, PANEL_H - 1),
@@ -318,61 +329,69 @@ static void what_stands_for_a_number_fits(void)
     in_every_look(check_what_stands_for_a_number);
 }
 
-// The widest text the time can be, measured over every string it can
-// say: every HH:MM of a day, and every DD.MM HH:MM of a leap year. Digits
-// differ in their side bearings even where they share an advance, so the
-// ink decides.
-static void widest_updated_text(char *out, size_t cap, bool dated)
+// The widest text the time can be, measured over every string it can say: every minute of a
+// day, and before the widest of them every date of a leap year as the language in force writes
+// it. Digits differ in their side bearings even where they share an advance, so the ink
+// decides, and what stands before a time takes the same room before each.
+#define MINUTE_MS 60000u
+#define DAY_MS 86400000u
+#define YEAR_2028_MS 1830297600000u  // 2028-01-01T00:00:00Z
+#define TIME_CHARS 5u                // "HH:MM"
+
+static void keep_the_wider(char widest[VM_UPDATED_TEXT_MAX], const char *text)
 {
     const font_t *font = &font_roboto_time_40;
-    int32_t widest = -1;
-    char text[VM_UPDATED_TEXT_MAX];
-    for (uint8_t month = dated ? 1u : 12u; month <= 12u; ++month) {
-        const uint8_t last_day = dated ? civil_days_in_month(2028, month) : 1u;
-        for (uint8_t day = 1u; day <= last_day; ++day) {
-            for (uint8_t hour = 0u; hour < 24u; ++hour) {
-                for (uint8_t minute = 0u; minute < 60u; ++minute) {
-                    char *p = text;
-                    if (dated) {
-                        *p++ = (char)('0' + day / 10u);
-                        *p++ = (char)('0' + day % 10u);
-                        *p++ = '.';
-                        *p++ = (char)('0' + month / 10u);
-                        *p++ = (char)('0' + month % 10u);
-                        *p++ = ' ';
-                    }
-                    *p++ = (char)('0' + hour / 10u);
-                    *p++ = (char)('0' + hour % 10u);
-                    *p++ = ':';
-                    *p++ = (char)('0' + minute / 10u);
-                    *p++ = (char)('0' + minute % 10u);
-                    *p = '\0';
-                    const int32_t w = gfx_measure_text_ink(font, text);
-                    if (w > widest) {
-                        widest = w;
-                        strncpy(out, text, cap - 1u);
-                        out[cap - 1u] = '\0';
-                    }
-                }
-            }
-        }
+    if (gfx_measure_text_ink(font, text) > gfx_measure_text_ink(font, widest)) {
+        memcpy(widest, text, strlen(text) + 1u);
     }
 }
 
-static void the_widest_times_fit(void)
+static void widest_time(char widest[VM_UPDATED_TEXT_MAX])
 {
-    char hhmm[VM_UPDATED_TEXT_MAX];
-    char dated[VM_UPDATED_TEXT_MAX];
-    widest_updated_text(hhmm, sizeof(hhmm), false);
-    widest_updated_text(dated, sizeof(dated), true);
-    const char *texts[] = {hhmm, dated, "--:--"};
-    for (size_t i = 0u; i < COUNT_OF(texts); ++i) {
-        g_updated_text = texts[i];
-        const air_reading_t r = widest_numbers();
-        render(&r);
-        check_layout(texts[i]);
-        g_updated_text = NULL;
+    const time_zone_t utc = time_zone_fixed(0);
+    widest[0] = '\0';
+    for (uint64_t at = YEAR_2028_MS; at < YEAR_2028_MS + DAY_MS; at += MINUTE_MS) {
+        char text[VM_UPDATED_TEXT_MAX];
+        view_model_local_time_text(text, sizeof(text), at, at, &utc, language_of(&g_look));
+        keep_the_wider(widest, text);
     }
+}
+
+static void widest_date_and_time(char widest[VM_UPDATED_TEXT_MAX], const char *time)
+{
+    const time_zone_t utc = time_zone_fixed(0);
+    widest[0] = '\0';
+    for (uint64_t day = 0u; day < 366u; ++day) {
+        char text[VM_UPDATED_TEXT_MAX];
+        view_model_local_date_time_text(text, sizeof(text), YEAR_2028_MS + day * DAY_MS, &utc,
+                                        language_of(&g_look));
+        const size_t len = strlen(text);
+        HAC_CHECK(len > TIME_CHARS && strcmp(text + len - TIME_CHARS, "00:00") == 0);
+        memcpy(text + len - TIME_CHARS, time, TIME_CHARS);
+        keep_the_wider(widest, text);
+    }
+}
+
+static void the_widest_times_fit_in_every_language(void)
+{
+    const air_reading_t r = widest_numbers();
+    for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
+        g_look.chosen[LOOK_LANGUAGE] = language;
+        char time[VM_UPDATED_TEXT_MAX];
+        char dated[VM_UPDATED_TEXT_MAX];
+        widest_time(time);
+        widest_date_and_time(dated, time);
+        const char *texts[] = {time, dated, "--:--"};
+        for (size_t i = 0u; i < COUNT_OF(texts); ++i) {
+            g_updated_text = texts[i];
+            g_dated = texts[i] == dated && language != LANGUAGE_ENGLISH;
+            render(&r);
+            check_layout(texts[i]);
+            g_updated_text = NULL;
+        }
+    }
+    g_dated = false;
+    g_look = look_default();
 }
 
 static uint8_t g_before[PANEL_W / 2 * PANEL_H];
@@ -381,7 +400,7 @@ static bool in_place_of(sign_t sign, int32_t x, int32_t y)
 {
     const span_t at = place_of(sign);
     // Whether touch works, the menu's icon says as well.
-    const span_t menu = {SCREEN_HOME_MENU_X, SCREEN_HOME_MENU_X + home_icons.menu.width};
+    const span_t menu = {MENU_ICON_X, MENU_ICON_X + home_icons.menu.width};
     return y < BAR_CONTENT_END &&
            ((x >= at.x && x < at.end) || (sign == SIGN_TOUCH && x >= menu.x && x < menu.end));
 }
@@ -415,8 +434,7 @@ static void check_only_the_sign(const air_reading_t *from, const air_reading_t *
 // The middle one of the menu's stripes, on the screen drawn last.
 static uint8_t ink_of_the_menu(void)
 {
-    return framebuffer_get_pixel(&g_fb, SCREEN_HOME_MENU_X + home_icons.menu.width / 2,
-                                 SCREEN_HOME_BAR_MIDDLE);
+    return framebuffer_get_pixel(&g_fb, MENU_ICON_X + home_icons.menu.width / 2, BAR_SIGNS_MIDDLE);
 }
 
 // Whoever looks for a way to the menu sees there whether a finger will find it.
@@ -479,18 +497,12 @@ static void each_icon_changes_its_own_place_alone(void)
 // the gap before it as well.
 #define BATTERY_LINE_PX 7
 #define BATTERY_END_PX 13
-#define BATTERY_MIDDLE SCREEN_HOME_BAR_MIDDLE
-
-static bool icon_has(const icon_t *icon, int32_t x, int32_t y)
-{
-    const uint8_t byte = icon->bits[y * ((icon->width + 7) / 8) + x / 8];
-    return ((byte >> (7 - x % 8)) & 1u) != 0u;
-}
+#define BATTERY_MIDDLE BAR_SIGNS_MIDDLE
 
 static bool ink_in_row(const icon_t *icon, int32_t y)
 {
     for (int32_t x = 0; x < icon->width; ++x) {
-        if (icon_has(icon, x, y)) {
+        if (picture_has(icon, x, y)) {
             return true;
         }
     }
@@ -533,7 +545,7 @@ static void the_bars_icons_stand_in_one_line(void)
     check_stands_in_line(&icon->wifi[VM_WIFI_STRONG], height, "Wi-Fi");  // under every level too
     check_stands_in_line(&icon->wifi[VM_WIFI_LOST], height, "no Wi-Fi");
     check_stands_in_line(&icon->battery, height, "the battery");
-    const int32_t above = SCREEN_HOME_BAR_MIDDLE - height / 2;
+    const int32_t above = BAR_SIGNS_MIDDLE - height / 2;
     HAC_CHECK_EQ_INT(above, SCREEN_HOME_BAR_H - (above + height));
 }
 
@@ -553,7 +565,7 @@ static void the_bars_signs_are_of_one_width_and_evenly_apart(void)
 static int32_t foot_of(const icon_t *icon)
 {
     int32_t rows = 0;
-    while (rows < icon->height && icon_has(icon, icon->width / 2, icon->height - 1 - rows)) {
+    while (rows < icon->height && picture_has(icon, icon->width / 2, icon->height - 1 - rows)) {
         ++rows;
     }
     return rows;
@@ -570,7 +582,7 @@ static void touch_is_drawn_as_heavy_as_the_cloud(void)
 static void check_the_hand(touch_status_t status)
 {
     const icon_t *touch = &home_icons.touch[TOUCH_WORKS];
-    const int32_t top = SCREEN_HOME_BAR_MIDDLE - touch->height / 2;
+    const int32_t top = BAR_SIGNS_MIDDLE - touch->height / 2;
     air_reading_t r = widest_numbers();
     r.touch = status;
     render(&r);
@@ -578,8 +590,8 @@ static void check_the_hand(touch_status_t status)
     int32_t otherwise = 0;
     for (int32_t y = 0; y < touch->height; ++y) {
         for (int32_t x = 0; x < touch->width; ++x) {
-            const uint8_t drawn = framebuffer_get_pixel(&g_fb, SCREEN_HOME_TOUCH_X + x, top + y);
-            otherwise += drawn != (icon_has(touch, x, y) ? menu : INK_BACKGROUND);
+            const uint8_t drawn = framebuffer_get_pixel(&g_fb, BAR_SIGNS_TOUCH_X + x, top + y);
+            otherwise += drawn != (picture_has(touch, x, y) ? menu : INK_BACKGROUND);
         }
     }
     HAC_CHECK_EQ_INT(otherwise, 0);
@@ -594,9 +606,9 @@ static void the_hand_is_as_dark_as_the_menu(void)
 // How far it is from `y` down to where ink begins or ends, in the column of the icon's middle.
 static int32_t run_at(const icon_t *icon, int32_t y)
 {
-    const bool ink = icon_has(icon, icon->width / 2, y);
+    const bool ink = picture_has(icon, icon->width / 2, y);
     int32_t rows = 0;
-    while (y + rows < icon->height && icon_has(icon, icon->width / 2, y + rows) == ink) {
+    while (y + rows < icon->height && picture_has(icon, icon->width / 2, y + rows) == ink) {
         ++rows;
     }
     return rows;
@@ -699,7 +711,7 @@ static bool the_line_is_whole(const icon_t *icon, int32_t left, int32_t top)
         for (int32_t x = 0; x < icon->width; ++x) {
             const bool line = y < BATTERY_LINE_PX || y >= icon->height - BATTERY_LINE_PX ||
                               x < BATTERY_LINE_PX || x >= icon->width - BATTERY_END_PX;
-            if (line && icon_has(icon, x, y) != inked(left + x, top + y)) {
+            if (line && picture_has(icon, x, y) != inked(left + x, top + y)) {
                 return false;
             }
         }
@@ -713,7 +725,7 @@ static span_t inked_columns(const icon_t *icon)
     span_t of = {.x = icon->width, .end = 0};
     for (int32_t x = 0; x < icon->width; ++x) {
         for (int32_t y = 0; y < icon->height; ++y) {
-            if (icon_has(icon, x, y)) {
+            if (picture_has(icon, x, y)) {
                 of.x = (x < of.x) ? x : of.x;
                 of.end = x + 1;
             }
@@ -732,15 +744,46 @@ static void the_bolt_is_even_and_in_the_middle(void)
     for (int32_t y = 0; y < bolt->height; ++y) {
         for (int32_t x = full.x; x < full.end; ++x) {
             const int32_t turned_x = full.x + full.end - 1 - x;
-            uneven += icon_has(bolt, x, y) != icon_has(bolt, turned_x, bolt->height - 1 - y);
+            uneven += picture_has(bolt, x, y) != picture_has(bolt, turned_x, bolt->height - 1 - y);
         }
     }
     HAC_CHECK_EQ_INT(uneven, 0);
 }
 
+// The charge of two bars ends within the bolt, where the one cannot be knocked out of the other
+// and be seen as a bolt: it is whole there, all black, and the charge stops short of it.
+static void the_bolt_is_whole_where_the_charge_ends_within_it(void)
+{
+    const icon_t *both = &home_icons.charge_with_bolt;
+    const icon_t *charge = &home_icons.charge[2];
+    shape_t alone[PICTURE_SHAPES_MAX];
+    shape_t within[PICTURE_SHAPES_MAX];
+    HAC_CHECK_EQ_INT(picture_shapes(&home_icons.bolt, alone), 1);
+    HAC_CHECK_EQ_INT(picture_shapes(both, within), 2);  // the charge in one piece, and the bolt
+    HAC_CHECK(memcmp(&within[1], &alone[0], sizeof(shape_t)) == 0);
+    for (int32_t y = 0; y < both->height; ++y) {
+        for (int32_t x = 0; x < both->width; ++x) {
+            const bool bolt = picture_has(&home_icons.bolt, x, y);
+            HAC_CHECK(picture_has(both, x, y) ? bolt || picture_has(charge, x, y) : !bolt);
+        }
+    }
+    // And that is what is drawn.
+    const int32_t top = BATTERY_MIDDLE - both->height / 2;
+    air_reading_t r = widest_numbers();
+    r.power_source = POWER_SOURCE_USB;
+    r.battery_bars = 2u;
+    render(&r);
+    for (int32_t y = 0; y < both->height; ++y) {
+        for (int32_t x = 0; x < both->width; ++x) {
+            HAC_CHECK(inked(BAR_SIGNS_BATTERY_X + x, top + y) ==
+                      (picture_has(both, x, y) || picture_has(&home_icons.battery, x, y)));
+        }
+    }
+}
+
 static void nothing_breaks_the_battery(void)
 {
-    const int32_t left = SCREEN_HOME_BATTERY_X;
+    const int32_t left = BAR_SIGNS_BATTERY_X;
     const icon_t *icon = &home_icons.battery;
     const int32_t top = BATTERY_MIDDLE - icon->height / 2;
     for (unsigned bars = 0u; bars <= BATTERY_BARS; ++bars) {
@@ -772,14 +815,14 @@ static void the_charge_is_round_at_both_ends(void)
         const span_t within = inked_columns(charge);
         HAC_CHECK_EQ_INT(within.x, BATTERY_LINE_PX);
         HAC_CHECK_EQ_INT(within.end, k_ends[bars - 1u]);
-        HAC_CHECK(!icon_has(charge, within.end - 1, BATTERY_LINE_PX));
-        HAC_CHECK(icon_has(charge, within.end - 1, BATTERY_LINE_PX + 5));  // its corner's radius
+        HAC_CHECK(!picture_has(charge, within.end - 1, BATTERY_LINE_PX));
+        HAC_CHECK(picture_has(charge, within.end - 1, BATTERY_LINE_PX + 5));  // its corner's radius
         int32_t uneven = 0;
         for (int32_t y = 0; y < height; ++y) {
             for (int32_t x = within.x; x < within.end; ++x) {
-                const bool has = icon_has(charge, x, y);
-                uneven += has != icon_has(charge, within.x + within.end - 1 - x, y);
-                uneven += has != icon_has(charge, x, height - 1 - y);
+                const bool has = picture_has(charge, x, y);
+                uneven += has != picture_has(charge, within.x + within.end - 1 - x, y);
+                uneven += has != picture_has(charge, x, height - 1 - y);
             }
         }
         HAC_CHECK_EQ_INT(uneven, 0);
@@ -790,7 +833,7 @@ static void the_charge_is_round_at_both_ends(void)
 static int32_t end_in_row(const icon_t *charge, int32_t y)
 {
     int32_t end = charge->width;
-    while (end > 0 && !icon_has(charge, end - 1, y)) {
+    while (end > 0 && !picture_has(charge, end - 1, y)) {
         --end;
     }
     return end;
@@ -800,7 +843,7 @@ static int32_t end_in_row(const icon_t *charge, int32_t y)
 // digit half black and half white is taken for another, a "68" for a "63".
 static void no_digit_is_cut_by_the_charge(void)
 {
-    const int32_t left = SCREEN_HOME_BATTERY_X;
+    const int32_t left = BAR_SIGNS_BATTERY_X;
     const int32_t height = home_icons.battery.height;
     const int32_t top = BATTERY_MIDDLE - height / 2;
     air_reading_t r = widest_numbers();
@@ -835,7 +878,7 @@ int main(void)
     HAC_RUN(the_widest_numbers_fit);
     HAC_RUN(the_widest_numbers_gone_stale_fit);
     HAC_RUN(what_stands_for_a_number_fits);
-    HAC_RUN(the_widest_times_fit);
+    HAC_RUN(the_widest_times_fit_in_every_language);
     HAC_RUN(each_icon_changes_its_own_place_alone);
     HAC_RUN(the_way_to_the_menu_is_black_while_touch_works);
     HAC_RUN(the_bars_icons_stand_in_one_line);
@@ -847,6 +890,7 @@ int main(void)
     HAC_RUN(wifi_fills_with_its_signal);
     HAC_RUN(what_is_off_is_crossed_out_in_grey);
     HAC_RUN(the_bolt_is_even_and_in_the_middle);
+    HAC_RUN(the_bolt_is_whole_where_the_charge_ends_within_it);
     HAC_RUN(nothing_breaks_the_battery);
     HAC_RUN(the_charge_is_round_at_both_ends);
     HAC_RUN(no_digit_is_cut_by_the_charge);

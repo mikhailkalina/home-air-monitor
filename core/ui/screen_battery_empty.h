@@ -11,6 +11,7 @@
 
 #include "domain/civil_time.h"
 #include "frame/framebuffer.h"
+#include "ui/language.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,8 +19,8 @@ extern "C" {
 
 // `since_wall_ms`: UTC, the moment it is drawn, shown with its date in `zone`; 0 while
 // the time is not known, and the line is left out.
-void screen_battery_empty_render(framebuffer_t *fb, uint64_t since_wall_ms,
-                                 const time_zone_t *zone);
+void screen_battery_empty_render(framebuffer_t *fb, uint64_t since_wall_ms, const time_zone_t *zone,
+                                 const language_t *language);
 
 #ifdef __cplusplus
 }

@@ -18,7 +18,12 @@ is what is there" below). Until then a crossed-out cloud and Wi-Fi were black al
 was not known had the units' grey, which is nearly black on this panel, and an arc out of reach was a thin black line.
 The hand is crossed out only when the controller does not answer: asleep, it turns grey with the menu's stripes. Its
 picture, USB's and the memory stick's are new, and what is charged of the battery is round at both ends. The bar is drawn
-to the owner's page, `docs/status-bar/`.
+to the owner's page, `docs/status-bar/`. The three stripes stand in a frame, which is the button that opens the menu, and "Pavetra"
+beside them opens nothing (ADR 0058, amended). And a letter's uprights are of one thickness ("Text is UTF-8", below).
+
+**And once more that day**, after a review of every mask pixel by pixel: each reading's icon is drawn for each of its two sides, in that side's own pixels ("Icons are pictures of one bit", below); the bolt is whole where the charge
+ends within it; and what was done for the units' percent is done for every percent, for the points and for two large zeros. What
+an icon says, its place and its size are as they were.
 
 **Amended by ADR 0060**, 2026-12-28, in what the states look like and not in what they say. The bar is 72 px high, its
 icons are drawn heavier, all from one line to another in its middle, and three stripes before "Home Air" say that it
@@ -136,6 +141,10 @@ it is mostly full. So the bars start from the last percentage before the plug, w
 only raises them (`core/app/power_status.h`). They are drawn as they change, at most four redraws a charge. After a
 boot on USB there is none for the minute that the gauge's window takes.
 
+**With two bars the charge ends within the bolt**, which was half black and half white there and looked broken. That one state
+has a picture of its own, `charge_with_bolt`: the bolt whole and black, and 2 px of the charge taken away around it. Of the 107
+that the battery has, 0 to 100 %, not known, and five steps on USB, it is the only one where a bolt or a digit stands on the edge.
+
 **CO2 and IAQ have one scale of words**: "Excellent" (IAQ alone), "Good", "Fair", "Poor", "Poor!". The two enums
 were one scale under two names, and the word "Moderate" stood on both of them for different things. `air_level_t` is
 in `core/domain/air_quality.h`, CO2's limits too. Both are judged on the number as the screen rounds it, which CO2
@@ -152,10 +161,31 @@ is in kOhm up to 999 and in MOhm from there, so it needs no more than IAQ's thre
 the font does not have is a box, never nothing: a blank would hide a missing translation. The three fonts of the
 numbers have digits and signs alone; a letter at 200 px costs more than the whole of the 16 px font.
 
+**A letter's uprights are as thick wherever it falls** (2026-12-29, the owner's finding: in "Pavetra", "t" and "r" were
+thicker than the rest). A glyph is one bit a pixel, and an upright 5.4 px wide covers five or six by half, as it lies
+between them: "P" and "a" had five, "t" and "r" six. The generator moves each glyph by the least part of a pixel, half of
+one at most, that gives its uprights the width of the font's, and where a letter has two that no shift serves both, as
+"н" at 42 px, it moves the inner side of one. What is thicker than 8 px stays as it falls. The small rings are drawn
+apart, the degree's and the two of the units' percent, for each fell in its own way and was crooked in its own way. A ring is
+drawn large and brought to whole pixels, its own mirror image both ways; the percent has one set down twice, and the
+degree's is a circle. Every percent in Roboto is drawn so, not the units' alone. A point is an oval in the box that it had, or
+all of a box only 3 px high, and a colon two of them. The zero of the numbers at 108 and 112, one wall of which was a pixel
+thicker than the other, has its left half turned over for its right. A character's width and place in a line stay the font's.
+`tests/unit/test_font.c` holds all of it.
+
 **Icons are pictures of one bit**, generated and committed as the fonts are (`apps/tools/icon_gen`), a theme's set
 of them one table by role. One bit because this panel kept residue in greys and never in black or white. At one bit
 two parts closer than three pixels grow together, so that is what every part of an icon keeps from the next. The bar's
 grey is a picture of its own, drawn first, and what is black over it need not keep clear of it.
+
+**What is small is drawn in the pixels it will have**, not shrunk from one large drawing, where a line of 3 px fell on two in
+one place and on four in another: the thermometer had one wall thicker than the other, and a molecule's three atoms 32, 35 and 37
+px of white. The six symbols have a drawing for 34 px and one for 40, with every straight line on whole pixels. What is to be even is drawn once and
+turned over; what there are several of, a gauge's marks, a cloud's dots, a molecule's atoms, is one set down several times. At 34
+px the thermometer has two marks beside it, for three as thick as its other lines have no room there. The drop's light is an arc
+along its wall, as thick as it and with 3 px of white between them. The menu's palette is one line all round, drawn in for the thumb, with four
+paints: a bay cut out of a ring looked like a bite.
+`tests/unit/test_home_icons.c` counts the shapes and the holes of the finished masks.
 
 ### Not taken
 
@@ -185,4 +215,4 @@ grey is a picture of its own, drawn first, and what is black over it need not ke
   items). So is what the bar's grey leaves behind: a sign turns from grey to black and back by partial refreshes, on the
   panel that kept its residue in greys.
 - The next languages need their words, and glyphs: a run in `generate_fonts.py`. The places are wide enough for all
-  nine by the widths on the host.
+  nine by the widths on the host. *They came with ADR 0061, ten of them.*

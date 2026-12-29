@@ -17,7 +17,7 @@
 //   simulator --record out/rec --scenario-co2 ... --scenario-env ...
 //   simulator --recording card/data/2026-10-16_scd4x.csv
 //             --recording card/data/2026-10-16_bme68x.csv
-//   simulator --headless --taps "30:60,30;45:60,416" ...    (the menu, its last line)
+//   simulator --headless --taps "30:60,30;45:600,265" ...   (the menu, its Diagnostics)
 //   simulator --telemetry loopback --net-script "600:down;1200:up" ...
 //   simulator --telemetry stdout --device-id kitchen ...
 //   simulator --headless --duration 86400 --power battery:3900 ...
@@ -47,9 +47,10 @@
 //
 // Touch (docs/adr/0025-touch-input-gt911.md): the window's clicks, and with
 // --taps a script of taps for headless runs, go through port_input to
-// core/app/screen_controller.c, as the board's GT911 does -- a tap on "Home Air" opens the
-// menu and closes it, and a [screen] line says how long the change took to reach the glass
-// on the panel model. What is chosen there (a [look] line) lasts until the run ends.
+// core/app/screen_controller.c, as the board's GT911 does -- a tap on the stripes opens the
+// menu, one on the house there closes it, and a [screen] line says how long the change took
+// to reach the glass on the panel model. What is chosen there (a [look] line) lasts until the
+// run ends.
 //
 // Telemetry (docs/adr/0030-telemetry-ports-and-the-reporter.md): with
 // --telemetry, core/reporting/reporter.c publishes the readings over
@@ -323,6 +324,7 @@ static void facts(void *ctx, screen_inputs_t *in)
     in->touch.state = s->sleep.lean ? DIAG_DEVICE_ASLEEP : DIAG_DEVICE_RUNNING;
     // On USB, a desk's device: a PC has its serial port.
     in->usb = (in->reading->power_source == POWER_SOURCE_USB) ? USB_LINK_SERIAL : USB_LINK_NONE;
+    in->version = "simulator";
 }
 
 // Set up by a power-on and by every boot after a deep sleep alike.

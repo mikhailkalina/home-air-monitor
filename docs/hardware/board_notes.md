@@ -844,8 +844,8 @@ its entry.
 - **A connection that the broker's host refuses at once still costs both attempts their 6 s**, 12 s of radio and some
   1.2 C by an ESTIMATE: `port_telemetry` says only that there is no session yet, not that an attempt is over. Whether
   that is worth a word more in the port is the owner's. ("The battery mode on the board")
-- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: 16 of 16 so
-  far, a night among them; over a day with people about, none later than 15 s after a measurement of it. ("The battery
+- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: 40 of 40 so
+  far, two nights among them; over a day with people about, none later than 15 s after a measurement of it. ("The battery
   mode on the board")
 - **CO2's scatter from shot to shot**, some 30 ppm where the periodic mode has 5 to 14: in a quiet night it asked for most of
   the 41 redraws and for two of the 13 reports. Sensirion says to average several shots where noise matters; whether one
@@ -892,7 +892,7 @@ its entry.
   - on a battery: a grey cloud in the first frame after a power-on, a tick after the first report, and "!" after
     one that failed, with Wi-Fi crossed out if that was why;
   - on a battery: how many redraws a day bring the tick back with no number changed: 15 by the recorded days, an
-    ESTIMATE, and 2 in a night of six hours;
+    ESTIMATE, 2 in a night of six hours and 5 in one of eight;
   - on a battery: whether three dots still say something when they stand most of the time, 71 % of that night. The
     owner's;
   - from -67, -75 and -82 dBm the Wi-Fi's arcs, a CHOICE: whether they say what the rooms of this house do. Where the
@@ -908,6 +908,27 @@ its entry.
   - a stale number at 10, as nothing was stale that day;
   - a choice of layout, style and unit after a restart, an update and a deep sleep: the log does not name what a boot has
     read, so it is the owner's to see.
+- **The languages** (ADR 0061), on the board since 2026-12-29 and working, by the owner ("The languages on the board"); one by one
+  still to be seen:
+  - the page of them: a tap on each, and the menu's globe told for what it is by whoever cannot read the word;
+  - the pictures before the menu's lines (ADR 0058, amended), accepted by the owner, but not yet asked of anybody who has
+    to guess them;
+  - the menu in sections (ADR 0058, amended): the page "Screen", the pictures before it and before the firmware;
+  - the diagnostics as one table (ADR 0041, amended): its columns, the lines of the card and of the power, the clock at the end
+    of the power's, "ejected" and "lent to a PC" in the card's;
+  - what leads somewhere in a frame (ADR 0058, amended): whether the house is told from the way back at a glance; whether
+    anybody still taps "Pavetra" or a page's name, which open nothing; the frame's 2 px in the grey of a line, whole and as
+    dark at the corners; the stripes grey in a dark frame while touch is asleep;
+  - letters with uprights of one thickness, and the small rings of the percent and the degree (ADR 0057), by whoever saw them uneven;
+  - the icons drawn for each of their sizes and the service screens in Roboto (ADR 0057 and 0060, amended 2026-12-29), on the board
+    since that evening: whether the white between the gauge's marks, the thermometer's walls, a face's eyes and the drop's light
+    stays open, on white and knocked out of black; the palette, told for one; the bolt with two bars; the thin lines of the diagnostics' values, 30/440 in the grey of 4, beside their
+    names; the round corners of the large battery and of the update's bar; and what a partial refresh leaves of them, the update's
+    percentage above all, whose digits change in place;
+  - the comma of the large numbers, raised by a twenty-fourth of their size, at a glance and close up;
+  - Cyrillic and Lithuanian letters at the sizes of names and words, "ў", "ї" and "ė" above all, whose marks are thin;
+  - a date before the time with a PC on the cable, which comes to 5 px from the trident in German, 12 with "28/12";
+  - the choice after a restart, an update and a deep sleep.
 - **Why a grey is lighter on a white screen than on a chart** (ADR 0013, amended): by how many rows are driven it is not.
   It matters when greys are chosen, or a photograph is prepared, by the table alone. ("How light each grey level really
   is")

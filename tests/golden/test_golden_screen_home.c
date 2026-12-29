@@ -36,6 +36,12 @@
 //   behind   on a battery: the numbers are newer than the last report's
 //   fahrenheit_inhg  the units that take the most room
 //
+// And in some of the languages (docs/adr/0061-ten-languages.md), each in another style:
+//
+//   belarusian  bad air, "мм", and gas resistance in "кОм": Cyrillic in every font
+//   german      Climate, whose names are in full, since the evening before: "15.10. 23:58"
+//   lithuanian  a list, whose third word is the widest of any
+//
 // Run with UPDATE_GOLDEN=1 to adopt an intentional rendering change:
 //   UPDATE_GOLDEN=1 ./build/host-debug/tests/golden/test_golden_screen_home
 
@@ -289,6 +295,31 @@ static void in_fahrenheit_and_inches(void)
     render_look_and_check(&r, RENDER_TS_MS, &look, "screen_home_fahrenheit_inhg");
 }
 
+static look_t look_in(language_id_t language, style_id_t style, layout_id_t layout)
+{
+    look_t look = look_of(style, layout);
+    look.chosen[LOOK_LANGUAGE] = (uint8_t)language;
+    return look;
+}
+
+static void in_some_of_the_languages(void)
+{
+    air_reading_t r = base_reading();
+    r.air.co2_ppm = measurement_ok(2050.0f, SAMPLE_TS_MS, 1u);
+    r.air.iaq = measurement_unavailable();
+    r.air.gas_resistance_ohm = measurement_ok(182000.0f, SAMPLE_TS_MS, 2u);
+    look_t look = look_in(LANGUAGE_BELARUSIAN, STYLE_CARDS, LAYOUT_AIR);
+    look.chosen[LOOK_PRESSURE] = PRESSURE_MMHG;
+    render_look_and_check(&r, RENDER_TS_MS, &look, "screen_home_belarusian");
+
+    r = base_reading();
+    look = look_in(LANGUAGE_GERMAN, STYLE_LINES, LAYOUT_CLIMATE);
+    render_look_and_check(&r, SAMPLE_TS_MS + EVENING_BEFORE_MS, &look, "screen_home_german");
+
+    look = look_in(LANGUAGE_LITHUANIAN, STYLE_LIST, LAYOUT_AIR);
+    render_look_and_check(&r, RENDER_TS_MS, &look, "screen_home_lithuanian");
+}
+
 int main(void)
 {
     HAC_RUN(a_settled_room_in_every_look);
@@ -304,5 +335,6 @@ int main(void)
     HAC_RUN(touch_works);
     HAC_RUN(behind_the_numbers);
     HAC_RUN(in_fahrenheit_and_inches);
+    HAC_RUN(in_some_of_the_languages);
     return hac_test_summary();
 }

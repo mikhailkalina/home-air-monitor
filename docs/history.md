@@ -1485,3 +1485,142 @@ Then the cloud: a thorn stood inside it beside the tick. The cloud was three cir
 width smaller, which meet in a point where the line should bend. Both edges go round there now, about one middle.
 
 The owner's page of the bar is in the repository as `docs/status-bar/`, in English and as the bar is, without the steps to it.
+
+## Phase 6, step 6: ten languages
+
+Branch `phase-6-languages`, 2026-12-29, ADR 0061. English, German, Spanish, French, Italian, Lithuanian, Polish, Belarusian,
+Russian and Ukrainian, chosen on a page of their own that a line of the menu opens. The words are
+drafts but for the English ones and the Russian ones for the air: there is a document for whoever reads them, with the
+screens in each language. On the board since that morning, where three of them were chosen in its first 90 s and the owner
+found everything working (`board_log.md`, "The languages on the board").
+
+Laying that document out, just before the branch, drew all ten for the first time, and so found what no width in a
+table had said:
+
+- **German's "28.12. 14:07" was a byte too long** for `VM_UPDATED_TEXT_MAX` and lost its last digit, a time that is wrong
+  and looks right.
+- **The numbers' fonts had no comma, the time's no "/", and the units' no Cyrillic**, and each showed as an empty box.
+- **The comma of the largest number came down to the edge of the card under it.** Roboto hangs its tail 28 px below the
+  line at 172. The generator raises it now by a twenty-fourth of the size, in the digits' fonts alone.
+
+So the generator no longer has drafts of its own: it reads the table that the screens draw from, and the header of the
+widest texts, which stood for languages that were not there, went. `test_home_layouts` draws the languages themselves.
+Each language has the renders in which it can differ, its words, names, units and widest numbers, and what is the same in
+all is looked at once: 16 s where it was 6, and not ten times as long.
+
+The menu has a sixth line, and "Diagnostics" went down for it. That moved the tests' taps, and one of them, meant for a
+reading in the middle of the home screen, had come to lie on the new line.
+
+On the host: every English frame of the home screen, the update, the empty cell and the diagnostics screen is the bytes
+it was. The menu's two changed by the new line, and eight are new. The code was broken on purpose in eighteen ways, and
+each fails a test; the point in a comma's place failed only a golden frame, so the view model has a test of it now. The
+image without BSEC grew by 52 KB to 1.51 MB.
+
+**A picture before each line of the menu**, the owner's wish once the languages were on the board: panes for the layout, a
+palette for the style, the home screen's own thermometer and gauge for the units, the globe moved to its line's beginning, a
+pulse for the diagnostics. The longest name, "Температура", keeps its 20 px of white before the options because these begin
+12 px further right and are 157 px wide, not 160; the longest word on one, "Powietrze", has 6 px at either side. The menu's
+three golden frames changed and no other. The test asks for a picture before each name, no two alike and each the same in
+every language.
+
+**One way back**, by the owner's description, the same day. They did not like the arrow back in the menu's title, and the title
+was the deeper trouble: it said "Home Air" on every page, and led home from the languages too, which "back" does not say. So
+each page has its own name in one header with an angle, all of the header leads one level back, and the diagnostics
+screen, which was left by a tap anywhere, has the header too and can be touched under it. For the 27 px that the header is higher
+there, its thirteen lines moved 2 px closer together each; the menu's are 77 px high, not 79. The menu says the firmware's
+version, which the log, the console and Home Assistant knew and the glass did not. It is a commit's hash, for the
+repository has no tag; one of the form v0.6.0 would show by itself. The home screen's title is "Pavetra" since that day, a
+working name; Home Assistant, the USB disk and the repository keep "Home Air Monitor".
+
+On the host: the nine golden frames of the menu, the languages and the diagnostics changed, and the home screen's in their
+title alone. Seventeen faults put in on purpose are each found, one of them by a golden frame alone.
+
+**The bar's icons in the menu**, the owner's wish once they had seen that on the glass. The version had been at the right of
+the menu's header, and gave its place to the five icons of the home screen, which are drawn by one module now and stand where
+they stood. The version went to the line of the diagnostics, under the language's name, and to that screen's header, where
+the clock's state was. The menu, which had been redrawn for a choice alone, is redrawn for an icon too, by the home screen's
+own rule.
+
+Once they had seen that, two more. The version is black: a grey for it had been 11, 10 and 9 in one day, each too light. And
+the clock, which had lost its place to the version and found none at the foot, beside the battery and the recorder, has a
+line of its own: the owner saw the room for it in gas resistance, whose line said what IAQ's did, and the two share one now, as
+on the home screen. A third was undone within minutes of being on the board: the icons alone to answer a finger, and not
+the names beside them.
+
+On the host: the same nine frames, and not one of the home screen's, which so shows that moving its icons changed nothing.
+Twenty-eight faults put in on purpose are each found.
+
+**Pages under the menu**, the owner's question that evening: what is still to come needs lines, and the menu had none left. Of
+three drawings -- pages by subject, the lines on pages turned to the left and right, and scrolled -- they took the first. The
+layout, the style and the units moved to a page "Screen", and the menu has four lines with room for two more: that page, the
+languages, the firmware's version, the diagnostics. By the owner too: one header with the bar's icons on every page, so the
+diagnostics screen gave up the version, which has the menu's line to itself; and only what says so to lead somewhere, the
+angle with the page's name, and of a line what is right of its name. The whole header and the icons alone had both been tried
+that day.
+
+The header is one function now, and one test holds four pages in ten languages to it, column by column. The first draft had
+a finger on the header's icons choose a language: the line under a finger was counted from the first one down, and what is
+above it came to the first one too. The version's font went, for the menu's own has all of ASCII now. The Polish
+"Oprogramowanie" is too long for a line's name, and "Firmware" stands there until a native speaker has read it.
+
+More once the owner had seen it: beside "Screen" what the page is for, "Layout, style, units", and not what is chosen there;
+beside the diagnostics, which had nothing, "Sensors, network, battery"; and the firmware's line at the foot, where it is to
+stay whatever is added. With the first the Russian for the layout became the owner's own word, "Компоновка", on the page too.
+A sheet of the menu in all ten showed the Belarusian "Дыягностыка" and what stands beside it 10 px apart, read as one: in a
+language with so long a name the whole column begins further right.
+
+On the host: the menu's two golden frames and the diagnostics' four changed, the page "Screen" has three, and not one of the
+home screen's or of the languages' changed. Thirty-five faults put in on purpose are each found, two of them only after a test was
+written for it: a version too long for its line, and a tap on a page whose new language the panel had failed to draw.
+
+**Buttons, and even letters**, the owner's drawing of that evening, made to scale before a line of it was written. What leads
+somewhere has a frame with round corners: the stripes on the home screen, a house in their place on every page behind it, the
+way back to the menu beside that, the menu's lines, the options. The page's name is in the middle and leads nowhere, as
+"Pavetra" does not any more. The bar's icons left the pages again, a day after they had come: nobody reads them there, and
+nothing but a finger redraws the menu now. Of three houses the owner chose the one in a single line, its wall open
+at the door.
+
+`button.c` draws them all, so the corners that the owner then wanted of the options too were there already. Three copies of the
+function that draws an icon became `icon.c`. Laid over the drawings, with the letters as they were then, the menu in ten languages, the way back and the home
+screen came out the same bit for bit; seven of forty page names stand 1 px left of theirs, where half a pixel is rounded.
+
+They saw as well that "t" and "r" of "Pavetra" were thicker than its other letters, and that the two rings of "%" were
+crooked, each in its own way. Both were so, and both were rounding: an upright 5.4 px wide was five pixels in one place and six in another. It was
+so in nearly every font under 50 px, and worst in the menu's at 32, whose capitals had five and small letters four. The generator
+evens them out now (ADR 0057, amended). It also measures a glyph by what is drawn of it, and not by the grey around that, so
+whatever is placed by its ink moved by a pixel or two. So every golden frame with letters changed; each was compared by
+where it differs, and nine of them were looked at. Twenty-two faults put in the buttons on purpose are each found, and with
+the glyphs of before the new tests of the fonts fail 73 times. The owner asked of the degree's ring too before it was
+committed: it was crooked in all six sizes of the units, and is drawn as the percent's are.
+
+**Every picture gone over, and one typeface**, by a review of the screens that the owner wrote down the same day, with masks
+and frames of what was meant. The icons had been drawn once each and shrunk, and at 34 px a wall came out a pixel thicker than
+the other: the thermometer, the gauge, the wind, the leaf, the drop and the molecule are drawn for each of their two sides now,
+and what is to be even is turned over from one half (ADR 0057, amended). With two bars on USB the charge ended within the bolt, which
+looked broken; that state alone has a picture of its own. The diagnostics screen, the update's and the empty battery's left
+DejaVu Sans for Roboto (ADR 0060, amended), the update's bar has round corners, and the empty cell is the bar's battery drawn
+large, 205 px wide where it was 274. In the menu the small cards are outlines alone.
+
+What was compared with the review's: of the fifteen frames of the three service screens eleven were the same pixel for pixel, and
+the diagnostics' four differed by 4 to 16 pixels, in points and colons, which the review had left uneven at 30/440. The home
+screen's differed by 0 to 410, along slanted edges. Of the 107 states of the battery the one meant to change did. Of 48 golden frames 46
+changed, the two of the languages did not, and a simulator's two hours with telemetry and four on a battery print what they
+did, line for line.
+
+`tests/support/pictures.c` finds the shapes and the holes of a mask, and `test_home_icons.c` holds the icons to theirs. With the
+pictures, the fonts and the screens of before, the new tests fail in every one of their parts but three, which asked for what was
+so already; those were seen to fail on masks spoilt on purpose and on lines 3 px closer together.
+
+On the board the same evening the owner missed the light that the drop had had, and took the palette for a biscuit that somebody had
+bitten: a round bay cut out of a ring leaves two corners, and three paints look like raisins. They were shown both, before a line was
+changed, beside two other palettes. The drop has its light again, an even arc, its outline untouched; the palette is one
+line all round, drawn in for the thumb, with four paints.
+
+**The diagnostics as one table**, by the owner that evening: each column at one x from the sensors to the power, the card with its
+type, its size and what is free of it, and the power as such (ADR 0041, amended). The clock lost the line that it had got that
+morning. A card lent to a PC says so now. A test holds every line's four beginnings by pixels, and forty faults put in on
+purpose, in the columns, the words and the card's task, are each found, two of them only after a test was written for it: a dash
+out of its column, and the millivolts drawn over the percentage.
+
+All of it together the image is some 10 KB smaller, with BSEC and without, 1.50 MB without: DejaVu Sans is no longer in it, which
+had been more than Roboto's two new fonts are.

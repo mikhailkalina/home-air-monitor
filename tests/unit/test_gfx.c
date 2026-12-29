@@ -193,6 +193,39 @@ static void a_round_rect_loses_its_corners_alone(void)
     }
 }
 
+// The same corners in outline, and within the line another value, all the way round; with square
+// ones a frame, and a box too small for an inside is all line.
+static void a_round_box_is_an_outline_of_one_thickness(void)
+{
+    uint8_t storage[10 * 10];
+    framebuffer_t fb;
+    make_fb(&fb, storage, sizeof(storage), 20, 10);
+    const rect_t box = {1u, 1u, 12u, 8u};
+    gfx_round_box(&fb, &box, 4, 2, FG, 5u);
+    static const char *const k_rows[] = {"....................", "...########.........",
+                                         "..##########........", ".###555555###.......",
+                                         ".##55555555##.......", ".##55555555##.......",
+                                         ".###555555###.......", "..##########........",
+                                         "...########.........", "...................."};
+    for (int32_t y = 0; y < 10; ++y) {
+        for (int32_t x = 0; x < 20; ++x) {
+            const char c = k_rows[y][x];
+            const uint8_t want = (c == '#') ? FG : (c == '5') ? 5u : BG;
+            HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, x, y), want);
+        }
+    }
+    make_fb(&fb, storage, sizeof(storage), 20, 10);
+    const rect_t square = {0u, 0u, 6u, 6u};
+    gfx_round_box(&fb, &square, 0, 2, FG, 5u);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 0, 0), FG);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 1, 1), FG);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 2, 2), 5);
+    const rect_t small = {10u, 0u, 4u, 4u};
+    gfx_round_box(&fb, &small, 0, 2, FG, 5u);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 11, 1), FG);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 12, 2), FG);
+}
+
 static void a_non_positive_width_or_height_draws_nothing(void)
 {
     uint8_t storage[18] = {0};  // 6x6 GRAY4
@@ -549,6 +582,25 @@ static void measure_text_ink_is_where_the_ink_ends(void)
     HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, NULL), 0);
 }
 
+static void check_fit(const char *text, int32_t max_px, size_t cap, const char *fits)
+{
+    char out[8] = "#######";
+    gfx_fit_text(out, cap, &k_test_font, text, max_px);
+    hac_test_check(strcmp(out, fits) == 0, fits, out, __LINE__);
+}
+
+static void a_text_is_cut_to_its_room_by_whole_characters(void)
+{
+    check_fit("AB", 5, 8u, "AB");  // its ink, to the last column
+    check_fit("AB", 4, 8u, "A");
+    check_fit("AB", 1, 8u, "");
+    check_fit("", 5, 8u, "");
+    check_fit("A°A", 100, 8u, "A°A");
+    check_fit("A°A", 4, 8u, "A°");
+    check_fit("A°A", 100, 4u, "A°");  // by its bytes, two of them the sign's
+    check_fit("A°A", 100, 3u, "A");   // ... which is not cut in half
+}
+
 static void centred_text_has_its_ink_in_the_middle(void)
 {
     uint8_t beside[33] = {0};  // 11x6 GRAY4
@@ -585,6 +637,7 @@ int main(void)
     HAC_RUN(rect_draws_the_outline_only);
     HAC_RUN(fill_rect_draws_every_pixel_in_the_area);
     HAC_RUN(a_round_rect_loses_its_corners_alone);
+    HAC_RUN(a_round_box_is_an_outline_of_one_thickness);
     HAC_RUN(a_non_positive_width_or_height_draws_nothing);
 
     HAC_RUN(blit_paints_set_bits_and_leaves_clear_bits_untouched);
@@ -601,6 +654,7 @@ int main(void)
     HAC_RUN(swap_clips_and_takes_no_bitmap);
     HAC_RUN(measure_text_matches_where_draw_text_leaves_the_cursor);
     HAC_RUN(measure_text_ink_is_where_the_ink_ends);
+    HAC_RUN(a_text_is_cut_to_its_room_by_whole_characters);
     HAC_RUN(centred_text_has_its_ink_in_the_middle);
     HAC_RUN(a_null_font_or_text_is_handled_without_crashing);
 

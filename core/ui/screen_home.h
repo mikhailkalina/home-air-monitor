@@ -25,32 +25,23 @@
 extern "C" {
 #endif
 
-// The fixed points of the bar, for the 960x540 panel. Public so that a test can check that
+// The fixed points of the bar, for the 960x540 panel, but for its signs' (ui/bar_signs.h), whose
+// middle is that of everything else in it. Public so that a test can check that
 // nothing on the screen runs into anything else (tests/unit/test_screen_home_layout.c);
 // nothing else should need them.
 #define SCREEN_HOME_MARGIN 32
-#define SCREEN_HOME_BAR_H 72       // what ends it comes next: the line, or the cards' ground
-#define SCREEN_HOME_BAR_MIDDLE 36  // of every icon; the texts' digits stand about it
+#define SCREEN_HOME_BAR_H 72  // what ends it comes next: the line, or the cards' ground
 #define SCREEN_HOME_RULE_PX 2
 
-#define SCREEN_HOME_TITLE "Home Air"
-#define SCREEN_HOME_MENU_X 32
-#define SCREEN_HOME_TITLE_X 86
+#define SCREEN_HOME_TITLE "Pavetra"
+#define SCREEN_HOME_TITLE_X 97  // after the button of the menu (ui/button.h)
 // The arrow before the time, and the time: room after them for the longest one.
 #define SCREEN_HOME_UPDATED_X 272
 #define SCREEN_HOME_TIME_X 330
-#define SCREEN_HOME_USB_X 561
-#define SCREEN_HOME_TOUCH_X 634
-#define SCREEN_HOME_BROKER_X 707
-#define SCREEN_HOME_WIFI_X 780
-#define SCREEN_HOME_BATTERY_X 853  // to the right margin
 
-// The menu's icon and the title: to the left of here a tap on the bar is meant for them.
-#define SCREEN_HOME_TITLE_TARGET_W 266
-
-// Whether a finger at (x, y) is on the title, a tap on which opens the menu
-// (ui/screen_menu.h): the title, the icon before it and what is empty around them.
-bool screen_home_on_title(uint16_t x, uint16_t y);
+// Whether a finger at (x, y) is on the button that opens the menu (ui/screen_menu.h), the three
+// stripes in the corner. The title beside them is only the device's name.
+bool screen_home_opens_menu(uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb` as `look` has chosen. Every primitive clips, so a buffer smaller
 // than the 960x540 a layout is made for renders a cropped screen rather than corrupting memory.

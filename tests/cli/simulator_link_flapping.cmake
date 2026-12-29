@@ -15,7 +15,7 @@
 #     reaches the glass, a minute late, never two within a minute of each
 #     other, each costing at most a redraw and what it shifts;
 #   * the diagnostics screen up while the held link changes: no redraw for
-#     it, since the screen does not draw it (ADR 0034). Its first version
+#     it, since the screen does not draw it (ADR 0034, 0058). Its first version
 #     compared the held link without drawing it, and the redraw due came out
 #     an empty diff, skipped and tried again every second until the screen
 #     timed out -- seen by the owner in the window. No run here may skip a
@@ -158,7 +158,7 @@ message(STATUS "slow: ${changes} changes of the link, ${n_policy_slow} redraws "
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 230 --wall-time 2026-10-16T12:00:00Z
             --scenario-env ${SCENARIOS}/normal_day.csv --telemetry loopback
-            --net-script "100:down" --taps "125:60,30;130:60,416"
+            --net-script "100:down" --taps "125:60,30;130:600,265"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the diagnostics run failed (${result}):\n${out}")
@@ -195,7 +195,7 @@ message(STATUS "diagnostics: no redraw for the link's change, none skipped")
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 260 --wall-time 2026-10-16T12:00:00Z
             --scenario-env ${SCENARIOS}/normal_day.csv --telemetry loopback
-            --net-script "150:down;200:up" --taps "125:60,30;130:60,416"
+            --net-script "150:down;200:up" --taps "125:60,30;130:600,265"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the outage run failed (${result}):\n${out}")

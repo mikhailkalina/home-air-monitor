@@ -11,6 +11,7 @@
 #ifndef HAC_CORE_UI_GFX_H
 #define HAC_CORE_UI_GFX_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "frame/framebuffer.h"
@@ -38,6 +39,11 @@ void gfx_fill_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h
 // side where that is less.
 void gfx_fill_round_rect(framebuffer_t *fb, int32_t x, int32_t y, int32_t w, int32_t h,
                          int32_t radius, uint8_t value);
+
+// `box` as gfx_fill_round_rect() has it, in outline: a line `line_px` thick of the value `line`
+// along the inside of its edge, and `inside` within that.
+void gfx_round_box(framebuffer_t *fb, const rect_t *box, int32_t radius, int32_t line_px,
+                   uint8_t line, uint8_t inside);
 
 // Draws a 1bpp bitmap (MSB-first, each of the `height` rows padded to a
 // whole byte) with its top-left corner at (x, y). A set bit is painted with
@@ -79,6 +85,19 @@ int32_t gfx_measure_text(const font_t *font, const char *text);
 // pixel past its own advance -- and is what to right-align text by, so its
 // ink, not its advance, ends at the edge.
 int32_t gfx_measure_text_ink(const font_t *font, const char *text);
+
+// Where a text's ink begins, right of the starting x, and how wide it is: what to place it by
+// where its first letter is to stand under something, or it in the middle of it.
+typedef struct {
+    int32_t left;
+    int32_t width;
+} gfx_ink_t;
+
+gfx_ink_t gfx_text_ink(const font_t *font, const char *text);
+
+// The longest beginning of `text` whose ink is no wider than `max_px`, whole characters, into
+// `dst`, terminated; shorter if `cap` is.
+void gfx_fit_text(char *dst, size_t cap, const font_t *font, const char *text, int32_t max_px);
 
 // Draws `text` on the baseline `y` with its ink in the middle of the buffer's width.
 void gfx_draw_text_centred(framebuffer_t *fb, int32_t y, const font_t *font, const char *text,

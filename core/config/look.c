@@ -5,7 +5,7 @@
 #include <stdbool.h>
 
 // The longest list of options there is.
-#define OPTIONS_MAX 4u
+#define OPTIONS_MAX LANGUAGE_COUNT
 
 typedef struct {
     const char *name;
@@ -36,6 +36,19 @@ static const item_t k_items[LOOK_ITEM_COUNT] = {
                                    [PRESSURE_MMHG] = "mmhg",
                                    [PRESSURE_INHG] = "inhg",
                                    [PRESSURE_KPA] = "kpa"}},
+    [LOOK_LANGUAGE] = {.name = "language",
+                       .key = "look_language",
+                       .count = LANGUAGE_COUNT,
+                       .options = {[LANGUAGE_ENGLISH] = "english",
+                                   [LANGUAGE_GERMAN] = "german",
+                                   [LANGUAGE_SPANISH] = "spanish",
+                                   [LANGUAGE_FRENCH] = "french",
+                                   [LANGUAGE_ITALIAN] = "italian",
+                                   [LANGUAGE_LITHUANIAN] = "lithuanian",
+                                   [LANGUAGE_POLISH] = "polish",
+                                   [LANGUAGE_BELARUSIAN] = "belarusian",
+                                   [LANGUAGE_RUSSIAN] = "russian",
+                                   [LANGUAGE_UKRAINIAN] = "ukrainian"}},
 };
 
 look_t look_default(void)
@@ -43,7 +56,8 @@ look_t look_default(void)
     return (look_t){.chosen = {[LOOK_LAYOUT] = LAYOUT_AIR,
                                [LOOK_STYLE] = STYLE_CARDS,
                                [LOOK_TEMPERATURE] = TEMPERATURE_CELSIUS,
-                               [LOOK_PRESSURE] = PRESSURE_HPA}};
+                               [LOOK_PRESSURE] = PRESSURE_HPA,
+                               [LOOK_LANGUAGE] = LANGUAGE_ENGLISH}};
 }
 
 uint8_t look_option_count(look_item_t item)

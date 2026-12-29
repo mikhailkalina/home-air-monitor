@@ -88,6 +88,13 @@ extern "C" {
 // run's own log says how the card kept up.
 #define CARD_WRITER_STATS_INTERVAL_MS (60u * 60u * 1000u)
 
+// CHOICE: from a mount to the first count of the card's free space, and between two of them. On
+// a card whose FSINFO sector does not hold the number the first reads the whole FAT, some 5 s of
+// this task (MEASURED 2026-10-16, 16 GB): not beside what a boot does on the card. Every later
+// one reads a word of FatFs'.
+#define CARD_WRITER_COUNT_FREE_AFTER_MS 10000u
+#define CARD_WRITER_COUNT_FREE_INTERVAL_MS 60000u
+
 typedef struct {
     const port_clock_t *clock;
     const port_log_t *log;
@@ -138,6 +145,7 @@ typedef struct {
     uint32_t mounts;
     bool have_card;
     adp_sd_card_info_t card;
+    const char *card_type;  // card_writer_card_t's
     struct {
         const char *dir;
         uint32_t files;
@@ -203,6 +211,22 @@ bool card_writer_usb_disk(void);
 // (docs/adr/0025-touch-input-gt911.md). False when the task is not running:
 // no recorder. Never waits: one word the card's task stores after each pass.
 bool card_writer_recorder_state(recorder_state_t *out);
+
+typedef struct {
+    adp_sd_state_t state;
+    // Of a mounted card; NULL without one, and then nothing below is said.
+    const char *type;  // "SDSC", "SDHC", "SDXC", by how it is addressed and its size
+    uint32_t capacity_mb;
+    bool free_known;  // counted since the mount
+    // As FatFs keeps it, some tens of MB too high (docs/hardware/board_log.md, "The free space
+    // `sd` prints is too high").
+    uint32_t free_mb;
+} card_writer_card_t;
+
+// From any task: the card, for the same screen and at the same age. False when the task is not
+// running, in a battery's wake too. Never waits: words that the card's task stores one by one,
+// so for a moment after a change they may be of two cards.
+bool card_writer_card(card_writer_card_t *out);
 
 #ifdef __cplusplus
 }

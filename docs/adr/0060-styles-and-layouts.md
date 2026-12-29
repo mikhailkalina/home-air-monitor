@@ -7,6 +7,9 @@ Date: 2026-12-28
 Accepted, phase 6 (`docs/phase-6-ui.md`, "In this order"). It changes what ADR 0056 says of themes, what 0057 says of
 the bar's places and of the numbers' sizes, and what 0058 says of the layouts and of the menu, each noted there.
 
+**Amended 2026-12-29**: every screen of the product is in Roboto ("One typeface" below), and the menu's small cards are outlines
+alone ("The menu shows a style", below).
+
 ## Context
 
 The home screen had one look and three layouts. The owner drew the screen anew with a designer's eye, on mocks at the
@@ -53,21 +56,25 @@ where they were 96, and as large as their columns let them be. It needs no langu
 **One typeface, Roboto**, a variable one: 610 for names and words, 480 for units, 550 for numbers, narrower where
 "40000" must stand beside something. "%" among the units is drawn at 700 and 15 % larger: at 480 its two rings were
 hardly to be seen on the panel, the owner's finding. Near sizes of the mocks are one here. The menu is in it too, at
-610, the owner's choice: it opens from the home screen. DejaVu Sans stays with the diagnostics screen, the update's and
-the empty battery's.
+610, the owner's choice: it opens from the home screen. The diagnostics screen, the update's and the empty battery's kept DejaVu
+Sans until 2026-12-29. On the first what a line is about is 520 and what is said of it 440, a difference that the grey alone, black
+to the eye at that level, did not make; on the update's the percentage is the largest while it runs, at 56 px, and what went wrong
+once it has stopped. DejaVu Sans is left to the slideshow, the benches and the test card.
 
 **A place is as wide as the widest of nine languages needs, and has one size for all of them.** Words are not cut to
 fit: the size gives way, once. `font_gen` measures the drafts of `docs/phase-6-ui.md` in the fonts that are used and
 writes the widest name, unit and word in each (`tests/support/nine_languages.generated.h`); the tests stretch each
-reading to them. The glyphs in the image are English's until the languages come.
+reading to them. The glyphs in the image are English's until the languages come. *Since ADR 0061 the tests draw the ten
+languages themselves, and that header is gone.*
 
 **Air on cards is the default**, the owner's choice after trying them on the panel. Air has the number of "CO2 large",
 0; Climate keeps its 1. CO2 is the first of the large ones still, so a device that had it large has it so after the
 update. 2, "all five alike", is a number this firmware does not know, and such a one is the default: Air again.
 `look_style` is a key of its own; the units are read as they were.
 
-**The menu shows a style as the chosen layout in it**, drawn small from the same table, beside its letter: the lines or
-cards where they are, a stroke for each number, name of a list and word. So there is no second copy of the
+**The menu shows a style as the chosen layout in it**, drawn small from the same table, beside its letter: the cards where they
+are, or the lines and a stroke for each number between them. Cards had a stroke in each too, and a list one for each name; on 66
+px by 40 those ran together with what was beside them. So there is no second copy of the
 geometry, and the pictures follow the layout that is chosen above them.
 
 ### Not taken
@@ -106,7 +113,7 @@ geometry, and the pictures follow the layout that is chosen above them.
 - **Licence**: Roboto is under the SIL Open Font License 1.1, its source and text in `third_party/`.
 - **Tests**: `test_home_layouts` draws every table with each reading in every state and unit, at its widest number and
   in the widest of nine languages, and holds it to its place, its parts apart from each other and from the lines;
-  `test_screen_home_layout` the bar; `test_screen_menu` every option's picture and touch from the one table;
+  `test_screen_home_layout` the bar; `test_screen_look` every option's picture and touch from the one table;
   `test_look` the defaults and the old keys. `test_home_layouts` also holds A's cards to even gaps, 16 px around them
   and 12 between, and what each says to one distance from its edges. The golden frames are a chosen set, not all combinations:
   the six on an ordinary day, each style in bad air and in trouble, the bar's states, the units and the menu.
