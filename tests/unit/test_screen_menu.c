@@ -208,6 +208,16 @@ static bool clear(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
     return all(INK_BACKGROUND, x0, y0, x1, y1);
 }
 
+// Of the menu's line `line`: where its picture is, before its name.
+#define PICTURE_GAP 10
+static rect_t before_the_name(unsigned line)
+{
+    return (rect_t){.x = MENU_MARGIN,
+                    .y = (uint16_t)(MENU_FIRST_LINE_Y + line * MENU_LINE_H),
+                    .w = SCREEN_MENU_NAME_X - PICTURE_GAP - MENU_MARGIN,
+                    .h = MENU_LINE_H - 1};
+}
+
 static void in_every_language(void (*check)(const look_t *look))
 {
     look_t look = look_default();
@@ -287,6 +297,34 @@ static void nothing_is_drawn_in_the_margins(void)
     in_every_language(check_the_margins);
 }
 
+// Against the English menu in `g_other`: the pictures are what does not change with the words.
+static void check_the_pictures(const look_t *look)
+{
+    (void)look;
+    for (unsigned line = 0u; line <= LOOK_ITEM_COUNT; ++line) {
+        const rect_t picture = before_the_name(line);
+        const int32_t bottom = picture.y + picture.h;
+        HAC_CHECK_EQ_INT(pictures_differ(&g_one, picture, &g_other, picture), 0);
+        HAC_CHECK(clear(picture.x + picture.w, picture.y, SCREEN_MENU_NAME_X, bottom));
+        HAC_CHECK(!clear(SCREEN_MENU_NAME_X, picture.y, SCREEN_MENU_NAME_X + 30, bottom));
+    }
+}
+
+static void each_line_begins_with_a_picture_of_its_own(void)
+{
+    const look_t english = look_default();
+    screen_menu_render(&g_one, &english);
+    screen_menu_render(&g_other, &english);
+    for (unsigned line = 0u; line <= LOOK_ITEM_COUNT; ++line) {
+        const rect_t picture = before_the_name(line);
+        HAC_CHECK(!clear(picture.x, picture.y, picture.x + picture.w, picture.y + picture.h));
+        for (unsigned other = 0u; other < line; ++other) {
+            HAC_CHECK(pictures_differ(&g_one, picture, &g_one, before_the_name(other)) > 50u);
+        }
+    }
+    in_every_language(check_the_pictures);
+}
+
 int main(void)
 {
     framebuffer_init(&g_one, g_one_pixels, sizeof(g_one_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
@@ -300,5 +338,6 @@ int main(void)
     HAC_RUN(what_an_option_says_fits_it);
     HAC_RUN(no_character_of_it_is_missing);
     HAC_RUN(nothing_is_drawn_in_the_margins);
+    HAC_RUN(each_line_begins_with_a_picture_of_its_own);
     return hac_test_summary();
 }

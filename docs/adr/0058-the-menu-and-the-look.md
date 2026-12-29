@@ -16,6 +16,10 @@ noted there. The battery's settings that it speaks of went on 2026-12-28 (ADR 00
 - "CO2 large" and "all five alike" are gone. Air, with CO2 and IAQ large, has the first one's number, 0, the default.
 - A widget has no kind: its form is in the table (`core/ui/home_layout.h`).
 
+**Amended on 2026-12-29**, the owner's wish: each line begins with a picture of what it is for, which stays the same in
+every language: a screen in panes, a palette, the thermometer and the gauge that the home screen has before the same
+two quantities, a globe, a pulse. The options begin 12 px further right for it and are 157 px wide, not 160.
+
 ## Context
 
 The owner wants the home screen's layout and units chosen on the device, by whoever stands in front of it. There was one

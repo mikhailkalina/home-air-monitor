@@ -15,24 +15,25 @@
 #include "ui/view_model.h"
 
 #define LABEL_BASELINE 52  // from the top of its line
+#define ICON_SIDE 35       // the widest of the lines' pictures: the others are about its middle
 // In a style's button: the middle of its letter, and its picture.
-#define STYLE_LETTER_X 36
-#define STYLE_PICTURE_X 64
-#define GLOBE_GAP 12  // from the globe to the language's name
+#define STYLE_LETTER_X 35
+#define STYLE_PICTURE_X 63
 
 typedef struct {
+    const icon_t *icon;
     word_t label;
     menu_action_t action;  // MENU_CHOICE, or what the whole line is for
     look_item_t item;
 } line_t;
 
 static const line_t k_lines[] = {
-    {WORD_LAYOUT, MENU_CHOICE, LOOK_LAYOUT},
-    {WORD_STYLE, MENU_CHOICE, LOOK_STYLE},
-    {WORD_TEMPERATURE, MENU_CHOICE, LOOK_TEMPERATURE},
-    {WORD_PRESSURE, MENU_CHOICE, LOOK_PRESSURE},
-    {.label = WORD_LANGUAGE, .action = MENU_LANGUAGES},
-    {.label = WORD_DIAGNOSTICS, .action = MENU_DIAGNOSTICS},
+    {&home_icons.layout, WORD_LAYOUT, MENU_CHOICE, LOOK_LAYOUT},
+    {&home_icons.style, WORD_STYLE, MENU_CHOICE, LOOK_STYLE},
+    {&home_icons.symbol_34[QUANTITY_TEMPERATURE], WORD_TEMPERATURE, MENU_CHOICE, LOOK_TEMPERATURE},
+    {&home_icons.symbol_34[QUANTITY_PRESSURE], WORD_PRESSURE, MENU_CHOICE, LOOK_PRESSURE},
+    {.icon = &home_icons.language, .label = WORD_LANGUAGE, .action = MENU_LANGUAGES},
+    {.icon = &home_icons.diagnostics, .label = WORD_DIAGNOSTICS, .action = MENU_DIAGNOSTICS},
 };
 #define LINE_COUNT (sizeof(k_lines) / sizeof(k_lines[0]))
 
@@ -260,24 +261,27 @@ static void draw_option(framebuffer_t *fb, int32_t line_y, look_item_t item, uin
     }
 }
 
-// Where a line's options begin: the language that is chosen, as its own speakers call it.
-static void draw_language(framebuffer_t *fb, int32_t line_y, const language_t *language)
+static void draw_icon(framebuffer_t *fb, const icon_t *icon, int32_t line_y)
 {
-    const uint8_t ink = ink_in(fb, INK_PRIMARY);
-    const icon_t *globe = &home_icons.globe;
-    gfx_blit_glyph1bpp(fb, SCREEN_MENU_OPTION_X, line_y + (MENU_LINE_H - globe->height) / 2,
-                       globe->bits, globe->width, globe->height, ink);
-    (void)gfx_draw_text(fb, SCREEN_MENU_OPTION_X + globe->width + GLOBE_GAP,
-                        line_y + LABEL_BASELINE, &font_roboto_text_32, language->name, ink);
+    gfx_blit_glyph1bpp(fb, MENU_MARGIN + (ICON_SIDE - icon->width) / 2,
+                       line_y + (MENU_LINE_H - icon->height) / 2, icon->bits, icon->width,
+                       icon->height, ink_in(fb, INK_PRIMARY));
+}
+
+static void draw_text(framebuffer_t *fb, int32_t x, int32_t line_y, const char *text)
+{
+    (void)gfx_draw_text(fb, x, line_y + LABEL_BASELINE, &font_roboto_text_32, text,
+                        ink_in(fb, INK_PRIMARY));
 }
 
 static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const look_t *look)
 {
     const language_t *language = language_of(look);
-    (void)gfx_draw_text(fb, MENU_MARGIN, y + LABEL_BASELINE, &font_roboto_text_32,
-                        language->words[line->label], ink_in(fb, INK_PRIMARY));
+    draw_icon(fb, line->icon, y);
+    draw_text(fb, SCREEN_MENU_NAME_X, y, language->words[line->label]);
     if (line->action == MENU_LANGUAGES) {
-        draw_language(fb, y, language);
+        // Where a line's options begin: the one that is chosen, as its own speakers call it.
+        draw_text(fb, SCREEN_MENU_OPTION_X, y, language->name);
     }
     if (line->action != MENU_CHOICE) {
         menu_draw_arrow_on(fb, y);

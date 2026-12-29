@@ -10,8 +10,10 @@
 // height, each option half way to the next one.
 //
 // A style is a letter with a picture beside it: the chosen layout in that style, in little, from
-// its own table (ui/home_layout.h). The menu itself is the same in every style. The language's
-// line has a globe and the language's own name, for whoever cannot read the rest.
+// its own table (ui/home_layout.h). The menu itself is the same in every style.
+//
+// Each line begins with a picture of what it is for, the same in every language: for whoever
+// cannot read the one that is on, a globe and that language's own name lead to the others.
 
 #ifndef HAC_CORE_UI_SCREEN_MENU_H
 #define HAC_CORE_UI_SCREEN_MENU_H
@@ -26,10 +28,11 @@
 extern "C" {
 #endif
 
-// Where the options are in a line, for a 960x540 frame. Public for the tests; nothing else
-// should need them.
-#define SCREEN_MENU_OPTION_X 276
-#define SCREEN_MENU_OPTION_W 160
+// Where a line's name is, after its picture, and its options, for a 960x540 frame. Public for
+// the tests; nothing else should need them.
+#define SCREEN_MENU_NAME_X 68
+#define SCREEN_MENU_OPTION_X 288
+#define SCREEN_MENU_OPTION_W 157
 #define SCREEN_MENU_OPTION_GAP 7
 
 // What a tap at (x, y) asks for.

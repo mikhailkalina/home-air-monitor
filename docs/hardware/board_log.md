@@ -5019,3 +5019,8 @@ In the first 90 s the owner opened the page of languages three times and chose R
 
 *By the owner*, the same morning: everything works. What they thought of the letters' marks, the comma and the globe one by
 one is not noted.
+
+**The pictures before the menu's lines**, 07:54 UTC (`b0480a1-dirty`, 1,547,792 bytes; ADR 0058, amended). On USB, at the broker in
+18 s after two failed attempts at the Wi-Fi, its first two redraws without an error. In the next five minutes the owner
+opened the menu and closed it several times, by the controller's own count of touches without a failed read, and took the
+pictures; the arrow back beside the title they like less.

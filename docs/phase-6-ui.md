@@ -301,7 +301,7 @@ every language, for a place has one size. `test_home_layouts` says so when it do
 - **English first, for it is the default, and the others by the alphabet of their own names**, Latin before Cyrillic. It
   puts no language above another by anybody's judgement, and one is found where a reader of it looks. Each is written in
   itself, and there are no flags, which stand for countries.
-- **They need a page of their own.** The longest name is 172 px wide in the menu's type and an option there 160, and ten
+- **They need a page of their own.** The longest name is 172 px wide in the menu's type and an option there 157, and ten
   in one line would be 59 px each, less than a finger. So the menu has a sixth line, for which there is room, 535 of
   540 px: a globe, for whoever cannot read the language that is on, "Language", the one in force, and the arrow that
   "Diagnostics" has. It is the one choice of two taps and not one.

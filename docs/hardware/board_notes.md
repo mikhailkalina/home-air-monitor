@@ -910,7 +910,8 @@ its entry.
     read, so it is the owner's to see.
 - **The languages** (ADR 0061), on the board since 2026-12-29 and working, by the owner ("The languages on the board"); one by one
   still to be seen:
-  - the page of them: a tap on each, and the globe on the menu's line told for what it is by whoever cannot read the word;
+  - the page of them: a tap on each, and the menu's globe told for what it is by whoever cannot read the word;
+  - the pictures before the menu's lines (ADR 0058, amended), accepted by the owner, but not yet asked of anybody who has to guess them;
   - the comma of the large numbers, raised by a twenty-fourth of their size, at a glance and close up;
   - Cyrillic and Lithuanian letters at the sizes of names and words, "ў", "ї" and "ė" above all, whose marks are thin;
   - a date before the time with a PC on the cable, which comes to 5 px from the trident in German, 12 with "28/12";

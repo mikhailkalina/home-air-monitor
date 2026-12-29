@@ -261,19 +261,46 @@ def faces(side):
 # --- the menu --------------------------------------------------------------------
 
 
-GLOBE = 35  # its side, odd: the axis and the equator are each a line about the middle
+# Before the names of its lines, but for the units', which have their quantity's symbol. As heavy
+# as those.
+LINE_SIDE = 35  # odd: what stands in the middle is a line about it
+LINE_PX = 3
+
+
+def ring(p, across):  # as high as the picture, `across` wide
+    left, right = (LINE_SIDE - across) / 2, (LINE_SIDE + across) / 2
+    p.oval(left, 0, right, LINE_SIDE)
+    p.oval(left + LINE_PX, LINE_PX, right - LINE_PX, LINE_SIDE - LINE_PX, 0)
+
+
+def panes(p):  # a screen in three parts
+    top, bottom, middle = 2, LINE_SIDE - 2, 16
+    p.box(0, top, LINE_SIDE, bottom, 5)
+    p.box(LINE_PX, top + LINE_PX, LINE_SIDE - LINE_PX, bottom - LINE_PX, 2, 0)
+    p.box(0, middle, LINE_SIDE, middle + LINE_PX)
+    p.box(middle, middle, middle + LINE_PX, bottom)
+
+
+def palette(p):  # a painter's: four paints, and the bay for the thumb
+    middle = LINE_SIDE / 2
+    ring(p, LINE_SIDE)
+    for degrees in (200, 250, 300, 350):
+        a = math.radians(degrees)
+        p.disc(middle + 8.6 * math.cos(a), middle + 8.6 * math.sin(a), 2.5)
+    p.disc(27, 29, 8.5)
+    p.disc(27.6, 29.6, 6, 0)
+    p.polygon([(27, 27), (36, 24), (36, 36), (24, 36), (24, 30)], 0)
 
 
 def globe(p):
-    middle, line = GLOBE / 2, 3
+    middle = LINE_SIDE / 2
+    ring(p, LINE_SIDE)
+    ring(p, LINE_SIDE / 2)
+    p.box(0, middle - LINE_PX / 2, LINE_SIDE, middle + LINE_PX / 2)
 
-    def ring(across):  # as high as the globe, `across` wide
-        p.oval(middle - across / 2, 0, middle + across / 2, GLOBE)
-        p.oval(middle - across / 2 + line, line, middle + across / 2 - line, GLOBE - line, 0)
 
-    ring(GLOBE)
-    ring(GLOBE / 2)
-    p.box(0, middle - line / 2, GLOBE, middle + line / 2)
+def pulse(p):  # a heart's, as a doctor sees it
+    p.line([(1.5, 18.5), (8, 18.5), (13, 5), (21, 30), (26, 18.5), (33.5, 18.5)], LINE_PX)
 
 
 # --- the bar ---------------------------------------------------------------------
@@ -513,7 +540,10 @@ ICONS = {
     **{f"state_{side}": by_status(side) for side in (60, 72, 110, 130)},
     "face_32": faces(32),
     "dot": drawn(9, 9, lambda p: p.disc(4.5, 4.5, 4.4)),
-    "globe": drawn(GLOBE, GLOBE, globe),
+    "layout": drawn(LINE_SIDE, LINE_SIDE, panes),
+    "style": drawn(LINE_SIDE, LINE_SIDE, palette),
+    "language": drawn(LINE_SIDE, LINE_SIDE, globe),
+    "diagnostics": drawn(LINE_SIDE, LINE_SIDE, pulse),
     "menu": drawn(40, 33, menu),
     "updated": drawn(UPDATED_W, BAR_H, updated),
     "usb": {

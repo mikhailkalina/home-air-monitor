@@ -1515,3 +1515,10 @@ On the host: every English frame of the home screen, the update, the empty cell 
 it was. The menu's two changed by the new line, and eight are new. The code was broken on purpose in eighteen ways, and
 each fails a test; the point in a comma's place failed only a golden frame, so the view model has a test of it now. The
 image without BSEC grew by 52 KB to 1.51 MB.
+
+**A picture before each line of the menu**, the owner's wish once the languages were on the board: panes for the layout, a
+palette for the style, the home screen's own thermometer and gauge for the units, the globe moved to its line's beginning, a
+pulse for the diagnostics. The longest name, "Температура", keeps its 20 px of white before the options because these begin
+12 px further right and are 157 px wide, not 160; the longest word on one, "Powietrze", has 6 px at either side. The menu's
+three golden frames changed and no other. The test asks for a picture before each name, no two alike and each the same in
+every language.
