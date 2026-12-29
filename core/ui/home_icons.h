@@ -46,6 +46,8 @@ typedef struct {
     icon_t style;
     icon_t language;
     icon_t diagnostics;
+    icon_t back;  // before the title of a page that the menu leads to, and its own
+    icon_t on;    // at the end of a line that leads to one
     // The bar's.
     icon_t menu;                 // three stripes
     icon_t updated;              // before the time: of the last reading, not of now

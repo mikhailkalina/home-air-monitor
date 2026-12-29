@@ -2,8 +2,9 @@
 //
 // The menu: how the home screen is to look (config/look.h), and the way to the page of the
 // languages (ui/screen_languages.h) and to the diagnostics screen. The title on the home screen
-// opens it (ui/screen_home.h), the same title closes it, and every choice is one tap: it is in
-// force at once, with nothing to confirm.
+// opens it (ui/screen_home.h), its header leads back there (ui/menu_parts.h), and every choice
+// is one tap: it is in force at once, with nothing to confirm. Beside its title it says which
+// firmware runs.
 //
 // One table of lines and options draws the screen and says what is under a finger, so that
 // the two cannot disagree. A finger is wider than a button: each line answers over its whole
@@ -28,9 +29,9 @@
 extern "C" {
 #endif
 
-// Where a line's name is, after its picture, and its options, for a 960x540 frame. Public for
-// the tests; nothing else should need them.
-#define SCREEN_MENU_NAME_X 68
+// Where a line's name is, after its picture and under the title, and its options, for a 960x540
+// frame. Public for the tests; nothing else should need them.
+#define SCREEN_MENU_NAME_X MENU_TITLE_X
 #define SCREEN_MENU_OPTION_X 288
 #define SCREEN_MENU_OPTION_W 157
 #define SCREEN_MENU_OPTION_GAP 7
@@ -39,8 +40,9 @@ extern "C" {
 menu_answer_t screen_menu_answer(uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb`, clipping as screen_home_render() does. What `look` has chosen
-// is white on black, and the words are its language's.
-void screen_menu_render(framebuffer_t *fb, const look_t *look);
+// is white on black, and the words are its language's. `version` is the firmware's, NULL for
+// none: there is room for the 31 characters that ESP-IDF lets one have.
+void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *version);
 
 #ifdef __cplusplus
 }

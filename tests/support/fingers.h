@@ -19,7 +19,7 @@ typedef struct {
     uint16_t y;
 } finger_at_t;
 
-// The title: opens the menu, and closes it and its languages.
+// The title: on the home screen it opens the menu, on every page of that it leads back.
 static inline finger_at_t on_title(void)
 {
     return (finger_at_t){60u, 30u};

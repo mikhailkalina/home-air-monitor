@@ -19,6 +19,8 @@
 #include "fingers.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "ui/menu_parts.h"
+#include "ui/screen_menu.h"
 
 #define PANEL_W 960u
 #define PANEL_H 540u
@@ -577,8 +579,18 @@ static void a_tap_beside_the_options_does_nothing(void)
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
 }
 
-// The languages stand on a page of their own, which goes home as the menu does, and whatever
-// is chosen there is in force at once: the page shows it, and the home screen speaks it.
+// Every header is one level up, as a full refresh.
+static void one_tap_leads_back_to(screen_id_t screen)
+{
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, screen);
+    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TAP);
+}
+
+// The languages stand on a page of their own, which leads back to the menu, and whatever is
+// chosen there is in force at once: the page shows it and stays, and the menu speaks it.
 static void the_languages_are_a_page_of_the_menu(void)
 {
     open_the_menu();
@@ -601,13 +613,87 @@ static void the_languages_are_a_page_of_the_menu(void)
 
     const uint64_t due = g_sc.last_touch_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
-    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);
-    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
-    HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
+    one_tap_leads_back_to(SCREEN_MENU);
+    static uint8_t menu[PANEL_W / 2u * PANEL_H];
+    memcpy(menu, g_pixels, sizeof(menu));
+    const screen_inputs_t in = inputs();
+    screen_menu_render(&g_fb, &g_look, in.version);
+    HAC_CHECK_EQ_INT(g_look.chosen[LOOK_LANGUAGE], LANGUAGE_POLISH);
+    HAC_CHECK(memcmp(menu, g_pixels, sizeof(menu)) == 0);
+    one_tap_leads_back_to(SCREEN_HOME);
 }
 
-// Every screen but the diagnostics, a developer's, is another one in another language.
-static bool speaks(screen_id_t screen)
+// ... and so do the diagnostics, whose lines can be touched all over: nothing there is a way
+// anywhere, though a finger on them begins the five minutes again.
+static void the_diagnostics_lead_back_to_the_menu_and_by_their_header_alone(void)
+{
+    setup();
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    ask_for_the_diagnostics();
+    (void)pass(FULL_MS, &note);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_DIAGNOSTICS);
+    for (uint16_t y = MENU_HEADER_H; y < PANEL_H; y = (uint16_t)(y + 30u)) {
+        fake_clock_advance(&g_clock, 20000u);
+        HAC_CHECK_EQ_INT(tap((finger_at_t){480u, y}).kind, SCREEN_TAP_NOTHING);
+        HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
+        HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+    }
+    fake_clock_advance(&g_clock, SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS - 1u);
+    (void)screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
+    // Its last row, at the far end from the angle.
+    HAC_CHECK_EQ_INT(tap((finger_at_t){PANEL_W - 1u, MENU_HEADER_H - 1u}).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_MENU);
+    // The menu's own minute, from that tap.
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
+                     g_sc.last_touch_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS);
+    one_tap_leads_back_to(SCREEN_HOME);
+}
+
+// Left alone, a page goes home and not to the menu: there is nobody to choose anything there.
+static void the_pages_of_the_menu_go_home_by_themselves(void)
+{
+    const struct {
+        finger_at_t line;
+        uint32_t after_ms;
+    } pages[] = {{on_the_languages(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
+                 {on_diagnostics(), SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS}};
+    for (size_t i = 0u; i < sizeof(pages) / sizeof(pages[0]); ++i) {
+        open_the_menu();
+        screen_redraw_note_t note;
+        (void)tap(pages[i].line);
+        const uint64_t tapped_ms = g_clock.now_ms;
+        (void)pass(FULL_MS, &note);
+        fake_clock_advance(&g_clock, tapped_ms + pages[i].after_ms - g_clock.now_ms);
+        (void)screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms);
+        HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+        HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
+        HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TIMEOUT);
+    }
+}
+
+// The menu alone says which firmware runs, and nothing where nobody has said.
+static void the_menu_says_the_version_it_is_given(void)
+{
+    static uint8_t without[PANEL_W / 2u * PANEL_H];
+    for (int screen = (int)SCREEN_HOME; screen <= (int)SCREEN_BATTERY_EMPTY; ++screen) {
+        setup();
+        g_sc.screen = (screen_id_t)screen;
+        screen_inputs_t in = inputs();
+        screen_controller_render(&g_sc, &g_fb, &in);
+        memcpy(without, g_pixels, sizeof(without));
+        in.version = "f47154f";
+        screen_controller_render(&g_sc, &g_fb, &in);
+        const bool another = memcmp(without, g_pixels, sizeof(without)) != 0;
+        HAC_CHECK(another == (screen == (int)SCREEN_MENU));
+    }
+}
+
+// Every screen is another one in another language; of the diagnostics, a developer's, that is
+// the header alone.
+static bool speaks_from(screen_id_t screen, size_t first_row)
 {
     static uint8_t english[PANEL_W / 2u * PANEL_H];
     g_sc.screen = screen;
@@ -617,7 +703,13 @@ static bool speaks(screen_id_t screen)
     memcpy(english, g_pixels, sizeof(english));
     g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_BELARUSIAN;
     screen_controller_render(&g_sc, &g_fb, &in);
-    return memcmp(english, g_pixels, sizeof(english)) != 0;
+    const size_t before = first_row * g_fb.stride;
+    return memcmp(english + before, g_pixels + before, sizeof(english) - before) != 0;
+}
+
+static bool speaks(screen_id_t screen)
+{
+    return speaks_from(screen, 0u);
 }
 
 static void the_screens_speak_the_language_that_is_chosen(void)
@@ -629,7 +721,8 @@ static void the_screens_speak_the_language_that_is_chosen(void)
     HAC_CHECK(speaks(SCREEN_LANGUAGES));
     HAC_CHECK(speaks(SCREEN_FIRMWARE_UPDATE));
     HAC_CHECK(speaks(SCREEN_BATTERY_EMPTY));
-    HAC_CHECK(!speaks(SCREEN_DIAGNOSTICS));
+    HAC_CHECK(speaks(SCREEN_DIAGNOSTICS));
+    HAC_CHECK(!speaks_from(SCREEN_DIAGNOSTICS, MENU_HEADER_H));
 }
 
 static void the_menu_goes_home_a_minute_after_the_last_touch(void)
@@ -706,6 +799,9 @@ int main(void)
     HAC_RUN(the_home_screen_is_drawn_in_the_look_it_is_given);
     HAC_RUN(a_tap_beside_the_options_does_nothing);
     HAC_RUN(the_languages_are_a_page_of_the_menu);
+    HAC_RUN(the_diagnostics_lead_back_to_the_menu_and_by_their_header_alone);
+    HAC_RUN(the_pages_of_the_menu_go_home_by_themselves);
+    HAC_RUN(the_menu_says_the_version_it_is_given);
     HAC_RUN(the_screens_speak_the_language_that_is_chosen);
     HAC_RUN(the_menu_goes_home_a_minute_after_the_last_touch);
     HAC_RUN(a_tap_before_the_new_screen_has_come_counts_for_neither);

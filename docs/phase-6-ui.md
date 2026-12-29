@@ -28,7 +28,7 @@ The owner's, 2026-12-26 and 27:
   bend them: no "ERR", "warm", "online", "USB" or "all sensors OK".
 - **The unit stands beside the quantity's name**, the name short enough for both, and the numbers
   grow. The footer goes, its room to the readings and what it said to the bar.
-- **The bar**: three stripes and "Home Air", for now, and four icons, from the right edge: the battery; Wi-Fi with its
+- **The bar**: three stripes and "Pavetra", the working name since 2026-12-29, and four icons, from the right edge: the battery; Wi-Fi with its
   last level; how the last exchange with the broker ended; touch, grey with the stripes while it is asleep and crossed
   out if it fails. What is off, not known or out of the signal's reach is grey, and black is what is there (2026-12-29,
   ADR 0057; its pictures are in `docs/status-bar/`).
@@ -38,8 +38,10 @@ The owner's, 2026-12-26 and 27:
 - **The battery has its charge inside twice**, as a percentage and as how much of it is black, the
   digits white over the black. On USB a bolt takes the digits' place, and the black says about how
   full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
-- **The menu**, as drawn below: "Home Air" opens it and closes it, every choice but the language is one tap, and the
-  diagnostics screen is its last line and opens from nowhere else.
+- **The menu**, as drawn below: the title opens it, every choice but the language is one tap, and the
+  diagnostics screen is its last line and opens from nowhere else. Every page behind the home screen has a header with an
+  angle and the page's name, and all of it leads one level back; beside "Menu" stands the firmware's version (2026-12-29,
+  ADR 0058, amended).
 - **The languages have a page of their own, which a line of the menu opens** (2026-12-29): ten buttons in two columns,
   English first and the others by the alphabet of their own names ("What the languages ask", at its end).
 - **A tap on a reading opens its graph**, once there are graphs, and does nothing until then.
@@ -341,7 +343,7 @@ In this order:
 5. Three styles in two layouts, by the owner's own mocks, and the menu's line for them: this was to
    come after the languages, as "a second theme, by a designer", and be the test of whether the seam is in
    the right place. The seam was not, and ADR 0060 moved it. *Built 2026-12-28.*
-6. The languages, ten of them, and their page. *Built 2026-12-29, ADR 0061; not on the board yet, and the words are drafts.*
+6. The languages, ten of them, and their page. *Built 2026-12-29, ADR 0061; on the board since that day, and the words are drafts.*
 7. History, and a graph for a tap on a reading.
 
 The update and empty-cell screens get the languages, and need no styles.

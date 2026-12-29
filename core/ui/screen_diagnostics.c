@@ -50,22 +50,6 @@ static void join(char *dst, size_t cap, const char *a, const char *b)
     dst[len] = '\0';
 }
 
-// The title, the clock in the middle of the panel, the hint at the right.
-static void draw_title(framebuffer_t *fb, const diag_view_t *v)
-{
-    const font_t *font = &font_dejavu_sans_32;
-    const int32_t right = (int32_t)fb->width - SCREEN_DIAG_MARGIN;
-    (void)gfx_draw_text(fb, SCREEN_DIAG_MARGIN, SCREEN_DIAG_TITLE_BASELINE, font, "Diagnostics",
-                        ink_in(fb, INK_SECONDARY));
-    const int32_t clock_x = ((int32_t)fb->width - gfx_measure_text_ink(font, v->clock_text)) / 2;
-    (void)gfx_draw_text(fb, clock_x, SCREEN_DIAG_TITLE_BASELINE, font, v->clock_text,
-                        tone(fb, !v->clock_set));
-    const char *hint = "tap to return";
-    (void)gfx_draw_text(fb, right - gfx_measure_text_ink(font, hint), SCREEN_DIAG_TITLE_BASELINE,
-                        font, hint, ink_in(fb, INK_SECONDARY));
-    draw_rule(fb, SCREEN_DIAG_TITLE_RULE_Y);
-}
-
 static bool is_zero(const char *count)
 {
     return count[0] == '0' && count[1] == '\0';
@@ -198,10 +182,11 @@ static void draw_foot(framebuffer_t *fb, const diag_view_t *v)
                         tone(fb, v->recorder_trouble));
 }
 
-void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v)
+void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language)
 {
-    framebuffer_clear(fb, ink_in(fb, INK_BACKGROUND));
-    draw_title(fb, v);
+    menu_draw_page(fb, language->words[WORD_DIAGNOSTICS]);
+    menu_draw_beside_title(fb, &font_dejavu_sans_32, v->clock_text,
+                           v->clock_set ? INK_SECONDARY : INK_PRIMARY);
     draw_slots(fb, v);
     draw_fields(fb, v);
     draw_network(fb, v);

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The diagnostics screen (docs/adr/0025-touch-input-gt911.md): a tap on the
-// home screen brings it, a tap or five minutes take it away
-// (core/app/screen_controller.h). It draws a diag_view_t
-// (core/ui/diagnostics_view.h) and nothing else.
+// The diagnostics screen (docs/adr/0025-touch-input-gt911.md): the last line
+// of the menu brings it, its header leads back there, and five minutes
+// untouched take it away (core/app/screen_controller.h). It draws a
+// diag_view_t (core/ui/diagnostics_view.h) under the menu's header
+// (core/ui/menu_parts.h), whose title alone is in the language that is chosen.
 //
-//   Diagnostics              Clock: set (sntp)              tap to return
+//   <  Diagnostics                                       Clock: set (sntp)
 //   ----------------------------------------------------------------------
 //   scd4x        running      failures 0          restarts 0
 //   bme68x       failing      failures 3          restarts 1
@@ -20,7 +21,7 @@
 //   MQTT   online  sent 412      refused 0                 last 14:07
 //   Battery 74 % 3976 mV                                  Recording: on
 //
-// All text 32px, laid out in fixed columns wide enough for the widest thing
+// All text under the header 32px, laid out in fixed columns wide enough for the widest thing
 // each can say -- "restarting", "failures 999+", "unreliable",
 // "Temperature", "joining", "sent 999k+", "refused 999+", "-127 dBm",
 // "255.255.255.255", "last 15.10 23:58", "drift -99.9 ppm" -- measured off
@@ -34,23 +35,22 @@
 // The sources' section has room for SCREEN_DIAG_SOURCE_LINES lines: the
 // sensor sources first, then the devices beside them -- the touch controller,
 // the RTC -- in the sources' columns, while room remains: with the board's two
-// sources, both. The battery took the last line's left half, and the clock,
-// which held it, moved to the title's middle, where nothing was: the three of
-// them do not fit one line at their widest
-// (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md).
+// sources, both. The battery has the last line's left half, and the clock the
+// header's right end: the two of them and the recorder do not fit one line at
+// their widest (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md).
 //
-// The network's two lines (docs/adr/0031-the-network-on-the-screen.md) took
-// the room of the title's larger type: the screen holds thirteen lines of
-// 32px text -- four of sources and devices, six readings, the network's two
-// and the battery's -- and the title is 32px as its hint always was. The status bar's
-// word for the link stood beside the hint until ADR 0034: the MQTT line says
-// the same, live since ADR 0038.
+// Under the header there is room for these thirteen lines and no more: four of
+// sources and devices, six readings, the network's two
+// (docs/adr/0031-the-network-on-the-screen.md) and the battery's. The held link
+// is not among them: the MQTT line says the same, live (docs/adr/0038).
 
 #ifndef HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
 #define HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
 
 #include "frame/framebuffer.h"
 #include "ui/diagnostics_view.h"
+#include "ui/language.h"
+#include "ui/menu_parts.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -58,27 +58,24 @@ extern "C" {
 
 // The layout's fixed points, for the 960x540 panel; public for the layout
 // test. Rules are SCREEN_DIAG_RULE_PX thick.
-#define SCREEN_DIAG_MARGIN 20
+#define SCREEN_DIAG_MARGIN MENU_MARGIN
 #define SCREEN_DIAG_RULE_PX 3
 
-// A line of 32px text is 24 px above its baseline and 7 below; SCREEN_DIAG_PITCH
-// apart they keep 5 px clear. A rule keeps 3 px clear of the text above and
-// below it.
-#define SCREEN_DIAG_PITCH 36
+// A line of 32px text is 24 px above its baseline and 8 below, with its own row;
+// SCREEN_DIAG_PITCH apart they keep 2 px clear, brackets and all. A rule keeps 3 px
+// clear of the text above and below it.
+#define SCREEN_DIAG_PITCH 34
 
-#define SCREEN_DIAG_TITLE_BASELINE 32  // the title and the hint
-#define SCREEN_DIAG_TITLE_RULE_Y 43
-
-#define SCREEN_DIAG_SLOTS_BASELINE 73  // the first source's line
-#define SCREEN_DIAG_SLOTS_RULE_Y 192
+#define SCREEN_DIAG_SLOTS_BASELINE 100  // the first source's line
+#define SCREEN_DIAG_SLOTS_RULE_Y 213
 // The sources' and the devices' lines together (above).
 #define SCREEN_DIAG_SOURCE_LINES DIAG_MAX_SLOTS
 
-#define SCREEN_DIAG_FIELDS_BASELINE 222  // the first reading's line; DIAG_FIELD_COUNT of them
-#define SCREEN_DIAG_FIELDS_RULE_Y 413
+#define SCREEN_DIAG_FIELDS_BASELINE 243  // the first reading's line; DIAG_FIELD_COUNT of them
+#define SCREEN_DIAG_FIELDS_RULE_Y 424
 
-#define SCREEN_DIAG_NET_BASELINE 443  // the Wi-Fi line; the MQTT line a pitch below
-#define SCREEN_DIAG_FOOT_BASELINE 515
+#define SCREEN_DIAG_NET_BASELINE 454  // the Wi-Fi line; the MQTT line a pitch below
+#define SCREEN_DIAG_FOOT_BASELINE 522
 
 // The columns, as x of each text's left end. A device's line uses the same:
 // its name, its state, its failures, and its detail where a source's restarts
@@ -104,9 +101,10 @@ extern "C" {
 // What a column's text keeps clear of the next column.
 #define SCREEN_DIAG_COLUMN_GAP 14
 
-// Repaints the whole of `fb`. Laid out for 960x540; every primitive clips,
-// so a smaller buffer renders a cropped screen rather than corrupting memory.
-void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v);
+// Repaints the whole of `fb`, its title in `language`. Laid out for 960x540; every
+// primitive clips, so a smaller buffer renders a cropped screen rather than
+// corrupting memory.
+void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language);
 
 #ifdef __cplusplus
 }

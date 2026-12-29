@@ -4,42 +4,40 @@
 
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
+#include "ui/home_icons.h"
 #include "ui/ink.h"
-#include "ui/screen_home.h"
 
-#define TITLE_BASELINE 44
-#define TITLE_X (MENU_MARGIN + 34)  // after the arrow back
-#define RULE_Y 58
+#define TITLE_BASELINE 50
+#define ANGLE_X 32
+#define ANGLE_Y 20
 #define RULE_PX 3
 #define BUTTON_FRAME_PX 2
-#define BUTTON_BASELINE 42  // from its top
 
-// An arrow back or on: two strokes at 45 degrees.
-#define ARROW_H 27
-#define ARROW_STROKE_PX 5
-#define ARROW_W (ARROW_H / 2 + ARROW_STROKE_PX)
-#define ARROW_Y 16       // beside the title
-#define ARROW_LINE_Y 26  // from the top of its line
-
-typedef enum { ARROW_BACK, ARROW_ON } arrow_t;
-
-static void draw_arrow(framebuffer_t *fb, int32_t x, int32_t y, arrow_t arrow, uint8_t gray)
+static void draw_icon(framebuffer_t *fb, int32_t x, int32_t y, const icon_t *icon)
 {
-    for (int32_t row = 0; row < ARROW_H; ++row) {
-        const int32_t from_middle = (row < ARROW_H / 2) ? ARROW_H / 2 - row : row - ARROW_H / 2;
-        const int32_t at = (arrow == ARROW_BACK) ? from_middle : ARROW_H / 2 - from_middle;
-        gfx_hline(fb, x + at, y + row, ARROW_STROKE_PX, ink_in(fb, gray));
-    }
+    gfx_blit_glyph1bpp(fb, x, y, icon->bits, icon->width, icon->height, ink_in(fb, INK_PRIMARY));
 }
 
-void menu_draw_page(framebuffer_t *fb)
+bool menu_on_header(uint16_t y)
 {
-    const uint8_t quiet = ink_in(fb, INK_SECONDARY);
+    return y < MENU_HEADER_H;
+}
+
+void menu_draw_page(framebuffer_t *fb, const char *title)
+{
     framebuffer_clear(fb, ink_in(fb, INK_BACKGROUND));
-    draw_arrow(fb, MENU_MARGIN, ARROW_Y, ARROW_BACK, INK_SECONDARY);
-    (void)gfx_draw_text(fb, TITLE_X, TITLE_BASELINE, &font_roboto_text_40, SCREEN_HOME_TITLE,
-                        quiet);
-    gfx_fill_rect(fb, MENU_MARGIN, RULE_Y, (int32_t)fb->width - 2 * MENU_MARGIN, RULE_PX, quiet);
+    draw_icon(fb, ANGLE_X, ANGLE_Y, &home_icons.back);
+    (void)gfx_draw_text(fb, MENU_TITLE_X, TITLE_BASELINE, &font_roboto_text_40, title,
+                        ink_in(fb, INK_PRIMARY));
+    gfx_fill_rect(fb, MENU_MARGIN, MENU_HEADER_H - RULE_PX, (int32_t)fb->width - 2 * MENU_MARGIN,
+                  RULE_PX, ink_in(fb, INK_SECONDARY));
+}
+
+void menu_draw_beside_title(framebuffer_t *fb, const font_t *font, const char *text, uint8_t gray)
+{
+    const int32_t right = (int32_t)fb->width - MENU_MARGIN;
+    (void)gfx_draw_text(fb, right - gfx_measure_text_ink(font, text), TITLE_BASELINE, font, text,
+                        ink_in(fb, gray));
 }
 
 menu_inks_t menu_draw_button(framebuffer_t *fb, int32_t x, int32_t line_y, int32_t w, bool chosen)
@@ -57,12 +55,13 @@ void menu_draw_button_text(framebuffer_t *fb, int32_t middle, int32_t line_y, co
                            uint8_t ink)
 {
     const font_t *font = &font_roboto_text_32;
-    (void)gfx_draw_text(fb, middle - gfx_measure_text_ink(font, text) / 2,
-                        line_y + MENU_BUTTON_Y + BUTTON_BASELINE, font, text, ink);
+    (void)gfx_draw_text(fb, middle - gfx_measure_text_ink(font, text) / 2, line_y + MENU_BASELINE,
+                        font, text, ink);
 }
 
-void menu_draw_arrow_on(framebuffer_t *fb, int32_t line_y)
+void menu_draw_angle_on(framebuffer_t *fb, int32_t line_y)
 {
-    draw_arrow(fb, (int32_t)fb->width - MENU_MARGIN - ARROW_W, line_y + ARROW_LINE_Y, ARROW_ON,
-               INK_PRIMARY);
+    const icon_t *on = &home_icons.on;
+    draw_icon(fb, (int32_t)fb->width - MENU_MARGIN - on->width,
+              line_y + (MENU_LINE_H - on->height) / 2, on);
 }

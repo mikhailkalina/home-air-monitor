@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "config/look.h"
 #include "empty_box.h"
@@ -16,6 +17,7 @@
 #include "hac_test.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/ink.h"
+#include "ui/language.h"
 #include "ui/menu_parts.h"
 
 #define PANEL_W 960
@@ -90,21 +92,38 @@ static void the_chosen_one_alone_is_black_and_each_name_fits(void)
     }
 }
 
-// Each name is black on white in one of two looks.
+// Each name is black on white in all looks but one, and the title in all of them.
 static void no_character_of_it_is_missing(void)
 {
     look_t look = look_default();
-    for (uint8_t chosen = 0u; chosen < 2u; ++chosen) {
+    for (uint8_t chosen = 0u; chosen < LANGUAGE_COUNT; ++chosen) {
         look.chosen[LOOK_LANGUAGE] = chosen;
         screen_languages_render(&g_fb, &look);
         HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
+        HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
     }
 }
 
-static void the_title_closes_it_and_beside_the_buttons_is_nothing(void)
+// The word that the menu's line has for it, in the language that is chosen, and so another one
+// the moment another is.
+static void its_title_is_what_the_menu_calls_it(void)
 {
-    HAC_CHECK_EQ_INT(answer_at(on_title()).action, MENU_CLOSE);
-    HAC_CHECK_EQ_INT(screen_languages_answer(PANEL_W - 1, 0u).action, MENU_CLOSE);
+    static uint8_t title[PANEL_W / 2 * PANEL_H];
+    framebuffer_t of_title;
+    framebuffer_init(&of_title, title, sizeof(title), PANEL_W, PANEL_H, PIXFMT_GRAY4);
+    look_t look = look_default();
+    for (uint8_t chosen = 0u; chosen < LANGUAGE_COUNT; ++chosen) {
+        look.chosen[LOOK_LANGUAGE] = chosen;
+        screen_languages_render(&g_fb, &look);
+        menu_draw_page(&of_title, languages[chosen].words[WORD_LANGUAGE]);
+        HAC_CHECK(memcmp(title, g_pixels, (size_t)MENU_HEADER_H * g_fb.stride) == 0);
+    }
+}
+
+static void the_header_leads_back_and_beside_the_buttons_is_nothing(void)
+{
+    HAC_CHECK_EQ_INT(answer_at(on_title()).action, MENU_BACK);
+    HAC_CHECK_EQ_INT(screen_languages_answer(PANEL_W - 1, 72u).action, MENU_BACK);
     HAC_CHECK_EQ_INT(screen_languages_answer(0u, 100u).action, MENU_NOTHING);
     HAC_CHECK_EQ_INT(screen_languages_answer(PANEL_W - 1, 100u).action, MENU_NOTHING);
     HAC_CHECK_EQ_INT(answer_at(in_menu_line(SCREEN_LANGUAGES_ROWS, 300u)).action, MENU_NOTHING);
@@ -117,6 +136,7 @@ int main(void)
     HAC_RUN(every_language_has_a_button_and_answers_all_over_it);
     HAC_RUN(the_chosen_one_alone_is_black_and_each_name_fits);
     HAC_RUN(no_character_of_it_is_missing);
-    HAC_RUN(the_title_closes_it_and_beside_the_buttons_is_nothing);
+    HAC_RUN(its_title_is_what_the_menu_calls_it);
+    HAC_RUN(the_header_leads_back_and_beside_the_buttons_is_nothing);
     return hac_test_summary();
 }

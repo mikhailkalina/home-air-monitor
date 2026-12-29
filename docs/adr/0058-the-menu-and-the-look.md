@@ -20,6 +20,23 @@ noted there. The battery's settings that it speaks of went on 2026-12-28 (ADR 00
 every language: a screen in panes, a palette, the thermometer and the gauge that the home screen has before the same
 two quantities, a globe, a pulse. The options begin 12 px further right for it and are 157 px wide, not 160.
 
+**Amended on 2026-12-29 again**, by the owner's description of how one gets about in the menu:
+
+- **Back is one level up.** The page of the languages and the diagnostics screen lead back to the menu, and the menu
+  leads home. The minute, and the diagnostics screen's five, lead home from every one of them, as before.
+- **The product's name is the home screen's alone**, and it is "Pavetra" there now, a working name, where this ADR says
+  "Home Air". Every page behind it has one header, 73 px high: an angle of 18 x 32 px, without a shaft or a frame, and
+  beside it the page's own name, "Menu" or what the menu's line calls it, in the language that is chosen and in the type
+  of the product's name. All of the header leads back, for nobody should have to hit an angle. Turned over, the same
+  angle ends the two lines that open a page.
+- **The diagnostics screen is touched without leaving.** Nothing under its header leads anywhere, and "tap to return" is
+  gone. The clock's state has its end of the header. Its lines stay English (ADR 0061), and stand 34 px apart where they
+  were 36: thirteen of them have to do with 27 px less.
+- **Beside "Menu" stands the firmware's version**, as ESP-IDF takes it from git and Home Assistant shows it, in a grey: it is
+  read, and not chosen. Until now nothing on the glass said it. The composition gives it to the core with the other facts
+  that only it knows (`app_hooks_t::facts`).
+- The menu's lines are 77 px high for the header's sake, not 79.
+
 ## Context
 
 The owner wants the home screen's layout and units chosen on the device, by whoever stands in front of it. There was one
@@ -31,9 +48,9 @@ size, and that is taken for none: the owner's interval would be lost by an updat
 
 ## Decision
 
-**"Home Air" opens the menu and closes it.** On the home screen the title alone answers; its target reaches down to
-the first reading and right to the time, for a finger is wider than a word. A tap on a reading does nothing until there
-are graphs.
+**"Home Air" opens the menu and closes it.** *The menu's own header closes it, since 2026-12-29.* On the home screen
+the title alone answers; its target reaches down to the first reading and right to the time, for a finger is wider than
+a word. A tap on a reading does nothing until there are graphs.
 
 **Every choice is one tap, and in force at once**: nothing to confirm, nothing to leave with "OK" or "Cancel". The
 menu has a line for the layout, one for each unit, and the diagnostics screen as its last, which opens from
@@ -106,7 +123,7 @@ as large as "40000", "-40.0", "1100" and "29.92" allow in their columns.
 ## Consequences
 
 - The diagnostics screen is two taps and two full refreshes away, some 4 s, where it was one. Any tap there goes home,
-  not back to the menu.
+  not back to the menu. *Since 2026-12-29 its header leads back to the menu, and a tap under it nowhere.*
 - On a battery the menu can be opened within the button's minute only, as touch works no longer (ADR 0053), or within
   the ten seconds after it was closed. While it is up the device is awake: a menu forgotten costs a minute of that, some
   2.5 C by an ESTIMATE, as much as twenty measurements of CO2.

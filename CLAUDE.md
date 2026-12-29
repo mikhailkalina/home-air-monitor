@@ -391,7 +391,7 @@ cut-off at an empty cell and the battery in Home Assistant, but for a cell run d
 Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each step of its "In this
 order". Done of it: all before the languages, the home screen drawn from tables and its redraws by
 what the layout shows (ADR 0056), its states in icons, with fonts of any characters (ADR 0057), the
-menu that "Home Air" opens, for the layout and the units (ADR 0058), three styles in each of
+menu that the title opens, for the layout and the units (ADR 0058), three styles in each of
 two layouts, a table for each (ADR 0060), and ten languages, whose words are drafts until a native
 speaker has read them (ADR 0061).
 

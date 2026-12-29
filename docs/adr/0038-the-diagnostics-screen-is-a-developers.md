@@ -12,7 +12,8 @@ are no longer held to a sensor cycle, the signal and the battery's
 millivolts redraw too, and the loop looks at the screen every second. Seen
 on the board 2026-11-09: 18 partial redraws in an 80 s visit, none making
 BSEC's call late (board_notes, open item "Touch, RTC and battery on the
-diagnostics screen"). Since 2026-12-27 it opens from the menu alone (ADR 0058).
+diagnostics screen"). Since 2026-12-27 it opens from the menu alone, and since
+2026-12-29 its header leads back there and no other tap leaves it (ADR 0058).
 Verified on the host. The owner confirmed the firmware works on the board
 on 2026-10-23 after installing the BSEC build; no detailed log accompanied
 that confirmation (`docs/hardware/board_notes.md`, open item "A change of

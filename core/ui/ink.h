@@ -29,6 +29,9 @@ extern "C" {
 #define INK_HOME_FAINT 11u   // 43: in the bar, what is off, not known or out of reach
 #define INK_HOME_GROUND 13u  // 75: under the cards
 
+// The menu's, chosen as those above.
+#define INK_MENU_VERSION 11u  // 43: the firmware's version, which is no choice
+
 // `gray` as a pixel of `fb`: itself in PIXFMT_GRAY4; in PIXFMT_MONO1, which has ink or
 // none, everything but INK_BACKGROUND is ink.
 uint8_t ink_in(const framebuffer_t *fb, uint8_t gray);

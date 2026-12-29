@@ -5,7 +5,7 @@ Date: 2026-12-29
 ## Status
 
 Accepted, phase 6, its sixth step (`docs/phase-6-ui.md`, "What the languages ask", which has the owner's choice of the
-languages and of their order). Verified on the host; not on the board yet. The words are drafts, but for English and the
+languages and of their order). Verified on the host, and on the board that day. The words are drafts, but for English and the
 Russian ones for the air: a native speaker is to read each language before it ships. It changes what ADR 0057, 0058 and
 0060 say of the languages to come, of the menu's lines and of the test that stretches texts, each noted there.
 
@@ -45,14 +45,17 @@ tail came down to the edge of the card under it, 28 px below the number, and rai
 buttons, English first and the others by the alphabet of their own names, each written in itself. A choice is in force at
 once, by a partial refresh, as every choice of the menu (ADR 0058), and the title leads home, where it is seen, and not
 back to the menu. The line has a globe and the language's own name, for whoever cannot read the word beside them.
-*Since the same day every line of the menu begins with such a picture (ADR 0058), and the globe moved there with them.*
+*Since the same day every line of the menu begins with such a picture (ADR 0058), and the globe moved there with them.
+And since the same day the page is titled with the menu's word for it, which changes with the choice, and leads back to the
+menu: "home, where it is seen" was one level more than a tap on "back" says.*
 
 **Which one is chosen is a number under a key of its own**, `look_language`, as ADR 0058 has it for the others. The number
 is not the place on the page: 0 is English, a new language gets the next number and stands on the page where its name
 does.
 
-**English alone, whatever is chosen**: the log, the console, what goes to Home Assistant, and the diagnostics screen. They
-are for whoever looks after the device, and a log in ten languages could be searched in none.
+**English alone, whatever is chosen**: the log, the console, what goes to Home Assistant, and the diagnostics screen, but
+for its title since the same day (ADR 0058). They are for whoever looks after the device, and a log in ten languages could
+be searched in none.
 
 **A test draws every table in every language**, with its own words, where ADR 0060 stretched English ones to widths that
 the generator had measured. So a word that a reviewer makes longer fails if it does not fit its place, and a character that

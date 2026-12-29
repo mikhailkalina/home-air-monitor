@@ -303,6 +303,19 @@ def pulse(p):  # a heart's, as a doctor sees it
     p.line([(1.5, 18.5), (8, 18.5), (13, 5), (21, 30), (26, 18.5), (33.5, 18.5)], LINE_PX)
 
 
+# The way back beside a page's title, and turned over at the end of a line that leads on: two
+# strokes at 45 degrees and as heavy as the home screen's stripes, of a size that the owner chose.
+ANGLE_W, ANGLE_H = 18, 32
+
+
+def angle_back():
+    across = (ANGLE_H - BAR_LINE) / 2  # from the point to the ends' middle, as far as it is up or down
+    point, ends = (ANGLE_W - across) / 2, (ANGLE_W + across) / 2
+    top, bottom = BAR_LINE / 2, ANGLE_H - BAR_LINE / 2
+    return drawn(ANGLE_W, ANGLE_H, lambda p: p.line(
+        [(ends, top), (point, ANGLE_H / 2), (ends, bottom)], BAR_LINE))
+
+
 # --- the bar ---------------------------------------------------------------------
 #
 # Every icon there is BAR_H of ink from its first row to its last, whatever it says, so that they
@@ -544,6 +557,8 @@ ICONS = {
     "style": drawn(LINE_SIDE, LINE_SIDE, palette),
     "language": drawn(LINE_SIDE, LINE_SIDE, globe),
     "diagnostics": drawn(LINE_SIDE, LINE_SIDE, pulse),
+    "back": angle_back(),
+    "on": angle_back().transpose(Image.Transpose.FLIP_LEFT_RIGHT),
     "menu": drawn(40, 33, menu),
     "updated": drawn(UPDATED_W, BAR_H, updated),
     "usb": {

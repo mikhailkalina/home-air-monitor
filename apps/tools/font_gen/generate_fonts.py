@@ -91,18 +91,20 @@ LANGUAGES = read_languages()
 HOME_WORDS = ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR", "TEMPERATURE_SHORT",
               "HUMIDITY_SHORT", "PRESSURE_SHORT", "GAS", "TEMPERATURE", "HUMIDITY")
 UNIT_WORDS = ("KILOOHM", "MEGAOHM", "MMHG")
-# The menu's, which has one font, and the update's and the empty cell's screens, their large
-# lines and their small ones. The menu writes HOME_WORDS and UNIT_WORDS too.
+# The menu's, which writes HOME_WORDS and UNIT_WORDS too, in one font, and what is its pages'
+# title alone, in a larger one; the update's and the empty cell's screens, their large lines and
+# their small ones.
 MENU_WORDS = ("LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "DIAGNOSTICS", "AIR", "CLIMATE")
+TITLE_WORDS = ("MENU",)
 LARGE_WORDS = ("FIRMWARE_UPDATE", "WRITTEN", "BATTERY_EMPTY")
 SMALL_WORDS = ("CHECKING_IMAGE", "WRITING_FIRMWARE", "VERIFYING_IMAGE", "PREPARING_RESTART",
                "KEEP_POWER_ON", "RESTARTING", "UPDATE_FAILED", "IMAGE_REJECTED",
                "TAP_TO_RETURN", "CONNECT_USB", "NO_MEASUREMENTS_SINCE")
-assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + LARGE_WORDS + SMALL_WORDS)
+assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + TITLE_WORDS + LARGE_WORDS + SMALL_WORDS)
         == sorted(LANGUAGES[0].words)), "each word has its font, and only one"
 
 # What is the same in every language (core/ui/view_model.c, core/ui/screen_menu.c).
-TITLE = "Home Air"
+TITLE = "Pavetra"
 SIGNS = ("CO₂", "IAQ")
 MENU_UNIT_SIGNS = ("°C", "°F", "hPa", "inHg", "kPa")
 UNIT_SIGNS = (*MENU_UNIT_SIGNS, "%", "ppm")
@@ -131,6 +133,7 @@ HOME_TEXTS = characters_of(TITLE, *SIGNS, *said(HOME_WORDS))
 HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
 MENU_TEXTS = characters_of(STYLES, *said(MENU_WORDS), *MENU_UNIT_SIGNS, *said(["MMHG"]),
                            *(language.name for language in LANGUAGES))
+MENU_TITLES = characters_of(*said([*TITLE_WORDS, "LANGUAGE", "DIAGNOSTICS"]))
 # A date's letters stand for its digits.
 TIMES = characters_of("0123456789:- ", *(re.sub("[DM]", "", language.date)
                                          for language in LANGUAGES))
@@ -164,8 +167,9 @@ FONTS = (
     Font("font_dejavu_sans_40", DEJAVU, 40, SCREENS),
     Font("font_dejavu_sans_48", DEJAVU, 48, characters_of(*SCREENS, *said(LARGE_WORDS))),
     Font("font_dejavu_sans_digits_88", DEJAVU, 88, NUMBERS),
-    # The home screen's (core/ui/home_layouts.c), and the menu's in 32 and 40.
-    *(text(size, MENU_TEXTS if size == 32 else ()) for size in (30, 32, 36, 38, 40, 42)),
+    # The home screen's (core/ui/home_layouts.c), and the menu's in 32 and its pages' titles in 40.
+    *(text(size, {32: MENU_TEXTS, 40: MENU_TITLES}.get(size, ()))
+      for size in (30, 32, 36, 38, 40, 42)),
     *(unit(size) for size in (28, 30, 33, 35, 37, 39)),
     digits(108, -2),
     digits(112, -2),
@@ -182,6 +186,8 @@ FONTS = (
     Font("font_roboto_time_40", ROBOTO, 40, TIMES, weight=530),
     Font("font_roboto_percent_28", ROBOTO, 28, characters_of("0123456789"), weight=740,
          width=80, pitch=18),
+    # The firmware's version, on the menu: whatever git makes of a tag.
+    Font("font_roboto_version_30", ROBOTO, 30, ASCII, weight=480),
 )
 
 THRESHOLD = 128

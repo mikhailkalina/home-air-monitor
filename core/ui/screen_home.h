@@ -33,7 +33,7 @@ extern "C" {
 #define SCREEN_HOME_BAR_MIDDLE 36  // of every icon; the texts' digits stand about it
 #define SCREEN_HOME_RULE_PX 2
 
-#define SCREEN_HOME_TITLE "Home Air"
+#define SCREEN_HOME_TITLE "Pavetra"
 #define SCREEN_HOME_MENU_X 32
 #define SCREEN_HOME_TITLE_X 86
 // The arrow before the time, and the time: room after them for the longest one.

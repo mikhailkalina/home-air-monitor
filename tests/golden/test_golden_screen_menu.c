@@ -18,6 +18,12 @@
 #define PANEL_HEIGHT 540u
 static uint8_t g_pixels[PANEL_WIDTH / 2u * PANEL_HEIGHT];
 
+// As the board has it from git: the menu says it beside its title.
+static void draw_menu(framebuffer_t *fb, const look_t *look)
+{
+    screen_menu_render(fb, look, "f47154f-dirty");
+}
+
 static void render(void (*draw)(framebuffer_t *fb, const look_t *look), const look_t *look,
                    const char *name)
 {
@@ -30,12 +36,12 @@ static void render(void (*draw)(framebuffer_t *fb, const look_t *look), const lo
 static void the_menu_and_what_is_chosen(void)
 {
     look_t look = look_default();
-    render(screen_menu_render, &look, "screen_menu");
+    render(draw_menu, &look, "screen_menu");
     look.chosen[LOOK_LAYOUT] = LAYOUT_CLIMATE;
     look.chosen[LOOK_STYLE] = STYLE_LINES;
     look.chosen[LOOK_TEMPERATURE] = TEMPERATURE_FAHRENHEIT;
     look.chosen[LOOK_PRESSURE] = PRESSURE_INHG;
-    render(screen_menu_render, &look, "screen_menu_chosen");
+    render(draw_menu, &look, "screen_menu_chosen");
 }
 
 static void in_the_language_that_is_chosen(void)
@@ -44,7 +50,7 @@ static void in_the_language_that_is_chosen(void)
     render(screen_languages_render, &look, "screen_languages");
     look.chosen[LOOK_LANGUAGE] = LANGUAGE_UKRAINIAN;
     look.chosen[LOOK_PRESSURE] = PRESSURE_MMHG;
-    render(screen_menu_render, &look, "screen_menu_ukrainian");
+    render(draw_menu, &look, "screen_menu_ukrainian");
     render(screen_languages_render, &look, "screen_languages_ukrainian");
 }
 

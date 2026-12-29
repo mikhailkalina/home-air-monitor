@@ -14,8 +14,7 @@
 #include "ui/screen_home.h"
 #include "ui/view_model.h"
 
-#define LABEL_BASELINE 52  // from the top of its line
-#define ICON_SIDE 35       // the widest of the lines' pictures: the others are about its middle
+#define ICON_SIDE 35  // the widest of the lines' pictures: the others are about its middle
 // In a style's button: the middle of its letter, and its picture.
 #define STYLE_LETTER_X 35
 #define STYLE_PICTURE_X 63
@@ -58,8 +57,8 @@ static menu_answer_t option_at(look_item_t item, int32_t x)
 
 menu_answer_t screen_menu_answer(uint16_t x, uint16_t y)
 {
-    if (y < MENU_FIRST_LINE_Y) {
-        return (menu_answer_t){.action = MENU_CLOSE};
+    if (menu_on_header(y)) {
+        return (menu_answer_t){.action = MENU_BACK};
     }
     const size_t line = (size_t)(y - MENU_FIRST_LINE_Y) / MENU_LINE_H;
     if (line >= LINE_COUNT) {
@@ -270,7 +269,7 @@ static void draw_icon(framebuffer_t *fb, const icon_t *icon, int32_t line_y)
 
 static void draw_text(framebuffer_t *fb, int32_t x, int32_t line_y, const char *text)
 {
-    (void)gfx_draw_text(fb, x, line_y + LABEL_BASELINE, &font_roboto_text_32, text,
+    (void)gfx_draw_text(fb, x, line_y + MENU_BASELINE, &font_roboto_text_32, text,
                         ink_in(fb, INK_PRIMARY));
 }
 
@@ -284,7 +283,7 @@ static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const lo
         draw_text(fb, SCREEN_MENU_OPTION_X, y, language->name);
     }
     if (line->action != MENU_CHOICE) {
-        menu_draw_arrow_on(fb, y);
+        menu_draw_angle_on(fb, y);
         return;
     }
     for (uint8_t i = 0u; i < look_option_count(line->item); ++i) {
@@ -292,9 +291,12 @@ static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const lo
     }
 }
 
-void screen_menu_render(framebuffer_t *fb, const look_t *look)
+void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *version)
 {
-    menu_draw_page(fb);
+    menu_draw_page(fb, language_of(look)->words[WORD_MENU]);
+    if (version != NULL) {
+        menu_draw_beside_title(fb, &font_roboto_version_30, version, INK_MENU_VERSION);
+    }
     for (size_t i = 0u; i < LINE_COUNT; ++i) {
         const int32_t y = MENU_FIRST_LINE_Y + (int32_t)i * MENU_LINE_H;
         if (i > 0u) {

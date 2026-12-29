@@ -12,7 +12,7 @@
 //            Wi-Fi being joined again, no session, refusals, the last
 //            message from the evening before; the touch controller missing
 //            after three failed reads, the RTC with no time, the gauge
-//            silent
+//            silent; and the menu in Russian, which only the title is here
 //   no_telemetry  the normal device without telemetry, as a board without
 //            a network in its image is: both network lines "off", the RTC's
 //            drift never measured, USB with no cell -- no percentage, the
@@ -44,6 +44,7 @@
 #include "golden_check.h"
 #include "hac_test.h"
 #include "ui/diagnostics_view.h"
+#include "ui/language.h"
 #include "ui/screen_diagnostics.h"
 
 #define PANEL_WIDTH 960
@@ -61,13 +62,13 @@ static const diag_source_t k_scd4x = {.name = "scd4x", .id = 1u, .state = DIAG_S
 static const diag_source_t k_bme68x = {
     .name = "bme68x_bsec", .id = 2u, .state = DIAG_SOURCE_RUNNING};
 
-static void render_and_check(const diag_facts_t *facts, const char *name)
+static void render_and_check(const diag_facts_t *facts, language_id_t language, const char *name)
 {
     framebuffer_t fb;
     framebuffer_init(&fb, g_pixels, sizeof(g_pixels), PANEL_WIDTH, PANEL_HEIGHT, PIXFMT_GRAY4);
     diag_view_t v;
     diag_view_build(&v, facts);
-    screen_diagnostics_render(&fb, &v);
+    screen_diagnostics_render(&fb, &v, &languages[language]);
     HAC_CHECK(golden_check_framebuffer(&fb, HAC_GOLDEN_DIR, HAC_DUMP_DIR, name));
 }
 
@@ -128,7 +129,7 @@ static void normal(void)
         .touch = {.state = DIAG_DEVICE_RUNNING, .failures = 0u, .address = 0x5Du},
         .rtc = {.state = DIAG_DEVICE_RUNNING, .drift_known = true, .drift_ppm = -20.8f},
     };
-    render_and_check(&f, "screen_diagnostics_normal");
+    render_and_check(&f, LANGUAGE_ENGLISH, "screen_diagnostics_normal");
 }
 
 static void on_usb(void)
@@ -153,7 +154,7 @@ static void on_usb(void)
         .touch = {.state = DIAG_DEVICE_RUNNING, .failures = 0u, .address = 0x5Du},
         .rtc = {.state = DIAG_DEVICE_RUNNING, .drift_known = true, .drift_ppm = -20.8f},
     };
-    render_and_check(&f, "screen_diagnostics_usb");
+    render_and_check(&f, LANGUAGE_ENGLISH, "screen_diagnostics_usb");
 }
 
 static void no_telemetry(void)
@@ -174,7 +175,7 @@ static void no_telemetry(void)
         .touch = {.state = DIAG_DEVICE_RUNNING, .failures = 0u, .address = 0x5Du},
         .rtc = {.state = DIAG_DEVICE_RUNNING},
     };
-    render_and_check(&f, "screen_diagnostics_no_telemetry");
+    render_and_check(&f, LANGUAGE_ENGLISH, "screen_diagnostics_no_telemetry");
 }
 
 static void trouble(void)
@@ -215,7 +216,7 @@ static void trouble(void)
         .touch = {.state = DIAG_DEVICE_MISSING, .failures = 3u, .address = 0u},
         .rtc = {.state = DIAG_DEVICE_NO_TIME},
     };
-    render_and_check(&f, "screen_diagnostics_trouble");
+    render_and_check(&f, LANGUAGE_RUSSIAN, "screen_diagnostics_trouble");
 }
 
 int main(void)

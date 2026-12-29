@@ -9,7 +9,7 @@
 // is no word: "CO₂", "IAQ", "hPa", the title.
 //
 // English alone, whatever is chosen: the log, the console, what goes to Home Assistant, and
-// the diagnostics screen.
+// the diagnostics screen under its title.
 //
 // apps/tools/font_gen/generate_fonts.py reads the table and gives each font the characters of
 // the words that are written with it: run it after changing a word.
@@ -43,7 +43,9 @@ typedef enum {
     WORD_KILOOHM,
     WORD_MEGAOHM,
     WORD_MMHG,
-    // The menu (ui/screen_menu.h), and "Temperature" as above.
+    // The menu (ui/screen_menu.h), and "Temperature" as above. Two of its lines are named as the
+    // pages that they open.
+    WORD_MENU,
     WORD_LAYOUT,
     WORD_STYLE,
     WORD_PRESSURE,

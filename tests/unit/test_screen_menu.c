@@ -18,7 +18,9 @@
 #include "hac_test.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
+#include "ui/home_icons.h"
 #include "ui/ink.h"
+#include "ui/language.h"
 #include "ui/menu_parts.h"
 #include "ui/screen_home.h"
 
@@ -28,6 +30,9 @@
 #define MARGIN_X 20
 #define MARGIN_Y 6
 #define BOTTOM_MARGIN 20
+
+// As long as ESP-IDF lets one be (esp_app_desc_t), and as wide as git makes them.
+#define LONGEST_VERSION "phase-6-languages-88-g0b480a1-d"
 
 static uint8_t g_one_pixels[PANEL_W / 2 * PANEL_H];
 static uint8_t g_other_pixels[PANEL_W / 2 * PANEL_H];
@@ -44,9 +49,9 @@ static bool changed_in_line(unsigned line, look_item_t item, uint8_t a, uint8_t 
 {
     look_t look = look_default();
     look.chosen[item] = a;
-    screen_menu_render(&g_one, &look);
+    screen_menu_render(&g_one, &look, LONGEST_VERSION);
     look.chosen[item] = b;
-    screen_menu_render(&g_other, &look);
+    screen_menu_render(&g_other, &look, LONGEST_VERSION);
     const size_t y = MENU_FIRST_LINE_Y + (size_t)line * MENU_LINE_H;
     framebuffer_t of_one;
     framebuffer_t of_other;
@@ -136,7 +141,7 @@ static void a_styles_picture_is_of_the_chosen_layout(void)
         const uint8_t last = (uint8_t)((style + 2u) % STYLE_COUNT);
         look_t look = look_default();
         look.chosen[LOOK_STYLE] = style;
-        screen_menu_render(&g_one, &look);
+        screen_menu_render(&g_one, &look, NULL);
         HAC_CHECK(pictures_differ(&g_one, picture_of(next), &g_one, picture_of(last)) > 20u);
     }
 }
@@ -159,12 +164,14 @@ static void a_tap_in_the_middle_of_an_option_chooses_it(void)
     }
 }
 
-// The whole of such a line answers: its name, and the arrow at its end.
-static void the_title_closes_it_and_two_lines_open_other_screens(void)
+// The whole of such a line answers: its name, and the angle at its end.
+static void the_header_leads_back_and_two_lines_open_other_screens(void)
 {
-    HAC_CHECK_EQ_INT(answer_at(on_title()).action, MENU_CLOSE);
-    HAC_CHECK_EQ_INT(screen_menu_answer(0u, 0u).action, MENU_CLOSE);
-    HAC_CHECK_EQ_INT(screen_menu_answer(PANEL_W - 1, 0u).action, MENU_CLOSE);
+    // All of the header, to the last row of the line under it.
+    HAC_CHECK_EQ_INT(answer_at(on_title()).action, MENU_BACK);
+    HAC_CHECK_EQ_INT(screen_menu_answer(0u, 0u).action, MENU_BACK);
+    HAC_CHECK_EQ_INT(screen_menu_answer(PANEL_W - 1, 72u).action, MENU_BACK);
+    HAC_CHECK_EQ_INT(screen_menu_answer(0u, 73u).action, MENU_NOTHING);
     HAC_CHECK_EQ_INT(answer_at(on_the_languages()).action, MENU_LANGUAGES);
     HAC_CHECK_EQ_INT(answer_at(in_menu_line(LOOK_LANGUAGE, PANEL_W - 1)).action, MENU_LANGUAGES);
     HAC_CHECK_EQ_INT(answer_at(on_diagnostics()).action, MENU_DIAGNOSTICS);
@@ -223,7 +230,7 @@ static void in_every_language(void (*check)(const look_t *look))
     look_t look = look_default();
     for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
         look.chosen[LOOK_LANGUAGE] = language;
-        screen_menu_render(&g_one, &look);
+        screen_menu_render(&g_one, &look, LONGEST_VERSION);
         check(&look);
     }
 }
@@ -265,9 +272,9 @@ static void check_its_characters(const look_t *look)
         for (unsigned item = 0u; item < LOOK_LANGUAGE; ++item) {
             other.chosen[item] = option;
         }
-        screen_menu_render(&g_one, &other);
+        screen_menu_render(&g_one, &other, NULL);
         HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
-        HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_40, INK_SECONDARY, INK_BACKGROUND));
+        HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
     }
 }
 
@@ -283,7 +290,7 @@ static void check_the_margins(const look_t *look)
     HAC_CHECK(clear(PANEL_W - MARGIN_X, 0, PANEL_W, PANEL_H));
     HAC_CHECK(clear(0, 0, PANEL_W, MARGIN_Y));
     HAC_CHECK(clear(0, PANEL_H - BOTTOM_MARGIN, PANEL_W, PANEL_H));
-    // A line's name ends before its options, and the language's before the arrow.
+    // A line's name ends before its options, and the language's before the angle.
     for (unsigned line = 0u; line < LOOK_ITEM_COUNT; ++line) {
         const int32_t y = MENU_FIRST_LINE_Y + (int32_t)line * MENU_LINE_H;
         HAC_CHECK(clear(SCREEN_MENU_OPTION_X - 20, y, SCREEN_MENU_OPTION_X, y + MENU_LINE_H - 1));
@@ -313,8 +320,8 @@ static void check_the_pictures(const look_t *look)
 static void each_line_begins_with_a_picture_of_its_own(void)
 {
     const look_t english = look_default();
-    screen_menu_render(&g_one, &english);
-    screen_menu_render(&g_other, &english);
+    screen_menu_render(&g_one, &english, NULL);
+    screen_menu_render(&g_other, &english, NULL);
     for (unsigned line = 0u; line <= LOOK_ITEM_COUNT; ++line) {
         const rect_t picture = before_the_name(line);
         HAC_CHECK(!clear(picture.x, picture.y, picture.x + picture.w, picture.y + picture.h));
@@ -325,6 +332,116 @@ static void each_line_begins_with_a_picture_of_its_own(void)
     in_every_language(check_the_pictures);
 }
 
+// --- the header, by the owner's drawing (docs/adr/0058-the-menu-and-the-look.md) -----
+
+#define ANGLE_X 32
+#define ANGLE_Y 20
+#define ANGLE_W 18
+#define ANGLE_H 32
+#define HEADER_TITLE_X 68
+#define HEADER_RULE_Y 70
+
+static bool ink_at(int32_t x, int32_t y)
+{
+    return framebuffer_get_pixel(&g_one, x, y) != INK_BACKGROUND;
+}
+
+// The angle back, the page's name beside it in the menu's own words, and under both the line.
+static void check_the_header(const look_t *look)
+{
+    static const icon_t *const back = &home_icons.back;
+    HAC_CHECK_EQ_INT(back->width, ANGLE_W);
+    HAC_CHECK_EQ_INT(back->height, ANGLE_H);
+    HAC_CHECK(clear(0, 0, ANGLE_X, HEADER_RULE_Y));
+    HAC_CHECK(clear(0, 0, HEADER_TITLE_X, ANGLE_Y));
+    HAC_CHECK(clear(0, ANGLE_Y + ANGLE_H, HEADER_TITLE_X, HEADER_RULE_Y));
+    HAC_CHECK(clear(ANGLE_X + ANGLE_W, 0, HEADER_TITLE_X, HEADER_RULE_Y));
+    HAC_CHECK(ink_at(ANGLE_X, ANGLE_Y + ANGLE_H / 2));  // its point
+
+    const char *title = language_of(look)->words[WORD_MENU];
+    const font_t *font = &font_roboto_text_40;
+    const int32_t end = HEADER_TITLE_X + gfx_measure_text_ink(font, title);
+    const int32_t version = PANEL_W - MARGIN_X - 560;  // the longest one's room
+    HAC_CHECK(end < version);
+    HAC_CHECK(clear(end, 0, version, HEADER_RULE_Y));
+    HAC_CHECK(!clear(version, 0, PANEL_W, HEADER_RULE_Y));
+
+    HAC_CHECK(clear(0, HEADER_RULE_Y - 3, PANEL_W, HEADER_RULE_Y));
+    HAC_CHECK(
+        all(INK_SECONDARY, MENU_MARGIN, HEADER_RULE_Y, PANEL_W - MENU_MARGIN, HEADER_RULE_Y + 3));
+    HAC_CHECK(clear(0, HEADER_RULE_Y + 3, PANEL_W, HEADER_RULE_Y + 3 + MENU_BUTTON_Y));
+}
+
+static void its_header_leads_back_in_every_language(void)
+{
+    in_every_language(check_the_header);
+}
+
+// Grey, for it is no choice, and against the right margin; without one its place is empty.
+static void the_firmwares_version_is_beside_the_title(void)
+{
+    const look_t look = look_default();
+    screen_menu_render(&g_one, &look, "f47154f-dirty");
+    screen_menu_render(&g_other, &look, NULL);
+    rect_t changed;
+    HAC_CHECK(framebuffer_diff_dirty_rect(&g_one, &g_other, &changed));
+    HAC_CHECK(changed.x > PANEL_W / 2);
+    HAC_CHECK(changed.x + changed.w <= PANEL_W - MENU_MARGIN);
+    HAC_CHECK(changed.x + changed.w > PANEL_W - MENU_MARGIN - 4);
+    HAC_CHECK(changed.y > MARGIN_Y && changed.y + changed.h <= HEADER_RULE_Y - 3);
+    unsigned gray = 0u;
+    for (int32_t y = changed.y; y < changed.y + changed.h; ++y) {
+        for (int32_t x = changed.x; x < changed.x + changed.w; ++x) {
+            const uint8_t level = framebuffer_get_pixel(&g_one, x, y);
+            HAC_CHECK(level == INK_BACKGROUND || level == INK_MENU_VERSION);
+            HAC_CHECK_EQ_INT(framebuffer_get_pixel(&g_other, x, y), INK_BACKGROUND);
+            gray += (level == INK_MENU_VERSION) ? 1u : 0u;
+        }
+    }
+    HAC_CHECK(gray > 500u);
+
+    screen_menu_render(&g_one, &look, "");
+    HAC_CHECK(!framebuffer_diff_dirty_rect(&g_one, &g_other, &changed));
+}
+
+// Whatever a tag is called: nobody asks the font first.
+static void a_version_of_any_characters_is_drawn(void)
+{
+    const look_t look = look_default();
+    static const char *const parts[] = {"0123456789.-_+/", "abcdefghijklmnopqr", "stuvwxyz",
+                                        "ABCDEFGHIJKLMN", "OPQRSTUVWXYZ"};
+    for (size_t i = 0u; i < sizeof(parts) / sizeof(parts[0]); ++i) {
+        screen_menu_render(&g_one, &look, parts[i]);
+        HAC_CHECK(
+            !has_an_empty_box(&g_one, &font_roboto_version_30, INK_MENU_VERSION, INK_BACKGROUND));
+    }
+}
+
+// An angle ends the lines that lead on, the header's turned over; a line of options has none.
+static void the_angle_on_is_the_angle_back_turned_over(void)
+{
+    const look_t look = look_default();
+    screen_menu_render(&g_one, &look, NULL);
+    const int32_t right = PANEL_W - MENU_MARGIN;
+    static const unsigned k_lead_on[] = {LOOK_LANGUAGE, LOOK_ITEM_COUNT};
+    for (size_t i = 0u; i < 2u; ++i) {
+        const int32_t top =
+            MENU_FIRST_LINE_Y + (int32_t)k_lead_on[i] * MENU_LINE_H + (MENU_LINE_H - ANGLE_H) / 2;
+        for (int32_t y = 0; y < ANGLE_H; ++y) {
+            for (int32_t x = 0; x < ANGLE_W; ++x) {
+                HAC_CHECK(ink_at(right - 1 - x, top + y) == ink_at(ANGLE_X + x, ANGLE_Y + y));
+            }
+        }
+    }
+    for (unsigned line = 0u; line < LOOK_LANGUAGE; ++line) {
+        const int32_t y = on_option((look_item_t)line, 0u).y;
+        const int32_t options =
+            on_option((look_item_t)line, look_option_count((look_item_t)line) - 1u).x +
+            SCREEN_MENU_OPTION_W / 2 + 1;
+        HAC_CHECK(clear(options, y - 20, PANEL_W, y + 20));
+    }
+}
+
 int main(void)
 {
     framebuffer_init(&g_one, g_one_pixels, sizeof(g_one_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
@@ -333,11 +450,15 @@ int main(void)
     HAC_RUN(every_option_answers_where_it_is_drawn);
     HAC_RUN(a_styles_picture_is_of_the_chosen_layout);
     HAC_RUN(a_tap_in_the_middle_of_an_option_chooses_it);
-    HAC_RUN(the_title_closes_it_and_two_lines_open_other_screens);
+    HAC_RUN(the_header_leads_back_and_two_lines_open_other_screens);
     HAC_RUN(the_home_screens_title_ends_before_the_time_and_the_readings);
     HAC_RUN(what_an_option_says_fits_it);
     HAC_RUN(no_character_of_it_is_missing);
     HAC_RUN(nothing_is_drawn_in_the_margins);
     HAC_RUN(each_line_begins_with_a_picture_of_its_own);
+    HAC_RUN(its_header_leads_back_in_every_language);
+    HAC_RUN(the_firmwares_version_is_beside_the_title);
+    HAC_RUN(a_version_of_any_characters_is_drawn);
+    HAC_RUN(the_angle_on_is_the_angle_back_turned_over);
     return hac_test_summary();
 }

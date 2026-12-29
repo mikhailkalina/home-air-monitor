@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-// Names, words and the title; the menu's in 32 and 40.
+// Names, words and the title; the menu's in 32, and its pages' titles in 40.
 extern const font_t font_roboto_text_30;
 extern const font_t font_roboto_text_32;
 extern const font_t font_roboto_text_36;
@@ -43,6 +43,9 @@ extern const font_t font_roboto_narrow_82;
 // battery's full part ends between two of them.
 extern const font_t font_roboto_time_40;
 extern const font_t font_roboto_percent_28;
+
+// The firmware's version on the menu, which may be of any ASCII: as light as a unit.
+extern const font_t font_roboto_version_30;
 
 #ifdef __cplusplus
 }

@@ -905,6 +905,7 @@ static void facts(void *ctx, screen_inputs_t *in)
         net_time_status(&net_time);
     }
     in->rtc = screen_facts_rtc(&b->rtc_health, measured ? &net_time : NULL);
+    in->version = esp_app_get_description()->version;
 }
 
 #if !CONFIG_HAC_DISPLAY_NULL

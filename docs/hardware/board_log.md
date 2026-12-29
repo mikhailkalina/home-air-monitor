@@ -5024,3 +5024,13 @@ one is not noted.
 18 s after two failed attempts at the Wi-Fi, its first two redraws without an error. In the next five minutes the owner
 opened the menu and closed it several times, by the controller's own count of touches without a failed read, and took the
 pictures; the arrow back beside the title they like less.
+
+**The menu's header and the firmware's version**, 10:13 UTC (`f47154f-dirty`, 1,554,384 bytes; ADR 0058, amended). On USB, at the
+broker in 18 s after two failed attempts at the Wi-Fi, -66 dBm, its first two redraws without an error, 3,460 bytes of the
+event loop's stack left at the first frame, as before. In the 34 minutes that it ran the owner's finger went through the pages,
+113 events of the controller without a failed read, on the header and on the lines. *By the owner*: the version's grey a
+level lighter, 11 where it was 10.
+
+**The title "Pavetra"**, 10:48 UTC (`f47154f-dirty`, 1,554,384 bytes), with the version in that grey. On USB, at the broker in 18 s
+after two failed attempts at the Wi-Fi, -64 dBm, its first two redraws without an error, 3,348 bytes of the event loop's stack
+left. How the two look on the glass is still to be said.

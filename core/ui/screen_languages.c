@@ -19,8 +19,8 @@ _Static_assert(SCREEN_LANGUAGES_COLUMNS *SCREEN_LANGUAGES_ROWS == LANGUAGE_COUNT
 
 menu_answer_t screen_languages_answer(uint16_t x, uint16_t y)
 {
-    if (y < MENU_FIRST_LINE_Y) {
-        return (menu_answer_t){.action = MENU_CLOSE};
+    if (menu_on_header(y)) {
+        return (menu_answer_t){.action = MENU_BACK};
     }
     const int32_t row = (y - MENU_FIRST_LINE_Y) / MENU_LINE_H;
     const int32_t from_left = x - MENU_MARGIN + SCREEN_LANGUAGES_BUTTON_GAP / 2;
@@ -35,7 +35,7 @@ menu_answer_t screen_languages_answer(uint16_t x, uint16_t y)
 
 void screen_languages_render(framebuffer_t *fb, const look_t *look)
 {
-    menu_draw_page(fb);
+    menu_draw_page(fb, language_of(look)->words[WORD_LANGUAGE]);
     for (int32_t column = 0; column < SCREEN_LANGUAGES_COLUMNS; ++column) {
         for (int32_t row = 0; row < SCREEN_LANGUAGES_ROWS; ++row) {
             const language_id_t language = k_page[column][row];

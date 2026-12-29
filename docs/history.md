@@ -1522,3 +1522,16 @@ pulse for the diagnostics. The longest name, "Температура", keeps its
 12 px further right and are 157 px wide, not 160; the longest word on one, "Powietrze", has 6 px at either side. The menu's
 three golden frames changed and no other. The test asks for a picture before each name, no two alike and each the same in
 every language.
+
+**One way back**, by the owner's description, the same day. They did not like the arrow back in the menu's title, and the title
+was the deeper trouble: it said "Home Air" on every page, and led home from the languages too, which "back" does not say. So
+each page has its own name in one header with an angle, all of the header leads one level back, and the diagnostics
+screen, which was left by a tap anywhere, has the header too and can be touched under it. For the 27 px that the header is higher
+there, its thirteen lines moved 2 px closer together each; the menu's are 77 px high, not 79. And beside "Menu" stands the
+firmware's version, which the log, the console and Home Assistant knew and the glass did not. It is a commit's hash, for the
+repository has no tag; one of the form v0.6.0 would show by itself. The home screen's title is "Pavetra" since that day, a
+working name; Home Assistant, the USB disk and the repository keep "Home Air Monitor".
+
+On the host: the nine golden frames of the menu, the languages and the diagnostics changed, and the home screen's in their
+title alone. Seventeen faults
+put in on purpose are each found, one of them, the tone of a clock that is not set, by a golden frame alone.

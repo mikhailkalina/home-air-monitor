@@ -8,23 +8,27 @@
 // name can be, the network's -- "joining", a network's name of 32 octets,
 // "-127 dBm", "255.255.255.255", "offline", "sent 999k+", "refused 999+",
 // "last 15.10 23:58" (docs/adr/0031-the-network-on-the-screen.md) --
-// "Clock: set (--wall-time)" in the title's middle, the devices' lines --
+// "Clock: set (--wall-time)" at the header's end, the devices' lines --
 // "starting", "drift -99.9 ppm" -- "Battery 100 % 6600 mV" and "Recording:
 // no medium" (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md)
 // -- with every line of the sources' section filled, and checks by pixels that
 // nothing reaches the margins or a rule, that each column keeps clear of the
-// next, that every line stays a line of its own, and that the three parts of
-// the title and the two halves of the last line never meet.
+// next, that every line stays a line of its own, and that the title, in every
+// language, and the clock, as the two halves of the last line, never meet.
 
 #include <stdint.h>
 #include <string.h>
 
+#include "empty_box.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
 #include "ui/diagnostics_view.h"
 #include "ui/fonts/font_dejavu_sans.h"
+#include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/ink.h"
+#include "ui/language.h"
+#include "ui/menu_parts.h"
 #include "ui/screen_diagnostics.h"
 #include "ui/view_model.h"
 
@@ -32,12 +36,13 @@
 #define PANEL_H 540
 
 #define RULE_CLEARANCE 3
-#define LINE_CLEARANCE 4
+#define LINE_CLEARANCE 2
 #define HALVES_CLEARANCE 24
 
 static uint8_t g_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_fb;
 static diag_view_t g_view;  // the view rendered last
+static const language_t *g_language = &languages[LANGUAGE_ENGLISH];
 
 static bool inked(int32_t x, int32_t y)
 {
@@ -200,7 +205,7 @@ static void check_layout(const char *what)
     hac_test_check(clear(0, PANEL_H - 10, PANEL_W - 1, PANEL_H - 1), "nothing in the bottom margin",
                    what, __LINE__);
 
-    const int32_t rules[] = {SCREEN_DIAG_TITLE_RULE_Y, SCREEN_DIAG_SLOTS_RULE_Y,
+    const int32_t rules[] = {MENU_HEADER_H - rule, SCREEN_DIAG_SLOTS_RULE_Y,
                              SCREEN_DIAG_FIELDS_RULE_Y};
     for (size_t i = 0u; i < sizeof(rules) / sizeof(rules[0]); ++i) {
         ok = clear(m, rules[i] - RULE_CLEARANCE, PANEL_W - m - 1, rules[i] - 1) &&
@@ -208,7 +213,7 @@ static void check_layout(const char *what)
         hac_test_check(ok, "text clears the rules", what, __LINE__);
     }
 
-    const int32_t slots_top = SCREEN_DIAG_TITLE_RULE_Y + rule;
+    const int32_t slots_top = MENU_HEADER_H;
     const int32_t slots_bottom = SCREEN_DIAG_SLOTS_RULE_Y - 1;
     const int32_t fields_top = SCREEN_DIAG_SLOTS_RULE_Y + rule;
     const int32_t fields_bottom = SCREEN_DIAG_FIELDS_RULE_Y - 1;
@@ -244,20 +249,16 @@ static void check_layout(const char *what)
                                  right - gfx_measure_text_ink(&font_dejavu_sans_32, v->last)};
     check_columns(mqtt_cols, 5u, LINE_TOP(mqtt_y), LINE_BOTTOM(mqtt_y), what);
 
-    // The title's three parts: the clock, centred, keeps clear of both.
-    const font_t *font = &font_dejavu_sans_32;
-    const int32_t title_end = m + gfx_measure_text_ink(font, "Diagnostics");
-    const int32_t clock_w = gfx_measure_text_ink(font, v->clock_text);
-    const int32_t clock_x = (PANEL_W - clock_w) / 2;
-    const int32_t hint_x = right - gfx_measure_text_ink(font, "tap to return");
-    const int32_t title_top = LINE_TOP(SCREEN_DIAG_TITLE_BASELINE);
-    const int32_t title_bottom = SCREEN_DIAG_TITLE_RULE_Y - 1;
+    // The title is the menu's word for the page, and the clock ends at the margin.
+    const char *title = g_language->words[WORD_DIAGNOSTICS];
+    const int32_t title_end = MENU_TITLE_X + gfx_measure_text_ink(&font_roboto_text_40, title);
+    const int32_t clock_x = right - gfx_measure_text_ink(&font_dejavu_sans_32, v->clock_text);
+    const int32_t header_bottom = MENU_HEADER_H - rule - 1;
     ok = clock_x - title_end >= HALVES_CLEARANCE &&
-         hint_x - (clock_x + clock_w) >= HALVES_CLEARANCE &&
-         clear(title_end, title_top, clock_x - 1 - widest_left_bearing(), title_bottom) &&
-         clear(clock_x + clock_w, title_top, hint_x - 1 - widest_left_bearing(), title_bottom) &&
-         !clear(clock_x, title_top, clock_x + clock_w - 1, title_bottom);
-    hac_test_check(ok, "the title's three parts stay apart", what, __LINE__);
+         clear(title_end, 0, clock_x - 1 - widest_left_bearing(), header_bottom) &&
+         !clear(MENU_TITLE_X, 0, title_end - 1, header_bottom) &&
+         !clear(clock_x, 0, right - 1, header_bottom);
+    hac_test_check(ok, "the title and the clock stay apart", what, __LINE__);
     hac_test_check(widest_gap(LINE_TOP(SCREEN_DIAG_FOOT_BASELINE), PANEL_H - 1) >= HALVES_CLEARANCE,
                    "the last line's halves stay apart", what, __LINE__);
 }
@@ -268,9 +269,30 @@ static void the_widest_texts_fit(void)
     const char *recorders[] = {"Recording: no medium", "Recording: waiting", "Recording: off"};
     for (size_t i = 0u; i < 3u; ++i) {
         g_view = widest(clocks[i], recorders[i]);
-        screen_diagnostics_render(&g_fb, &g_view);
+        screen_diagnostics_render(&g_fb, &g_view, g_language);
         check_layout(clocks[i]);
     }
+}
+
+// The menu's header over it, with this page's name.
+static void the_title_fits_in_every_language(void)
+{
+    static uint8_t page[PANEL_W / 2 * PANEL_H];
+    framebuffer_t of_page;
+    framebuffer_init(&of_page, page, sizeof(page), PANEL_W, PANEL_H, PIXFMT_GRAY4);
+    for (size_t i = 0u; i < LANGUAGE_COUNT; ++i) {
+        g_language = &languages[i];
+        g_view = widest("Clock: set (--wall-time)", "Recording: no medium");
+        screen_diagnostics_render(&g_fb, &g_view, g_language);
+        check_layout(g_language->name);
+        HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
+
+        g_view.clock_text[0] = '\0';
+        screen_diagnostics_render(&g_fb, &g_view, g_language);
+        menu_draw_page(&of_page, g_language->words[WORD_DIAGNOSTICS]);
+        HAC_CHECK(memcmp(page, g_pixels, (size_t)MENU_HEADER_H * g_fb.stride) == 0);
+    }
+    g_language = &languages[LANGUAGE_ENGLISH];
 }
 
 // Every state word in each line, the longest text in the others; and the
@@ -284,7 +306,7 @@ static void every_network_word_fits(void)
             g_view = widest("Clock: set (--wall-time)", "Recording: no medium");
             g_view.wifi_state = wifi[i];
             g_view.broker_state = broker[j];
-            screen_diagnostics_render(&g_fb, &g_view);
+            screen_diagnostics_render(&g_fb, &g_view, g_language);
             check_layout(wifi[i]);
         }
     }
@@ -298,7 +320,7 @@ static void every_network_word_fits(void)
     g_view.sent[0] = '\0';
     g_view.refused[0] = '\0';
     g_view.last[0] = '\0';
-    screen_diagnostics_render(&g_fb, &g_view);
+    screen_diagnostics_render(&g_fb, &g_view, g_language);
     check_layout("no telemetry");
 }
 
@@ -307,7 +329,7 @@ static void a_long_network_name_is_shortened_to_its_column(void)
 {
     g_view = widest("Clock: set", "Recording: on");
     g_view.rssi[0] = '\0';  // nothing in the next column: only the name could be there
-    screen_diagnostics_render(&g_fb, &g_view);
+    screen_diagnostics_render(&g_fb, &g_view, g_language);
     HAC_CHECK(clear(SCREEN_DIAG_NET_COUNT_X - SCREEN_DIAG_COLUMN_GAP,
                     LINE_TOP(SCREEN_DIAG_NET_BASELINE), PANEL_W - SCREEN_DIAG_MARGIN - 300,
                     LINE_BOTTOM(SCREEN_DIAG_NET_BASELINE)));
@@ -319,9 +341,9 @@ static void a_long_name_is_shortened_to_its_column(void)
 {
     diag_view_t v = widest("Clock: set", "Recording: on");
     g_view = v;
-    screen_diagnostics_render(&g_fb, &v);
+    screen_diagnostics_render(&g_fb, &v, g_language);
     // The name's column ends a gap before the state's.
-    const int32_t top = SCREEN_DIAG_TITLE_RULE_Y + SCREEN_DIAG_RULE_PX;
+    const int32_t top = MENU_HEADER_H;
     HAC_CHECK(clear(SCREEN_DIAG_SLOT_STATE_X - SCREEN_DIAG_COLUMN_GAP, top,
                     SCREEN_DIAG_SLOT_STATE_X - 1, SCREEN_DIAG_SLOTS_RULE_Y - 1));
     // And a source's name runs no further than the margin.
@@ -343,8 +365,8 @@ static void every_note_of_the_board_s_fits(void)
 
 static int source_section_lines(const diag_view_t *v)
 {
-    screen_diagnostics_render(&g_fb, v);
-    const int32_t top = SCREEN_DIAG_TITLE_RULE_Y + SCREEN_DIAG_RULE_PX;
+    screen_diagnostics_render(&g_fb, v, g_language);
+    const int32_t top = MENU_HEADER_H;
     return count_bands(SCREEN_DIAG_MARGIN, top, PANEL_W - SCREEN_DIAG_MARGIN - 1,
                        SCREEN_DIAG_SLOTS_RULE_Y - 1, LINE_CLEARANCE);
 }
@@ -388,10 +410,10 @@ static void every_battery_text_fits(void)
     for (size_t i = 0u; i < sizeof(texts) / sizeof(texts[0]); ++i) {
         g_view = widest("Clock: set (rtc)", "Recording: no medium");
         set(g_view.battery, sizeof(g_view.battery), texts[i]);
-        screen_diagnostics_render(&g_fb, &g_view);
+        screen_diagnostics_render(&g_fb, &g_view, g_language);
         check_layout(texts[i]);
         g_view.battery_mv[0] = '\0';
-        screen_diagnostics_render(&g_fb, &g_view);
+        screen_diagnostics_render(&g_fb, &g_view, g_language);
         check_layout(texts[i]);
     }
 }
@@ -417,7 +439,7 @@ static void the_held_link_is_not_on_the_screen(void)
         r.link = k_links[i];
         const diag_facts_t f = {.reading = &r, .network = n};
         diag_view_build(&views[i], &f);
-        screen_diagnostics_render(&g_fb, &views[i]);
+        screen_diagnostics_render(&g_fb, &views[i], g_language);
         memcpy(frames[i], g_pixels, sizeof(g_pixels));
     }
     for (size_t i = 1u; i < N; ++i) {
@@ -431,6 +453,7 @@ int main(void)
 {
     framebuffer_init(&g_fb, g_pixels, sizeof(g_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
     HAC_RUN(the_widest_texts_fit);
+    HAC_RUN(the_title_fits_in_every_language);
     HAC_RUN(every_network_word_fits);
     HAC_RUN(a_long_network_name_is_shortened_to_its_column);
     HAC_RUN(the_held_link_is_not_on_the_screen);

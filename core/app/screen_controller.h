@@ -7,9 +7,9 @@
 //
 // Four ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h), its
 // languages (core/ui/screen_languages.h) and diagnostics (core/ui/screen_diagnostics.h). A tap
-// (core/app/tap.h) on the home screen's title opens the menu, and the title there and over the
-// languages leads home; two of the menu's lines open the other two, and from the diagnostics a
-// tap anywhere goes home. A tap on nothing does nothing. All three go back home on their own
+// (core/app/tap.h) on the home screen's title opens the menu, two of whose lines open the other
+// two, and the header of each leads one level back: of the languages and the diagnostics to the
+// menu, of the menu home. A tap on nothing does nothing. All three go home on their own
 // once nothing has touched the panel for a while -- a screen left up would otherwise hide the
 // readings the device exists to show (docs/adr/0058-the-menu-and-the-look.md).
 //
@@ -155,7 +155,8 @@ typedef struct {
     // The devices beside the sensors (diagnostics_view.h); zero: none.
     diag_touch_t touch;
     diag_rtc_t rtc;
-    usb_link_t usb;  // as it is now; what the bar shows is the reading's
+    usb_link_t usb;       // as it is now; what the bar shows is the reading's
+    const char *version;  // the firmware's, for the menu; may be NULL
 } screen_inputs_t;
 
 // What a redraw that reached the panel carried.
