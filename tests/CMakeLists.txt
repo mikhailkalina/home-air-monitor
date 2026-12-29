@@ -6,6 +6,7 @@ add_library(hac_test_support STATIC
     support/hac_test.c
     support/fake_clock.c
     support/fake_device.c
+    support/empty_box.c
 )
 target_include_directories(hac_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(hac_test_support PUBLIC hac_core)  # for ports/ and core/ headers
@@ -35,12 +36,15 @@ set(HAC_UNIT_TESTS
     test_screen_controller
     test_firmware_update_progress
     test_sensor_manager
+    test_languages
     test_view_model
     test_diagnostics_view
     test_diagnostics_facts
     test_home_layouts
     test_screen_home_layout
     test_screen_menu
+    test_screen_languages
+    test_screen_texts
     test_screen_diagnostics_layout
     test_adp_clock_virtual
     test_replay_source

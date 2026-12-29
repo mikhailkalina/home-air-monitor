@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The simulator's scripted taps (docs/adr/0025-touch-input-gt911.md): a
-# headless run taps on a reading, which does nothing, opens the menu, chooses a unit and
-# goes home, then through the menu to the diagnostics and home by that screen's own timeout --
-# and says, for each change a tap made, how long it took to reach the glass;
+# headless run taps on a reading, which does nothing, opens the menu, chooses a unit,
+# opens the page of the languages, chooses one and goes home, then through the menu to the
+# diagnostics and home by that screen's own timeout -- and says, for each change a tap made, how long it took to reach the glass;
 # each change of screen is a redraw a person asked for, so it goes out at once as a
 # full refresh (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md), and a choice as a
 # partial one (docs/adr/0058-the-menu-and-the-look.md).
@@ -22,7 +22,7 @@ execute_process(
     COMMAND ${SIMULATOR} --headless --duration 420 --wall-time 2026-10-16T12:00:00Z
             --scenario-co2 ${SCENARIOS}/co2_spike_meeting.csv
             --scenario-env ${SCENARIOS}/normal_day.csv
-            --taps "20:480,270;30:60,30;40:523,337;45:60,30;95:60,30;100:60,416"
+            --taps "20:480,270;30:60,30;40:523,337;45:60,416;50:712,179;55:60,30;95:60,30;100:60,495"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run with taps failed (${result}):\n${out}")
@@ -35,12 +35,17 @@ set(expected
     "\\[screen\\] menu \\(tap\\) latency_ms=[0-9]+"
     "\\[look\\] pressure: mmhg, stored: ok"
     "\\[policy\\] partial  reason=status"
+    "\\[screen\\] tap at 60,416: languages next"
+    "\\[policy\\] full     reason=request"
+    "\\[screen\\] languages \\(tap\\) latency_ms=[0-9]+"
+    "\\[look\\] language: polish, stored: ok"
+    "\\[policy\\] partial  reason=status"
     "\\[screen\\] tap at 60,30: home next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] home \\(tap\\) latency_ms=[0-9]+"
     "\\[screen\\] tap at 60,30: menu next"
     "\\[policy\\] full     reason=request"
-    "\\[screen\\] tap at 60,416: diagnostics next"
+    "\\[screen\\] tap at 60,495: diagnostics next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] diagnostics \\(tap\\) latency_ms=[0-9]+"
     "\\[policy\\] full     reason=request"
@@ -70,13 +75,13 @@ foreach(w IN LISTS waits)
     endif()
 endforeach()
 
-# Every change of screen is full: the four taps' and the timeout's.
+# Every change of screen is full: the five taps' and the timeout's.
 string(REGEX MATCHALL "\\[policy\\] [a-z]+ +reason=request" requests "${out}")
 string(REGEX REPLACE " +reason=request" "" requests "${requests}")
 string(REPLACE "[policy] " "" requests "${requests}")
-if(NOT requests STREQUAL "full;full;full;full;full")
+if(NOT requests STREQUAL "full;full;full;full;full;full")
     message(FATAL_ERROR "the changes of screen were \"${requests}\", not "
-                        "full five times:\n${out}")
+                        "full six times:\n${out}")
 endif()
 
 execute_process(

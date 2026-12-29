@@ -5,8 +5,9 @@
 // a choice added by a later firmware leaves the others as they are
 // (docs/adr/0058-the-menu-and-the-look.md).
 //
-// It is for the home screen's numbers alone: what is compared, recorded, logged and
-// published stays in Celsius and hectopascals.
+// The units are for the home screen's numbers alone: what is compared, recorded, logged and
+// published stays in Celsius and hectopascals. The language is for every screen but the
+// diagnostics (ui/language.h).
 
 #ifndef HAC_CORE_CONFIG_LOOK_H
 #define HAC_CORE_CONFIG_LOOK_H
@@ -26,6 +27,7 @@ typedef enum {
     LOOK_STYLE,
     LOOK_TEMPERATURE,
     LOOK_PRESSURE,
+    LOOK_LANGUAGE,
     LOOK_ITEM_COUNT,
 } look_item_t;
 
@@ -61,11 +63,27 @@ typedef enum {
     PRESSURE_UNIT_COUNT,
 } pressure_unit_t;
 
+// What the screens speak. In what order a person finds them is their page's
+// (ui/screen_languages.h).
+typedef enum {
+    LANGUAGE_ENGLISH = 0,
+    LANGUAGE_GERMAN,
+    LANGUAGE_SPANISH,
+    LANGUAGE_FRENCH,
+    LANGUAGE_ITALIAN,
+    LANGUAGE_LITHUANIAN,
+    LANGUAGE_POLISH,
+    LANGUAGE_BELARUSIAN,
+    LANGUAGE_RUSSIAN,
+    LANGUAGE_UKRAINIAN,
+    LANGUAGE_COUNT,
+} language_id_t;
+
 typedef struct {
     uint8_t chosen[LOOK_ITEM_COUNT];  // by look_item_t, one of its options above
 } look_t;
 
-// Air, on cards, Celsius, hPa.
+// Air, on cards, Celsius, hPa, in English.
 look_t look_default(void);
 
 // How many options `item` has; 0 out of range.

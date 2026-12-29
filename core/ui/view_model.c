@@ -28,10 +28,10 @@ static size_t str_append(char *dst, size_t cap, size_t len, const char *src)
 // fixed-point integer below would be undefined rather than merely wrong.
 #define VM_FORMAT_MAX_SCALED 9999999.0f
 
-// Writes `value` with `decimals` digits after the point, half-away-from-zero.
+// Writes `value` with `decimals` digits after `sign`, half-away-from-zero.
 // Out-of-range and non-finite values become a visible marker rather than
 // garbage, so a bad float can never be mistaken for a reading.
-static void format_fixed(char *dst, size_t cap, float value, unsigned decimals)
+static void format_fixed(char *dst, size_t cap, float value, unsigned decimals, char sign)
 {
     if (cap == 0u) {
         return;
@@ -69,18 +69,19 @@ static void format_fixed(char *dst, size_t cap, float value, unsigned decimals)
         magnitude /= 10u;
     } while (magnitude != 0u && n < sizeof(digits));
 
-    // "0.4", not ".4": pad until there is at least one digit before the point.
+    // "0.4", not ".4": pad until there is at least one digit before the sign.
     while (n <= (size_t)decimals && n < sizeof(digits)) {
         digits[n++] = '0';
     }
 
+    const char decimal_sign[2] = {sign, '\0'};
     size_t len = 0u;
     if (negative) {
         len = str_append(dst, cap, len, "-");
     }
     for (size_t i = n; i > 0u; --i) {
         if (decimals > 0u && i == (size_t)decimals) {
-            len = str_append(dst, cap, len, ".");
+            len = str_append(dst, cap, len, decimal_sign);
         }
         if (len + 1u >= cap) {
             break;
@@ -101,38 +102,54 @@ static vm_mark_t mark_for(const measurement_f32_t *m)
                                                                 : VM_MARK_NONE;
 }
 
+// What a language has a word for, or a sign that is the same in all of them.
 typedef struct {
-    const char *cell;  // short
-    const char *full;
+    const char *sign;  // NULL: the word
+    word_t word;
+} term_t;
+
+static const char *said(const term_t *term, const language_t *language)
+{
+    return (term->sign != NULL) ? term->sign : language->words[term->word];
+}
+
+typedef struct {
+    term_t cell;  // short
+    term_t full;
 } name_t;
 
 static const name_t k_names[QUANTITY_COUNT] = {
-    [QUANTITY_TEMPERATURE] = {"Temp.", "Temperature"},
-    [QUANTITY_HUMIDITY] = {"Humid.", "Humidity"},
-    [QUANTITY_PRESSURE] = {"Press.", "Pressure"},
-    [QUANTITY_CO2] = {"CO₂", "CO₂"},
-    [QUANTITY_IAQ] = {"IAQ", "IAQ"},
-    [QUANTITY_GAS_RESISTANCE] = {"Gas", "Gas"},
+    [QUANTITY_TEMPERATURE] = {{.word = WORD_TEMPERATURE_SHORT}, {.word = WORD_TEMPERATURE}},
+    [QUANTITY_HUMIDITY] = {{.word = WORD_HUMIDITY_SHORT}, {.word = WORD_HUMIDITY}},
+    [QUANTITY_PRESSURE] = {{.word = WORD_PRESSURE_SHORT}, {.word = WORD_PRESSURE}},
+    [QUANTITY_CO2] = {{.sign = "CO₂"}, {.sign = "CO₂"}},
+    [QUANTITY_IAQ] = {{.sign = "IAQ"}, {.sign = "IAQ"}},
+    [QUANTITY_GAS_RESISTANCE] = {{.word = WORD_GAS}, {.word = WORD_GAS}},
 };
 
 static void build_field(vm_field_view_t *out, const measurement_f32_t *m, quantity_t quantity,
-                        const char *unit, unsigned decimals)
+                        const term_t *unit, unsigned decimals, const language_t *language)
 {
     out->quantity = quantity;
-    out->name = k_names[quantity].cell;
-    out->full_name = k_names[quantity].full;
-    out->unit = unit;
+    out->name = said(&k_names[quantity].cell, language);
+    out->full_name = said(&k_names[quantity].full, language);
+    out->unit = said(unit, language);
     out->status = m->status;
     out->mark = mark_for(m);
     if (measurement_has_value(m)) {
-        format_fixed(out->text, sizeof(out->text), m->value, decimals);
+        format_fixed(out->text, sizeof(out->text), m->value, decimals, language->decimal_sign);
     }
 }
 
-static void build_word(vm_field_view_t *out, air_level_t level)
+static void build_word(vm_field_view_t *out, air_level_t level, const language_t *language)
 {
+    static const word_t k_words[AIR_LEVEL_COUNT] = {
+        [AIR_LEVEL_EXCELLENT] = WORD_EXCELLENT, [AIR_LEVEL_GOOD] = WORD_GOOD,
+        [AIR_LEVEL_FAIR] = WORD_FAIR,           [AIR_LEVEL_POOR] = WORD_POOR,
+        [AIR_LEVEL_VERY_POOR] = WORD_VERY_POOR,
+    };
     out->level = level;
-    out->word = view_model_word(level);
+    out->word = (level != AIR_LEVEL_UNKNOWN) ? language->words[k_words[level]] : NULL;
     out->warns = level >= AIR_LEVEL_POOR;
 }
 
@@ -145,22 +162,23 @@ static void build_word(vm_field_view_t *out, air_level_t level)
 #define ONE_DECIMAL_BELOW 9.95f
 #define KOHM_BELOW 999.5f
 
-static void build_gas_field(vm_field_view_t *out, const measurement_f32_t *gas)
+static void build_gas_field(vm_field_view_t *out, const measurement_f32_t *gas,
+                            const language_t *language)
 {
     measurement_f32_t scaled = *gas;
     scaled.value = gas->value / OHM_PER_KOHM;
-    const char *unit = "kΩ";
+    term_t unit = {.word = WORD_KILOOHM};
     if (scaled.value >= KOHM_BELOW) {
         scaled.value /= OHM_PER_KOHM;
-        unit = "MΩ";
+        unit.word = WORD_MEGAOHM;
     }
-    build_field(out, &scaled, QUANTITY_GAS_RESISTANCE, unit,
-                (scaled.value < ONE_DECIMAL_BELOW) ? 1u : 0u);
+    build_field(out, &scaled, QUANTITY_GAS_RESISTANCE, &unit,
+                (scaled.value < ONE_DECIMAL_BELOW) ? 1u : 0u, language);
 }
 
 // What a measurement in Celsius or in hectopascals becomes: `value * scale + offset`.
 typedef struct {
-    const char *name;
+    term_t name;
     float scale;
     float offset;
     unsigned decimals;
@@ -168,36 +186,37 @@ typedef struct {
 } unit_t;
 
 static const unit_t k_temperature_units[TEMPERATURE_UNIT_COUNT] = {
-    [TEMPERATURE_CELSIUS] = {"°C", 1.0f, 0.0f, 1u, INFINITY},
-    [TEMPERATURE_FAHRENHEIT] = {"°F", 1.8f, 32.0f, 1u, 99.95f},  // which would read "100.0"
+    [TEMPERATURE_CELSIUS] = {{.sign = "°C"}, 1.0f, 0.0f, 1u, INFINITY},
+    [TEMPERATURE_FAHRENHEIT] =
+        {{.sign = "°F"}, 1.8f, 32.0f, 1u, 99.95f},  // which would read "100.0"
 };
 
 // The conventional millimetre and inch of mercury, 133.322 and 3386.39 Pa.
 static const unit_t k_pressure_units[PRESSURE_UNIT_COUNT] = {
-    [PRESSURE_HPA] = {"hPa", 1.0f, 0.0f, 0u, INFINITY},
-    [PRESSURE_MMHG] = {"mmHg", 0.750062f, 0.0f, 0u, INFINITY},
-    [PRESSURE_INHG] = {"inHg", 0.0295300f, 0.0f, 2u, INFINITY},
-    [PRESSURE_KPA] = {"kPa", 0.1f, 0.0f, 1u, INFINITY},
+    [PRESSURE_HPA] = {{.sign = "hPa"}, 1.0f, 0.0f, 0u, INFINITY},
+    [PRESSURE_MMHG] = {{.word = WORD_MMHG}, 0.750062f, 0.0f, 0u, INFINITY},
+    [PRESSURE_INHG] = {{.sign = "inHg"}, 0.0295300f, 0.0f, 2u, INFINITY},
+    [PRESSURE_KPA] = {{.sign = "kPa"}, 0.1f, 0.0f, 1u, INFINITY},
 };
 
 const char *view_model_temperature_unit(temperature_unit_t unit)
 {
-    return k_temperature_units[unit].name;
+    return k_temperature_units[unit].name.sign;
 }
 
-const char *view_model_pressure_unit(pressure_unit_t unit)
+const char *view_model_pressure_unit(pressure_unit_t unit, const language_t *language)
 {
-    return k_pressure_units[unit].name;
+    return said(&k_pressure_units[unit].name, language);
 }
 
 // Only the number is converted; status, time and source are the measurement's own.
 static void build_field_in(vm_field_view_t *out, const measurement_f32_t *m, quantity_t quantity,
-                           const unit_t *unit)
+                           const unit_t *unit, const language_t *language)
 {
     measurement_f32_t converted = *m;
     converted.value = m->value * unit->scale + unit->offset;
-    build_field(out, &converted, quantity, unit->name,
-                (converted.value >= unit->whole_from) ? 0u : unit->decimals);
+    build_field(out, &converted, quantity, &unit->name,
+                (converted.value >= unit->whole_from) ? 0u : unit->decimals, language);
 }
 
 quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
@@ -217,18 +236,23 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
 static void build_fields(vm_field_view_t fields[VM_FIELD_COUNT], const air_sample_t *air,
                          const look_t *look)
 {
-    build_field(&fields[VM_FIELD_CO2], &air->co2_ppm, QUANTITY_CO2, "ppm", 0u);
-    build_word(&fields[VM_FIELD_CO2], air_quality_co2_level(&air->co2_ppm));
+    static const term_t k_ppm = {.sign = "ppm"};
+    static const term_t k_percent = {.sign = "%"};
+    static const term_t k_none = {.sign = ""};
+    const language_t *language = language_of(look);
+    build_field(&fields[VM_FIELD_CO2], &air->co2_ppm, QUANTITY_CO2, &k_ppm, 0u, language);
+    build_word(&fields[VM_FIELD_CO2], air_quality_co2_level(&air->co2_ppm), language);
     build_field_in(&fields[VM_FIELD_TEMPERATURE], &air->temperature_c, QUANTITY_TEMPERATURE,
-                   &k_temperature_units[look->chosen[LOOK_TEMPERATURE]]);
-    build_field(&fields[VM_FIELD_HUMIDITY], &air->humidity_rh, QUANTITY_HUMIDITY, "%", 0u);
+                   &k_temperature_units[look->chosen[LOOK_TEMPERATURE]], language);
+    build_field(&fields[VM_FIELD_HUMIDITY], &air->humidity_rh, QUANTITY_HUMIDITY, &k_percent, 0u,
+                language);
     build_field_in(&fields[VM_FIELD_PRESSURE], &air->pressure_hpa, QUANTITY_PRESSURE,
-                   &k_pressure_units[look->chosen[LOOK_PRESSURE]]);
+                   &k_pressure_units[look->chosen[LOOK_PRESSURE]], language);
     if (view_model_quantity(VM_FIELD_IAQ, air) == QUANTITY_GAS_RESISTANCE) {
-        build_gas_field(&fields[VM_FIELD_IAQ], &air->gas_resistance_ohm);
+        build_gas_field(&fields[VM_FIELD_IAQ], &air->gas_resistance_ohm, language);
     } else {
-        build_field(&fields[VM_FIELD_IAQ], &air->iaq, QUANTITY_IAQ, "", 0u);
-        build_word(&fields[VM_FIELD_IAQ], air_quality_iaq_level(&air->iaq));
+        build_field(&fields[VM_FIELD_IAQ], &air->iaq, QUANTITY_IAQ, &k_none, 0u, language);
+        build_word(&fields[VM_FIELD_IAQ], air_quality_iaq_level(&air->iaq), language);
     }
 }
 
@@ -248,16 +272,6 @@ bool view_model_same_numbers(const air_sample_t *a, const air_sample_t *b, const
     return true;
 }
 
-const char *view_model_word(air_level_t level)
-{
-    static const char *const k_words[AIR_LEVEL_COUNT] = {
-        [AIR_LEVEL_EXCELLENT] = "Excellent", [AIR_LEVEL_GOOD] = "Good",
-        [AIR_LEVEL_FAIR] = "Fair",           [AIR_LEVEL_POOR] = "Poor",
-        [AIR_LEVEL_VERY_POOR] = "Poor!",
-    };
-    return k_words[level];
-}
-
 // --- the bar ---------------------------------------------------------------
 
 static void build_battery(vm_battery_t *out, const air_reading_t *reading)
@@ -265,7 +279,8 @@ static void build_battery(vm_battery_t *out, const air_reading_t *reading)
     out->on_usb = reading->power_source == POWER_SOURCE_USB;
     out->bars = reading->battery_bars;
     if (!out->on_usb && measurement_has_value(&reading->battery_percent)) {
-        format_fixed(out->percent, sizeof(out->percent), reading->battery_percent.value, 0u);
+        format_fixed(out->percent, sizeof(out->percent), reading->battery_percent.value, 0u,
+                     '\0');  // a whole number
     }
 }
 
@@ -316,12 +331,19 @@ static size_t str_append_2d(char *dst, size_t cap, size_t len, uint8_t value)
     return str_append(dst, cap, len, digits);
 }
 
-// "DD.MM ".
-static size_t append_date(char *dst, size_t cap, size_t len, const civil_time_t *t)
+// As the language's `date` says (ui/language.h), and a space.
+static size_t append_date(char *dst, size_t cap, size_t len, const civil_time_t *t,
+                          const char *date)
 {
-    len = str_append_2d(dst, cap, len, t->day);
-    len = str_append(dst, cap, len, ".");
-    len = str_append_2d(dst, cap, len, t->month);
+    for (const char *p = date; *p != '\0'; ++p) {
+        if (p[0] == p[1]) {  // DD or MM
+            len = str_append_2d(dst, cap, len, (*p == 'D') ? t->day : t->month);
+            ++p;
+        } else {
+            const char between[2] = {*p, '\0'};
+            len = str_append(dst, cap, len, between);
+        }
+    }
     return str_append(dst, cap, len, " ");
 }
 
@@ -333,10 +355,10 @@ static void append_time(char *dst, size_t cap, size_t len, const civil_time_t *t
     (void)str_append_2d(dst, cap, len, t->minute);
 }
 
-// "HH:MM", or "DD.MM HH:MM" when `measured` is on an earlier day than `now`;
-// both local.
+// "HH:MM", with the date before it when `measured` is on an earlier day than `now`; both
+// local.
 static void format_updated(char *dst, size_t cap, const civil_time_t *measured,
-                           const civil_time_t *now)
+                           const civil_time_t *now, const language_t *language)
 {
     size_t len = 0u;
     if (cap != 0u) {
@@ -346,24 +368,24 @@ static void format_updated(char *dst, size_t cap, const civil_time_t *measured,
         civil_days_from_date(measured->year, measured->month, measured->day);
     const int64_t today = civil_days_from_date(now->year, now->month, now->day);
     if (measured_day < today) {
-        len = append_date(dst, cap, len, measured);
+        len = append_date(dst, cap, len, measured, language->date);
     }
     append_time(dst, cap, len, measured);
 }
 
 void view_model_local_time_text(char *dst, size_t cap, uint64_t at_wall_ms, uint64_t now_wall_ms,
-                                const time_zone_t *zone)
+                                const time_zone_t *zone, const language_t *language)
 {
     const civil_time_t at = civil_time_local(at_wall_ms, zone);
     const civil_time_t now = civil_time_local(now_wall_ms, zone);
-    format_updated(dst, cap, &at, &now);
+    format_updated(dst, cap, &at, &now, language);
 }
 
 void view_model_local_date_time_text(char *dst, size_t cap, uint64_t at_wall_ms,
-                                     const time_zone_t *zone)
+                                     const time_zone_t *zone, const language_t *language)
 {
     const civil_time_t at = civil_time_local(at_wall_ms, zone);
-    append_time(dst, cap, append_date(dst, cap, 0u, &at), &at);
+    append_time(dst, cap, append_date(dst, cap, 0u, &at, language->date), &at);
 }
 
 // The age of the freshest value that a field shows a number of; MEASUREMENT_AGE_UNKNOWN
@@ -402,7 +424,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
     const uint64_t age_ms = youngest_age_ms(vm->fields, &reading->air, now_ms);
     if (wall_ms != 0u && age_ms != MEASUREMENT_AGE_UNKNOWN && age_ms <= wall_ms) {
         view_model_local_time_text(vm->updated_text, sizeof(vm->updated_text), wall_ms - age_ms,
-                                   wall_ms, zone);
+                                   wall_ms, zone, language_of(look));
     } else {
         (void)str_append(vm->updated_text, sizeof(vm->updated_text), 0u, VM_NO_TIME_TEXT);
     }

@@ -172,7 +172,7 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-env scenarios/normal_day.csv --time-scale 60 --duration 600
 
 # Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
-# title, which opens the menu, mmHg, and the title again; Diagnostics is at 60,416. The window's
+# title, which opens the menu, mmHg, and the title again; Diagnostics is at 60,495. The window's
 # clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
@@ -391,10 +391,11 @@ cut-off at an empty cell and the battery in Home Assistant, but for a cell run d
 Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each step of its "In this
 order". Done of it: all before the languages, the home screen drawn from tables and its redraws by
 what the layout shows (ADR 0056), its states in icons, with fonts of any characters (ADR 0057), the
-menu that "Home Air" opens, for the layout and the units (ADR 0058), and three styles in each of
-two layouts, a table for each (ADR 0060).
+menu that "Home Air" opens, for the layout and the units (ADR 0058), three styles in each of
+two layouts, a table for each (ADR 0060), and ten languages, whose words are drafts until a native
+speaker has read them (ADR 0061).
 
-Next: the rest of phase 6: the languages, the graphs, and what its plan lists under "What the phase was to
+Next: the rest of phase 6: the graphs, and what its plan lists under "What the phase was to
 have before this plan". Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open
 items of `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over

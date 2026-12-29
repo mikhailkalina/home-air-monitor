@@ -21,7 +21,8 @@ extern "C" {
 // ASCII. Small: the slideshow's caption and the test card.
 extern const font_t font_dejavu_sans_16;
 
-// The screens' texts: ASCII, "°", "₂" and "Ω".
+// The screens' texts: ASCII, "°", "₂" and "Ω"; in 32 and 48 what an update's screen and an
+// empty cell's say in every language as well (core/ui/languages.c).
 extern const font_t font_dejavu_sans_32;
 extern const font_t font_dejavu_sans_40;
 extern const font_t font_dejavu_sans_48;

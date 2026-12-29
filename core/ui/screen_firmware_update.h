@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "frame/framebuffer.h"
+#include "ui/language.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,8 +34,8 @@ typedef struct {
 // Zero for an unknown/empty file, clamped to 100 for a completed write.
 uint8_t firmware_update_percent(const firmware_update_progress_t *progress);
 bool firmware_update_active(const firmware_update_progress_t *progress);
-const char *firmware_update_stage_name(firmware_update_stage_t stage);
-void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_progress_t *progress);
+void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_progress_t *progress,
+                                   const language_t *language);
 
 #ifdef __cplusplus
 }

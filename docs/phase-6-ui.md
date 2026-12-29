@@ -38,8 +38,10 @@ The owner's, 2026-12-26 and 27:
 - **The battery has its charge inside twice**, as a percentage and as how much of it is black, the
   digits white over the black. On USB a bolt takes the digits' place, and the black says about how
   full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
-- **The menu**, as drawn below: "Home Air" opens it and closes it, every choice is one tap, and the
+- **The menu**, as drawn below: "Home Air" opens it and closes it, every choice but the language is one tap, and the
   diagnostics screen is its last line and opens from nowhere else.
+- **The languages have a page of their own, which a line of the menu opens** (2026-12-29): ten buttons in two columns,
+  English first and the others by the alphabet of their own names ("What the languages ask", at its end).
 - **A tap on a reading opens its graph**, once there are graphs, and does nothing until then.
 - **The units are the user's choice**: Celsius or Fahrenheit; hPa, mmHg, inHg or kPa. Celsius and hPa
   until another is chosen, whatever the language, and English until another language is.
@@ -93,7 +95,7 @@ this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 - **It is the width that bounds the numbers**, not the height: Roboto at 150 to 172 px for the large
   ones, 82 to 118 for the others. The columns are not equal, each as wide as what it can say.
 - **What is left to translate**: three names, two of them in full as well -- "CO2" and "IAQ" are the same
-  everywhere --, four words for how good the air is, and the menu's seven. A style is a letter.
+  everywhere --, four words for how good the air is, and the menu's eight, "Language" among them. A style is a letter.
 - **An image without BSEC** has gas resistance in IAQ's place, in kOhm up to 999 and in MOhm from
   there: 1,118 kOhm, seen once, is "1.1", and no wider than IAQ's three digits.
 
@@ -176,8 +178,8 @@ The second showed three things:
 
 ## What is missing
 
-As the code was before the first step. Of it, the first two, the sixth, the seventh, the ninth and, but for the
-languages, the eleventh are done, and of the fifth a hidden quantity asks for nothing any more ("In this order").
+As the code was before the first step. Of it, the first two, the sixth to the ninth and the eleventh are done, and of
+the fifth a hidden quantity asks for nothing any more ("In this order").
 
 1. **A theme.** Inks are macros of `view_model.h`, and the view model itself gives each field its
    ink; the typeface is named in each `screen_*.c`; the marks are `static` in `screen_home.c`.
@@ -226,16 +228,15 @@ languages, the eleventh are done, and of the fifth a hidden quantity asks for no
 
 ## What the languages ask
 
-Measured 2026-12-26 with `font_gen`'s own way of drawing DejaVu Sans, over **draft translations that
-no native speaker has read**, and for nine languages: Ukrainian joined them on 2026-12-29.
-
-**Ukrainian changes no place and no size.** Its drafts below are no wider than the widest of the nine in any of the six
-fonts of names and words. Its alphabet adds six characters to the 257, "ґ", "є", "ї" and their capitals, and Roboto has
-them. `font_gen` and the test know nine languages still: the tenth is added there with the languages' branch.
+What they were expected to ask, before they were built; what was built is ADR 0061. Measured 2026-12-26 with `font_gen`'s
+own way of drawing DejaVu Sans, over **draft translations that no native speaker has read**, and for nine languages:
+Ukrainian joined them on 2026-12-29. It changed no place and no size, and added six characters to the 257, "ґ", "є", "ї"
+and their capitals, which Roboto has.
 
 **The fonts cost little.** The nine alphabets, the degree sign, the subscript two and a few marks
 are 257 characters, 162 of them beyond ASCII, and DejaVu Sans has all. The table is of the screen before
-ADR 0060; Roboto, which has them too, takes 88 KB today, and the nine alphabets some 50 more, an ESTIMATE.
+ADR 0060. Roboto, which has them too, took 88 KB then, and the ten languages made the image 52 KB larger, as had been
+estimated: each font has the characters of its own words, and no more.
 
 | Fonts of one theme | KB |
 |---|---|
@@ -262,50 +263,32 @@ So:
 - **a phrase is not put together from pieces.** Russian, Belarusian, Ukrainian, Polish and Lithuanian have more
   than one plural, and an adjective follows its noun's gender: a word alone, or a number after it;
 - buffers count bytes, and a Cyrillic letter is two;
-- the decimal sign, a comma in all but English, and the date's order belong to the language;
+- the decimal sign, a comma in all but English, and the date's order belong to the language, and the units' names in
+  Cyrillic, "кОм", "МОм" and "мм", too;
 - **a style's typeface must have all 263**, Belarusian's "ў" and Lithuanian's "ė" among them, and
   many decorative ones do not. The digits may have a typeface of their own, seven segments for one.
 
-**The words for the air.** The Russian ones are the owner's choice; the others but English are drafts:
+**The words themselves** are in `core/ui/languages.c`, all but the English ones and the Russian ones for the air drafts
+until a native speaker has read them. What was weighed for the third of the words for the air, "Fair", the hardest to
+find a short one for, and may be taken yet:
 
-| | Best (IAQ) | 2 | 3 | 4 | Worst | Others for the third |
-|---|---|---|---|---|---|---|
-| English | Excellent | Good | Fair | Poor | Poor! | Moderate |
-| Russian | Отлично | Хорошо | Терпимо | Плохо | Плохо! | |
-| Belarusian | Выдатна | Добра | Цярпіма | Дрэнна | Дрэнна! | Так сабе, Нармальна*, Прымальна* |
-| Ukrainian | Відмінно | Добре | Помірно | Погано | Погано! | Терпимо, Прийнятно*, Задовільно* |
-| Lithuanian | Puiku | Gerai | Pusėtinai | Blogai | Blogai! | Neblogai, Vidutiniškai* |
-| Polish | Świetnie | Dobrze | Średnio | Źle | Źle! | Znośnie, Umiarkowanie*, Dostatecznie* |
-| Spanish | Excelente | Bien | Regular | Mal | ¡Mal! | Aceptable, Moderado |
-| Italian | Ottimo | Buono | Medio | Scarso | Scarso! | Discreto, Accettabile* |
-| French | Excellent | Bon | Moyen | Mauvais | Mauvais! | Correct, Passable, Acceptable* |
-| German | Sehr gut | Gut | Mäßig | Schlecht | Schlecht! | Mittel, Akzeptabel* |
+| | Taken | Others |
+|---|---|---|
+| English | Fair | Moderate |
+| Russian | Терпимо, the owner's choice | |
+| Belarusian | Цярпіма | Так сабе, Нармальна*, Прымальна* |
+| Ukrainian | Помірно | Терпимо, Прийнятно*, Задовільно* |
+| Lithuanian | Pusėtinai | Neblogai, Vidutiniškai* |
+| Polish | Średnio | Znośnie, Umiarkowanie*, Dostatecznie* |
+| Spanish | Regular | Aceptable, Moderado |
+| Italian | Medio | Discreto, Accettabile* |
+| French | Moyen | Correct, Passable, Acceptable* |
+| German | Mäßig | Mittel, Akzeptabel* |
 
 **A word with a star is wide**: one of them, in one language, makes a word's or a number's size smaller in
-every language, for a place has one size.
+every language, for a place has one size. `test_home_layouts` says so when it does not fit.
 
-**The names**, drafts too but for English and Russian. "CO2" and "IAQ" are the same everywhere. `font_gen` measures all
-of these but Ukrainian's in the home screen's fonts, and a test holds every place to the widest
-(`tests/support/nine_languages.generated.h`):
-
-| | Temperature | in full | Humidity | in full | Pressure | Gas resistance |
-|---|---|---|---|---|---|---|
-| English | Temp. | Temperature | Humid. | Humidity | Press. | Gas |
-| Russian | Темп. | Температура | Влажн. | Влажность | Давл. | Газ |
-| Belarusian | Тэмп. | Тэмпература | Вільг. | Вільготнасць | Ціск | Газ |
-| Ukrainian | Темп. | Температура | Волог. | Вологість | Тиск | Газ |
-| Lithuanian | Temp. | Temperatūra | Drėgn. | Drėgmė | Slėgis | Dujos |
-| Polish | Temp. | Temperatura | Wilg. | Wilgotność | Ciśn. | Gaz |
-| Spanish | Temp. | Temperatura | Hum. | Humedad | Pres. | Gas |
-| Italian | Temp. | Temperatura | Umid. | Umidità | Press. | Gas |
-| French | Temp. | Température | Humid. | Humidité | Press. | Gaz |
-| German | Temp. | Temperatur | Feuchte | Feuchte | Druck | Gas |
-
-**The layouts' names**, drafts as well: Air and Climate, Воздух and Климат, Паветра and Клімат, Oras and
-Klimatas, Powietrze and Klimat, Aire and Clima, Aria and Clima, Air and Climat, Luft and Klima; in Ukrainian
-Повітря and Клімат.
-
-**The languages in the menu**, a proposal of 2026-12-29, the owner's to settle:
+**The languages in the menu**, on their page, in the order that the owner settled on 2026-12-29:
 
 | Left | Right |
 |---|---|
@@ -358,7 +341,7 @@ In this order:
 5. Three styles in two layouts, by the owner's own mocks, and the menu's line for them: this was to
    come after the languages, as "a second theme, by a designer", and be the test of whether the seam is in
    the right place. The seam was not, and ADR 0060 moved it. *Built 2026-12-28.*
-6. The languages.
+6. The languages, ten of them, and their page. *Built 2026-12-29, ADR 0061; not on the board yet, and the words are drafts.*
 7. History, and a graph for a tap on a reading.
 
 The update and empty-cell screens get the languages, and need no styles.
@@ -398,7 +381,6 @@ So these are left as well, a branch for each, after the languages and the graphs
 ## Still open
 
 - A native speaker's reading of each translation.
-- The languages' order in the menu, and their page ("What the languages ask", at its end).
 - With the graphs: how long a time they show, and where it is kept.
 
 ## Until then

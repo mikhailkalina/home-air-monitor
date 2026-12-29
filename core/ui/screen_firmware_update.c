@@ -17,7 +17,7 @@
 #define UPDATE_BAR_INSET 4
 #define UPDATE_BYTES_Y 410
 #define UPDATE_HINT_Y 480
-#define UPDATE_TEXT_BYTES 96u
+#define UPDATE_NUMBER_BYTES 4u  // "100"
 #define BYTES_PER_KIB 1024u
 
 uint8_t firmware_update_percent(const firmware_update_progress_t *progress)
@@ -45,39 +45,40 @@ bool firmware_update_active(const firmware_update_progress_t *progress)
     return progress->stage != FIRMWARE_UPDATE_FAILED && progress->stage != FIRMWARE_UPDATE_REFUSED;
 }
 
-const char *firmware_update_stage_name(firmware_update_stage_t stage)
-{
-    switch (stage) {
-        case FIRMWARE_UPDATE_CHECKING:
-            return "1 / 4  Checking image";
-        case FIRMWARE_UPDATE_WRITING:
-            return "2 / 4  Writing firmware";
-        case FIRMWARE_UPDATE_VERIFYING:
-            return "3 / 4  Verifying image";
-        case FIRMWARE_UPDATE_FINALIZING:
-            return "4 / 4  Preparing restart";
-        case FIRMWARE_UPDATE_RESTARTING:
-            return "Restarting...";
-        case FIRMWARE_UPDATE_FAILED:
-            return "Update failed";
-        case FIRMWARE_UPDATE_REFUSED:
-            return "Image rejected";
-    }
-    return "Update failed";
-}
+typedef struct {
+    const char *step;  // before the word; "" for none
+    word_t word;
+} stage_t;
 
-void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_progress_t *progress)
+static const stage_t k_stages[] = {
+    [FIRMWARE_UPDATE_CHECKING] = {"1 / 4  ", WORD_CHECKING_IMAGE},
+    [FIRMWARE_UPDATE_WRITING] = {"2 / 4  ", WORD_WRITING_FIRMWARE},
+    [FIRMWARE_UPDATE_VERIFYING] = {"3 / 4  ", WORD_VERIFYING_IMAGE},
+    [FIRMWARE_UPDATE_FINALIZING] = {"4 / 4  ", WORD_PREPARING_RESTART},
+    [FIRMWARE_UPDATE_RESTARTING] = {"", WORD_RESTARTING},
+    [FIRMWARE_UPDATE_FAILED] = {"", WORD_UPDATE_FAILED},
+    [FIRMWARE_UPDATE_REFUSED] = {"", WORD_IMAGE_REJECTED},
+};
+
+void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_progress_t *progress,
+                                   const language_t *language)
 {
+    const char *const *words = language->words;
     const uint8_t background = ink_in(fb, INK_BACKGROUND);
     const uint8_t primary = ink_in(fb, INK_PRIMARY);
     framebuffer_clear(fb, background);
-    gfx_draw_text_centred(fb, UPDATE_TITLE_Y, &font_dejavu_sans_48, "Firmware update", primary);
-    gfx_draw_text_centred(fb, UPDATE_STAGE_Y, &font_dejavu_sans_32,
-                          firmware_update_stage_name(progress->stage), primary);
+    gfx_draw_text_centred(fb, UPDATE_TITLE_Y, &font_dejavu_sans_48, words[WORD_FIRMWARE_UPDATE],
+                          primary);
 
-    char text[UPDATE_TEXT_BYTES];
-    size_t len = text_append_u64(text, sizeof(text), 0u, firmware_update_percent(progress), 0u);
-    (void)text_append_str(text, sizeof(text), len, "% written");
+    char text[LANGUAGE_TEXT_MAX];
+    const stage_t *stage = &k_stages[progress->stage];
+    size_t len = text_append_str(text, sizeof(text), 0u, stage->step);
+    (void)text_append_str(text, sizeof(text), len, words[stage->word]);
+    gfx_draw_text_centred(fb, UPDATE_STAGE_Y, &font_dejavu_sans_32, text, primary);
+
+    char percent[UPDATE_NUMBER_BYTES];
+    (void)text_append_u64(percent, sizeof(percent), 0u, firmware_update_percent(progress), 0u);
+    language_fill(text, sizeof(text), words[WORD_WRITTEN], percent);
     gfx_draw_text_centred(fb, UPDATE_PERCENT_Y, &font_dejavu_sans_48, text, primary);
 
     const int32_t width = (int32_t)fb->width - 2 * UPDATE_MARGIN;
@@ -93,8 +94,6 @@ void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_prog
         (void)text_append_str(text, sizeof(text), len, " KiB");
         gfx_draw_text_centred(fb, UPDATE_BYTES_Y, &font_dejavu_sans_32, text, primary);
     }
-    gfx_draw_text_centred(fb, UPDATE_HINT_Y, &font_dejavu_sans_32,
-                          firmware_update_active(progress) ? "Keep power on. Touch is locked."
-                                                           : "Tap to return",
-                          primary);
+    const word_t hint = firmware_update_active(progress) ? WORD_KEEP_POWER_ON : WORD_TAP_TO_RETURN;
+    gfx_draw_text_centred(fb, UPDATE_HINT_Y, &font_dejavu_sans_32, words[hint], primary);
 }

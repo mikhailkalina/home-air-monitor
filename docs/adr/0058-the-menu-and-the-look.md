@@ -33,7 +33,8 @@ are graphs.
 
 **Every choice is one tap, and in force at once**: nothing to confirm, nothing to leave with "OK" or "Cancel". The
 menu has a line for the layout, one for each unit, and the diagnostics screen as its last, which opens from
-nowhere else. The theme and the language get their lines with the second theme and the languages.
+nowhere else. The theme and the language get their lines with the second theme and the languages. *Both have them: the
+style since ADR 0060, and the language, whose line opens a page of its own, since ADR 0061.*
 
 **One table draws the menu and says what is under a finger** (`core/ui/screen_menu.c`), so the two cannot disagree. A
 layout's option is a picture drawn from the layout's own table, and needs no word in nine languages.

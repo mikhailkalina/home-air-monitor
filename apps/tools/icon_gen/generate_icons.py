@@ -258,6 +258,24 @@ def faces(side):
             for level in ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR")}
 
 
+# --- the menu --------------------------------------------------------------------
+
+
+GLOBE = 35  # its side, odd: the axis and the equator are each a line about the middle
+
+
+def globe(p):
+    middle, line = GLOBE / 2, 3
+
+    def ring(across):  # as high as the globe, `across` wide
+        p.oval(middle - across / 2, 0, middle + across / 2, GLOBE)
+        p.oval(middle - across / 2 + line, line, middle + across / 2 - line, GLOBE - line, 0)
+
+    ring(GLOBE)
+    ring(GLOBE / 2)
+    p.box(0, middle - line / 2, GLOBE, middle + line / 2)
+
+
 # --- the bar ---------------------------------------------------------------------
 #
 # Every icon there is BAR_H of ink from its first row to its last, whatever it says, so that they
@@ -495,6 +513,7 @@ ICONS = {
     **{f"state_{side}": by_status(side) for side in (60, 72, 110, 130)},
     "face_32": faces(32),
     "dot": drawn(9, 9, lambda p: p.disc(4.5, 4.5, 4.4)),
+    "globe": drawn(GLOBE, GLOBE, globe),
     "menu": drawn(40, 33, menu),
     "updated": drawn(UPDATED_W, BAR_H, updated),
     "usb": {

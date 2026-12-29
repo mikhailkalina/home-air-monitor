@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The typeface of the home screen, in every style (core/ui/home_layouts.c), and of the menu:
-// Roboto, rasterized by apps/tools/font_gen/generate_fonts.py from third_party/fonts/roboto/.
-// Each font has only the characters that are written with it; the other screens are in DejaVu
-// Sans.
+// The typeface of the home screen, in every style (core/ui/home_layouts.c), of the menu and of
+// the page of its languages: Roboto, rasterized by apps/tools/font_gen/generate_fonts.py from
+// third_party/fonts/roboto/. Each font has only the characters that are written with it, in
+// all the languages (core/ui/languages.c); the other screens are in DejaVu Sans.
 
 #ifndef HAC_CORE_UI_FONTS_FONT_ROBOTO_H
 #define HAC_CORE_UI_FONTS_FONT_ROBOTO_H

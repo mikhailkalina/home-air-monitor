@@ -185,4 +185,4 @@ grey is a picture of its own, drawn first, and what is black over it need not ke
   items). So is what the bar's grey leaves behind: a sign turns from grey to black and back by partial refreshes, on the
   panel that kept its residue in greys.
 - The next languages need their words, and glyphs: a run in `generate_fonts.py`. The places are wide enough for all
-  nine by the widths on the host.
+  nine by the widths on the host. *They came with ADR 0061, ten of them.*

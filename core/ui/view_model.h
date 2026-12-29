@@ -20,8 +20,11 @@
 //   VAL_WARMUP       ... for a sensor that is warming up
 //   VAL_UNAVAILABLE  ... for no such sensor
 //
-// States are icons and not words, for the device is to speak more than one
+// States are icons and not words, for the device speaks more than one
 // language. Names and units are always there.
+//
+// The words, the decimal sign and the order of a date are the chosen language's
+// (ui/language.h).
 //
 // Temperature and pressure are in the units that the owner has chosen (config/look.h), and
 // this is the one place that converts them: what is measured stays in Celsius and
@@ -46,8 +49,9 @@
 //
 // The time says when the values on the screen were measured, as a
 // local time of day: "HH:MM", the minute the freshest value carrying a number
-// was measured, rounded down; "DD.MM HH:MM" when that was on an earlier local
-// day than the reading's own wall time; "--:--" while no wall time is known
+// was measured, rounded down; with the date before it, "DD.MM HH:MM" or as the language
+// has it, when that was on an earlier local day than the reading's own wall time; "--:--"
+// while no wall time is known
 // (air_reading_t.wall_time_ms is 0) or nothing carries a number. Never an
 // age: an age is out of date the moment the e-paper keeps showing it, and
 // would need a redraw on a timer to stay true. A time of measurement stays
@@ -99,6 +103,7 @@
 #include "domain/air_quality.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
+#include "ui/language.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -107,8 +112,8 @@ extern "C" {
 // Long enough for every reading this module produces: "40000" (CO2),
 // "-12.3" (temperature).
 #define VM_TEXT_MAX 12
-// "DD.MM HH:MM", the longest time.
-#define VM_UPDATED_TEXT_MAX 12
+// "DD.MM. HH:MM", the longest time, German's.
+#define VM_UPDATED_TEXT_MAX 13
 #define VM_PERCENT_TEXT_MAX 4
 
 // CHOICE: from which signal on the Wi-Fi's icon has all three arcs, two and one; under the last
@@ -157,7 +162,7 @@ typedef enum {
 
 typedef struct {
     quantity_t quantity;     // that is shown: view_model_quantity()
-    const char *name;        // "CO₂", "Temp.", ..., "IAQ" or "Gas"
+    const char *name;        // "CO₂", "Temp.", ..., "IAQ" or "Gas", in the language chosen
     const char *full_name;   // "Temperature", "Humidity"...; the same where there is no longer one
     const char *unit;        // "ppm", "°C", "%", "hPa", "kΩ"...; "" for IAQ, which has none
     char text[VM_TEXT_MAX];  // the number; "" without one, whose place `status` then takes
@@ -185,8 +190,8 @@ typedef struct {
     vm_broker_t broker;
     touch_status_t touch;
     usb_link_t usb;
-    // When the screen's data was measured, in local time: "14:07", or
-    // "15.10 23:58" from an earlier day; "--:--" when that is not known.
+    // When the screen's data was measured, in local time: "14:07", or from an earlier day
+    // "15.10 23:58" or as the language has it; "--:--" when that is not known.
     char updated_text[VM_UPDATED_TEXT_MAX];
 } view_model_t;
 
@@ -203,28 +208,26 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air);
 // two together, after the poll -- so that a value measured at ts_ms was
 // measured at wall_time_ms - (now_ms - ts_ms). `zone` turns that into the
 // local time the bar shows; it is the composition's
-// (core/domain/civil_time.h), and required. `look` has the units, and is required too.
+// (core/domain/civil_time.h), and required. `look` has the language and the units, and is
+// required too.
 // Nothing here reads a clock.
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
                       const time_zone_t *zone, const look_t *look);
 
 // A unit as the screens write it, "°F" or "mmHg".
 const char *view_model_temperature_unit(temperature_unit_t unit);
-const char *view_model_pressure_unit(pressure_unit_t unit);
+const char *view_model_pressure_unit(pressure_unit_t unit, const language_t *language);
 
-// The word for a band, NULL for AIR_LEVEL_UNKNOWN.
-const char *view_model_word(air_level_t level);
-
-// A local time of day as the screens write it: "HH:MM", or "DD.MM HH:MM"
+// A local time of day as the screens write it: "HH:MM", with `language`'s date before it
 // when `at_wall_ms` falls on an earlier local day than `now_wall_ms`; both
 // UTC milliseconds, `zone` the composition's. Into `dst`, terminated, cut
 // short if `cap` is smaller than VM_UPDATED_TEXT_MAX.
 void view_model_local_time_text(char *dst, size_t cap, uint64_t at_wall_ms, uint64_t now_wall_ms,
-                                const time_zone_t *zone);
+                                const time_zone_t *zone, const language_t *language);
 
-// "DD.MM HH:MM" whatever the day is, for what may be read days later. As above.
+// With the date whatever the day is, for what may be read days later. As above.
 void view_model_local_date_time_text(char *dst, size_t cap, uint64_t at_wall_ms,
-                                     const time_zone_t *zone);
+                                     const time_zone_t *zone, const language_t *language);
 
 #ifdef __cplusplus
 }

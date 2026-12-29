@@ -2,9 +2,6 @@
 
 #include "ui/screen_battery_empty.h"
 
-#include <stddef.h>
-
-#include "text/text_append.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/gfx.h"
 #include "ui/ink.h"
@@ -23,7 +20,6 @@
 #define EMPTY_TITLE_Y 300
 #define EMPTY_ADVICE_Y 370
 #define EMPTY_SINCE_Y 460
-#define EMPTY_TEXT_BYTES 64u
 
 // A cell lying on its side, its tip to the right, next to nothing left in it.
 static void draw_cell(framebuffer_t *fb, uint8_t ink, uint8_t background)
@@ -39,22 +35,24 @@ static void draw_cell(framebuffer_t *fb, uint8_t ink, uint8_t background)
     gfx_fill_rect(fb, x + inset, y + inset, EMPTY_CELL_LEFT_W, EMPTY_CELL_H - 2 * inset, ink);
 }
 
-void screen_battery_empty_render(framebuffer_t *fb, uint64_t since_wall_ms, const time_zone_t *zone)
+void screen_battery_empty_render(framebuffer_t *fb, uint64_t since_wall_ms, const time_zone_t *zone,
+                                 const language_t *language)
 {
+    const char *const *words = language->words;
     const uint8_t background = ink_in(fb, INK_BACKGROUND);
     const uint8_t primary = ink_in(fb, INK_PRIMARY);
     framebuffer_clear(fb, background);
     draw_cell(fb, primary, background);
-    gfx_draw_text_centred(fb, EMPTY_TITLE_Y, &font_dejavu_sans_48, "Battery empty", primary);
-    gfx_draw_text_centred(fb, EMPTY_ADVICE_Y, &font_dejavu_sans_32, "Connect USB to charge",
+    gfx_draw_text_centred(fb, EMPTY_TITLE_Y, &font_dejavu_sans_48, words[WORD_BATTERY_EMPTY],
+                          primary);
+    gfx_draw_text_centred(fb, EMPTY_ADVICE_Y, &font_dejavu_sans_32, words[WORD_CONNECT_USB],
                           primary);
     if (since_wall_ms == 0u) {
         return;
     }
     char at[VM_UPDATED_TEXT_MAX];
-    view_model_local_date_time_text(at, sizeof(at), since_wall_ms, zone);
-    char text[EMPTY_TEXT_BYTES];
-    const size_t len = text_append_str(text, sizeof(text), 0u, "No measurements since ");
-    (void)text_append_str(text, sizeof(text), len, at);
+    view_model_local_date_time_text(at, sizeof(at), since_wall_ms, zone, language);
+    char text[LANGUAGE_TEXT_MAX];
+    language_fill(text, sizeof(text), words[WORD_NO_MEASUREMENTS_SINCE], at);
     gfx_draw_text_centred(fb, EMPTY_SINCE_Y, &font_dejavu_sans_32, text, primary);
 }

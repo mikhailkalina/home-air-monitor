@@ -8,7 +8,7 @@
 //
 // Places are in pixels of a 960x540 frame. A smaller one shows a part of it. A typeface's
 // size is part of the tables' arithmetic, and so is an icon's: tests/unit/test_home_layouts.c
-// draws every table at its widest, in the widest of nine languages, and holds each reading to
+// draws every table at its widest, in every language, and holds each reading to
 // its place.
 
 #ifndef HAC_CORE_UI_HOME_LAYOUT_H

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "text/text_append.h"
+#include "ui/language.h"
 #include "ui/view_model.h"
 
 // --- text, without stdio ---------------------------------------------------------
@@ -380,7 +381,8 @@ static void last_text(char *dst, size_t cap, const diag_facts_t *f)
         return;
     }
     char when[VM_UPDATED_TEXT_MAX];
-    view_model_local_time_text(when, sizeof(when), wall - age, wall, f->zone);
+    view_model_local_time_text(when, sizeof(when), wall - age, wall, f->zone,
+                               &languages[LANGUAGE_ENGLISH]);
     (void)text_append_str(dst, cap, len, when);
 }
 

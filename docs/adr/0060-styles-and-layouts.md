@@ -59,7 +59,8 @@ the empty battery's.
 **A place is as wide as the widest of nine languages needs, and has one size for all of them.** Words are not cut to
 fit: the size gives way, once. `font_gen` measures the drafts of `docs/phase-6-ui.md` in the fonts that are used and
 writes the widest name, unit and word in each (`tests/support/nine_languages.generated.h`); the tests stretch each
-reading to them. The glyphs in the image are English's until the languages come.
+reading to them. The glyphs in the image are English's until the languages come. *Since ADR 0061 the tests draw the ten
+languages themselves, and that header is gone.*
 
 **Air on cards is the default**, the owner's choice after trying them on the panel. Air has the number of "CO2 large",
 0; Climate keeps its 1. CO2 is the first of the large ones still, so a device that had it large has it so after the

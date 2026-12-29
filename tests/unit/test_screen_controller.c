@@ -577,6 +577,61 @@ static void a_tap_beside_the_options_does_nothing(void)
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
 }
 
+// The languages stand on a page of their own, which goes home as the menu does, and whatever
+// is chosen there is in force at once: the page shows it, and the home screen speaks it.
+static void the_languages_are_a_page_of_the_menu(void)
+{
+    open_the_menu();
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(tap(on_the_languages()).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_LANGUAGES);
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_LANGUAGES);
+
+    const screen_tap_t t = tap(on_language(LANGUAGE_POLISH));
+    HAC_CHECK_EQ_INT(t.kind, SCREEN_TAP_CHOOSES);
+    HAC_CHECK_EQ_INT(t.item, LOOK_LANGUAGE);
+    HAC_CHECK_EQ_INT(t.option, LANGUAGE_POLISH);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_LANGUAGES);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);  // not in force yet
+    g_look.chosen[LOOK_LANGUAGE] = t.option;
+    HAC_CHECK_EQ_INT(pass(250u, &note).action, UPDATE_PARTIAL);
+    HAC_CHECK(!note.screen_changed);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+
+    const uint64_t due = g_sc.last_touch_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
+    HAC_CHECK_EQ_INT(tap(on_title()).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
+}
+
+// Every screen but the diagnostics, a developer's, is another one in another language.
+static bool speaks(screen_id_t screen)
+{
+    static uint8_t english[PANEL_W / 2u * PANEL_H];
+    g_sc.screen = screen;
+    screen_inputs_t in = inputs();
+    g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_ENGLISH;
+    screen_controller_render(&g_sc, &g_fb, &in);
+    memcpy(english, g_pixels, sizeof(english));
+    g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_BELARUSIAN;
+    screen_controller_render(&g_sc, &g_fb, &in);
+    return memcmp(english, g_pixels, sizeof(english)) != 0;
+}
+
+static void the_screens_speak_the_language_that_is_chosen(void)
+{
+    setup();
+    g_reading.air.temperature_c = measurement_ok(23.4f, g_clock.now_ms, 1u);
+    HAC_CHECK(speaks(SCREEN_HOME));
+    HAC_CHECK(speaks(SCREEN_MENU));
+    HAC_CHECK(speaks(SCREEN_LANGUAGES));
+    HAC_CHECK(speaks(SCREEN_FIRMWARE_UPDATE));
+    HAC_CHECK(speaks(SCREEN_BATTERY_EMPTY));
+    HAC_CHECK(!speaks(SCREEN_DIAGNOSTICS));
+}
+
 static void the_menu_goes_home_a_minute_after_the_last_touch(void)
 {
     open_the_menu();
@@ -628,6 +683,7 @@ static void every_screen_has_a_name(void)
         HAC_CHECK(screen_controller_screen_name((screen_id_t)i)[0] != '?');
     }
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_MENU), "menu") == 0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_LANGUAGES), "languages") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_DIAGNOSTICS), "diagnostics") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_BATTERY_EMPTY), "battery_empty") == 0);
 }
@@ -649,6 +705,8 @@ int main(void)
     HAC_RUN(a_choice_is_handed_back_and_shown_at_once);
     HAC_RUN(the_home_screen_is_drawn_in_the_look_it_is_given);
     HAC_RUN(a_tap_beside_the_options_does_nothing);
+    HAC_RUN(the_languages_are_a_page_of_the_menu);
+    HAC_RUN(the_screens_speak_the_language_that_is_chosen);
     HAC_RUN(the_menu_goes_home_a_minute_after_the_last_touch);
     HAC_RUN(a_tap_before_the_new_screen_has_come_counts_for_neither);
     HAC_RUN(every_screen_has_a_name);

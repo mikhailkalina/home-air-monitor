@@ -48,11 +48,14 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/home_layouts.c
     ${HAC_ROOT}/core/ui/ink.c
+    ${HAC_ROOT}/core/ui/languages.c
+    ${HAC_ROOT}/core/ui/menu_parts.c
     ${HAC_ROOT}/core/ui/view_model.c
     ${HAC_ROOT}/core/ui/screen_battery_empty.c
     ${HAC_ROOT}/core/ui/screen_diagnostics.c
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c
+    ${HAC_ROOT}/core/ui/screen_languages.c
     ${HAC_ROOT}/core/ui/screen_menu.c
     ${HAC_ROOT}/core/ui/fonts/font.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_16.generated.c

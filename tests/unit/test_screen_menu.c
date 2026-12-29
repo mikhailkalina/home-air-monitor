@@ -2,7 +2,8 @@
 //
 // The menu (core/ui/screen_menu.h): what is under a finger is what is drawn there. For each
 // option the drawing is asked by choosing it, which turns it over: every pixel that does so
-// must answer as that option. How it looks is the golden frames' (tests/golden/).
+// must answer as that option. And in every language: what is written has room, and no
+// character of it is missing. How it looks is the golden frames' (tests/golden/).
 
 #include "ui/screen_menu.h"
 
@@ -11,12 +12,14 @@
 
 #include "config/look.h"
 #include "domain/measurement.h"
+#include "empty_box.h"
 #include "fingers.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/ink.h"
+#include "ui/menu_parts.h"
 #include "ui/screen_home.h"
 
 #define PANEL_W 960
@@ -44,13 +47,13 @@ static bool changed_in_line(unsigned line, look_item_t item, uint8_t a, uint8_t 
     screen_menu_render(&g_one, &look);
     look.chosen[item] = b;
     screen_menu_render(&g_other, &look);
-    const size_t y = SCREEN_MENU_FIRST_LINE_Y + (size_t)line * SCREEN_MENU_LINE_H;
+    const size_t y = MENU_FIRST_LINE_Y + (size_t)line * MENU_LINE_H;
     framebuffer_t of_one;
     framebuffer_t of_other;
-    framebuffer_init(&of_one, g_one_pixels + y * g_one.stride, SCREEN_MENU_LINE_H * g_one.stride,
-                     PANEL_W, SCREEN_MENU_LINE_H, PIXFMT_GRAY4);
-    framebuffer_init(&of_other, g_other_pixels + y * g_one.stride,
-                     SCREEN_MENU_LINE_H * g_one.stride, PANEL_W, SCREEN_MENU_LINE_H, PIXFMT_GRAY4);
+    framebuffer_init(&of_one, g_one_pixels + y * g_one.stride, MENU_LINE_H * g_one.stride, PANEL_W,
+                     MENU_LINE_H, PIXFMT_GRAY4);
+    framebuffer_init(&of_other, g_other_pixels + y * g_one.stride, MENU_LINE_H * g_one.stride,
+                     PANEL_W, MENU_LINE_H, PIXFMT_GRAY4);
     const bool any = framebuffer_diff_dirty_rect(&of_one, &of_other, changed);
     changed->y = (uint16_t)(changed->y + y);
     return any;
@@ -72,7 +75,7 @@ static void check_corners(look_item_t item, uint8_t option, const rect_t *r)
 
 static void every_option_answers_where_it_is_drawn(void)
 {
-    for (unsigned item = 0u; item < LOOK_ITEM_COUNT; ++item) {
+    for (unsigned item = 0u; item < LOOK_LANGUAGE; ++item) {
         const look_item_t kind = (look_item_t)item;
         for (uint8_t right = 1u; right < look_option_count(kind); ++right) {
             const uint8_t left = (uint8_t)(right - 1u);
@@ -141,7 +144,7 @@ static void a_styles_picture_is_of_the_chosen_layout(void)
 // The tests of the other layers tap where fingers.h says.
 static void a_tap_in_the_middle_of_an_option_chooses_it(void)
 {
-    for (unsigned item = 0u; item < LOOK_ITEM_COUNT; ++item) {
+    for (unsigned item = 0u; item < LOOK_LANGUAGE; ++item) {
         for (uint8_t option = 0u; option < look_option_count((look_item_t)item); ++option) {
             const menu_answer_t a = answer_at(on_option((look_item_t)item, option));
             HAC_CHECK_EQ_INT(a.action, MENU_CHOICE);
@@ -156,14 +159,17 @@ static void a_tap_in_the_middle_of_an_option_chooses_it(void)
     }
 }
 
-static void the_title_closes_it_and_the_last_line_opens_the_diagnostics(void)
+// The whole of such a line answers: its name, and the arrow at its end.
+static void the_title_closes_it_and_two_lines_open_other_screens(void)
 {
     HAC_CHECK_EQ_INT(answer_at(on_title()).action, MENU_CLOSE);
     HAC_CHECK_EQ_INT(screen_menu_answer(0u, 0u).action, MENU_CLOSE);
     HAC_CHECK_EQ_INT(screen_menu_answer(PANEL_W - 1, 0u).action, MENU_CLOSE);
+    HAC_CHECK_EQ_INT(answer_at(on_the_languages()).action, MENU_LANGUAGES);
+    HAC_CHECK_EQ_INT(answer_at(in_menu_line(LOOK_LANGUAGE, PANEL_W - 1)).action, MENU_LANGUAGES);
     HAC_CHECK_EQ_INT(answer_at(on_diagnostics()).action, MENU_DIAGNOSTICS);
     HAC_CHECK_EQ_INT(answer_at(in_menu_line(LOOK_ITEM_COUNT, PANEL_W - 1)).action,
-                     MENU_DIAGNOSTICS);  // the arrow at its end, and the whole line between
+                     MENU_DIAGNOSTICS);
     HAC_CHECK_EQ_INT(answer_at(on_a_reading()).action, MENU_NOTHING);
     HAC_CHECK_EQ_INT(screen_menu_answer(PANEL_W - 1, PANEL_H - 1).action, MENU_NOTHING);
 }
@@ -202,21 +208,29 @@ static bool clear(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
     return all(INK_BACKGROUND, x0, y0, x1, y1);
 }
 
+static void in_every_language(void (*check)(const look_t *look))
+{
+    look_t look = look_default();
+    for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
+        look.chosen[LOOK_LANGUAGE] = language;
+        screen_menu_render(&g_one, &look);
+        check(&look);
+    }
+}
+
 // An option's frame holds what it says, which has some paper on every side.
 #define FRAME_PX 2
 #define PAPER_PX 5
-static void what_an_option_says_fits_it(void)
+static void check_what_the_options_say(const look_t *look)
 {
-    const look_t look = look_default();
-    screen_menu_render(&g_one, &look);
-    for (unsigned i = 0u; i < LOOK_ITEM_COUNT; ++i) {
+    for (unsigned i = 0u; i < LOOK_LANGUAGE; ++i) {
         const look_item_t item = (look_item_t)i;
         for (uint8_t option = 0u; option < look_option_count(item); ++option) {
             const int32_t middle = on_option(item, option).x;
             const int32_t left = middle - SCREEN_MENU_OPTION_W / 2 + FRAME_PX;
             const int32_t right = middle + SCREEN_MENU_OPTION_W / 2 - FRAME_PX;
             const int32_t y = on_option(item, option).y;
-            const uint8_t paper = (look.chosen[item] == option) ? INK_PRIMARY : INK_BACKGROUND;
+            const uint8_t paper = (look->chosen[item] == option) ? INK_PRIMARY : INK_BACKGROUND;
             HAC_CHECK(all(paper, left, y - 20, left + PAPER_PX, y + 20));
             HAC_CHECK(all(paper, right - PAPER_PX, y - 20, right, y + 20));
             HAC_CHECK(!all(paper, left, y - 20, right, y + 20));
@@ -228,69 +242,49 @@ static void what_an_option_says_fits_it(void)
     }
 }
 
-// `box` with its left top corner at (x, y) of the menu, whatever surrounds it there.
-static bool is_at(const framebuffer_t *box, int32_t x, int32_t y)
+static void what_an_option_says_fits_it(void)
 {
-    for (int32_t row = 0; row < box->height; ++row) {
-        for (int32_t col = 0; col < box->width; ++col) {
-            if (framebuffer_get_pixel(&g_one, x + col, y + row) !=
-                framebuffer_get_pixel(box, col, row)) {
-                return false;
-            }
-        }
-    }
-    return true;
+    in_every_language(check_what_the_options_say);
 }
 
-// The empty box that stands for a character `font` lacks (ui/gfx.h) is nowhere on the menu.
-static bool has_no_empty_box(const font_t *font, uint8_t ink)
+// Each option is black on white in one of two looks at the least.
+static void check_its_characters(const look_t *look)
 {
-    static uint8_t pixels[32 * 32];
-    framebuffer_t box;
-    const uint16_t side = (uint16_t)(font->line_height / 2u);
-    HAC_CHECK(font_glyph(font, 0x1u) == NULL);
-    framebuffer_init(&box, pixels, sizeof(pixels), (uint16_t)(side - 2u), side, PIXFMT_GRAY4);
-    framebuffer_clear(&box, INK_BACKGROUND);
-    (void)gfx_draw_text(&box, -1, side, font, "\x01", ink);
-    for (int32_t y = 0; y + box.height <= PANEL_H; ++y) {
-        for (int32_t x = 0; x + box.width <= PANEL_W; ++x) {
-            if (is_at(&box, x, y)) {
-                return false;
-            }
+    look_t other = *look;
+    for (uint8_t option = 0u; option < 2u; ++option) {
+        for (unsigned item = 0u; item < LOOK_LANGUAGE; ++item) {
+            other.chosen[item] = option;
         }
+        screen_menu_render(&g_one, &other);
+        HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
+        HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_40, INK_SECONDARY, INK_BACKGROUND));
     }
-    return true;
 }
 
-// Its fonts have the characters of its words, and only those (apps/tools/font_gen/). Each option
-// is black on white in one of two looks at the least.
 static void no_character_of_it_is_missing(void)
 {
-    look_t look = look_default();
-    for (uint8_t option = 0u; option < 2u; ++option) {
-        for (unsigned item = 0u; item < LOOK_ITEM_COUNT; ++item) {
-            look.chosen[item] = option;
-        }
-        screen_menu_render(&g_one, &look);
-        HAC_CHECK(has_no_empty_box(&font_roboto_text_32, INK_PRIMARY));
-        HAC_CHECK(has_no_empty_box(&font_roboto_text_40, INK_SECONDARY));
-    }
+    in_every_language(check_its_characters);
 }
 
-static void nothing_is_drawn_in_the_margins(void)
+static void check_the_margins(const look_t *look)
 {
-    const look_t look = look_default();
-    screen_menu_render(&g_one, &look);
+    (void)look;
     HAC_CHECK(clear(0, 0, MARGIN_X, PANEL_H));
     HAC_CHECK(clear(PANEL_W - MARGIN_X, 0, PANEL_W, PANEL_H));
     HAC_CHECK(clear(0, 0, PANEL_W, MARGIN_Y));
     HAC_CHECK(clear(0, PANEL_H - BOTTOM_MARGIN, PANEL_W, PANEL_H));
-    // A line's name ends before its options.
+    // A line's name ends before its options, and the language's before the arrow.
     for (unsigned line = 0u; line < LOOK_ITEM_COUNT; ++line) {
-        const int32_t y = SCREEN_MENU_FIRST_LINE_Y + (int32_t)line * SCREEN_MENU_LINE_H;
-        HAC_CHECK(
-            clear(SCREEN_MENU_OPTION_X - 20, y, SCREEN_MENU_OPTION_X, y + SCREEN_MENU_LINE_H - 1));
+        const int32_t y = MENU_FIRST_LINE_Y + (int32_t)line * MENU_LINE_H;
+        HAC_CHECK(clear(SCREEN_MENU_OPTION_X - 20, y, SCREEN_MENU_OPTION_X, y + MENU_LINE_H - 1));
     }
+    const int32_t y = MENU_FIRST_LINE_Y + LOOK_LANGUAGE * MENU_LINE_H;
+    HAC_CHECK(clear(PANEL_W - 100, y, PANEL_W - 60, y + MENU_LINE_H - 1));
+}
+
+static void nothing_is_drawn_in_the_margins(void)
+{
+    in_every_language(check_the_margins);
 }
 
 int main(void)
@@ -301,7 +295,7 @@ int main(void)
     HAC_RUN(every_option_answers_where_it_is_drawn);
     HAC_RUN(a_styles_picture_is_of_the_chosen_layout);
     HAC_RUN(a_tap_in_the_middle_of_an_option_chooses_it);
-    HAC_RUN(the_title_closes_it_and_the_last_line_opens_the_diagnostics);
+    HAC_RUN(the_title_closes_it_and_two_lines_open_other_screens);
     HAC_RUN(the_home_screens_title_ends_before_the_time_and_the_readings);
     HAC_RUN(what_an_option_says_fits_it);
     HAC_RUN(no_character_of_it_is_missing);

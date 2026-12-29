@@ -40,7 +40,8 @@ typedef struct {
     icon_t state_130[VAL_STATUS_COUNT];
     // Before a word, or in its place, saying the same; none for AIR_LEVEL_UNKNOWN.
     icon_t face_32[AIR_LEVEL_COUNT];
-    icon_t dot;  // between a name and its word
+    icon_t dot;    // between a name and its word
+    icon_t globe;  // the menu's, beside the language that is chosen
     // The bar's.
     icon_t menu;                 // three stripes
     icon_t updated;              // before the time: of the last reading, not of now

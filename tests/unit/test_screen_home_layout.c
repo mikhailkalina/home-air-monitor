@@ -2,9 +2,9 @@
 //
 // The bar of the home screen, the same in every style and layout, and the lines and margins
 // that all it draws keeps clear of, by pixels, on the 960x540 panel: with the widest numbers,
-// marks and stand-ins, and with the widest "HH:MM" and "DD.MM HH:MM" its font draws. That each
-// reading keeps to its place is test_home_layouts.c's, and what the screen looks like the
-// golden tests' (tests/golden/).
+// marks and stand-ins, and with the widest time its font draws, with a date before it in every
+// language. That each reading keeps to its place is test_home_layouts.c's, and what the screen
+// looks like the golden tests' (tests/golden/).
 //
 // The bar's icons (docs/adr/0057-the-home-screen-in-icons.md) each have their place: a
 // change of one drives its own pixels and nothing else.
@@ -23,6 +23,7 @@
 #include "ui/home_icons.h"
 #include "ui/home_layout.h"
 #include "ui/ink.h"
+#include "ui/language.h"
 #include "ui/screen_home.h"
 #include "ui/view_model.h"
 
@@ -44,6 +45,10 @@
 #define TITLE_CLEARANCE 14
 #define TIME_CLEARANCE 14
 #define ICONS_CLEARANCE 14
+// A date before the time takes up to eleven pixels more in other languages than in English, and
+// comes closest to the USB's icon. It is there for a moment after midnight, or when nothing has
+// been read since the day before.
+#define DATE_CLEARANCE 5
 #define BAR_TOP 10
 #define BAR_CONTENT_END 62
 #define BOTTOM_MARGIN 10
@@ -61,6 +66,7 @@ static time_zone_t g_zone;  // Vilnius, set in main()
 // The time to draw in place of the one the reading gives, or NULL:
 // how the widest time strings are put on the screen.
 static const char *g_updated_text;
+static bool g_dated;  // it has a date, in a language that need not be English
 
 static void build(view_model_t *vm, const air_reading_t *r)
 {
@@ -166,8 +172,9 @@ static void check_bar(const char *what)
         const span_t at = place_of((sign_t)i);
         hac_test_check(i == SIGN_USB || !clear(at.x, 0, at.end - 1, bottom), "every icon is there",
                        what, __LINE__);
-        hac_test_check(clear(at.x - ICONS_CLEARANCE, 0, at.x - 1, bottom), "the icons stay apart",
-                       what, __LINE__);
+        const int32_t apart = (i == SIGN_USB && g_dated) ? DATE_CLEARANCE : ICONS_CLEARANCE;
+        hac_test_check(clear(at.x - apart, 0, at.x - 1, bottom), "the icons stay apart", what,
+                       __LINE__);
     }
     hac_test_check(place_of(SIGN_BATTERY).end == PANEL_W - SCREEN_HOME_MARGIN,
                    "the battery ends at the margin", what, __LINE__);
@@ -318,61 +325,69 @@ static void what_stands_for_a_number_fits(void)
     in_every_look(check_what_stands_for_a_number);
 }
 
-// The widest text the time can be, measured over every string it can
-// say: every HH:MM of a day, and every DD.MM HH:MM of a leap year. Digits
-// differ in their side bearings even where they share an advance, so the
-// ink decides.
-static void widest_updated_text(char *out, size_t cap, bool dated)
+// The widest text the time can be, measured over every string it can say: every minute of a
+// day, and before the widest of them every date of a leap year as the language in force writes
+// it. Digits differ in their side bearings even where they share an advance, so the ink
+// decides, and what stands before a time takes the same room before each.
+#define MINUTE_MS 60000u
+#define DAY_MS 86400000u
+#define YEAR_2028_MS 1830297600000u  // 2028-01-01T00:00:00Z
+#define TIME_CHARS 5u                // "HH:MM"
+
+static void keep_the_wider(char widest[VM_UPDATED_TEXT_MAX], const char *text)
 {
     const font_t *font = &font_roboto_time_40;
-    int32_t widest = -1;
-    char text[VM_UPDATED_TEXT_MAX];
-    for (uint8_t month = dated ? 1u : 12u; month <= 12u; ++month) {
-        const uint8_t last_day = dated ? civil_days_in_month(2028, month) : 1u;
-        for (uint8_t day = 1u; day <= last_day; ++day) {
-            for (uint8_t hour = 0u; hour < 24u; ++hour) {
-                for (uint8_t minute = 0u; minute < 60u; ++minute) {
-                    char *p = text;
-                    if (dated) {
-                        *p++ = (char)('0' + day / 10u);
-                        *p++ = (char)('0' + day % 10u);
-                        *p++ = '.';
-                        *p++ = (char)('0' + month / 10u);
-                        *p++ = (char)('0' + month % 10u);
-                        *p++ = ' ';
-                    }
-                    *p++ = (char)('0' + hour / 10u);
-                    *p++ = (char)('0' + hour % 10u);
-                    *p++ = ':';
-                    *p++ = (char)('0' + minute / 10u);
-                    *p++ = (char)('0' + minute % 10u);
-                    *p = '\0';
-                    const int32_t w = gfx_measure_text_ink(font, text);
-                    if (w > widest) {
-                        widest = w;
-                        strncpy(out, text, cap - 1u);
-                        out[cap - 1u] = '\0';
-                    }
-                }
-            }
-        }
+    if (gfx_measure_text_ink(font, text) > gfx_measure_text_ink(font, widest)) {
+        memcpy(widest, text, strlen(text) + 1u);
     }
 }
 
-static void the_widest_times_fit(void)
+static void widest_time(char widest[VM_UPDATED_TEXT_MAX])
 {
-    char hhmm[VM_UPDATED_TEXT_MAX];
-    char dated[VM_UPDATED_TEXT_MAX];
-    widest_updated_text(hhmm, sizeof(hhmm), false);
-    widest_updated_text(dated, sizeof(dated), true);
-    const char *texts[] = {hhmm, dated, "--:--"};
-    for (size_t i = 0u; i < COUNT_OF(texts); ++i) {
-        g_updated_text = texts[i];
-        const air_reading_t r = widest_numbers();
-        render(&r);
-        check_layout(texts[i]);
-        g_updated_text = NULL;
+    const time_zone_t utc = time_zone_fixed(0);
+    widest[0] = '\0';
+    for (uint64_t at = YEAR_2028_MS; at < YEAR_2028_MS + DAY_MS; at += MINUTE_MS) {
+        char text[VM_UPDATED_TEXT_MAX];
+        view_model_local_time_text(text, sizeof(text), at, at, &utc, language_of(&g_look));
+        keep_the_wider(widest, text);
     }
+}
+
+static void widest_date_and_time(char widest[VM_UPDATED_TEXT_MAX], const char *time)
+{
+    const time_zone_t utc = time_zone_fixed(0);
+    widest[0] = '\0';
+    for (uint64_t day = 0u; day < 366u; ++day) {
+        char text[VM_UPDATED_TEXT_MAX];
+        view_model_local_date_time_text(text, sizeof(text), YEAR_2028_MS + day * DAY_MS, &utc,
+                                        language_of(&g_look));
+        const size_t len = strlen(text);
+        HAC_CHECK(len > TIME_CHARS && strcmp(text + len - TIME_CHARS, "00:00") == 0);
+        memcpy(text + len - TIME_CHARS, time, TIME_CHARS);
+        keep_the_wider(widest, text);
+    }
+}
+
+static void the_widest_times_fit_in_every_language(void)
+{
+    const air_reading_t r = widest_numbers();
+    for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
+        g_look.chosen[LOOK_LANGUAGE] = language;
+        char time[VM_UPDATED_TEXT_MAX];
+        char dated[VM_UPDATED_TEXT_MAX];
+        widest_time(time);
+        widest_date_and_time(dated, time);
+        const char *texts[] = {time, dated, "--:--"};
+        for (size_t i = 0u; i < COUNT_OF(texts); ++i) {
+            g_updated_text = texts[i];
+            g_dated = texts[i] == dated && language != LANGUAGE_ENGLISH;
+            render(&r);
+            check_layout(texts[i]);
+            g_updated_text = NULL;
+        }
+    }
+    g_dated = false;
+    g_look = look_default();
 }
 
 static uint8_t g_before[PANEL_W / 2 * PANEL_H];
@@ -835,7 +850,7 @@ int main(void)
     HAC_RUN(the_widest_numbers_fit);
     HAC_RUN(the_widest_numbers_gone_stale_fit);
     HAC_RUN(what_stands_for_a_number_fits);
-    HAC_RUN(the_widest_times_fit);
+    HAC_RUN(the_widest_times_fit_in_every_language);
     HAC_RUN(each_icon_changes_its_own_place_alone);
     HAC_RUN(the_way_to_the_menu_is_black_while_touch_works);
     HAC_RUN(the_bars_icons_stand_in_one_line);

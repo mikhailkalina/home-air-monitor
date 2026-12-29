@@ -626,19 +626,20 @@ static void the_local_time_text_is_the_minute_and_a_date_from_another_day(void)
 {
     const uint64_t now = 1792148862000u;  // 2026-10-16T11:07:42Z
     char text[VM_UPDATED_TEXT_MAX];
-    view_model_local_time_text(text, sizeof(text), now - 30000u, now, &k_utc);
+    const language_t *english = &languages[LANGUAGE_ENGLISH];
+    view_model_local_time_text(text, sizeof(text), now - 30000u, now, &k_utc, english);
     HAC_CHECK(strcmp(text, "11:07") == 0);
-    view_model_local_time_text(text, sizeof(text), now - 12u * 3600000u, now, &k_utc);
+    view_model_local_time_text(text, sizeof(text), now - 12u * 3600000u, now, &k_utc, english);
     HAC_CHECK(strcmp(text, "15.10 23:07") == 0);
     const time_zone_t vilnius = time_zone_eu(120);
-    view_model_local_time_text(text, sizeof(text), now, now, &vilnius);
+    view_model_local_time_text(text, sizeof(text), now, now, &vilnius, english);
     HAC_CHECK(strcmp(text, "14:07") == 0);
-    view_model_local_time_text(text, 4u, now, now, &vilnius);  // cut short, terminated
+    view_model_local_time_text(text, 4u, now, now, &vilnius, english);  // cut short, terminated
     HAC_CHECK(strcmp(text, "14:") == 0);
     // For what is read days later the date is always there.
-    view_model_local_date_time_text(text, sizeof(text), now, &vilnius);
+    view_model_local_date_time_text(text, sizeof(text), now, &vilnius, english);
     HAC_CHECK(strcmp(text, "16.10 14:07") == 0);
-    view_model_local_date_time_text(text, sizeof(text), now + 10u * 3600000u, &vilnius);
+    view_model_local_date_time_text(text, sizeof(text), now + 10u * 3600000u, &vilnius, english);
     HAC_CHECK(strcmp(text, "17.10 00:07") == 0);
 }
 
@@ -751,7 +752,9 @@ static void pressure_has_four_units(void)
             HAC_CHECK(strcmp(vm.fields[VM_FIELD_PRESSURE].unit, k_cases[unit].unit) == 0);
             HAC_CHECK(text_is(&vm.fields[VM_FIELD_TEMPERATURE], "23.4"));
         }
-        HAC_CHECK(strcmp(view_model_pressure_unit((pressure_unit_t)unit), k_cases[unit].unit) == 0);
+        const char *name =
+            view_model_pressure_unit((pressure_unit_t)unit, &languages[LANGUAGE_ENGLISH]);
+        HAC_CHECK(strcmp(name, k_cases[unit].unit) == 0);
     }
 }
 
@@ -774,6 +777,48 @@ static void a_unit_changes_the_number_alone(void)
     HAC_CHECK_EQ_INT(p->status, VAL_ERROR);
     HAC_CHECK(text_is(p, ""));
     HAC_CHECK(strcmp(p->unit, "inHg") == 0);
+}
+
+// --- the languages ------------------------------------------------------------------
+
+// A number, a date and a word are the language's; the number behind them is not.
+static void a_language_writes_its_numbers_words_and_dates(void)
+{
+    static const struct {
+        language_id_t language;
+        const char *temperature;
+        const char *name;
+        const char *word;
+        const char *mmhg;
+        const char *updated;  // of the day before
+    } k_cases[] = {
+        {LANGUAGE_ENGLISH, "23.4", "Temp.", "Good", "mmHg", "15.10 23:07"},
+        {LANGUAGE_GERMAN, "23,4", "Temp.", "Gut", "mmHg", "15.10. 23:07"},
+        {LANGUAGE_FRENCH, "23,4", "Temp.", "Bon", "mmHg", "15/10 23:07"},
+        {LANGUAGE_LITHUANIAN, "23,4", "Temp.", "Gerai", "mmHg", "10-15 23:07"},
+        {LANGUAGE_RUSSIAN, "23,4", "Темп.", "Хорошо", "мм", "15.10 23:07"},
+    };
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        look_t look = look_default();
+        look.chosen[LOOK_LANGUAGE] = (uint8_t)k_cases[i].language;
+        look.chosen[LOOK_PRESSURE] = PRESSURE_MMHG;
+        const uint64_t now_ms = 12u * HOUR_MS;
+        air_reading_t r = normal_reading(0u);
+        r.wall_time_ms = WALL_MS;
+        view_model_t vm;
+        view_model_build(&vm, &r, now_ms, &k_utc, &look);
+        const vm_field_view_t *temperature = &vm.fields[VM_FIELD_TEMPERATURE];
+        const char *id = look_option_name(LOOK_LANGUAGE, look.chosen[LOOK_LANGUAGE]);
+        hac_test_check(text_is(temperature, k_cases[i].temperature), "number", id, __LINE__);
+        hac_test_check(strcmp(temperature->name, k_cases[i].name) == 0, "name", id, __LINE__);
+        hac_test_check(strcmp(vm.fields[VM_FIELD_CO2].word, k_cases[i].word) == 0, "word", id,
+                       __LINE__);
+        hac_test_check(strcmp(vm.fields[VM_FIELD_PRESSURE].unit, k_cases[i].mmhg) == 0, "unit", id,
+                       __LINE__);
+        hac_test_check(strcmp(vm.updated_text, k_cases[i].updated) == 0, "date", id, __LINE__);
+        HAC_CHECK(text_is(&vm.fields[VM_FIELD_CO2], "738"));
+        HAC_CHECK(strcmp(vm.fields[VM_FIELD_CO2].name, "CO₂") == 0);
+    }
 }
 
 int main(void)
@@ -808,5 +853,6 @@ int main(void)
     HAC_RUN(temperature_can_be_in_fahrenheit);
     HAC_RUN(pressure_has_four_units);
     HAC_RUN(a_unit_changes_the_number_alone);
+    HAC_RUN(a_language_writes_its_numbers_words_and_dates);
     return hac_test_summary();
 }

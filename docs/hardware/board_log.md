@@ -4539,6 +4539,26 @@ failure.**
   landing of its last write, the rest its 21 ppm.
 - *USB in the morning* woke it with its state kept, a session 7.8 s later, and the SCD41's first start went through.
 
+**The next night, 2026-12-29** (2026-12-28 23:40:18 to 07:35:58 UTC, 7 h 56 min; `db5b623-dirty`, the bar as designed; the
+card's log, no PPK2): **290 wakes, 288 by the timer, one by the button and the last by USB, no reset, no error line, all 24
+reports at the first attempt and at a session's first try.** The figures below leave out the first two and a half minutes,
+in which the owner had the menu open.
+- *The reports*: the radio was asked for within 1.2 s after their CO2, an address came in 4.1-4.4 s and the radio was off
+  within 7.1 s of the CO2. The gaps between them were 5 to 60 minutes; an airing at the start and CO2 rising
+  in the morning made them more than the 13 of the night before.
+- *Redraws*: 67, 6 of them full, none with an error: CO2 38 times, IAQ 17, temperature 6, humidity 1, and the tick alone 5
+  times. The dots stood 58 % of the time.
+- *The looks* found the room changed 8 times in 186.
+- *IAQ* went from 139 at 02:00 to 170 at 05:00 while the gas resistance fell from 866 to 817 kOhm, so the air did get worse.
+  But at the same resistance and humidity the night before it was some 16 points better, with thirteen restarts between
+  the two: the scale's move that "BSEC's first reading after a start" has.
+- *An airing*, 23:45 to about 23:56, CO2 from 1,068 ppm to 450: its first reading of IAQ was no better than the one before,
+  171 after 169, and the next two 157 and 134, by the gas resistance's rise from 773 to 1,009 kOhm. With the window shut the
+  resistance fell to 813 in five minutes, and IAQ was 200, its accuracy `medium` for ten minutes; 159 and 149 came after it.
+  Another 200 with `medium` came at 06:55 without an airing, as the room got worse, 191 and 179 after it.
+- *What it drew*: some 1.85 mA by the charges in the table above, an ESTIMATE. The cell went from 4.152 to 4.142 V.
+- *The clocks*: `now_ms()` 0.200 % fast at 20-23 C. The RTC was 1,107 ms behind SNTP, 0.5 s of it its last write's landing.
+
 **Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)
@@ -4982,3 +5002,20 @@ controller that does not answer.
 
 **The cloud without its thorns**, 23:35 UTC: the owner saw a sharp corner inside it, beside the tick. At the broker in 18 s after
 two failed attempts at the Wi-Fi, all four devices on the bus, its first two redraws without an error.
+
+## The languages on the board (phase 6, ADR 0061)
+
+**2026-12-29, 07:40 UTC**: `6f77c39-dirty`, built 02:27 local, with BSEC, Wi-Fi and MQTT, 1,547,200 bytes, on USB. Up without an
+error line, all four devices on the bus, the card written to; at the broker in 25 s, after three failed attempts at the Wi-Fi at
+-64 to -70 dBm. 3,460 bytes of the event loop's stack left at the first frame, as with the image before.
+
+In the first 90 s the owner opened the page of languages three times and chose Russian, Belarusian and Ukrainian, each
+`stored=ok`:
+
+- from a tap to the finished screen: the menu 1.81-1.82 s, the page of languages 1.79, home 1.98, all full refreshes, as fast as
+  the menu and home were before;
+- the choice itself is a partial refresh of the buttons that change, 140 to 298 rows, 0.6 s from the tap to the glass;
+- none of its redraws with an error.
+
+*By the owner*, the same morning: everything works. What they thought of the letters' marks, the comma and the globe one by
+one is not noted.

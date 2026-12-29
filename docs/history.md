@@ -1485,3 +1485,33 @@ Then the cloud: a thorn stood inside it beside the tick. The cloud was three cir
 width smaller, which meet in a point where the line should bend. Both edges go round there now, about one middle.
 
 The owner's page of the bar is in the repository as `docs/status-bar/`, in English and as the bar is, without the steps to it.
+
+## Phase 6, step 6: ten languages
+
+Branch `phase-6-languages`, 2026-12-29, ADR 0061. English, German, Spanish, French, Italian, Lithuanian, Polish, Belarusian,
+Russian and Ukrainian, chosen on a page of their own that a line of the menu opens. The words are
+drafts but for the English ones and the Russian ones for the air: there is a document for whoever reads them, with the
+screens in each language. On the board since that morning, where three of them were chosen in its first 90 s and the owner
+found everything working (`board_log.md`, "The languages on the board").
+
+Laying that document out, just before the branch, drew all ten for the first time, and so found what no width in a
+table had said:
+
+- **German's "28.12. 14:07" was a byte too long** for `VM_UPDATED_TEXT_MAX` and lost its last digit, a time that is wrong
+  and looks right.
+- **The numbers' fonts had no comma, the time's no "/", and the units' no Cyrillic**, and each showed as an empty box.
+- **The comma of the largest number came down to the edge of the card under it.** Roboto hangs its tail 28 px below the
+  line at 172. The generator raises it now by a twenty-fourth of the size, in the digits' fonts alone.
+
+So the generator no longer has drafts of its own: it reads the table that the screens draw from, and the header of the
+widest texts, which stood for languages that were not there, went. `test_home_layouts` draws the languages themselves.
+Each language has the renders in which it can differ, its words, names, units and widest numbers, and what is the same in
+all is looked at once: 16 s where it was 6, and not ten times as long.
+
+The menu has a sixth line, and "Diagnostics" went down for it. That moved the tests' taps, and one of them, meant for a
+reading in the middle of the home screen, had come to lie on the new line.
+
+On the host: every English frame of the home screen, the update, the empty cell and the diagnostics screen is the bytes
+it was. The menu's two changed by the new line, and eight are new. The code was broken on purpose in eighteen ways, and
+each fails a test; the point in a comma's place failed only a golden frame, so the view model has a test of it now. The
+image without BSEC grew by 52 KB to 1.51 MB.

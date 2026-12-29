@@ -15,8 +15,8 @@ uint32_t home_layout_quantities(const home_layout_t *layout, const air_sample_t 
     return quantities;
 }
 
-// Every place is as wide as the widest thing its reading can say, in the widest of the nine
-// languages to come and in every unit (docs/phase-6-ui.md): CO2's number is "40000", another's
+// Every place is as wide as the widest thing its reading can say, in the widest of the
+// languages (ui/language.h) and in every unit: CO2's number is "40000", another's
 // "-40.0", "1100", "29.92" or its name with the unit and a mark, and a word "Schlecht!" on its
 // plate. So the columns are not equal, and one size of a place serves every language.
 

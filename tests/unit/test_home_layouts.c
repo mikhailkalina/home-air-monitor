@@ -8,8 +8,7 @@
 //     each word -- it says within its place, and no two places meet, nor a line and a place;
 //   - the name, the number and the word keep apart from each other, so that a number that
 //     gains a digit is never drawn over the old place of anything else;
-//   - all that holds with the widest names and words of nine languages, which are to come
-//     (docs/phase-6-ui.md);
+//   - all that holds in every language (ui/language.h);
 //   - a word is white on black where it warns, and nowhere else;
 //   - every status and every mark can be told from the others, and what has no number has an icon;
 //   a state's
@@ -29,7 +28,6 @@
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
-#include "nine_languages.generated.h"
 #include "text/utf8.h"
 #include "ui/fonts/font.h"
 #include "ui/fonts/font_roboto.h"
@@ -37,12 +35,14 @@
 #include "ui/home_icons.h"
 #include "ui/home_layout.h"
 #include "ui/ink.h"
+#include "ui/language.h"
 #include "ui/screen_home.h"
 #include "ui/view_model.h"
 
 #define PANEL_W 960
 #define PANEL_H 540
 #define NOW_MS 100000000u
+#define DAY_MS 86400000u
 #define SOURCE_ID 1u
 
 // From a card's edge, and from the side of the frame.
@@ -55,27 +55,25 @@
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
-// A table, and one of its widgets, to be drawn in some units and in English or in the widest
-// of the nine languages.
+// A table, and one of its widgets, to be drawn in some language and units.
 typedef struct {
     look_t look;
     const home_layout_t *layout;
     const home_widget_t *widget;
-    bool nine_languages;
 } drawn_t;
 
 static framebuffer_t g_with;
 static framebuffer_t g_without;
 
-// "cards climate 3", for a failure.
+// "cards climate 3, english", for a failure.
 static const char *name_of(const drawn_t *d)
 {
     static char text[64];
-    snprintf(text, sizeof(text), "%s %s %u%s",
+    snprintf(text, sizeof(text), "%s %s %u, %s",
              look_option_name(LOOK_STYLE, d->look.chosen[LOOK_STYLE]),
              look_option_name(LOOK_LAYOUT, d->look.chosen[LOOK_LAYOUT]),
              (d->widget != NULL) ? (unsigned)d->widget->field : 0u,
-             d->nine_languages ? ", the widest language" : "");
+             look_option_name(LOOK_LANGUAGE, d->look.chosen[LOOK_LANGUAGE]));
     return text;
 }
 
@@ -141,78 +139,6 @@ static const struct {
     [VM_FIELD_IAQ] = {{50.0f, 100.0f, 150.0f, 200.0f, 500.0f}, 5u},
 };
 
-// --- the widest of nine languages --------------------------------------------------
-
-// Into `out`, letters that this firmware's fonts have, whose ink is no narrower than `width`
-// pixels and as near to it as they come.
-static void as_wide_as(char out[32], const font_t *font, const char letters[3], int32_t width)
-{
-    int32_t best = INT32_MAX;
-    for (unsigned n = 0u; n < 10u * 10u * 10u; ++n) {
-        const unsigned counts[3] = {n % 10u, n / 10u % 10u, n / 100u};
-        char text[32];
-        size_t len = 0u;
-        for (size_t i = 0u; i < 3u; ++i) {
-            for (unsigned j = 0u; j < counts[i]; ++j) {
-                text[len++] = letters[i];
-            }
-        }
-        text[len] = '\0';
-        const int32_t ink = gfx_measure_text_ink(font, text);
-        if (len > 0u && ink > width && ink < best) {  // past `width`, for the first one's bearing
-            best = ink;
-            memcpy(out, text, sizeof(text));
-        }
-    }
-    HAC_CHECK(best <= width + 3);
-}
-
-static const widest_texts_t *widest_in(const font_t *font)
-{
-    for (size_t i = 0u; i < COUNT_OF(k_widest_texts); ++i) {
-        if (k_widest_texts[i].font == font) {
-            return &k_widest_texts[i];
-        }
-    }
-    return NULL;
-}
-
-static uint16_t widest_gas_unit_in(const font_t *font)
-{
-    for (size_t i = 0u; i < COUNT_OF(k_widest_units); ++i) {
-        if (k_widest_units[i].font == font) {
-            return k_widest_units[i].gas;
-        }
-    }
-    return 0u;
-}
-
-// Puts texts as wide as the widest language's in place of the field's English ones.
-static void widen(vm_field_view_t *f, const home_form_t *form)
-{
-    static char name[32];
-    static char unit[32];
-    static char word[32];
-    const widest_texts_t *names = widest_in(form->name->font);
-    HAC_CHECK(names != NULL);
-    as_wide_as(name, form->name->font, "Mni",
-               form->in_full ? names->full_name[f->quantity] : names->name[f->quantity]);
-    f->name = name;
-    f->full_name = name;
-    if (f->quantity == QUANTITY_GAS_RESISTANCE) {
-        const uint16_t width = widest_gas_unit_in(form->name->unit);
-        HAC_CHECK(width > 0u);
-        as_wide_as(unit, form->name->unit, "mPa", width);
-        f->unit = unit;
-    }
-    if (f->word != NULL && form->word->font != NULL) {
-        const widest_texts_t *words = widest_in(form->word->font);
-        HAC_CHECK(words != NULL);
-        as_wide_as(word, form->word->font, "Mni", words->word[f->level]);
-        f->word = word;
-    }
-}
-
 // --- a reading in its place -----------------------------------------------------------
 
 static bool within(const rect_t *inner, const rect_t *outer)
@@ -260,16 +186,26 @@ static void without_a_number(vm_field_view_t *f)
     f->status = VAL_OK;  // which has no icon in the number's place
 }
 
-// What is drawn with `a` in place of the widget's field and not with `b`, or the other way
-// round.
-static bool difference(const drawn_t *d, view_model_t *vm, const vm_field_view_t *a,
-                       const vm_field_view_t *b, rect_t *out)
+static void draw_with(const drawn_t *d, view_model_t *vm, const vm_field_view_t *a)
 {
     vm->fields[d->widget->field] = *a;
     screen_home_render(&g_with, vm, &d->look);
+}
+
+// What is drawn with `b` in place of the widget's field and not on the screen drawn last by
+// draw_with(), or the other way round.
+static bool differs_with(const drawn_t *d, view_model_t *vm, const vm_field_view_t *b, rect_t *out)
+{
     vm->fields[d->widget->field] = *b;
     screen_home_render(&g_without, vm, &d->look);
     return framebuffer_diff_dirty_rect(&g_with, &g_without, out);
+}
+
+static bool difference(const drawn_t *d, view_model_t *vm, const vm_field_view_t *a,
+                       const vm_field_view_t *b, rect_t *out)
+{
+    draw_with(d, vm, a);
+    return differs_with(d, vm, b, out);
 }
 
 // The name, the number and the word of `r`'s reading, each by what the screen has with it and
@@ -278,10 +214,7 @@ static void check_reading(const drawn_t *d, const air_reading_t *r)
 {
     view_model_t vm;
     build(&vm, r, &d->look);
-    vm_field_view_t whole = vm.fields[d->widget->field];
-    if (d->nine_languages) {
-        widen(&whole, d->widget->form);
-    }
+    const vm_field_view_t whole = vm.fields[d->widget->field];
     const rect_t room = room_of(d);
     vm_field_view_t no_word = whole;
     no_word.word = NULL;
@@ -293,8 +226,9 @@ static void check_reading(const drawn_t *d, const air_reading_t *r)
     rect_t name;
     rect_t number;
     rect_t word;
-    check(difference(d, &vm, &no_word, &no_name, &name), "a name", d, __LINE__);
-    check(difference(d, &vm, &no_word, &no_number, &number), "a number", d, __LINE__);
+    draw_with(d, &vm, &no_word);
+    check(differs_with(d, &vm, &no_name, &name), "a name", d, __LINE__);
+    check(differs_with(d, &vm, &no_number, &number), "a number", d, __LINE__);
     check(within(&name, &room), "the name in its place", d, __LINE__);
     check(within(&number, &room), "the number in its place", d, __LINE__);
     check(apart(&name, &number, PARTS_APART_ACROSS, PARTS_APART_DOWN), "name and number", d,
@@ -302,7 +236,7 @@ static void check_reading(const drawn_t *d, const air_reading_t *r)
     if (whole.word == NULL) {
         return;
     }
-    check(difference(d, &vm, &whole, &no_word, &word), "a word", d, __LINE__);
+    check(differs_with(d, &vm, &whole, &word), "a word", d, __LINE__);
     check(within(&word, &room), "the word in its place", d, __LINE__);
     check(apart(&word, &name, PARTS_APART_ACROSS, PARTS_APART_DOWN), "word and name", d, __LINE__);
     check(apart(&word, &number, PARTS_APART_ACROSS, PARTS_APART_DOWN), "word and number", d,
@@ -365,20 +299,17 @@ static void check_every_widget(drawn_t *d)
     }
 }
 
-static void check_every_widget_in_the_widest_language(drawn_t *d)
+static void check_every_widget_in_every_language(drawn_t *d)
 {
-    d->nine_languages = true;
-    check_every_widget(d);
+    for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
+        d->look.chosen[LOOK_LANGUAGE] = language;
+        check_every_widget(d);
+    }
 }
 
 static void every_reading_keeps_to_its_place(void)
 {
-    in_every_table(check_every_widget);
-}
-
-static void every_reading_keeps_to_its_place_in_nine_languages(void)
-{
-    in_every_table(check_every_widget_in_the_widest_language);
+    in_every_table(check_every_widget_in_every_language);
 }
 
 // --- the tables ------------------------------------------------------------------------
@@ -663,8 +594,8 @@ static void check_the_glyphs_of(const drawn_t *d, const air_reading_t *r)
         check_glyphs(form->name->unit, f->unit);
         check_glyphs(form->number, f->text);
         const font_t *letters = (form->word != NULL) ? form->word->font : NULL;
-        for (unsigned level = 1u; letters != NULL && level < AIR_LEVEL_COUNT; ++level) {
-            check_glyphs(letters, view_model_word((air_level_t)level));
+        if (letters != NULL && f->word != NULL) {
+            check_glyphs(letters, f->word);
         }
     }
     check_glyphs(&font_roboto_percent_28, vm.battery.percent);
@@ -681,7 +612,8 @@ static void check_the_glyphs_in_every_unit(drawn_t *d, const air_reading_t *r)
     }
 }
 
-// The numbers above, a name's every unit, and what a number out of all bounds becomes.
+// The numbers above, which bring every word, a name's every unit, a date, and what a number
+// out of all bounds becomes.
 static void check_the_characters(drawn_t *d)
 {
     for (size_t i = 0u; i < NUMBERS_MAX; ++i) {
@@ -692,6 +624,10 @@ static void check_the_characters(drawn_t *d)
         }
         r.battery_percent = measurement_ok((float)(12345u >> i) / 124.0f, NOW_MS, SOURCE_ID);
         r.wall_time_ms = (i % 2u == 0u) ? 0u : NOW_MS;
+        check_the_glyphs_in_every_unit(d, &r);
+        for (size_t q = 0u; q < (size_t)QUANTITY_COUNT; ++q) {
+            r.air.by_quantity[q].ts_ms = NOW_MS - DAY_MS;
+        }
         check_the_glyphs_in_every_unit(d, &r);
     }
     static const float k_wild[] = {1e30f, -1e30f, NAN, 5000.0f, 5e6f};
@@ -708,9 +644,17 @@ static void check_the_characters(drawn_t *d)
     }
 }
 
+static void check_the_characters_in_every_language(drawn_t *d)
+{
+    for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
+        d->look.chosen[LOOK_LANGUAGE] = language;
+        check_the_characters(d);
+    }
+}
+
 static void no_text_lacks_a_character(void)
 {
-    in_every_table(check_the_characters);
+    in_every_table(check_the_characters_in_every_language);
     check_glyphs(&font_roboto_text_40, SCREEN_HOME_TITLE);
 }
 
@@ -820,7 +764,6 @@ int main(void)
         return 1;
     }
     HAC_RUN(every_reading_keeps_to_its_place);
-    HAC_RUN(every_reading_keeps_to_its_place_in_nine_languages);
     HAC_RUN(every_table_has_every_reading);
     HAC_RUN(no_two_places_meet);
     HAC_RUN(the_cards_stand_evenly);

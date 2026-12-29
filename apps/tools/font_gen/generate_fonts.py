@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Regenerates core/ui/fonts/font_*.generated.c from the vendored typefaces, DejaVu Sans and
-# Roboto, and tests/support/nine_languages.generated.h, how wide the languages to come are in
 # Roboto. Not part of the CMake build: run it by hand after changing a typeface, the sizes, or
-# the characters, and commit the result.
+# what the screens say, core/ui/languages.c above all, and commit the result.
 #
 # Requires Pillow: pip install pillow
 #
@@ -16,6 +15,7 @@
 
 import datetime
 import pathlib
+import re
 import shutil
 import subprocess
 from typing import NamedTuple, Optional
@@ -24,7 +24,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 OUT_DIR = ROOT / "core" / "ui" / "fonts"
-WIDTHS_PATH = ROOT / "tests" / "support" / "nine_languages.generated.h"
+LANGUAGE_H = ROOT / "core" / "ui" / "language.h"
+LANGUAGES_C = ROOT / "core" / "ui" / "languages.c"
 
 
 class Typeface(NamedTuple):
@@ -54,62 +55,62 @@ class Font(NamedTuple):
     tracking: int = 0  # added to every advance
     pitch: Optional[int] = None  # every advance, each character in its middle
     larger: dict = {}  # by character, where one is drawn otherwise: its size and weight
+    raised: dict = {}  # by character: how many pixels above its place
 
 
-# --- what the home screen says, in the nine languages ------------------------------
-#
-# The screen speaks English until the others come (docs/phase-6-ui.md): these fonts have its
-# characters, and the others are measured, for a layout must hold the widest of any language.
-# Drafts, but for English and Russian; no native speaker has read them.
+# --- what the screens say, in every language ---------------------------------------
 
-# By air_level_t from AIR_LEVEL_EXCELLENT on (core/domain/air_quality.h).
-WORDS = {
-    "en": ("Excellent", "Good", "Fair", "Poor", "Poor!"),
-    "ru": ("Отлично", "Хорошо", "Терпимо", "Плохо", "Плохо!"),
-    "be": ("Выдатна", "Добра", "Цярпіма", "Дрэнна", "Дрэнна!"),
-    "lt": ("Puiku", "Gerai", "Pusėtinai", "Blogai", "Blogai!"),
-    "pl": ("Świetnie", "Dobrze", "Średnio", "Źle", "Źle!"),
-    "es": ("Excelente", "Bien", "Regular", "Mal", "¡Mal!"),
-    "it": ("Ottimo", "Buono", "Medio", "Scarso", "Scarso!"),
-    "fr": ("Excellent", "Bon", "Moyen", "Mauvais", "Mauvais!"),
-    "de": ("Sehr gut", "Gut", "Mäßig", "Schlecht", "Schlecht!"),
-}
 
-QUANTITIES = ("TEMPERATURE", "HUMIDITY", "PRESSURE", "CO2", "IAQ", "GAS_RESISTANCE")
+class Language(NamedTuple):
+    name: str
+    decimal_sign: str
+    date: str
+    words: dict  # by word_t's names without their WORD_
 
-# Short, as one stands in a cell, by QUANTITIES.
-NAMES = {
-    "en": ("Temp.", "Humid.", "Press.", "CO₂", "IAQ", "Gas"),
-    "ru": ("Темп.", "Влажн.", "Давл.", "CO₂", "IAQ", "Газ"),
-    "be": ("Тэмп.", "Вільг.", "Ціск", "CO₂", "IAQ", "Газ"),
-    "lt": ("Temp.", "Drėgn.", "Slėgis", "CO₂", "IAQ", "Dujos"),
-    "pl": ("Temp.", "Wilg.", "Ciśn.", "CO₂", "IAQ", "Gaz"),
-    "es": ("Temp.", "Hum.", "Pres.", "CO₂", "IAQ", "Gas"),
-    "it": ("Temp.", "Umid.", "Press.", "CO₂", "IAQ", "Gas"),
-    "fr": ("Temp.", "Humid.", "Press.", "CO₂", "IAQ", "Gaz"),
-    "de": ("Temp.", "Feuchte", "Druck", "CO₂", "IAQ", "Gas"),
-}
 
-# In full, as one stands over a large number: of temperature and of humidity.
-FULL_NAMES = {
-    "en": ("Temperature", "Humidity"),
-    "ru": ("Температура", "Влажность"),
-    "be": ("Тэмпература", "Вільготнасць"),
-    "lt": ("Temperatūra", "Drėgmė"),
-    "pl": ("Temperatura", "Wilgotność"),
-    "es": ("Temperatura", "Humedad"),
-    "it": ("Temperatura", "Umidità"),
-    "fr": ("Température", "Humidité"),
-    "de": ("Temperatur", "Feuchte"),
-}
+def read_languages():
+    """core/ui/languages.c, whose tables are plain enough to be read without a compiler."""
+    source = LANGUAGES_C.read_text(encoding="utf-8")
+    listed = re.findall(r"^    WORD_(\w+)", LANGUAGE_H.read_text(encoding="utf-8"), re.M)
+    listed.remove("COUNT")
+    languages = []
+    for table in re.split(r"^    \[LANGUAGE_\w+\] = \{$", source, flags=re.M)[1:]:
+        words = dict(re.findall(r'\[WORD_(\w+)\] = "([^"\\]*)",', table))
+        name = re.search(r'\.name = "([^"\\]*)",', table).group(1)
+        assert list(words) == listed, f"{name}'s words are not word_t's"
+        languages.append(Language(name, re.search(r"\.decimal_sign = '(.)',", table).group(1),
+                                  re.search(r'\.date = "([^"\\]*)",', table).group(1), words))
+    assert languages, f"no language found in {LANGUAGES_C}"
+    return languages
 
-UNITS = ("°C", "°F", "%", "hPa", "mmHg", "inHg", "kPa", "ppm", "kΩ", "MΩ")
-# Gas resistance's, the only one that is wider in another language: with its name, for the
-# language with the longest name is not one of those with the longest unit.
-GAS_UNITS = {language: ("кОм", "МОм") if language in ("ru", "be") else ("kΩ", "MΩ")
-             for language in NAMES}
 
+LANGUAGES = read_languages()
+
+# Which fonts a word is written in, by word_t's names. The home screen's, in all of its text
+# fonts, and in all of its units':
+HOME_WORDS = ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR", "TEMPERATURE_SHORT",
+              "HUMIDITY_SHORT", "PRESSURE_SHORT", "GAS", "TEMPERATURE", "HUMIDITY")
+UNIT_WORDS = ("KILOOHM", "MEGAOHM", "MMHG")
+# The menu's, which has one font, and the update's and the empty cell's screens, their large
+# lines and their small ones. The menu writes HOME_WORDS and UNIT_WORDS too.
+MENU_WORDS = ("LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "DIAGNOSTICS", "AIR", "CLIMATE")
+LARGE_WORDS = ("FIRMWARE_UPDATE", "WRITTEN", "BATTERY_EMPTY")
+SMALL_WORDS = ("CHECKING_IMAGE", "WRITING_FIRMWARE", "VERIFYING_IMAGE", "PREPARING_RESTART",
+               "KEEP_POWER_ON", "RESTARTING", "UPDATE_FAILED", "IMAGE_REJECTED",
+               "TAP_TO_RETURN", "CONNECT_USB", "NO_MEASUREMENTS_SINCE")
+assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + LARGE_WORDS + SMALL_WORDS)
+        == sorted(LANGUAGES[0].words)), "each word has its font, and only one"
+
+# What is the same in every language (core/ui/view_model.c, core/ui/screen_menu.c).
 TITLE = "Home Air"
+SIGNS = ("CO₂", "IAQ")
+MENU_UNIT_SIGNS = ("°C", "°F", "hPa", "inHg", "kPa")
+UNIT_SIGNS = (*MENU_UNIT_SIGNS, "%", "ppm")
+STYLES = "ABC"
+
+
+def said(words):
+    return [language.words[word] for language in LANGUAGES for word in words]
 
 
 # --- the fonts ---------------------------------------------------------------------
@@ -125,15 +126,14 @@ SCREENS = ASCII + ["\u00b0", "\u2082", "\u03a9"]
 # Whatever core/ui/view_model.c makes of a number: "?" for one that is none, "+++" for one
 # out of all range.
 NUMBERS = list("0123456789-.+?")
-HOME_TEXTS = characters_of(TITLE, *WORDS["en"], *NAMES["en"], *FULL_NAMES["en"])
-HOME_UNITS = characters_of(*UNITS)
-# core/ui/screen_menu.c's, whose title is the home screen's.
-MENU_TEXTS = characters_of("Layout", "Style", "Temperature", "Pressure", "Diagnostics",
-                           "Air", "Climate", "ABC", "°C", "°F", "hPa", "mmHg", "inHg", "kPa")
-
-
-# A name's unit, by the size of the name (core/ui/home_layouts.c).
-UNIT_BESIDE = {30: 28, 32: 30, 36: 33, 38: 35, 40: 37, 42: 39}
+HOME_NUMBERS = characters_of(*NUMBERS, *(language.decimal_sign for language in LANGUAGES))
+HOME_TEXTS = characters_of(TITLE, *SIGNS, *said(HOME_WORDS))
+HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
+MENU_TEXTS = characters_of(STYLES, *said(MENU_WORDS), *MENU_UNIT_SIGNS, *said(["MMHG"]),
+                           *(language.name for language in LANGUAGES))
+# A date's letters stand for its digits.
+TIMES = characters_of("0123456789:- ", *(re.sub("[DM]", "", language.date)
+                                         for language in LANGUAGES))
 
 
 def text(size, also=()):  # names and words
@@ -147,18 +147,22 @@ def unit(size):  # the percent's two rings are lost on the panel at the others' 
                 larger={"%": (round(1.15 * size), 700)})
 
 
+def raised_comma(size):  # a card's largest number stands 28 px above its edge, a comma's tail as low
+    return {",": round(size / 24)}
+
+
 def digits(size, tracking):
-    return Font(f"font_roboto_digits_{size}", ROBOTO, size, NUMBERS, weight=550,
-                tracking=tracking)
+    return Font(f"font_roboto_digits_{size}", ROBOTO, size, HOME_NUMBERS, weight=550,
+                tracking=tracking, raised=raised_comma(size))
 
 
 FONTS = (
     # 16 for the slideshow's caption and the test card, 88 for the power probe's counter; the
     # screens but the home screen and the menu are in 32 and 48; 40 is the bench's.
     Font("font_dejavu_sans_16", DEJAVU, 16, ASCII),
-    Font("font_dejavu_sans_32", DEJAVU, 32, SCREENS),
+    Font("font_dejavu_sans_32", DEJAVU, 32, characters_of(*SCREENS, *said(SMALL_WORDS))),
     Font("font_dejavu_sans_40", DEJAVU, 40, SCREENS),
-    Font("font_dejavu_sans_48", DEJAVU, 48, SCREENS),
+    Font("font_dejavu_sans_48", DEJAVU, 48, characters_of(*SCREENS, *said(LARGE_WORDS))),
     Font("font_dejavu_sans_digits_88", DEJAVU, 88, NUMBERS),
     # The home screen's (core/ui/home_layouts.c), and the menu's in 32 and 40.
     *(text(size, MENU_TEXTS if size == 32 else ()) for size in (30, 32, 36, 38, 40, 42)),
@@ -170,11 +174,12 @@ FONTS = (
     digits(162, -3),
     digits(172, -3),
     # Condensed, for the list.
-    Font("font_roboto_narrow_82", ROBOTO, 82, NUMBERS, weight=535, width=90, tracking=-1),
+    Font("font_roboto_narrow_82", ROBOTO, 82, HOME_NUMBERS, weight=535, width=90, tracking=-1,
+         raised=raised_comma(82)),
     # Its bar's: the time, and the percentage in the battery, whose digits stand in cells as
     # wide as a quarter of its charge and leave two pixels free at either side: the end of the
     # charge passes between them.
-    Font("font_roboto_time_40", ROBOTO, 40, characters_of("0123456789.:- "), weight=530),
+    Font("font_roboto_time_40", ROBOTO, 40, TIMES, weight=530),
     Font("font_roboto_percent_28", ROBOTO, 28, characters_of("0123456789"), weight=740,
          width=80, pitch=18),
 )
@@ -258,6 +263,7 @@ def glyphs_of(font):
         size, weight = font.larger.get(character, (font.size, font.weight))
         g = rasterize_glyph(opened(font._replace(size=size, weight=weight)), size, character)
         g["advance"] += font.tracking
+        g["y_offset"] -= font.raised.get(character, 0)
         if font.pitch is not None:
             g["advance"] = font.pitch
             g["x_offset"] = (font.pitch - g["width"]) // 2
@@ -351,12 +357,7 @@ def emit_font(font):
     lines.append("};")
     lines.append("")
 
-    write(OUT_DIR / f"{name}.generated.c", lines)
-    print(f"{name}: {len(bitmap)} bytes of bitmap data, line_height={ascent + descent}")
-    return len(bitmap)
-
-
-def write(path, lines):
+    path = OUT_DIR / f"{name}.generated.c"
     path.write_text("\n".join(lines), encoding="ascii")
     clang_format = shutil.which("clang-format")
     if clang_format:
@@ -364,109 +365,14 @@ def write(path, lines):
     else:
         print("  warning: clang-format not found on PATH; "
               "run it on the output before committing (CI enforces formatting)")
-
-
-# --- how wide the nine languages are --------------------------------------------------
-
-
-def ink_width(font, string):
-    """From the first column painted to the last, as core/ui/gfx.c would draw it."""
-    pen = 0
-    left = right = None
-    for _, g in (glyphs_of(font._replace(characters=[c]))[0] for c in string):
-        if g["width"]:
-            left = pen + g["x_offset"] if left is None else left
-            right = pen + g["x_offset"] + g["width"]
-        pen += g["advance"]
-    return right - left
-
-
-def widest(font, texts):
-    return max(ink_width(font, t) for t in texts)
-
-
-def widest_gas(name_font, unit_font):
-    """The widths of gas resistance's name and unit, of the language with most of the two."""
-    return max(((ink_width(name_font, NAMES[language][-1]), widest(unit_font, units))
-                for language, units in GAS_UNITS.items()), key=sum)
-
-
-def by_quantity(widths):
-    return "{" + ", ".join(f"[QUANTITY_{q}] = {w}" for q, w in widths.items() if w) + "}"
-
-
-def emit_widths():
-    fonts = {font.name: font for font in FONTS}
-    text_rows = []
-    unit_rows = []
-    for font in FONTS:
-        if font.name.startswith("font_roboto_text_"):
-            names = {q: widest(font, {n[i] for n in NAMES.values()})
-                     for i, q in enumerate(QUANTITIES)}
-            if font.size in UNIT_BESIDE:
-                unit_font = fonts[f"font_roboto_unit_{UNIT_BESIDE[font.size]}"]
-                names["GAS_RESISTANCE"], unit_width = widest_gas(font, unit_font)
-                unit_rows.append(f"{{&{unit_font.name}, {unit_width}}},")
-            full = dict(names)
-            for i, quantity in enumerate(("TEMPERATURE", "HUMIDITY")):
-                full[quantity] = widest(font, {n[i] for n in FULL_NAMES.values()})
-            words = [widest(font, {w[i] for w in WORDS.values()}) for i in range(5)]
-            text_rows.append(f"{{.font = &{font.name}, .name = {by_quantity(names)}, "
-                             f".full_name = {by_quantity(full)}, "
-                             f".word = {{0, {', '.join(map(str, words))}}}}},")
-    write(WIDTHS_PATH, [
-        "// SPDX-License-Identifier: Apache-2.0",
-        "//",
-        "// GENERATED FILE - do not edit by hand.",
-        "// Produced by apps/tools/font_gen/generate_fonts.py on "
-        f"{datetime.date.today().isoformat()}.",
-        "//",
-        "// How wide the home screen's names and words are in the widest of nine languages, in",
-        "// pixels of ink, in each of its fonts: what a layout must hold before the languages come",
-        "// (docs/phase-6-ui.md). The texts are the generator's.",
-        "",
-        "#ifndef HAC_TESTS_NINE_LANGUAGES_GENERATED_H",
-        "#define HAC_TESTS_NINE_LANGUAGES_GENERATED_H",
-        "",
-        "#include <stdint.h>",
-        "",
-        '#include "domain/air_quality.h"',
-        '#include "domain/measurement.h"',
-        '#include "ui/fonts/font_roboto.h"',
-        "",
-        "typedef struct {",
-        "    const font_t *font;",
-        "    uint16_t name[QUANTITY_COUNT];",
-        "    uint16_t full_name[QUANTITY_COUNT];",
-        "    uint16_t word[AIR_LEVEL_COUNT];",
-        "} widest_texts_t;",
-        "",
-        "static const widest_texts_t k_widest_texts[] = {",
-        *text_rows,
-        "};",
-        "",
-        "// Of gas resistance, in the language that has most of its name and unit together; every",
-        "// other unit is widest in English.",
-        "typedef struct {",
-        "    const font_t *font;",
-        "    uint16_t gas;",
-        "} widest_unit_t;",
-        "",
-        "static const widest_unit_t k_widest_units[] = {",
-        *unit_rows,
-        "};",
-        "",
-        "#endif  // HAC_TESTS_NINE_LANGUAGES_GENERATED_H",
-        "",
-    ])
-    print(f"wrote {WIDTHS_PATH}")
+    print(f"{name}: {len(bitmap)} bytes of bitmap data, line_height={ascent + descent}")
+    return len(bitmap)
 
 
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     total = sum(emit_font(font) for font in FONTS)
     print(f"{total} bytes of bitmap data in all")
-    emit_widths()
 
 
 if __name__ == "__main__":

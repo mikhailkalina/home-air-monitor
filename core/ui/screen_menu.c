@@ -7,44 +7,32 @@
 
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
+#include "ui/home_icons.h"
 #include "ui/home_layout.h"
 #include "ui/ink.h"
+#include "ui/language.h"
 #include "ui/screen_home.h"
 #include "ui/view_model.h"
 
-#define MARGIN 20
-#define BAR_RULE_Y 58
-#define BAR_RULE_PX 3
-#define TITLE_BASELINE 44
-#define TITLE_X (MARGIN + 34)  // after the arrow back
-#define LABEL_BASELINE 52      // from the top of its line
-#define OPTION_Y 9             // ... and an option's frame
-#define OPTION_H 61
-#define OPTION_BASELINE 42  // from the top of its frame
-#define OPTION_FRAME_PX 2
-// In a style's: the middle of its letter, and its picture.
+#define LABEL_BASELINE 52  // from the top of its line
+// In a style's button: the middle of its letter, and its picture.
 #define STYLE_LETTER_X 36
 #define STYLE_PICTURE_X 64
-
-// An arrow back or on: two strokes at 45 degrees.
-#define ARROW_H 27
-#define ARROW_STROKE_PX 5
-#define ARROW_W (ARROW_H / 2 + ARROW_STROKE_PX)
-#define ARROW_Y 16       // beside the title
-#define ARROW_LINE_Y 26  // from the top of its line
+#define GLOBE_GAP 12  // from the globe to the language's name
 
 typedef struct {
-    const char *label;
+    word_t label;
     menu_action_t action;  // MENU_CHOICE, or what the whole line is for
     look_item_t item;
 } line_t;
 
 static const line_t k_lines[] = {
-    {"Layout", MENU_CHOICE, LOOK_LAYOUT},
-    {"Style", MENU_CHOICE, LOOK_STYLE},
-    {"Temperature", MENU_CHOICE, LOOK_TEMPERATURE},
-    {"Pressure", MENU_CHOICE, LOOK_PRESSURE},
-    {.label = "Diagnostics", .action = MENU_DIAGNOSTICS},
+    {WORD_LAYOUT, MENU_CHOICE, LOOK_LAYOUT},
+    {WORD_STYLE, MENU_CHOICE, LOOK_STYLE},
+    {WORD_TEMPERATURE, MENU_CHOICE, LOOK_TEMPERATURE},
+    {WORD_PRESSURE, MENU_CHOICE, LOOK_PRESSURE},
+    {.label = WORD_LANGUAGE, .action = MENU_LANGUAGES},
+    {.label = WORD_DIAGNOSTICS, .action = MENU_DIAGNOSTICS},
 };
 #define LINE_COUNT (sizeof(k_lines) / sizeof(k_lines[0]))
 
@@ -69,10 +57,10 @@ static menu_answer_t option_at(look_item_t item, int32_t x)
 
 menu_answer_t screen_menu_answer(uint16_t x, uint16_t y)
 {
-    if (y < SCREEN_MENU_FIRST_LINE_Y) {
+    if (y < MENU_FIRST_LINE_Y) {
         return (menu_answer_t){.action = MENU_CLOSE};
     }
-    const size_t line = (size_t)(y - SCREEN_MENU_FIRST_LINE_Y) / SCREEN_MENU_LINE_H;
+    const size_t line = (size_t)(y - MENU_FIRST_LINE_Y) / MENU_LINE_H;
     if (line >= LINE_COUNT) {
         return (menu_answer_t){.action = MENU_NOTHING};
     }
@@ -83,17 +71,6 @@ menu_answer_t screen_menu_answer(uint16_t x, uint16_t y)
 }
 
 // --- drawing -------------------------------------------------------------------------
-
-typedef enum { ARROW_BACK, ARROW_ON } arrow_t;
-
-static void draw_arrow(framebuffer_t *fb, int32_t x, int32_t y, arrow_t arrow, uint8_t gray)
-{
-    for (int32_t row = 0; row < ARROW_H; ++row) {
-        const int32_t from_middle = (row < ARROW_H / 2) ? ARROW_H / 2 - row : row - ARROW_H / 2;
-        const int32_t at = (arrow == ARROW_BACK) ? from_middle : ARROW_H / 2 - from_middle;
-        gfx_hline(fb, x + at, y + row, ARROW_STROKE_PX, ink_in(fb, gray));
-    }
-}
 
 // A home screen in little, from its own table: what is under the bar, its lines or its cards,
 // and a stroke in the middle of the room that each number has, as thick as it is large. In a
@@ -242,63 +219,68 @@ static void draw_picture(framebuffer_t *fb, int32_t x, int32_t y, const home_lay
     }
 }
 
-// What an option says.
-static const char *option_text(look_item_t item, uint8_t option)
+// What an option says. The styles are letters in every language: they have no names.
+static const char *option_text(look_item_t item, uint8_t option, const language_t *language)
 {
-    static const char *const k_layouts[LAYOUT_COUNT] = {
-        [LAYOUT_AIR] = "Air", [LAYOUT_CLIMATE] = "Climate"};
+    static const word_t k_layouts[LAYOUT_COUNT] = {
+        [LAYOUT_AIR] = WORD_AIR, [LAYOUT_CLIMATE] = WORD_CLIMATE};
     static const char *const k_styles[STYLE_COUNT] = {
         [STYLE_CARDS] = "A", [STYLE_LINES] = "B", [STYLE_LIST] = "C"};
     switch (item) {
         case LOOK_LAYOUT:
-            return k_layouts[option];
+            return language->words[k_layouts[option]];
         case LOOK_STYLE:
             return k_styles[option];
         case LOOK_TEMPERATURE:
             return view_model_temperature_unit((temperature_unit_t)option);
         case LOOK_PRESSURE:
-            return view_model_pressure_unit((pressure_unit_t)option);
+            return view_model_pressure_unit((pressure_unit_t)option, language);
+        case LOOK_LANGUAGE:  // has a page of its own
         case LOOK_ITEM_COUNT:
         default:
             return "";
     }
 }
 
-// Black where it is chosen, else a frame.
 static void draw_option(framebuffer_t *fb, int32_t line_y, look_item_t item, uint8_t option,
                         const look_t *look)
 {
-    const bool chosen = look->chosen[item] == option;
     const int32_t x = option_x(option);
-    const int32_t y = line_y + OPTION_Y;
-    const uint8_t ink = ink_in(fb, chosen ? INK_BACKGROUND : INK_PRIMARY);
-    const uint8_t paper = ink_in(fb, chosen ? INK_PRIMARY : INK_BACKGROUND);
-    gfx_fill_rect(fb, x, y, SCREEN_MENU_OPTION_W, OPTION_H,
-                  ink_in(fb, chosen ? INK_PRIMARY : INK_SECONDARY));
-    gfx_fill_rect(fb, x + OPTION_FRAME_PX, y + OPTION_FRAME_PX,
-                  SCREEN_MENU_OPTION_W - 2 * OPTION_FRAME_PX, OPTION_H - 2 * OPTION_FRAME_PX,
-                  paper);
-
-    const font_t *font = &font_roboto_text_32;
-    const char *text = option_text(item, option);
+    const menu_inks_t inks =
+        menu_draw_button(fb, x, line_y, SCREEN_MENU_OPTION_W, look->chosen[item] == option);
     const int32_t middle = (item == LOOK_STYLE) ? STYLE_LETTER_X : SCREEN_MENU_OPTION_W / 2;
-    const int32_t text_x = x + middle - gfx_measure_text_ink(font, text) / 2;
-    (void)gfx_draw_text(fb, text_x, y + OPTION_BASELINE, font, text, ink);
+    menu_draw_button_text(fb, x + middle, line_y, option_text(item, option, language_of(look)),
+                          inks.ink);
     if (item == LOOK_STYLE) {
         look_t drawn_so = *look;
         drawn_so.chosen[LOOK_STYLE] = option;
-        draw_picture(fb, x + STYLE_PICTURE_X, y + (OPTION_H - PICTURE_H) / 2,
-                     home_layout_of(&drawn_so), ink, paper);
+        draw_picture(fb, x + STYLE_PICTURE_X,
+                     line_y + MENU_BUTTON_Y + (MENU_BUTTON_H - PICTURE_H) / 2,
+                     home_layout_of(&drawn_so), inks.ink, inks.paper);
     }
+}
+
+// Where a line's options begin: the language that is chosen, as its own speakers call it.
+static void draw_language(framebuffer_t *fb, int32_t line_y, const language_t *language)
+{
+    const uint8_t ink = ink_in(fb, INK_PRIMARY);
+    const icon_t *globe = &home_icons.globe;
+    gfx_blit_glyph1bpp(fb, SCREEN_MENU_OPTION_X, line_y + (MENU_LINE_H - globe->height) / 2,
+                       globe->bits, globe->width, globe->height, ink);
+    (void)gfx_draw_text(fb, SCREEN_MENU_OPTION_X + globe->width + GLOBE_GAP,
+                        line_y + LABEL_BASELINE, &font_roboto_text_32, language->name, ink);
 }
 
 static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const look_t *look)
 {
-    (void)gfx_draw_text(fb, MARGIN, y + LABEL_BASELINE, &font_roboto_text_32, line->label,
-                        ink_in(fb, INK_PRIMARY));
+    const language_t *language = language_of(look);
+    (void)gfx_draw_text(fb, MENU_MARGIN, y + LABEL_BASELINE, &font_roboto_text_32,
+                        language->words[line->label], ink_in(fb, INK_PRIMARY));
+    if (line->action == MENU_LANGUAGES) {
+        draw_language(fb, y, language);
+    }
     if (line->action != MENU_CHOICE) {
-        draw_arrow(fb, (int32_t)fb->width - MARGIN - ARROW_W, y + ARROW_LINE_Y, ARROW_ON,
-                   INK_PRIMARY);
+        menu_draw_arrow_on(fb, y);
         return;
     }
     for (uint8_t i = 0u; i < look_option_count(line->item); ++i) {
@@ -308,18 +290,12 @@ static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const lo
 
 void screen_menu_render(framebuffer_t *fb, const look_t *look)
 {
-    const int32_t rule_w = (int32_t)fb->width - 2 * MARGIN;
-    const uint8_t quiet = ink_in(fb, INK_SECONDARY);
-    framebuffer_clear(fb, ink_in(fb, INK_BACKGROUND));
-
-    draw_arrow(fb, MARGIN, ARROW_Y, ARROW_BACK, INK_SECONDARY);
-    (void)gfx_draw_text(fb, TITLE_X, TITLE_BASELINE, &font_roboto_text_40, SCREEN_HOME_TITLE,
-                        quiet);
-    gfx_fill_rect(fb, MARGIN, BAR_RULE_Y, rule_w, BAR_RULE_PX, quiet);
+    menu_draw_page(fb);
     for (size_t i = 0u; i < LINE_COUNT; ++i) {
-        const int32_t y = SCREEN_MENU_FIRST_LINE_Y + (int32_t)i * SCREEN_MENU_LINE_H;
+        const int32_t y = MENU_FIRST_LINE_Y + (int32_t)i * MENU_LINE_H;
         if (i > 0u) {
-            gfx_hline(fb, MARGIN, y - 1, rule_w, quiet);
+            gfx_hline(fb, MENU_MARGIN, y - 1, (int32_t)fb->width - 2 * MENU_MARGIN,
+                      ink_in(fb, INK_SECONDARY));
         }
         draw_line(fb, &k_lines[i], y, look);
     }
