@@ -71,7 +71,7 @@ no font has is found as the empty box that it would be on the glass.
 - **A narrower date in German**, without its last dot, or a smaller type for it. With a PC on the cable and a date before
   the time it comes to 5 px from the USB's icon, where the others keep 14. The date is there for a moment after midnight,
   or when nothing has been read for a day.
-- **gettext or another tool's files.** Thirty-five words do not need it, and the core has neither files nor a heap.
+- **gettext or another tool's files.** Some forty words do not need it, and the core has neither files nor a heap.
 
 ## Consequences
 

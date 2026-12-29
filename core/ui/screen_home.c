@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "text/utf8.h"
+#include "ui/bar_signs.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/home_icons.h"
@@ -14,9 +15,6 @@
 #include "ui/ink.h"
 
 #define CARD_RADIUS 32
-
-// In the battery's icon, whose contact at the right end has no room for digits.
-#define BATTERY_SHELL_W 69
 
 // From the end of a name to a word that follows it, with a dot half way; and to one that
 // follows a mark, which parts the two as well, or that is a face alone.
@@ -85,62 +83,21 @@ static int32_t from_side(home_side_t side, int32_t x, int32_t width)
 // A text of the bar, its digits and capitals about the icons' middle.
 static void draw_bar_text(framebuffer_t *fb, int32_t x, const font_t *font, const char *text)
 {
-    const int32_t baseline = SCREEN_HOME_BAR_MIDDLE + (int32_t)font->cap_height / 2;
+    const int32_t baseline = BAR_SIGNS_MIDDLE + (int32_t)font->cap_height / 2;
     (void)gfx_draw_text(fb, x, baseline, font, text, ink_in(fb, INK_PRIMARY));
 }
 
-// The percentage, or what stands in its place.
-static void draw_charge(framebuffer_t *fb, const vm_battery_t *battery)
-{
-    const int32_t x = SCREEN_HOME_BATTERY_X;
-    if (battery->on_usb) {
-        draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, &home_icons.bolt, INK_PRIMARY);
-        return;
-    }
-    if (battery->percent[0] == '\0') {
-        draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, &home_icons.no_charge, INK_PRIMARY);
-        return;
-    }
-    const font_t *font = &font_roboto_percent_28;
-    const int32_t room = BATTERY_SHELL_W - gfx_measure_text(font, battery->percent);
-    draw_bar_text(fb, x + (room + 1) / 2, font, battery->percent);
-}
-
-// What is said over the bars is black where the battery is empty and white where it is full.
-static void draw_battery(framebuffer_t *fb, const vm_battery_t *battery)
-{
-    const int32_t x = SCREEN_HOME_BATTERY_X;
-    const icon_t *full = &home_icons.charge[battery->bars];
-    draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, &home_icons.battery, INK_PRIMARY);
-    draw_charge(fb, battery);
-    gfx_swap_1bpp(fb, x, SCREEN_HOME_BAR_MIDDLE - (int32_t)full->height / 2, full->bits,
-                  full->width, full->height, ink_in(fb, INK_PRIMARY), ink_in(fb, INK_BACKGROUND));
-}
-
-// All of an icon as if it were off, and over it what of it there is, or a line that crosses it out.
-static void draw_sign(framebuffer_t *fb, int32_t x, const icon_t *whole, const icon_t *now)
-{
-    draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, whole, INK_HOME_FAINT);
-    draw_icon(fb, x, SCREEN_HOME_BAR_MIDDLE, now, INK_PRIMARY);
-}
-
-// Each icon has its place, whatever it says and the others say, so that a change drives its
-// own pixels and nothing else.
 static void draw_bar(framebuffer_t *fb, const view_model_t *vm)
 {
-    const int32_t middle = SCREEN_HOME_BAR_MIDDLE;
+    const int32_t middle = BAR_SIGNS_MIDDLE;
     const home_icons_t *icon = &home_icons;
-    const uint8_t menu_ink = (vm->touch == TOUCH_WORKS) ? INK_PRIMARY : INK_HOME_FAINT;
+    const uint8_t menu_ink = (vm->signs.touch == TOUCH_WORKS) ? INK_PRIMARY : INK_HOME_FAINT;
 
     draw_icon(fb, SCREEN_HOME_MENU_X, middle, &icon->menu, menu_ink);
     draw_bar_text(fb, SCREEN_HOME_TITLE_X, &font_roboto_text_40, SCREEN_HOME_TITLE);
     draw_icon(fb, SCREEN_HOME_UPDATED_X, middle, &icon->updated, INK_PRIMARY);
     draw_bar_text(fb, SCREEN_HOME_TIME_X, &font_roboto_time_40, vm->updated_text);
-    draw_icon(fb, SCREEN_HOME_USB_X, middle, &icon->usb[vm->usb], INK_PRIMARY);
-    draw_sign(fb, SCREEN_HOME_TOUCH_X, &icon->touch[TOUCH_WORKS], &icon->touch[vm->touch]);
-    draw_sign(fb, SCREEN_HOME_BROKER_X, &icon->cloud, &icon->broker[vm->broker]);
-    draw_sign(fb, SCREEN_HOME_WIFI_X, &icon->wifi[VM_WIFI_STRONG], &icon->wifi[vm->wifi]);
-    draw_battery(fb, &vm->battery);
+    bar_signs_draw(fb, &vm->signs);
 }
 
 // --- the readings --------------------------------------------------------------

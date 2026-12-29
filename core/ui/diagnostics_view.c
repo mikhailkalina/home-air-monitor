@@ -141,24 +141,22 @@ static void follow_note(char *dst, size_t cap, const diag_facts_t *f,
     (void)append(dst, cap, append(dst, cap, 0u, words), other);
 }
 
-static const struct {
-    const char *label;
-    quantity_t quantity;
-} FIELDS[DIAG_FIELD_COUNT] = {
-    [DIAG_FIELD_CO2] = {"CO2", QUANTITY_CO2},
-    [DIAG_FIELD_TEMPERATURE] = {"Temperature", QUANTITY_TEMPERATURE},
-    [DIAG_FIELD_HUMIDITY] = {"Humidity", QUANTITY_HUMIDITY},
-    [DIAG_FIELD_PRESSURE] = {"Pressure", QUANTITY_PRESSURE},
-    [DIAG_FIELD_IAQ] = {"IAQ", QUANTITY_IAQ},
-    [DIAG_FIELD_GAS] = {"Gas", QUANTITY_GAS_RESISTANCE},
+// In English in every language (docs/adr/0061-ten-languages.md); the VOC index has no line.
+static const char *const k_labels[QUANTITY_COUNT] = {
+    [QUANTITY_TEMPERATURE] = "Temperature",
+    [QUANTITY_HUMIDITY] = "Humidity",
+    [QUANTITY_PRESSURE] = "Pressure",
+    [QUANTITY_CO2] = "CO2",
+    [QUANTITY_IAQ] = "IAQ",
+    [QUANTITY_GAS_RESISTANCE] = "Gas",
 };
 
-static void build_field(diag_view_t *v, diag_field_t field, const diag_facts_t *f)
+static void build_field(diag_view_t *v, vm_field_t field, const diag_facts_t *f)
 {
     diag_field_view_t *out = &v->fields[field];
-    const quantity_t quantity = FIELDS[field].quantity;
+    const quantity_t quantity = view_model_quantity(field, &f->reading->air);
     const measurement_f32_t *m = &f->reading->air.by_quantity[quantity];
-    out->label = FIELDS[field].label;
+    out->label = k_labels[quantity];
     out->status = status_word(m->status);
     if (m->accuracy != ACC_NOT_REPORTED) {
         (void)append(out->note, sizeof(out->note), 0u, measurement_accuracy_name(m->accuracy));
@@ -431,20 +429,15 @@ void diag_view_build(diag_view_t *v, const diag_facts_t *facts)
     }
     build_devices(v, facts);
 
-    for (unsigned i = 0u; i < (unsigned)DIAG_FIELD_COUNT; ++i) {
-        build_field(v, (diag_field_t)i, facts);
+    for (unsigned i = 0u; i < (unsigned)VM_FIELD_COUNT; ++i) {
+        build_field(v, (vm_field_t)i, facts);
     }
 
     v->clock_set = r->wall_time_ms != 0u;
-    size_t len = append(v->clock_text, sizeof(v->clock_text), 0u,
-                        v->clock_set ? "Clock: set" : "Clock: not set");
-    if (v->clock_set && facts->clock_source != NULL && facts->clock_source[0] != '\0') {
-        len = append(v->clock_text, sizeof(v->clock_text), len, " (");
-        len = append(v->clock_text, sizeof(v->clock_text), len, facts->clock_source);
-        (void)append(v->clock_text, sizeof(v->clock_text), len, ")");
-    }
+    v->clock_source = v->clock_set ? facts->clock_source : NULL;
+    v->version = facts->version;
 
-    len = append(v->recorder_text, sizeof(v->recorder_text), 0u, "Recording: ");
+    const size_t len = append(v->recorder_text, sizeof(v->recorder_text), 0u, "Recording: ");
     (void)append(v->recorder_text, sizeof(v->recorder_text), len, recorder_word(facts->recorder));
     v->recorder_trouble = facts->recorder == DIAG_RECORDER_NO_MEDIUM ||
                           facts->recorder == DIAG_RECORDER_FULL ||
@@ -464,8 +457,9 @@ static bool same_text(const char *a, const char *b)
 
 bool diag_view_equal(const diag_view_t *a, const diag_view_t *b)
 {
-    if (a->slot_count != b->slot_count || a->clock_set != b->clock_set ||
-        a->recorder_trouble != b->recorder_trouble || !same_text(a->clock_text, b->clock_text) ||
+    if (a->slot_count != b->slot_count || !same_text(a->version, b->version) ||
+        a->clock_set != b->clock_set || !same_text(a->clock_source, b->clock_source) ||
+        a->recorder_trouble != b->recorder_trouble ||
         !same_text(a->recorder_text, b->recorder_text)) {
         return false;
     }
@@ -502,7 +496,7 @@ bool diag_view_equal(const diag_view_t *a, const diag_view_t *b)
             return false;
         }
     }
-    for (size_t i = 0u; i < DIAG_FIELD_COUNT; ++i) {
+    for (size_t i = 0u; i < VM_FIELD_COUNT; ++i) {
         const diag_field_view_t *x = &a->fields[i];
         const diag_field_view_t *y = &b->fields[i];
         if (x->trouble != y->trouble || !same_text(x->label, y->label) ||

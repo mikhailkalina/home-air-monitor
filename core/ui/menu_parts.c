@@ -7,7 +7,6 @@
 #include "ui/home_icons.h"
 #include "ui/ink.h"
 
-#define TITLE_BASELINE 50
 #define ANGLE_X 32
 #define ANGLE_Y 20
 #define RULE_PX 3
@@ -27,17 +26,10 @@ void menu_draw_page(framebuffer_t *fb, const char *title)
 {
     framebuffer_clear(fb, ink_in(fb, INK_BACKGROUND));
     draw_icon(fb, ANGLE_X, ANGLE_Y, &home_icons.back);
-    (void)gfx_draw_text(fb, MENU_TITLE_X, TITLE_BASELINE, &font_roboto_text_40, title,
+    (void)gfx_draw_text(fb, MENU_TITLE_X, MENU_TITLE_BASELINE, &font_roboto_text_40, title,
                         ink_in(fb, INK_PRIMARY));
     gfx_fill_rect(fb, MENU_MARGIN, MENU_HEADER_H - RULE_PX, (int32_t)fb->width - 2 * MENU_MARGIN,
                   RULE_PX, ink_in(fb, INK_SECONDARY));
-}
-
-void menu_draw_beside_title(framebuffer_t *fb, const font_t *font, const char *text, uint8_t gray)
-{
-    const int32_t right = (int32_t)fb->width - MENU_MARGIN;
-    (void)gfx_draw_text(fb, right - gfx_measure_text_ink(font, text), TITLE_BASELINE, font, text,
-                        ink_in(fb, gray));
 }
 
 menu_inks_t menu_draw_button(framebuffer_t *fb, int32_t x, int32_t line_y, int32_t w, bool chosen)

@@ -15,10 +15,12 @@
 #include "fingers.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "ui/bar_signs.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/ink.h"
 #include "ui/language.h"
 #include "ui/menu_parts.h"
+#include "ui/view_model.h"
 
 #define PANEL_W 960
 #define PANEL_H 540
@@ -26,6 +28,10 @@
 
 static uint8_t g_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_fb;
+static const vm_signs_t k_signs = {.battery = {.percent = "87", .bars = 3u},
+                                   .wifi = VM_WIFI_STRONG,
+                                   .broker = VM_BROKER_SENT,
+                                   .touch = TOUCH_WORKS};
 
 static menu_answer_t answer_at(finger_at_t at)
 {
@@ -75,7 +81,7 @@ static void the_chosen_one_alone_is_black_and_each_name_fits(void)
     look_t look = look_default();
     for (uint8_t chosen = 0u; chosen < LANGUAGE_COUNT; ++chosen) {
         look.chosen[LOOK_LANGUAGE] = chosen;
-        screen_languages_render(&g_fb, &look);
+        screen_languages_render(&g_fb, &look, &k_signs);
         for (unsigned i = 0u; i < LANGUAGE_COUNT; ++i) {
             const rect_t r = button_of((language_id_t)i);
             const uint8_t paper = (i == chosen) ? INK_PRIMARY : INK_BACKGROUND;
@@ -98,14 +104,14 @@ static void no_character_of_it_is_missing(void)
     look_t look = look_default();
     for (uint8_t chosen = 0u; chosen < LANGUAGE_COUNT; ++chosen) {
         look.chosen[LOOK_LANGUAGE] = chosen;
-        screen_languages_render(&g_fb, &look);
+        screen_languages_render(&g_fb, &look, &k_signs);
         HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
         HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
     }
 }
 
 // The word that the menu's line has for it, in the language that is chosen, and so another one
-// the moment another is.
+// the moment another is; and in the header with it the bar's signs.
 static void its_title_is_what_the_menu_calls_it(void)
 {
     static uint8_t title[PANEL_W / 2 * PANEL_H];
@@ -114,8 +120,9 @@ static void its_title_is_what_the_menu_calls_it(void)
     look_t look = look_default();
     for (uint8_t chosen = 0u; chosen < LANGUAGE_COUNT; ++chosen) {
         look.chosen[LOOK_LANGUAGE] = chosen;
-        screen_languages_render(&g_fb, &look);
+        screen_languages_render(&g_fb, &look, &k_signs);
         menu_draw_page(&of_title, languages[chosen].words[WORD_LANGUAGE]);
+        bar_signs_draw(&of_title, &k_signs);
         HAC_CHECK(memcmp(title, g_pixels, (size_t)MENU_HEADER_H * g_fb.stride) == 0);
     }
 }

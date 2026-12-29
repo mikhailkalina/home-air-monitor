@@ -18,6 +18,7 @@
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "ui/bar_signs.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/home_icons.h"
@@ -143,20 +144,17 @@ static span_t place_of(sign_t sign)
     const home_icons_t *icon = &home_icons;
     switch (sign) {
         case SIGN_USB:
-            return (span_t){SCREEN_HOME_USB_X,
-                            SCREEN_HOME_USB_X + icon->usb[USB_LINK_SERIAL].width};
+            return (span_t){BAR_SIGNS_USB_X, BAR_SIGNS_USB_X + icon->usb[USB_LINK_SERIAL].width};
         case SIGN_TOUCH:
-            return (span_t){SCREEN_HOME_TOUCH_X,
-                            SCREEN_HOME_TOUCH_X + icon->touch[TOUCH_WORKS].width};
+            return (span_t){BAR_SIGNS_TOUCH_X, BAR_SIGNS_TOUCH_X + icon->touch[TOUCH_WORKS].width};
         case SIGN_BROKER:
-            return (span_t){SCREEN_HOME_BROKER_X, SCREEN_HOME_BROKER_X + icon->cloud.width};
+            return (span_t){BAR_SIGNS_BROKER_X, BAR_SIGNS_BROKER_X + icon->cloud.width};
         case SIGN_WIFI:
-            return (span_t){SCREEN_HOME_WIFI_X,
-                            SCREEN_HOME_WIFI_X + icon->wifi[VM_WIFI_STRONG].width};
+            return (span_t){BAR_SIGNS_WIFI_X, BAR_SIGNS_WIFI_X + icon->wifi[VM_WIFI_STRONG].width};
         case SIGN_BATTERY:
         case SIGN_COUNT:
         default:
-            return (span_t){SCREEN_HOME_BATTERY_X, SCREEN_HOME_BATTERY_X + icon->battery.width};
+            return (span_t){BAR_SIGNS_BATTERY_X, BAR_SIGNS_BATTERY_X + icon->battery.width};
     }
 }
 
@@ -431,7 +429,7 @@ static void check_only_the_sign(const air_reading_t *from, const air_reading_t *
 static uint8_t ink_of_the_menu(void)
 {
     return framebuffer_get_pixel(&g_fb, SCREEN_HOME_MENU_X + home_icons.menu.width / 2,
-                                 SCREEN_HOME_BAR_MIDDLE);
+                                 BAR_SIGNS_MIDDLE);
 }
 
 // Whoever looks for a way to the menu sees there whether a finger will find it.
@@ -494,7 +492,7 @@ static void each_icon_changes_its_own_place_alone(void)
 // the gap before it as well.
 #define BATTERY_LINE_PX 7
 #define BATTERY_END_PX 13
-#define BATTERY_MIDDLE SCREEN_HOME_BAR_MIDDLE
+#define BATTERY_MIDDLE BAR_SIGNS_MIDDLE
 
 static bool icon_has(const icon_t *icon, int32_t x, int32_t y)
 {
@@ -548,7 +546,7 @@ static void the_bars_icons_stand_in_one_line(void)
     check_stands_in_line(&icon->wifi[VM_WIFI_STRONG], height, "Wi-Fi");  // under every level too
     check_stands_in_line(&icon->wifi[VM_WIFI_LOST], height, "no Wi-Fi");
     check_stands_in_line(&icon->battery, height, "the battery");
-    const int32_t above = SCREEN_HOME_BAR_MIDDLE - height / 2;
+    const int32_t above = BAR_SIGNS_MIDDLE - height / 2;
     HAC_CHECK_EQ_INT(above, SCREEN_HOME_BAR_H - (above + height));
 }
 
@@ -585,7 +583,7 @@ static void touch_is_drawn_as_heavy_as_the_cloud(void)
 static void check_the_hand(touch_status_t status)
 {
     const icon_t *touch = &home_icons.touch[TOUCH_WORKS];
-    const int32_t top = SCREEN_HOME_BAR_MIDDLE - touch->height / 2;
+    const int32_t top = BAR_SIGNS_MIDDLE - touch->height / 2;
     air_reading_t r = widest_numbers();
     r.touch = status;
     render(&r);
@@ -593,7 +591,7 @@ static void check_the_hand(touch_status_t status)
     int32_t otherwise = 0;
     for (int32_t y = 0; y < touch->height; ++y) {
         for (int32_t x = 0; x < touch->width; ++x) {
-            const uint8_t drawn = framebuffer_get_pixel(&g_fb, SCREEN_HOME_TOUCH_X + x, top + y);
+            const uint8_t drawn = framebuffer_get_pixel(&g_fb, BAR_SIGNS_TOUCH_X + x, top + y);
             otherwise += drawn != (icon_has(touch, x, y) ? menu : INK_BACKGROUND);
         }
     }
@@ -755,7 +753,7 @@ static void the_bolt_is_even_and_in_the_middle(void)
 
 static void nothing_breaks_the_battery(void)
 {
-    const int32_t left = SCREEN_HOME_BATTERY_X;
+    const int32_t left = BAR_SIGNS_BATTERY_X;
     const icon_t *icon = &home_icons.battery;
     const int32_t top = BATTERY_MIDDLE - icon->height / 2;
     for (unsigned bars = 0u; bars <= BATTERY_BARS; ++bars) {
@@ -815,7 +813,7 @@ static int32_t end_in_row(const icon_t *charge, int32_t y)
 // digit half black and half white is taken for another, a "68" for a "63".
 static void no_digit_is_cut_by_the_charge(void)
 {
-    const int32_t left = SCREEN_HOME_BATTERY_X;
+    const int32_t left = BAR_SIGNS_BATTERY_X;
     const int32_t height = home_icons.battery.height;
     const int32_t top = BATTERY_MIDDLE - height / 2;
     air_reading_t r = widest_numbers();

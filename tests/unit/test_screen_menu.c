@@ -8,6 +8,7 @@
 #include "ui/screen_menu.h"
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "config/look.h"
@@ -16,6 +17,7 @@
 #include "fingers.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "ui/bar_signs.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/home_icons.h"
@@ -23,6 +25,7 @@
 #include "ui/language.h"
 #include "ui/menu_parts.h"
 #include "ui/screen_home.h"
+#include "ui/view_model.h"
 
 #define PANEL_W 960
 #define PANEL_H 540
@@ -38,6 +41,21 @@ static uint8_t g_one_pixels[PANEL_W / 2 * PANEL_H];
 static uint8_t g_other_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_one;
 static framebuffer_t g_other;
+static vm_signs_t g_signs;  // every one there, as wide as it can be: every_sign_there()
+
+static air_reading_t every_sign_there(void)
+{
+    air_reading_t r;
+    air_reading_init(&r);
+    r.power_source = POWER_SOURCE_BATTERY;
+    r.battery_percent = measurement_ok(100.0f, 0u, 3u);
+    r.battery_bars = BATTERY_BARS;
+    r.link = LINK_SENT;
+    r.wifi_rssi_dbm = -50;
+    r.touch = TOUCH_WORKS;
+    r.usb = USB_LINK_SERIAL;
+    return r;
+}
 
 static menu_answer_t answer_at(finger_at_t at)
 {
@@ -49,9 +67,9 @@ static bool changed_in_line(unsigned line, look_item_t item, uint8_t a, uint8_t 
 {
     look_t look = look_default();
     look.chosen[item] = a;
-    screen_menu_render(&g_one, &look, LONGEST_VERSION);
+    screen_menu_render(&g_one, &look, &g_signs, LONGEST_VERSION);
     look.chosen[item] = b;
-    screen_menu_render(&g_other, &look, LONGEST_VERSION);
+    screen_menu_render(&g_other, &look, &g_signs, LONGEST_VERSION);
     const size_t y = MENU_FIRST_LINE_Y + (size_t)line * MENU_LINE_H;
     framebuffer_t of_one;
     framebuffer_t of_other;
@@ -141,7 +159,7 @@ static void a_styles_picture_is_of_the_chosen_layout(void)
         const uint8_t last = (uint8_t)((style + 2u) % STYLE_COUNT);
         look_t look = look_default();
         look.chosen[LOOK_STYLE] = style;
-        screen_menu_render(&g_one, &look, NULL);
+        screen_menu_render(&g_one, &look, &g_signs, NULL);
         HAC_CHECK(pictures_differ(&g_one, picture_of(next), &g_one, picture_of(last)) > 20u);
     }
 }
@@ -230,7 +248,7 @@ static void in_every_language(void (*check)(const look_t *look))
     look_t look = look_default();
     for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
         look.chosen[LOOK_LANGUAGE] = language;
-        screen_menu_render(&g_one, &look, LONGEST_VERSION);
+        screen_menu_render(&g_one, &look, &g_signs, LONGEST_VERSION);
         check(&look);
     }
 }
@@ -272,7 +290,7 @@ static void check_its_characters(const look_t *look)
         for (unsigned item = 0u; item < LOOK_LANGUAGE; ++item) {
             other.chosen[item] = option;
         }
-        screen_menu_render(&g_one, &other, NULL);
+        screen_menu_render(&g_one, &other, &g_signs, NULL);
         HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
         HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
     }
@@ -320,8 +338,8 @@ static void check_the_pictures(const look_t *look)
 static void each_line_begins_with_a_picture_of_its_own(void)
 {
     const look_t english = look_default();
-    screen_menu_render(&g_one, &english, NULL);
-    screen_menu_render(&g_other, &english, NULL);
+    screen_menu_render(&g_one, &english, &g_signs, NULL);
+    screen_menu_render(&g_other, &english, &g_signs, NULL);
     for (unsigned line = 0u; line <= LOOK_ITEM_COUNT; ++line) {
         const rect_t picture = before_the_name(line);
         HAC_CHECK(!clear(picture.x, picture.y, picture.x + picture.w, picture.y + picture.h));
@@ -361,10 +379,9 @@ static void check_the_header(const look_t *look)
     const char *title = language_of(look)->words[WORD_MENU];
     const font_t *font = &font_roboto_text_40;
     const int32_t end = HEADER_TITLE_X + gfx_measure_text_ink(font, title);
-    const int32_t version = PANEL_W - MARGIN_X - 560;  // the longest one's room
-    HAC_CHECK(end < version);
-    HAC_CHECK(clear(end, 0, version, HEADER_RULE_Y));
-    HAC_CHECK(!clear(version, 0, PANEL_W, HEADER_RULE_Y));
+    HAC_CHECK(end < BAR_SIGNS_USB_X);
+    HAC_CHECK(clear(end, 0, BAR_SIGNS_USB_X, HEADER_RULE_Y));  // no time, for no reading is here
+    HAC_CHECK(!clear(BAR_SIGNS_USB_X, 0, PANEL_W, HEADER_RULE_Y));
 
     HAC_CHECK(clear(0, HEADER_RULE_Y - 3, PANEL_W, HEADER_RULE_Y));
     HAC_CHECK(
@@ -377,51 +394,78 @@ static void its_header_leads_back_in_every_language(void)
     in_every_language(check_the_header);
 }
 
-// Grey, for it is no choice, and against the right margin; without one its place is empty.
-static void the_firmwares_version_is_beside_the_title(void)
+// What the way to the menu does not change: each sign is where the home screen has it, and the
+// same there.
+static void the_headers_signs_are_the_home_screens(void)
 {
+    const air_reading_t r = every_sign_there();
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, "f47154f-dirty");
-    screen_menu_render(&g_other, &look, NULL);
-    rect_t changed;
-    HAC_CHECK(framebuffer_diff_dirty_rect(&g_one, &g_other, &changed));
-    HAC_CHECK(changed.x > PANEL_W / 2);
-    HAC_CHECK(changed.x + changed.w <= PANEL_W - MENU_MARGIN);
-    HAC_CHECK(changed.x + changed.w > PANEL_W - MENU_MARGIN - 4);
-    HAC_CHECK(changed.y > MARGIN_Y && changed.y + changed.h <= HEADER_RULE_Y - 3);
-    unsigned gray = 0u;
-    for (int32_t y = changed.y; y < changed.y + changed.h; ++y) {
-        for (int32_t x = changed.x; x < changed.x + changed.w; ++x) {
-            const uint8_t level = framebuffer_get_pixel(&g_one, x, y);
-            HAC_CHECK(level == INK_BACKGROUND || level == INK_MENU_VERSION);
-            HAC_CHECK_EQ_INT(framebuffer_get_pixel(&g_other, x, y), INK_BACKGROUND);
-            gray += (level == INK_MENU_VERSION) ? 1u : 0u;
+    const time_zone_t zone = time_zone_eu(0);
+    static view_model_t home;
+    view_model_build(&home, &r, 0u, &zone, &look);
+    screen_home_render(&g_other, &home, &look);
+    screen_menu_render(&g_one, &look, &g_signs, NULL);
+    for (int32_t y = 0; y < HEADER_RULE_Y; ++y) {
+        for (int32_t x = BAR_SIGNS_USB_X; x < PANEL_W; ++x) {
+            if (framebuffer_get_pixel(&g_one, x, y) != framebuffer_get_pixel(&g_other, x, y)) {
+                HAC_CHECK_EQ_INT(x, y);
+                return;
+            }
         }
     }
-    HAC_CHECK(gray > 500u);
-
-    screen_menu_render(&g_one, &look, "");
-    HAC_CHECK(!framebuffer_diff_dirty_rect(&g_one, &g_other, &changed));
 }
 
-// Whatever a tag is called: nobody asks the font first.
-static void a_version_of_any_characters_is_drawn(void)
+// --- the version, on the line of the diagnostics -----------------------------------------
+
+#define VERSION_Y (MENU_FIRST_LINE_Y + LOOK_ITEM_COUNT * MENU_LINE_H)
+#define DESCRIBED_VERSION "v0.6.0-12-g6a20cee-dirty"  // as git has it between two tags
+
+// Where the version stands, as what of the menu it alone changes: in black.
+static rect_t version_place(const look_t *look, const char *version)
 {
-    const look_t look = look_default();
-    static const char *const parts[] = {"0123456789.-_+/", "abcdefghijklmnopqr", "stuvwxyz",
-                                        "ABCDEFGHIJKLMN", "OPQRSTUVWXYZ"};
-    for (size_t i = 0u; i < sizeof(parts) / sizeof(parts[0]); ++i) {
-        screen_menu_render(&g_one, &look, parts[i]);
-        HAC_CHECK(
-            !has_an_empty_box(&g_one, &font_roboto_version_30, INK_MENU_VERSION, INK_BACKGROUND));
+    screen_menu_render(&g_one, look, &g_signs, version);
+    screen_menu_render(&g_other, look, &g_signs, NULL);
+    rect_t r = {0};
+    HAC_CHECK(framebuffer_diff_dirty_rect(&g_one, &g_other, &r));
+    for (int32_t y = r.y; y < r.y + r.h; ++y) {
+        for (int32_t x = r.x; x < r.x + r.w; ++x) {
+            const uint8_t level = framebuffer_get_pixel(&g_one, x, y);
+            HAC_CHECK(level == INK_BACKGROUND || level == INK_PRIMARY);
+            HAC_CHECK_EQ_INT(framebuffer_get_pixel(&g_other, x, y), INK_BACKGROUND);
+        }
     }
+    return r;
+}
+
+// Under the language's name, on the same line as its own, and all of it, in every language, as
+// git describes a commit; of a longer one its beginning, which stays clear of the angle.
+static void check_the_version(const look_t *look)
+{
+    const int32_t angle = PANEL_W - MENU_MARGIN - home_icons.on.width;
+    char whole[LANGUAGE_TEXT_MAX];
+    language_fill(whole, sizeof(whole), language_of(look)->words[WORD_FIRMWARE], DESCRIBED_VERSION);
+    const rect_t r = version_place(look, DESCRIBED_VERSION);
+    const int32_t end = SCREEN_MENU_OPTION_X + gfx_measure_text_ink(&font_roboto_version_30, whole);
+    HAC_CHECK(r.y > VERSION_Y && r.y + r.h < VERSION_Y + MENU_LINE_H);
+    HAC_CHECK(r.x >= SCREEN_MENU_OPTION_X && r.x < SCREEN_MENU_OPTION_X + 5);
+    HAC_CHECK(abs(r.x + r.w - end) <= 1);  // the rectangle ends on an even column
+    HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_version_30, INK_PRIMARY, INK_BACKGROUND));
+
+    const rect_t longest = version_place(look, LONGEST_VERSION);
+    HAC_CHECK(longest.x == r.x && longest.w >= r.w);
+    HAC_CHECK(longest.x + longest.w <= angle - 20);
+}
+
+static void the_firmwares_version_is_on_the_line_of_the_diagnostics(void)
+{
+    in_every_language(check_the_version);
 }
 
 // An angle ends the lines that lead on, the header's turned over; a line of options has none.
 static void the_angle_on_is_the_angle_back_turned_over(void)
 {
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, NULL);
+    screen_menu_render(&g_one, &look, &g_signs, NULL);
     const int32_t right = PANEL_W - MENU_MARGIN;
     static const unsigned k_lead_on[] = {LOOK_LANGUAGE, LOOK_ITEM_COUNT};
     for (size_t i = 0u; i < 2u; ++i) {
@@ -447,6 +491,8 @@ int main(void)
     framebuffer_init(&g_one, g_one_pixels, sizeof(g_one_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
     framebuffer_init(&g_other, g_other_pixels, sizeof(g_other_pixels), PANEL_W, PANEL_H,
                      PIXFMT_GRAY4);
+    const air_reading_t r = every_sign_there();
+    view_model_build_signs(&g_signs, &r);
     HAC_RUN(every_option_answers_where_it_is_drawn);
     HAC_RUN(a_styles_picture_is_of_the_chosen_layout);
     HAC_RUN(a_tap_in_the_middle_of_an_option_chooses_it);
@@ -457,8 +503,8 @@ int main(void)
     HAC_RUN(nothing_is_drawn_in_the_margins);
     HAC_RUN(each_line_begins_with_a_picture_of_its_own);
     HAC_RUN(its_header_leads_back_in_every_language);
-    HAC_RUN(the_firmwares_version_is_beside_the_title);
-    HAC_RUN(a_version_of_any_characters_is_drawn);
+    HAC_RUN(the_headers_signs_are_the_home_screens);
+    HAC_RUN(the_firmwares_version_is_on_the_line_of_the_diagnostics);
     HAC_RUN(the_angle_on_is_the_angle_back_turned_over);
     return hac_test_summary();
 }

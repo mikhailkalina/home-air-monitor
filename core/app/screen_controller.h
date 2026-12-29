@@ -33,8 +33,8 @@
 // While a screen is up, what makes it redraw is that screen's own business:
 // the home screen's is update_policy_evaluate() over the reading; the
 // diagnostics screen compares the view it would draw with the one it drew
-// (diag_view_equal()), the menu and its languages the look, and each asks
-// update_policy_evaluate_partial_content().
+// (diag_view_equal()), the menu and its languages the look and the bar's signs
+// (update_policy_signs_differ()), and each asks update_policy_evaluate_partial_content().
 //
 // A firmware update is modal (ui/screen_firmware_update.h): milestones
 // redraw immediately, while touch and the diagnostics timeout are ignored.
@@ -148,15 +148,15 @@ typedef struct {
     const look_t *look;               // required: the owner's choices, as they are now
     const sensor_manager_t *sensors;  // may be NULL
     screen_recorder_t recorder;
-    const char *clock_source;  // may be NULL (diagnostics_view.h)
     // The reporter and its network (reporter_status()), or NULL without
     // telemetry; the held link the bar shows is the reading's.
     const reporter_status_t *network;
     // The devices beside the sensors (diagnostics_view.h); zero: none.
     diag_touch_t touch;
     diag_rtc_t rtc;
-    usb_link_t usb;       // as it is now; what the bar shows is the reading's
-    const char *version;  // the firmware's, for the menu; may be NULL
+    usb_link_t usb;            // as it is now; what the bar shows is the reading's
+    const char *clock_source;  // may be NULL (diagnostics_view.h)
+    const char *version;       // the firmware's; may be NULL
 } screen_inputs_t;
 
 // What a redraw that reached the panel carried.

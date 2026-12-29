@@ -281,6 +281,26 @@ int32_t gfx_measure_text_ink(const font_t *font, const char *text)
     return right;
 }
 
+void gfx_fit_text(char *dst, size_t cap, const font_t *font, const char *text, int32_t max_px)
+{
+    size_t len = 0u;
+    dst[0] = '\0';
+    for (const char *next = text; *text != '\0'; text = next) {
+        (void)utf8_next(&next);
+        const size_t bytes = (size_t)(next - text);
+        if (len + bytes >= cap) {
+            return;
+        }
+        memcpy(dst + len, text, bytes);
+        dst[len + bytes] = '\0';
+        if (gfx_measure_text_ink(font, dst) > max_px) {
+            dst[len] = '\0';
+            return;
+        }
+        len += bytes;
+    }
+}
+
 void gfx_draw_text_centred(framebuffer_t *fb, int32_t y, const font_t *font, const char *text,
                            uint8_t value)
 {

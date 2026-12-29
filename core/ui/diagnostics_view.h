@@ -18,7 +18,9 @@
 //     a read or start failed and none succeeded since, "restarting" while it
 //     waits out the backoff before init() again -- its failures and its
 //     restarts since boot;
-//   * each reading the home screen shows, and the gas resistance under it:
+//   * each reading the home screen shows, gas resistance in IAQ's place where
+//     nothing gives one (view_model_quantity()): both are of one sensor and
+//     warm up together, so a line for each would say the same twice. Of each
 //     its status in the home screen's words, its accuracy where the source
 //     gives one, and which source the merge took it from -- a temperature
 //     "from scd4x" is the fallback at work. Where the source is a slow one
@@ -32,6 +34,7 @@
 //     adapter refused, and the local time the last state message went;
 //   * whether the wall clock is set, and from where when the composition
 //     says;
+//   * the firmware's version;
 //   * the recorder's state;
 //   * the devices beside the sensors that no sensor manager drives -- the
 //     touch controller and the RTC -- as the composition finds them: a state
@@ -77,6 +80,7 @@
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "port_net.h"
+#include "ui/view_model.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -187,16 +191,6 @@ typedef enum {
     DIAG_DEVICE_COUNT,
 } diag_device_id_t;
 
-typedef enum {
-    DIAG_FIELD_CO2 = 0,
-    DIAG_FIELD_TEMPERATURE,
-    DIAG_FIELD_HUMIDITY,
-    DIAG_FIELD_PRESSURE,
-    DIAG_FIELD_IAQ,
-    DIAG_FIELD_GAS,
-    DIAG_FIELD_COUNT,
-} diag_field_t;
-
 typedef struct {
     char name[DIAG_NAME_MAX];
     const char *state;  // "starting", "running", "failing", "restarting"
@@ -229,9 +223,8 @@ typedef struct {
     // The devices the composition has, touch first; device_count of them.
     diag_device_view_t devices[DIAG_DEVICE_COUNT];
     uint8_t device_count;
-    diag_field_view_t fields[DIAG_FIELD_COUNT];
-    bool clock_set;
-    char clock_text[DIAG_LINE_MAX];     // "Clock: set (rtc)", "Clock: not set"
+    diag_field_view_t fields[VM_FIELD_COUNT];
+    const char *version;                // the firmware's, as it is given; NULL for none
     bool recorder_trouble;              // no medium, full, failed
     char recorder_text[DIAG_LINE_MAX];  // "Recording: on", ...
 
@@ -251,6 +244,9 @@ typedef struct {
     // "last -" before the first; "" without telemetry.
     char last[DIAG_SHORT_TEXT_MAX];
 
+    bool clock_set;
+    const char *clock_source;  // where the time came from, as it is given; NULL for not said
+
     // The battery: "Battery 74 %", the status bar's number, "Battery n/a", "Battery ERR"
     // -- or "USB" on USB (docs/adr/0043), and "3976 mV"
     // whenever the gauge has a voltage, a cell's or not; "" without one.
@@ -266,8 +262,9 @@ typedef struct {
     measurement_follow_t follows[QUANTITY_COUNT];  // how each of reading->air goes on
     diag_recorder_state_t recorder;
     // Where the wall clock came from, in the composition's word -- "rtc",
-    // "console", "--wall-time" -- or NULL. Shown only while it is set.
+    // "sntp", "--wall-time" -- or NULL. Shown only while it is set.
     const char *clock_source;
+    const char *version;  // the firmware's, as git has it; may be NULL
     diag_network_t network;
     // port_clock's time at which reading->wall_time_ms was read, and the zone
     // the time of the last message is shown in; without a zone it is not.

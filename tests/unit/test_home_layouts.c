@@ -598,7 +598,7 @@ static void check_the_glyphs_of(const drawn_t *d, const air_reading_t *r)
             check_glyphs(letters, f->word);
         }
     }
-    check_glyphs(&font_roboto_percent_28, vm.battery.percent);
+    check_glyphs(&font_roboto_percent_28, vm.signs.battery.percent);
     check_glyphs(&font_roboto_time_40, vm.updated_text);
 }
 

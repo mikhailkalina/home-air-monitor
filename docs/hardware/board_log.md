@@ -5033,4 +5033,27 @@ level lighter, 11 where it was 10.
 
 **The title "Pavetra"**, 10:48 UTC (`f47154f-dirty`, 1,554,384 bytes), with the version in that grey. On USB, at the broker in 18 s
 after two failed attempts at the Wi-Fi, -64 dBm, its first two redraws without an error, 3,348 bytes of the event loop's stack
-left. How the two look on the glass is still to be said.
+left. *By the owner*: they had meant a level darker, not lighter.
+
+**The version's grey at 9**, 10:58 UTC (`6a20cee-dirty`). On USB, at the broker, 3,316 bytes of the event loop's stack left. It ran
+eleven minutes: the owner asked for the next image meanwhile.
+
+**The bar's icons in the menu, and the version on its line**, 11:09 UTC (`6a20cee-dirty`, 1,555,104 bytes; ADR 0058, amended). On USB,
+at the broker in 25 s after three failed attempts at the Wi-Fi, 3,468 bytes of the event loop's stack left at the first frame, no
+line of an error in what was read of its first 100 s, all but 20 of them. The owner's finger went through the pages, 82 interrupts of the controller without a failed
+read:
+
+- the menu is on the glass 1.82-1.86 s after a tap, the diagnostics 1.92-1.93 and home 1.97-1.98, as before;
+- **an icon that changed while the menu was up**: a minute after the session began the broker's cloud got its tick there, by a
+  partial refresh of 60 x 44 pixels at 706,14, that icon and nothing else.
+
+*By the owner*, after 58 events of the controller without a failed read: the version in black, on the menu's line and on the
+diagnostics; and only the icons to answer a finger, with a little room, and not the names beside them.
+
+**The icons alone lead, and the clock on the diagnostics**, 11:21 UTC (`6a20cee-dirty`, 1,555,520 bytes; ADR 0058, amended). On USB,
+at the broker in 17 s after two failed attempts at the Wi-Fi, -60 dBm, 3,460 bytes of the event loop's stack left at the first
+frame, no line of an error in its first 45 s. *By the owner*, after three minutes and 49 events without a failed read: the names are to
+answer again, as before.
+
+**The names answer again**, 11:26 UTC (`6a20cee-dirty`, 1,555,440 bytes). On USB, at the broker in 18 s after two failed attempts at the
+Wi-Fi, -61 dBm, 3,460 bytes of the event loop's stack left at the first frame, no line of an error or a warning in its first 40 s.

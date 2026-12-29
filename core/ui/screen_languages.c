@@ -2,6 +2,7 @@
 
 #include "ui/screen_languages.h"
 
+#include "ui/bar_signs.h"
 #include "ui/language.h"
 
 // English first, which a new device speaks, and the others by the alphabet of their own names,
@@ -33,9 +34,10 @@ menu_answer_t screen_languages_answer(uint16_t x, uint16_t y)
                            .option = (uint8_t)k_page[from_left / COLUMN_STEP][row]};
 }
 
-void screen_languages_render(framebuffer_t *fb, const look_t *look)
+void screen_languages_render(framebuffer_t *fb, const look_t *look, const vm_signs_t *signs)
 {
     menu_draw_page(fb, language_of(look)->words[WORD_LANGUAGE]);
+    bar_signs_draw(fb, signs);
     for (int32_t column = 0; column < SCREEN_LANGUAGES_COLUMNS; ++column) {
         for (int32_t row = 0; row < SCREEN_LANGUAGES_ROWS; ++row) {
             const language_id_t language = k_page[column][row];

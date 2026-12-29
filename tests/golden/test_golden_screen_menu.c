@@ -13,15 +13,27 @@
 #include "hac_test.h"
 #include "ui/screen_languages.h"
 #include "ui/screen_menu.h"
+#include "ui/view_model.h"
 
 #define PANEL_WIDTH 960u
 #define PANEL_HEIGHT 540u
 static uint8_t g_pixels[PANEL_WIDTH / 2u * PANEL_HEIGHT];
 
-// As the board has it from git: the menu says it beside its title.
+// A battery's device, its last report delivered.
+static const vm_signs_t k_signs = {.battery = {.percent = "87", .bars = 3u},
+                                   .wifi = VM_WIFI_STRONG,
+                                   .broker = VM_BROKER_SENT,
+                                   .touch = TOUCH_WORKS};
+
+// The version as the board has it from git.
 static void draw_menu(framebuffer_t *fb, const look_t *look)
 {
-    screen_menu_render(fb, look, "f47154f-dirty");
+    screen_menu_render(fb, look, &k_signs, "f47154f-dirty");
+}
+
+static void draw_languages(framebuffer_t *fb, const look_t *look)
+{
+    screen_languages_render(fb, look, &k_signs);
 }
 
 static void render(void (*draw)(framebuffer_t *fb, const look_t *look), const look_t *look,
@@ -47,11 +59,11 @@ static void the_menu_and_what_is_chosen(void)
 static void in_the_language_that_is_chosen(void)
 {
     look_t look = look_default();
-    render(screen_languages_render, &look, "screen_languages");
+    render(draw_languages, &look, "screen_languages");
     look.chosen[LOOK_LANGUAGE] = LANGUAGE_UKRAINIAN;
     look.chosen[LOOK_PRESSURE] = PRESSURE_MMHG;
     render(draw_menu, &look, "screen_menu_ukrainian");
-    render(screen_languages_render, &look, "screen_languages_ukrainian");
+    render(draw_languages, &look, "screen_languages_ukrainian");
 }
 
 int main(void)

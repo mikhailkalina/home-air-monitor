@@ -18,6 +18,8 @@
 // "3 / 4  " before a stage of an update (ui/screen_firmware_update.c), the longest that is put
 // before a word; a date and a time are the longest put into one.
 #define STEP_BYTES 7u
+// As long as ESP-IDF lets a firmware's version be (esp_app_desc_t).
+#define VERSION_BYTES 31u
 
 static const char *g_name;  // of the language that is looked at, for a failure
 
@@ -65,9 +67,12 @@ static void check_every_word(const language_t *language)
         }
         check(is_utf8(word), word, __LINE__);
         check(word[0] != ' ' && word[strlen(word) - 1u] != ' ', word, __LINE__);
-        const bool filled = i == WORD_WRITTEN || i == WORD_NO_MEASUREMENTS_SINCE;
+        const bool filled =
+            i == WORD_WRITTEN || i == WORD_NO_MEASUREMENTS_SINCE || i == WORD_FIRMWARE;
         check(count_of(word, "{}") == (filled ? 1u : 0u), word, __LINE__);
-        const size_t more = filled ? VM_UPDATED_TEXT_MAX : STEP_BYTES;
+        const size_t more = (i == WORD_FIRMWARE) ? VERSION_BYTES
+                            : filled             ? VM_UPDATED_TEXT_MAX
+                                                 : STEP_BYTES;
         check(strlen(word) + more < LANGUAGE_TEXT_MAX, word, __LINE__);
     }
 }

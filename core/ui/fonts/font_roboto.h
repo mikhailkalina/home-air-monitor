@@ -44,7 +44,8 @@ extern const font_t font_roboto_narrow_82;
 extern const font_t font_roboto_time_40;
 extern const font_t font_roboto_percent_28;
 
-// The firmware's version on the menu, which may be of any ASCII: as light as a unit.
+// The firmware's version, which may be of any ASCII, and the menu's word for it: as light as
+// a unit.
 extern const font_t font_roboto_version_30;
 
 #ifdef __cplusplus

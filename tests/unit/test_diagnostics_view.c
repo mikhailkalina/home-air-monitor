@@ -4,7 +4,7 @@
 // facts -- how they are read out of the modules that know them is
 // tests/unit/test_diagnostics_facts.c's: each
 // source's state, failures and restarts; each reading's status, accuracy and
-// source; the clock and the recorder; the network; the touch controller, the
+// source; the clock, the version and the recorder; the network; the touch controller, the
 // RTC and the battery -- and diag_view_equal(), which decides whether the
 // screen redraws: for everything it draws, the network's signal and the
 // battery's millivolts included, and for nothing it does not -- the readings'
@@ -46,11 +46,11 @@ static diag_facts_t facts(void)
     return f;
 }
 
-static diag_view_t build(const char *clock_source, diag_recorder_state_t recorder)
+static diag_view_t build(const char *version, diag_recorder_state_t recorder)
 {
     diag_facts_t f = facts();
     f.recorder = recorder;
-    f.clock_source = clock_source;
+    f.version = version;
     diag_view_t v;
     diag_view_build(&v, &f);
     return v;
@@ -62,7 +62,7 @@ static void every_source_with_its_state_and_counts(void)
     g_sources[1].state = DIAG_SOURCE_FAILING;
     g_sources[1].failures = 7u;
     g_sources[1].restarts = 2u;
-    const diag_view_t v = build("rtc", DIAG_RECORDER_ON);
+    const diag_view_t v = build("f47154f", DIAG_RECORDER_ON);
     HAC_CHECK_EQ_INT(v.slot_count, 2);
     HAC_CHECK(strcmp(v.slots[0].name, "scd4x") == 0);
     HAC_CHECK(strcmp(v.slots[0].state, "running") == 0);
@@ -104,7 +104,7 @@ static void a_source_without_a_name_is_a_question_mark(void)
     g_sources[0].name = NULL;
     const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(v.slots[0].name, "?") == 0);
-    HAC_CHECK(strcmp(v.fields[DIAG_FIELD_CO2].source, "?") == 0);
+    HAC_CHECK(strcmp(v.fields[VM_FIELD_CO2].source, "?") == 0);
 }
 
 static void counts_stop_at_999_plus(void)
@@ -131,28 +131,82 @@ static void every_reading_with_status_accuracy_and_source(void)
     const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
 
     const diag_field_view_t *f = v.fields;
-    HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].label, "CO2") == 0);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].status, "ok") == 0);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].note, "-") == 0);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_CO2].source, "scd4x") == 0);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_TEMPERATURE].source, "scd4x") == 0);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_HUMIDITY].status, "ERR") == 0);
-    HAC_CHECK(f[DIAG_FIELD_HUMIDITY].trouble);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_PRESSURE].status, "stale") == 0);
-    HAC_CHECK(!f[DIAG_FIELD_PRESSURE].trouble);
-    HAC_CHECK(strcmp(f[DIAG_FIELD_IAQ].note, "low") == 0);
-    HAC_CHECK(f[DIAG_FIELD_IAQ].trouble);  // a number its source has not calibrated
-    HAC_CHECK(strcmp(f[DIAG_FIELD_GAS].label, "Gas") == 0);
+    HAC_CHECK(strcmp(f[VM_FIELD_CO2].label, "CO2") == 0);
+    HAC_CHECK(strcmp(f[VM_FIELD_CO2].status, "ok") == 0);
+    HAC_CHECK(strcmp(f[VM_FIELD_CO2].note, "-") == 0);
+    HAC_CHECK(strcmp(f[VM_FIELD_CO2].source, "scd4x") == 0);
+    HAC_CHECK(strcmp(f[VM_FIELD_TEMPERATURE].source, "scd4x") == 0);
+    HAC_CHECK(strcmp(f[VM_FIELD_HUMIDITY].status, "ERR") == 0);
+    HAC_CHECK(f[VM_FIELD_HUMIDITY].trouble);
+    HAC_CHECK(strcmp(f[VM_FIELD_PRESSURE].status, "stale") == 0);
+    HAC_CHECK(!f[VM_FIELD_PRESSURE].trouble);
+    HAC_CHECK(strcmp(f[VM_FIELD_IAQ].note, "low") == 0);
+    HAC_CHECK(f[VM_FIELD_IAQ].trouble);  // a number its source has not calibrated
+    HAC_CHECK(strcmp(f[VM_FIELD_IAQ].label, "IAQ") == 0);
 
-    // Nothing provides it: no source.
+    // Nothing provides it, nor the gas resistance: no source.
     g_r.air.iaq = measurement_unavailable();
+    g_r.air.gas_resistance_ohm = measurement_unavailable();
     const diag_view_t w = build(NULL, DIAG_RECORDER_NONE);
-    HAC_CHECK(strcmp(w.fields[DIAG_FIELD_IAQ].status, "n/a") == 0);
-    HAC_CHECK(strcmp(w.fields[DIAG_FIELD_IAQ].source, "") == 0);
+    HAC_CHECK(strcmp(w.fields[VM_FIELD_IAQ].status, "n/a") == 0);
+    HAC_CHECK(strcmp(w.fields[VM_FIELD_IAQ].source, "") == 0);
     // A source id none of them has.
     g_r.air.co2_ppm.source_id = 9u;
     const diag_view_t u = build(NULL, DIAG_RECORDER_NONE);
-    HAC_CHECK(strcmp(u.fields[DIAG_FIELD_CO2].source, "") == 0);
+    HAC_CHECK(strcmp(u.fields[VM_FIELD_CO2].source, "") == 0);
+}
+
+// Gas resistance has IAQ's line where nothing gives an IAQ, as on the home screen, and never
+// while something does, whatever is wrong with it.
+static void one_line_for_iaq_or_the_gas(void)
+{
+    static const value_status_t k_given[] = {VAL_WARMUP, VAL_STALE, VAL_ERROR};
+    for (size_t i = 0u; i < sizeof(k_given) / sizeof(k_given[0]); ++i) {
+        setup();
+        g_r.air.iaq = measurement_status(k_given[i], 100u, 1u);
+        g_r.air.gas_resistance_ohm = measurement_ok(153000.0f, 100u, 2u);
+        const diag_view_t v = build(NULL, DIAG_RECORDER_NONE);
+        HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].label, "IAQ") == 0);
+        HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].source, "scd4x") == 0);
+    }
+    setup();
+    g_r.air.iaq = measurement_unavailable();
+    g_r.air.gas_resistance_ohm = measurement_status(VAL_WARMUP, 100u, 2u);
+    diag_facts_t f = facts();
+    f.follows[QUANTITY_GAS_RESISTANCE] = (measurement_follow_t){FOLLOW_WAITS, 1u};
+    diag_view_t v;
+    diag_view_build(&v, &f);
+    HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].label, "Gas") == 0);
+    HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].status, "warm") == 0);
+    HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].note, "waits for scd4x") == 0);
+    HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].source, "bme68x") == 0);
+}
+
+// Whether the time is known, and who said it, which a clock that is not set has nobody for.
+static void the_clock(void)
+{
+    setup();
+    diag_facts_t f = facts();
+    f.clock_source = "sntp";
+    diag_view_t by_sntp;
+    diag_view_build(&by_sntp, &f);
+    HAC_CHECK(by_sntp.clock_set);
+    HAC_CHECK(strcmp(by_sntp.clock_source, "sntp") == 0);
+
+    f.clock_source = NULL;
+    diag_view_t by_nobody;
+    diag_view_build(&by_nobody, &f);
+    HAC_CHECK(by_nobody.clock_set);
+    HAC_CHECK(by_nobody.clock_source == NULL);
+    HAC_CHECK(!diag_view_equal(&by_sntp, &by_nobody));
+
+    g_r.wall_time_ms = 0u;
+    f.clock_source = "rtc";
+    diag_view_t not_set;
+    diag_view_build(&not_set, &f);
+    HAC_CHECK(!not_set.clock_set);
+    HAC_CHECK(not_set.clock_source == NULL);
+    HAC_CHECK(!diag_view_equal(&by_nobody, &not_set));
 }
 
 // In the accuracy's place, which only IAQ's source fills.
@@ -179,35 +233,31 @@ static void how_a_reading_goes_on_between_its_source_s(void)
         f.follows[QUANTITY_IAQ] = k_cases[i].follow;
         diag_view_t v;
         diag_view_build(&v, &f);
-        const diag_field_view_t *t = &v.fields[DIAG_FIELD_TEMPERATURE];
+        const diag_field_view_t *t = &v.fields[VM_FIELD_TEMPERATURE];
         hac_test_check(strcmp(t->note, k_cases[i].note) == 0, t->note, k_cases[i].note, __LINE__);
         HAC_CHECK(!t->trouble);
         HAC_CHECK(strcmp(t->source, "bme68x") == 0);
-        HAC_CHECK(strcmp(v.fields[DIAG_FIELD_HUMIDITY].note, "-") == 0);
-        HAC_CHECK(strcmp(v.fields[DIAG_FIELD_IAQ].note, "high") == 0);  // the accuracy first
-        HAC_CHECK(!diag_view_equal(&v, &before));                       // each is another picture
+        HAC_CHECK(strcmp(v.fields[VM_FIELD_HUMIDITY].note, "-") == 0);
+        HAC_CHECK(strcmp(v.fields[VM_FIELD_IAQ].note, "high") == 0);  // the accuracy first
+        HAC_CHECK(!diag_view_equal(&v, &before));                     // each is another picture
         before = v;
     }
 }
 
-static void the_clock_and_the_recorder(void)
+static void the_version_and_the_recorder(void)
 {
     setup();
-    diag_view_t v = build("rtc", DIAG_RECORDER_ON);
-    HAC_CHECK(v.clock_set);
-    HAC_CHECK(strcmp(v.clock_text, "Clock: set (rtc)") == 0);
+    diag_view_t v = build("f47154f", DIAG_RECORDER_ON);
+    HAC_CHECK(strcmp(v.version, "f47154f") == 0);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: on") == 0);
     HAC_CHECK(!v.recorder_trouble);
 
     v = build(NULL, DIAG_RECORDER_NO_MEDIUM);
-    HAC_CHECK(strcmp(v.clock_text, "Clock: set") == 0);
+    HAC_CHECK(v.version == NULL);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: no medium") == 0);
     HAC_CHECK(v.recorder_trouble);
 
-    g_r.wall_time_ms = 0u;
-    v = build("rtc", DIAG_RECORDER_NONE);
-    HAC_CHECK(!v.clock_set);
-    HAC_CHECK(strcmp(v.clock_text, "Clock: not set") == 0);  // no source for a clock not set
+    v = build(NULL, DIAG_RECORDER_NONE);
     HAC_CHECK(strcmp(v.recorder_text, "Recording: off") == 0);
 
     v = build(NULL, DIAG_RECORDER_FULL);
@@ -221,30 +271,30 @@ static void the_clock_and_the_recorder(void)
 static void equal_ignores_what_the_screen_does_not_draw(void)
 {
     setup();
-    const diag_view_t a = build("rtc", DIAG_RECORDER_ON);
+    const diag_view_t a = build("f47154f", DIAG_RECORDER_ON);
     // A new reading, its time, the wall clock moving: none of it drawn, the
     // same picture.
     g_r.air.co2_ppm = measurement_ok(735.0f, 5100u, 1u);
     g_r.wall_time_ms += 5000u;
-    const diag_view_t b = build("rtc", DIAG_RECORDER_ON);
+    const diag_view_t b = build("f47154f", DIAG_RECORDER_ON);
     HAC_CHECK(diag_view_equal(&a, &b));
 
     // A failure is not.
     g_sources[0].failures = 1u;
-    const diag_view_t c = build("rtc", DIAG_RECORDER_ON);
+    const diag_view_t c = build("f47154f", DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&a, &c));
-    // Nor a status, an accuracy, the recorder, the clock.
+    // Nor a status, an accuracy, the recorder, the version.
     setup();
     g_r.air.iaq = measurement_ok(55.0f, 100u, 2u);
     g_r.air.iaq.accuracy = ACC_MEDIUM;
-    const diag_view_t d = build("rtc", DIAG_RECORDER_ON);
+    const diag_view_t d = build("f47154f", DIAG_RECORDER_ON);
     g_r.air.iaq.accuracy = ACC_HIGH;
-    const diag_view_t e = build("rtc", DIAG_RECORDER_ON);
+    const diag_view_t e = build("f47154f", DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&d, &e));
     HAC_CHECK(!diag_view_equal(&d, &(diag_view_t){0}));
-    const diag_view_t g = build("rtc", DIAG_RECORDER_FULL);
+    const diag_view_t g = build("f47154f", DIAG_RECORDER_FULL);
     HAC_CHECK(!diag_view_equal(&e, &g));
-    const diag_view_t h = build("console", DIAG_RECORDER_ON);
+    const diag_view_t h = build(NULL, DIAG_RECORDER_ON);
     HAC_CHECK(!diag_view_equal(&e, &h));
 }
 
@@ -255,7 +305,7 @@ static void without_sources_there_are_no_lines_for_them(void)
     diag_view_t v;
     diag_view_build(&v, &f);
     HAC_CHECK_EQ_INT(v.slot_count, 0);
-    HAC_CHECK(strcmp(v.fields[DIAG_FIELD_CO2].source, "") == 0);
+    HAC_CHECK(strcmp(v.fields[VM_FIELD_CO2].source, "") == 0);
 }
 
 // --- the network -------------------------------------------------------------------
@@ -290,7 +340,6 @@ static diag_view_t build_net(const diag_network_t *n, link_status_t held)
     g_r.link = held;
     diag_facts_t f = facts();
     f.recorder = DIAG_RECORDER_ON;
-    f.clock_source = "rtc";
     f.network = *n;
     f.now_ms = NOW_MS;
     f.zone = &k_vilnius_utc2;
@@ -602,7 +651,7 @@ static diag_view_t build_battery(measurement_f32_t percent, measurement_f32_t mv
 {
     g_r.battery_percent = percent;
     g_r.battery_mv = mv;
-    return build("rtc", DIAG_RECORDER_ON);
+    return build("f47154f", DIAG_RECORDER_ON);
 }
 
 // The gauge's four states (core/app/battery_gauge.h, battery_gauge_fill()).
@@ -708,7 +757,9 @@ int main(void)
     HAC_RUN(counts_stop_at_999_plus);
     HAC_RUN(every_reading_with_status_accuracy_and_source);
     HAC_RUN(how_a_reading_goes_on_between_its_source_s);
-    HAC_RUN(the_clock_and_the_recorder);
+    HAC_RUN(one_line_for_iaq_or_the_gas);
+    HAC_RUN(the_clock);
+    HAC_RUN(the_version_and_the_recorder);
     HAC_RUN(equal_ignores_what_the_screen_does_not_draw);
     HAC_RUN(without_sources_there_are_no_lines_for_them);
     HAC_RUN(a_working_session_and_its_network);

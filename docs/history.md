@@ -1527,11 +1527,25 @@ every language.
 was the deeper trouble: it said "Home Air" on every page, and led home from the languages too, which "back" does not say. So
 each page has its own name in one header with an angle, all of the header leads one level back, and the diagnostics
 screen, which was left by a tap anywhere, has the header too and can be touched under it. For the 27 px that the header is higher
-there, its thirteen lines moved 2 px closer together each; the menu's are 77 px high, not 79. And beside "Menu" stands the
-firmware's version, which the log, the console and Home Assistant knew and the glass did not. It is a commit's hash, for the
+there, its thirteen lines moved 2 px closer together each; the menu's are 77 px high, not 79. The menu says the firmware's
+version, which the log, the console and Home Assistant knew and the glass did not. It is a commit's hash, for the
 repository has no tag; one of the form v0.6.0 would show by itself. The home screen's title is "Pavetra" since that day, a
 working name; Home Assistant, the USB disk and the repository keep "Home Air Monitor".
 
 On the host: the nine golden frames of the menu, the languages and the diagnostics changed, and the home screen's in their
-title alone. Seventeen faults
-put in on purpose are each found, one of them, the tone of a clock that is not set, by a golden frame alone.
+title alone. Seventeen faults put in on purpose are each found, one of them by a golden frame alone.
+
+**The bar's icons in the menu**, the owner's wish once they had seen that on the glass. The version had been at the right of
+the menu's header, and gave its place to the five icons of the home screen, which are drawn by one module now and stand where
+they stood. The version went to the line of the diagnostics, under the language's name, and to that screen's header, where
+the clock's state was. The menu, which had been redrawn for a choice alone, is redrawn for an icon too, by the home screen's
+own rule.
+
+Once they had seen that, two more. The version is black: a grey for it had been 11, 10 and 9 in one day, each too light. And
+the clock, which had lost its place to the version and found none at the foot, beside the battery and the recorder, has a
+line of its own: the owner saw the room for it in gas resistance, whose line said what IAQ's did, and the two share one now, as
+on the home screen. A third was undone within minutes of being on the board: the icons alone to answer a finger, and not
+the names beside them.
+
+On the host: the same nine frames, and not one of the home screen's, which so shows that moving its icons changed nothing.
+Twenty-eight faults put in on purpose are each found.

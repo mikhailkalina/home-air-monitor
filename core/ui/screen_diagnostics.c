@@ -5,6 +5,7 @@
 #include <stddef.h>
 
 #include "ui/fonts/font_dejavu_sans.h"
+#include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/ink.h"
 
@@ -20,22 +21,6 @@ static void draw_rule(framebuffer_t *fb, int32_t y)
 {
     gfx_fill_rect(fb, SCREEN_DIAG_MARGIN, y, (int32_t)fb->width - 2 * SCREEN_DIAG_MARGIN,
                   SCREEN_DIAG_RULE_PX, ink_in(fb, INK_SECONDARY));
-}
-
-// The longest beginning of `text` whose ink fits `max_px`.
-static void fit(char *dst, size_t cap, const font_t *font, const char *text, int32_t max_px)
-{
-    size_t n = 0u;
-    dst[0] = '\0';
-    while (text[n] != '\0' && n + 1u < cap) {
-        dst[n] = text[n];
-        dst[n + 1u] = '\0';
-        if (gfx_measure_text_ink(font, dst) > max_px) {
-            dst[n] = '\0';
-            return;
-        }
-        ++n;
-    }
 }
 
 static void join(char *dst, size_t cap, const char *a, const char *b)
@@ -65,8 +50,8 @@ static void draw_source_line(framebuffer_t *fb, size_t line, const char *name, c
     const int32_t y = SCREEN_DIAG_SLOTS_BASELINE + (int32_t)line * SCREEN_DIAG_PITCH;
     char text[TEXT_MAX];
 
-    fit(text, sizeof(text), font, name,
-        SCREEN_DIAG_SLOT_STATE_X - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_SLOT_NAME_X);
+    gfx_fit_text(text, sizeof(text), font, name,
+                 SCREEN_DIAG_SLOT_STATE_X - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_SLOT_NAME_X);
     (void)gfx_draw_text(fb, SCREEN_DIAG_SLOT_NAME_X, y, font, text, ink_in(fb, INK_PRIMARY));
     (void)gfx_draw_text(fb, SCREEN_DIAG_SLOT_STATE_X, y, font, state, tone(fb, trouble));
     join(text, sizeof(text), "failures ", failures);
@@ -102,7 +87,7 @@ static void draw_fields(framebuffer_t *fb, const diag_view_t *v)
 {
     const font_t *font = &font_dejavu_sans_32;
     const int32_t right = (int32_t)fb->width - SCREEN_DIAG_MARGIN;
-    for (size_t i = 0u; i < DIAG_FIELD_COUNT; ++i) {
+    for (size_t i = 0u; i < VM_FIELD_COUNT; ++i) {
         const diag_field_view_t *f = &v->fields[i];
         const int32_t y = SCREEN_DIAG_FIELDS_BASELINE + (int32_t)i * SCREEN_DIAG_PITCH;
 
@@ -111,8 +96,9 @@ static void draw_fields(framebuffer_t *fb, const diag_view_t *v)
         (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_STATUS_X, y, font, f->status,
                             tone(fb, f->trouble));
         char note[TEXT_MAX];
-        fit(note, sizeof(note), font, f->note,
-            SCREEN_DIAG_FIELD_SOURCE_X - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_FIELD_NOTE_X);
+        gfx_fit_text(note, sizeof(note), font, f->note,
+                     SCREEN_DIAG_FIELD_SOURCE_X - SCREEN_DIAG_COLUMN_GAP -
+                         SCREEN_DIAG_FIELD_NOTE_X);
         (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_NOTE_X, y, font, note, tone(fb, f->trouble));
 
         char from[TEXT_MAX];
@@ -121,7 +107,8 @@ static void draw_fields(framebuffer_t *fb, const diag_view_t *v)
         } else {
             char name[TEXT_MAX];
             const int32_t prefix = gfx_measure_text(font, "from ");
-            fit(name, sizeof(name), font, f->source, right - SCREEN_DIAG_FIELD_SOURCE_X - prefix);
+            gfx_fit_text(name, sizeof(name), font, f->source,
+                         right - SCREEN_DIAG_FIELD_SOURCE_X - prefix);
             join(from, sizeof(from), "from ", name);
         }
         (void)gfx_draw_text(fb, SCREEN_DIAG_FIELD_SOURCE_X, y, font, from,
@@ -150,8 +137,8 @@ static void draw_network(framebuffer_t *fb, const diag_view_t *v)
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_STATE_X, wifi_y, font, v->wifi_state,
                         tone(fb, v->wifi_trouble));
     char name[TEXT_MAX];
-    fit(name, sizeof(name), font, v->ssid,
-        SCREEN_DIAG_NET_COUNT_X - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_NET_DETAIL_X);
+    gfx_fit_text(name, sizeof(name), font, v->ssid,
+                 SCREEN_DIAG_NET_COUNT_X - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_NET_DETAIL_X);
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_DETAIL_X, wifi_y, font, name, well);
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_COUNT_X, wifi_y, font, v->rssi, well);
     draw_right(fb, wifi_y, v->address, well);
@@ -163,6 +150,21 @@ static void draw_network(framebuffer_t *fb, const diag_view_t *v)
     (void)gfx_draw_text(fb, SCREEN_DIAG_NET_COUNT_X, mqtt_y, font, v->refused,
                         tone(fb, v->refused_trouble));
     draw_right(fb, mqtt_y, v->last, well);
+}
+
+// In the network's columns.
+static void draw_clock(framebuffer_t *fb, const diag_view_t *v)
+{
+    const font_t *font = &font_dejavu_sans_32;
+    const int32_t y = SCREEN_DIAG_NET_BASELINE + 2 * SCREEN_DIAG_PITCH;
+    (void)gfx_draw_text(fb, SCREEN_DIAG_NET_LABEL_X, y, font, "Clock", ink_in(fb, INK_PRIMARY));
+    (void)gfx_draw_text(fb, SCREEN_DIAG_NET_STATE_X, y, font, v->clock_set ? "set" : "not set",
+                        tone(fb, !v->clock_set));
+    if (v->clock_source != NULL) {
+        char from[TEXT_MAX];
+        join(from, sizeof(from), "from ", v->clock_source);
+        (void)gfx_draw_text(fb, SCREEN_DIAG_NET_DETAIL_X, y, font, from, ink_in(fb, INK_SECONDARY));
+    }
 }
 
 // The battery at the left -- its number, then its millivolts -- and the
@@ -182,13 +184,24 @@ static void draw_foot(framebuffer_t *fb, const diag_view_t *v)
                         tone(fb, v->recorder_trouble));
 }
 
+// At the other end of the header, in its typeface.
+static void draw_version(framebuffer_t *fb, const char *version)
+{
+    const font_t *font = &font_roboto_version_30;
+    const int32_t right = (int32_t)fb->width - SCREEN_DIAG_MARGIN;
+    if (version != NULL) {
+        (void)gfx_draw_text(fb, right - gfx_measure_text_ink(font, version), MENU_TITLE_BASELINE,
+                            font, version, ink_in(fb, INK_PRIMARY));
+    }
+}
+
 void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language)
 {
     menu_draw_page(fb, language->words[WORD_DIAGNOSTICS]);
-    menu_draw_beside_title(fb, &font_dejavu_sans_32, v->clock_text,
-                           v->clock_set ? INK_SECONDARY : INK_PRIMARY);
+    draw_version(fb, v->version);
     draw_slots(fb, v);
     draw_fields(fb, v);
     draw_network(fb, v);
+    draw_clock(fb, v);
     draw_foot(fb, v);
 }

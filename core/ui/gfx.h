@@ -11,6 +11,7 @@
 #ifndef HAC_CORE_UI_GFX_H
 #define HAC_CORE_UI_GFX_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "frame/framebuffer.h"
@@ -79,6 +80,10 @@ int32_t gfx_measure_text(const font_t *font, const char *text);
 // pixel past its own advance -- and is what to right-align text by, so its
 // ink, not its advance, ends at the edge.
 int32_t gfx_measure_text_ink(const font_t *font, const char *text);
+
+// The longest beginning of `text` whose ink is no wider than `max_px`, whole characters, into
+// `dst`, terminated; shorter if `cap` is.
+void gfx_fit_text(char *dst, size_t cap, const font_t *font, const char *text, int32_t max_px);
 
 // Draws `text` on the baseline `y` with its ink in the middle of the buffer's width.
 void gfx_draw_text_centred(framebuffer_t *fb, int32_t y, const font_t *font, const char *text,

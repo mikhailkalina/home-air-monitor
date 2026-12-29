@@ -13,6 +13,7 @@
 #include "config/look.h"
 #include "frame/framebuffer.h"
 #include "ui/menu_parts.h"
+#include "ui/view_model.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,8 +30,8 @@ extern "C" {
 menu_answer_t screen_languages_answer(uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb`, clipping as screen_home_render() does. The language that `look`
-// has chosen is white on black.
-void screen_languages_render(framebuffer_t *fb, const look_t *look);
+// has chosen is white on black, and the header has the signs that the menu's has.
+void screen_languages_render(framebuffer_t *fb, const look_t *look, const vm_signs_t *signs);
 
 #ifdef __cplusplus
 }

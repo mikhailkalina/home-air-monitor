@@ -8,13 +8,13 @@
 // name can be, the network's -- "joining", a network's name of 32 octets,
 // "-127 dBm", "255.255.255.255", "offline", "sent 999k+", "refused 999+",
 // "last 15.10 23:58" (docs/adr/0031-the-network-on-the-screen.md) --
-// "Clock: set (--wall-time)" at the header's end, the devices' lines --
+// the longest version at the header's end, the devices' lines --
 // "starting", "drift -99.9 ppm" -- "Battery 100 % 6600 mV" and "Recording:
 // no medium" (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md)
 // -- with every line of the sources' section filled, and checks by pixels that
 // nothing reaches the margins or a rule, that each column keeps clear of the
 // next, that every line stays a line of its own, and that the title, in every
-// language, and the clock, as the two halves of the last line, never meet.
+// language, and the version, as the two halves of the last line, never meet.
 
 #include <stdint.h>
 #include <string.h>
@@ -38,6 +38,9 @@
 #define RULE_CLEARANCE 3
 #define LINE_CLEARANCE 2
 #define HALVES_CLEARANCE 24
+
+// As long as ESP-IDF lets one be (esp_app_desc_t), and as wide as git makes them.
+#define LONGEST_VERSION "phase-6-languages-88-g0b480a1-d"
 
 static uint8_t g_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_fb;
@@ -105,7 +108,7 @@ static void set(char *dst, size_t cap, const char *src)
 
 // Every line of the sources' section, every column at its widest: as many
 // sources as leave room for both devices, then the devices.
-static diag_view_t widest(const char *clock, const char *recorder)
+static diag_view_t widest(const char *recorder)
 {
     diag_view_t v;
     memset(&v, 0, sizeof(v));
@@ -131,18 +134,19 @@ static diag_view_t widest(const char *clock, const char *recorder)
     }
     set(v.battery, sizeof(v.battery), "Battery 100 %");
     set(v.battery_mv, sizeof(v.battery_mv), "6600 mV");  // the ADC's whole range, divided by 2
-    static const char *const labels[DIAG_FIELD_COUNT] = {"CO2",      "Temperature", "Humidity",
-                                                         "Pressure", "IAQ",         "Gas"};
-    for (size_t i = 0u; i < DIAG_FIELD_COUNT; ++i) {
+    static const char *const labels[VM_FIELD_COUNT] = {"CO2", "Temperature", "Humidity", "Pressure",
+                                                       "IAQ"};
+    for (size_t i = 0u; i < VM_FIELD_COUNT; ++i) {
         v.fields[i].label = labels[i];
         v.fields[i].status = "warm";
         set(v.fields[i].note, sizeof(v.fields[i].note), "follows WWWWWWWWWWWWWWWWWWWWWWW");
         set(v.fields[i].source, sizeof(v.fields[i].source), "WWWWWWWWWWWWWWWWWWWWWWW");
         v.fields[i].trouble = true;
     }
-    v.fields[DIAG_FIELD_CO2].label = "Temperature";  // the widest label on every line
+    v.fields[VM_FIELD_CO2].label = "Temperature";  // the widest label on every line
     v.clock_set = true;
-    set(v.clock_text, sizeof(v.clock_text), clock);
+    v.clock_source = "--wall-time";  // the simulator's, wider than any of the board's
+    v.version = LONGEST_VERSION;
     set(v.recorder_text, sizeof(v.recorder_text), recorder);
     v.recorder_trouble = true;
 
@@ -222,7 +226,7 @@ static void check_layout(const char *what)
                        (int)SCREEN_DIAG_SOURCE_LINES,
                    "every source's and device's line stays a line of its own", what, __LINE__);
     hac_test_check(count_bands(m, fields_top, PANEL_W - m - 1, fields_bottom, LINE_CLEARANCE) ==
-                       (int)DIAG_FIELD_COUNT,
+                       (int)VM_FIELD_COUNT,
                    "every reading's line stays a line of its own", what, __LINE__);
 
     const int32_t slot_cols[] = {SCREEN_DIAG_SLOT_NAME_X, SCREEN_DIAG_SLOT_STATE_X,
@@ -232,10 +236,11 @@ static void check_layout(const char *what)
                                   SCREEN_DIAG_FIELD_NOTE_X, SCREEN_DIAG_FIELD_SOURCE_X};
     check_columns(field_cols, 4u, fields_top, fields_bottom, what);
 
-    // The network's two lines and the clock's below the last rule.
+    // The network's two lines, the clock's and the battery's below the last rule.
     const int32_t bottom_top = SCREEN_DIAG_FIELDS_RULE_Y + rule;
-    hac_test_check(count_bands(m, bottom_top, PANEL_W - m - 1, PANEL_H - 1, LINE_CLEARANCE) == 3,
-                   "the network's lines and the clock's stay lines of their own", what, __LINE__);
+    hac_test_check(count_bands(m, bottom_top, PANEL_W - m - 1, PANEL_H - 1, LINE_CLEARANCE) == 4,
+                   "the network's lines, the clock's and the battery's stay lines of their own",
+                   what, __LINE__);
     const int32_t wifi_y = SCREEN_DIAG_NET_BASELINE;
     const int32_t mqtt_y = SCREEN_DIAG_NET_BASELINE + SCREEN_DIAG_PITCH;
     const int32_t right = PANEL_W - m;
@@ -248,29 +253,39 @@ static void check_layout(const char *what)
                                  SCREEN_DIAG_NET_DETAIL_X, SCREEN_DIAG_NET_COUNT_X,
                                  right - gfx_measure_text_ink(&font_dejavu_sans_32, v->last)};
     check_columns(mqtt_cols, 5u, LINE_TOP(mqtt_y), LINE_BOTTOM(mqtt_y), what);
+    const int32_t clock_y = mqtt_y + SCREEN_DIAG_PITCH;
+    const int32_t clock_cols[] = {SCREEN_DIAG_NET_LABEL_X, SCREEN_DIAG_NET_STATE_X,
+                                  SCREEN_DIAG_NET_DETAIL_X};
+    // A clock that is not set says no more, so its longer word has the room.
+    check_columns(clock_cols, v->clock_set ? 3u : 2u, LINE_TOP(clock_y), LINE_BOTTOM(clock_y),
+                  what);
 
-    // The title is the menu's word for the page, and the clock ends at the margin.
+    // The title is the menu's word for the page, and the version ends at the margin.
     const char *title = g_language->words[WORD_DIAGNOSTICS];
     const int32_t title_end = MENU_TITLE_X + gfx_measure_text_ink(&font_roboto_text_40, title);
-    const int32_t clock_x = right - gfx_measure_text_ink(&font_dejavu_sans_32, v->clock_text);
+    const int32_t version_x = right - gfx_measure_text_ink(&font_roboto_version_30, v->version);
     const int32_t header_bottom = MENU_HEADER_H - rule - 1;
-    ok = clock_x - title_end >= HALVES_CLEARANCE &&
-         clear(title_end, 0, clock_x - 1 - widest_left_bearing(), header_bottom) &&
+    ok = version_x - title_end >= HALVES_CLEARANCE &&
+         clear(title_end, 0, version_x - 1, header_bottom) &&
          !clear(MENU_TITLE_X, 0, title_end - 1, header_bottom) &&
-         !clear(clock_x, 0, right - 1, header_bottom);
-    hac_test_check(ok, "the title and the clock stay apart", what, __LINE__);
+         !clear(version_x, 0, version_x + 20, header_bottom) &&
+         !clear(right - 20, 0, right - 1, header_bottom);
+    hac_test_check(ok, "the title and the version stay apart", what, __LINE__);
     hac_test_check(widest_gap(LINE_TOP(SCREEN_DIAG_FOOT_BASELINE), PANEL_H - 1) >= HALVES_CLEARANCE,
                    "the last line's halves stay apart", what, __LINE__);
 }
 
 static void the_widest_texts_fit(void)
 {
-    const char *clocks[] = {"Clock: set (--wall-time)", "Clock: set (recording)", "Clock: not set"};
     const char *recorders[] = {"Recording: no medium", "Recording: waiting", "Recording: off"};
     for (size_t i = 0u; i < 3u; ++i) {
-        g_view = widest(clocks[i], recorders[i]);
+        g_view = widest(recorders[i]);
         screen_diagnostics_render(&g_fb, &g_view, g_language);
-        check_layout(clocks[i]);
+        check_layout(recorders[i]);
+        g_view.clock_set = false;  // the longer word
+        g_view.clock_source = NULL;
+        screen_diagnostics_render(&g_fb, &g_view, g_language);
+        check_layout("the clock not set");
     }
 }
 
@@ -282,17 +297,39 @@ static void the_title_fits_in_every_language(void)
     framebuffer_init(&of_page, page, sizeof(page), PANEL_W, PANEL_H, PIXFMT_GRAY4);
     for (size_t i = 0u; i < LANGUAGE_COUNT; ++i) {
         g_language = &languages[i];
-        g_view = widest("Clock: set (--wall-time)", "Recording: no medium");
+        g_view = widest("Recording: no medium");
         screen_diagnostics_render(&g_fb, &g_view, g_language);
         check_layout(g_language->name);
         HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
 
-        g_view.clock_text[0] = '\0';
+        g_view.version = NULL;
         screen_diagnostics_render(&g_fb, &g_view, g_language);
         menu_draw_page(&of_page, g_language->words[WORD_DIAGNOSTICS]);
         HAC_CHECK(memcmp(page, g_pixels, (size_t)MENU_HEADER_H * g_fb.stride) == 0);
     }
     g_language = &languages[LANGUAGE_ENGLISH];
+}
+
+// Whatever a tag is called: nobody asks the font first.
+static void a_version_of_any_characters_is_drawn_in_black(void)
+{
+    static const char *const parts[] = {"0123456789.-_+/", "abcdefghijklmnopqr", "stuvwxyz",
+                                        "ABCDEFGHIJKLMN", "OPQRSTUVWXYZ"};
+    for (size_t i = 0u; i < sizeof(parts) / sizeof(parts[0]); ++i) {
+        g_view = widest("Recording: on");
+        g_view.version = parts[i];
+        screen_diagnostics_render(&g_fb, &g_view, g_language);
+        HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_version_30, INK_PRIMARY, INK_BACKGROUND));
+        unsigned black = 0u;
+        for (int32_t y = 0; y < MENU_HEADER_H - SCREEN_DIAG_RULE_PX; ++y) {
+            for (int32_t x = PANEL_W / 2; x < PANEL_W; ++x) {
+                const uint8_t level = framebuffer_get_pixel(&g_fb, x, y);
+                HAC_CHECK(level == INK_BACKGROUND || level == INK_PRIMARY);
+                black += (level == INK_PRIMARY) ? 1u : 0u;
+            }
+        }
+        HAC_CHECK(black > 500u);
+    }
 }
 
 // Every state word in each line, the longest text in the others; and the
@@ -303,14 +340,14 @@ static void every_network_word_fits(void)
     static const char *const broker[] = {"online", "offline", "off"};
     for (size_t i = 0u; i < sizeof(wifi) / sizeof(wifi[0]); ++i) {
         for (size_t j = 0u; j < sizeof(broker) / sizeof(broker[0]); ++j) {
-            g_view = widest("Clock: set (--wall-time)", "Recording: no medium");
+            g_view = widest("Recording: no medium");
             g_view.wifi_state = wifi[i];
             g_view.broker_state = broker[j];
             screen_diagnostics_render(&g_fb, &g_view, g_language);
             check_layout(wifi[i]);
         }
     }
-    g_view = widest("Clock: set (rtc)", "Recording: on");
+    g_view = widest("Recording: on");
     g_view.network_present = false;
     g_view.wifi_state = "off";
     g_view.broker_state = "off";
@@ -327,7 +364,7 @@ static void every_network_word_fits(void)
 // The network's name is shortened to its column, a gap before the signal's.
 static void a_long_network_name_is_shortened_to_its_column(void)
 {
-    g_view = widest("Clock: set", "Recording: on");
+    g_view = widest("Recording: on");
     g_view.rssi[0] = '\0';  // nothing in the next column: only the name could be there
     screen_diagnostics_render(&g_fb, &g_view, g_language);
     HAC_CHECK(clear(SCREEN_DIAG_NET_COUNT_X - SCREEN_DIAG_COLUMN_GAP,
@@ -339,7 +376,7 @@ static void a_long_network_name_is_shortened_to_its_column(void)
 
 static void a_long_name_is_shortened_to_its_column(void)
 {
-    diag_view_t v = widest("Clock: set", "Recording: on");
+    diag_view_t v = widest("Recording: on");
     g_view = v;
     screen_diagnostics_render(&g_fb, &v, g_language);
     // The name's column ends a gap before the state's.
@@ -374,7 +411,7 @@ static int source_section_lines(const diag_view_t *v)
 // No sources: the line that says so, then the devices.
 static void no_sources_says_so(void)
 {
-    diag_view_t v = widest("Clock: set", "Recording: on");
+    diag_view_t v = widest("Recording: on");
     v.slot_count = 0u;
     v.device_count = 0u;
     HAC_CHECK_EQ_INT(source_section_lines(&v), 1);
@@ -387,7 +424,7 @@ static void no_sources_says_so(void)
 // the readings least of all.
 static void the_sources_come_first_and_the_devices_while_room_remains(void)
 {
-    diag_view_t v = widest("Clock: set", "Recording: on");
+    diag_view_t v = widest("Recording: on");
     v.slot_count = DIAG_MAX_SLOTS;
     g_view = v;
     HAC_CHECK_EQ_INT(source_section_lines(&v), (int)SCREEN_DIAG_SOURCE_LINES);
@@ -408,7 +445,7 @@ static void every_battery_text_fits(void)
     static const char *const texts[] = {"Battery 100 %", "Battery n/a", "Battery ERR",
                                         "Battery stale", "Battery warm"};
     for (size_t i = 0u; i < sizeof(texts) / sizeof(texts[0]); ++i) {
-        g_view = widest("Clock: set (rtc)", "Recording: no medium");
+        g_view = widest("Recording: no medium");
         set(g_view.battery, sizeof(g_view.battery), texts[i]);
         screen_diagnostics_render(&g_fb, &g_view, g_language);
         check_layout(texts[i]);
@@ -454,6 +491,7 @@ int main(void)
     framebuffer_init(&g_fb, g_pixels, sizeof(g_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
     HAC_RUN(the_widest_texts_fit);
     HAC_RUN(the_title_fits_in_every_language);
+    HAC_RUN(a_version_of_any_characters_is_drawn_in_black);
     HAC_RUN(every_network_word_fits);
     HAC_RUN(a_long_network_name_is_shortened_to_its_column);
     HAC_RUN(the_held_link_is_not_on_the_screen);

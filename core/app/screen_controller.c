@@ -235,6 +235,7 @@ static void build_diagnostics(screen_controller_t *sc, const screen_inputs_t *in
     f.recorder =
         in->recorder.present ? diagnostics_facts_recorder(in->recorder.state) : DIAG_RECORDER_NONE;
     f.clock_source = in->clock_source;
+    f.version = in->version;
     diagnostics_facts_network(&f, in->network);
     f.now_ms = in->now_ms;
     f.zone = in->zone;
@@ -257,7 +258,8 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
     if (to_choose_on(sc->screen)) {
         // A person's taps pace it, and the way home is a full refresh.
         const bool chosen = memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
-        update_policy_evaluate_partial_content(policy, chosen, out);
+        update_policy_evaluate_partial_content(
+            policy, chosen || update_policy_signs_differ(policy, in->reading), out);
         return;
     }
     if (sc->screen == SCREEN_BATTERY_EMPTY) {
@@ -287,10 +289,12 @@ void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const 
     }
     if (to_choose_on(sc->screen)) {
         sc->pending_look = *in->look;
+        vm_signs_t signs;
+        view_model_build_signs(&signs, in->reading);
         if (sc->screen == SCREEN_MENU) {
-            screen_menu_render(fb, &sc->pending_look, in->version);
+            screen_menu_render(fb, &sc->pending_look, &signs, in->version);
         } else {
-            screen_languages_render(fb, &sc->pending_look);
+            screen_languages_render(fb, &sc->pending_look, &signs);
         }
         return;
     }

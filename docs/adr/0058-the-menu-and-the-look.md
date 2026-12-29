@@ -28,13 +28,27 @@ two quantities, a globe, a pulse. The options begin 12 px further right for it a
   "Home Air". Every page behind it has one header, 73 px high: an angle of 18 x 32 px, without a shaft or a frame, and
   beside it the page's own name, "Menu" or what the menu's line calls it, in the language that is chosen and in the type
   of the product's name. All of the header leads back, for nobody should have to hit an angle. Turned over, the same
-  angle ends the two lines that open a page.
+  angle ends the two lines that open a page, and all of such a line opens it. The angles and the three stripes alone, with
+  2 mm around them and the names dead, were on the board for some minutes that day: the owner had it undone.
+- **The menu's header, and its languages', has the home screen's five signs**, each where it is there
+  (`core/ui/bar_signs.h`), so that none moves as the menu opens: what the device is to a PC, touch, the way to Home
+  Assistant, the Wi-Fi, the battery. Not the time, which is that of readings, and none is here. A sign that changes
+  while the menu is up is drawn at once, by a partial refresh, and by the home screen's rule for what is a reason
+  (`update_policy_signs_differ()`): the signal and the percentage come with the next redraw.
 - **The diagnostics screen is touched without leaving.** Nothing under its header leads anywhere, and "tap to return" is
-  gone. The clock's state has its end of the header. Its lines stay English (ADR 0061), and stand 34 px apart where they
-  were 36: thirteen of them have to do with 27 px less.
-- **Beside "Menu" stands the firmware's version**, as ESP-IDF takes it from git and Home Assistant shows it, in a grey: it is
-  read, and not chosen. Until now nothing on the glass said it. The composition gives it to the core with the other facts
-  that only it knows (`app_hooks_t::facts`).
+  gone. Its lines stay English (ADR 0061), and stand 34 px apart where they were 36: thirteen of them have to do with 27
+  px less.
+- **The menu says the firmware's version on the line of the diagnostics**, "Firmware: f47154f", where the line above has
+  the language, and the diagnostics screen has it at its header's other end. It is what ESP-IDF takes from git and Home
+  Assistant shows; until now nothing on the glass said it. It is black, in thinner letters than a line's name: a grey,
+  11, 10 and 9 one after another, was too light to read on the panel. The composition gives
+  it to the core with the other facts that only it knows (`app_hooks_t::facts`). In the menu a long one, as of a branch's
+  tag, is cut to its place; the diagnostics screen has room for all 31 characters that ESP-IDF lets one have.
+- **The clock's state has a line of the diagnostics screen**, for the version has its place in the header: "Clock  set
+  from sntp" under the network's two. The room is gas resistance's, which has IAQ's line now, and only where nothing
+  gives an IAQ, by the home screen's own rule (`view_model_quantity()`). Both are of one sensor and warm up together, and
+  the screen never had their numbers, so a line for each said the same twice. What it no longer says is a gas reading
+  that BSEC marks invalid beside an IAQ that goes on; the log has that.
 - The menu's lines are 77 px high for the header's sake, not 79.
 
 ## Context

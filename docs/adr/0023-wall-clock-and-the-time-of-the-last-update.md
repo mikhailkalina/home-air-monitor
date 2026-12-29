@@ -332,7 +332,7 @@ deadline (`event_loop_deps_t.step`, since ADR 0047 `app_hooks_t.work`;
 `net_time_step()`): the answer logged
 (`synced`, with how far the system time had been from it), the wall clock's
 source set to `sntp` -- `time`'s `source="sntp"`, the diagnostics screen's
-"Clock: set (sntp)" -- and the RTC's sync, `apps/firmware_esp32/main/rtc_sync.c`,
+clock "set", "from sntp" -- and the RTC's sync, `apps/firmware_esp32/main/rtc_sync.c`,
 stepped. When ADR 0022's display task takes the panel off the event loop, the
 step goes with the sensors, which keep the bus. No task of its own: see "The
 first version", below.

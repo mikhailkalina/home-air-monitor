@@ -40,8 +40,8 @@ The owner's, 2026-12-26 and 27:
   full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
 - **The menu**, as drawn below: the title opens it, every choice but the language is one tap, and the
   diagnostics screen is its last line and opens from nowhere else. Every page behind the home screen has a header with an
-  angle and the page's name, and all of it leads one level back; beside "Menu" stands the firmware's version (2026-12-29,
-  ADR 0058, amended).
+  angle and the page's name, and all of it leads one level back. The menu's has the bar's icons too, and the line of the
+  diagnostics says the firmware's version (2026-12-29, ADR 0058, amended).
 - **The languages have a page of their own, which a line of the menu opens** (2026-12-29): ten buttons in two columns,
   English first and the others by the alphabet of their own names ("What the languages ask", at its end).
 - **A tap on a reading opens its graph**, once there are graphs, and does nothing until then.

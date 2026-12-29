@@ -112,11 +112,8 @@ static bool compares(shown_t shown, quantity_t q)
     return (shown.now & shown.drawn & (1u << q)) != 0u;
 }
 
-// Which quantities the home screen shows, the status of each with its accuracy mark, the
-// link in its status bar, a charging battery's bars, the sign that touch works, what the
-// device is to a PC and whether the wall time is known. Any of them changing must reach the
-// glass even when no number moved: docs/requirements.md 15.1 requires a sensor error to be
-// visible on screen.
+// The bar's signs (core/ui/bar_signs.h): the link, a charging battery's bars, whether touch
+// works, what the device is to a PC.
 //
 // The link is the held one (core/app/link_hold.h): by the time it changes
 // here it has stayed so for a minute, and a link that flaps never does
@@ -128,6 +125,24 @@ static bool compares(shown_t shown, quantity_t q)
 //
 // The Wi-Fi's signal is drawn and is not here: it trembles, and would spend the panel's
 // partial refreshes. Each redraw for something else brings it up to date.
+static bool signs_differ(const air_reading_t *now, const air_reading_t *drawn)
+{
+    if (batteries_compare(now, drawn) &&
+        draws_another_status(&now->battery_percent, &drawn->battery_percent)) {
+        return true;
+    }
+    if (now->power_source == POWER_SOURCE_USB && now->battery_bars != drawn->battery_bars) {
+        return true;  // a charge's few steps; on a battery the bars are the percentage's
+    }
+    return now->power_source != drawn->power_source || drawn_link(now) != drawn_link(drawn) ||
+           (drawn->unreported && !now->unreported) || now->touch != drawn->touch ||
+           now->usb != drawn->usb;
+}
+
+// Which quantities the home screen shows, the status of each with its accuracy mark, the
+// bar's signs and whether the wall time is known. Any of them changing must reach the glass
+// even when no number moved: docs/requirements.md 15.1 requires a sensor error to be visible
+// on screen.
 static bool statuses_differ(const air_reading_t *now, const air_reading_t *drawn, shown_t shown)
 {
     if (shown.now != shown.drawn) {
@@ -139,16 +154,7 @@ static bool statuses_differ(const air_reading_t *now, const air_reading_t *drawn
             return true;
         }
     }
-    if (batteries_compare(now, drawn) &&
-        draws_another_status(&now->battery_percent, &drawn->battery_percent)) {
-        return true;
-    }
-    if (now->power_source == POWER_SOURCE_USB && now->battery_bars != drawn->battery_bars) {
-        return true;  // a charge's few steps; on a battery the bars are the percentage's
-    }
-    return now->power_source != drawn->power_source || drawn_link(now) != drawn_link(drawn) ||
-           (drawn->unreported && !now->unreported) || now->touch != drawn->touch ||
-           now->usb != drawn->usb || wall_time_known(now) != wall_time_known(drawn);
+    return signs_differ(now, drawn) || wall_time_known(now) != wall_time_known(drawn);
 }
 
 // --- an offset that persists ------------------------------------------------
@@ -415,6 +421,11 @@ static update_reason_t content_reason(const update_policy_t *p, bool changed)
         return UPDATE_REASON_REQUEST;
     }
     return changed ? UPDATE_REASON_STATUS : UPDATE_REASON_NONE;
+}
+
+bool update_policy_signs_differ(const update_policy_t *p, const air_reading_t *reading)
+{
+    return p->kept.have_last_rendered && signs_differ(reading, &p->kept.last_rendered);
 }
 
 void update_policy_evaluate_partial_content(const update_policy_t *p, bool changed,

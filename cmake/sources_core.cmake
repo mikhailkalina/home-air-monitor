@@ -44,6 +44,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/sensing/sensor_manager.c
     ${HAC_ROOT}/core/text/text_append.c
     ${HAC_ROOT}/core/text/utf8.c
+    ${HAC_ROOT}/core/ui/bar_signs.c
     ${HAC_ROOT}/core/ui/diagnostics_view.c
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/home_layouts.c

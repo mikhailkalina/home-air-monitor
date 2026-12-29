@@ -51,8 +51,9 @@ typedef enum {
     WORD_PRESSURE,
     WORD_LANGUAGE,
     WORD_DIAGNOSTICS,
-    WORD_AIR,      // the layout with CO2 and IAQ large
-    WORD_CLIMATE,  // ... with temperature and humidity
+    WORD_FIRMWARE,  // {}: its version
+    WORD_AIR,       // the layout with CO2 and IAQ large
+    WORD_CLIMATE,   // ... with temperature and humidity
     // An update from the card (ui/screen_firmware_update.h).
     WORD_FIRMWARE_UPDATE,
     WORD_CHECKING_IMAGE,

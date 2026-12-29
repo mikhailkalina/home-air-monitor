@@ -549,6 +549,25 @@ static void measure_text_ink_is_where_the_ink_ends(void)
     HAC_CHECK_EQ_INT(gfx_measure_text_ink(&k_test_font, NULL), 0);
 }
 
+static void check_fit(const char *text, int32_t max_px, size_t cap, const char *fits)
+{
+    char out[8] = "#######";
+    gfx_fit_text(out, cap, &k_test_font, text, max_px);
+    hac_test_check(strcmp(out, fits) == 0, fits, out, __LINE__);
+}
+
+static void a_text_is_cut_to_its_room_by_whole_characters(void)
+{
+    check_fit("AB", 5, 8u, "AB");  // its ink, to the last column
+    check_fit("AB", 4, 8u, "A");
+    check_fit("AB", 1, 8u, "");
+    check_fit("", 5, 8u, "");
+    check_fit("A°A", 100, 8u, "A°A");
+    check_fit("A°A", 4, 8u, "A°");
+    check_fit("A°A", 100, 4u, "A°");  // by its bytes, two of them the sign's
+    check_fit("A°A", 100, 3u, "A");   // ... which is not cut in half
+}
+
 static void centred_text_has_its_ink_in_the_middle(void)
 {
     uint8_t beside[33] = {0};  // 11x6 GRAY4
@@ -601,6 +620,7 @@ int main(void)
     HAC_RUN(swap_clips_and_takes_no_bitmap);
     HAC_RUN(measure_text_matches_where_draw_text_leaves_the_cursor);
     HAC_RUN(measure_text_ink_is_where_the_ink_ends);
+    HAC_RUN(a_text_is_cut_to_its_room_by_whole_characters);
     HAC_RUN(centred_text_has_its_ink_in_the_middle);
     HAC_RUN(a_null_font_or_text_is_handled_without_crashing);
 

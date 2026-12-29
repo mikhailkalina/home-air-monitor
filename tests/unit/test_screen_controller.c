@@ -21,6 +21,7 @@
 #include "hac_test.h"
 #include "ui/menu_parts.h"
 #include "ui/screen_menu.h"
+#include "ui/view_model.h"
 
 #define PANEL_W 960u
 #define PANEL_H 540u
@@ -385,7 +386,8 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     screen_inputs_t in = inputs();
     in.recorder.present = true;
     in.recorder.state = RECORDER_NO_MEDIUM;
-    in.clock_source = "rtc";
+    in.clock_source = "sntp";
+    in.version = "f47154f";
     in.network = &network;
     in.touch.state = DIAG_DEVICE_RUNNING;
     in.rtc.state = DIAG_DEVICE_NO_TIME;
@@ -393,9 +395,10 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     screen_controller_evaluate(&g_sc, &g_policy, &in, &d);
     const diag_view_t *v = &g_sc.pending_diag;
     HAC_CHECK_EQ_INT(v->slot_count, 1);
-    HAC_CHECK(strcmp(v->fields[DIAG_FIELD_CO2].source, "scd4x") == 0);
+    HAC_CHECK(strcmp(v->fields[VM_FIELD_CO2].source, "scd4x") == 0);
     HAC_CHECK(strcmp(v->recorder_text, "Recording: no medium") == 0);
-    HAC_CHECK(strcmp(v->clock_text, "Clock: set (rtc)") == 0);
+    HAC_CHECK(strcmp(v->clock_source, "sntp") == 0);
+    HAC_CHECK(strcmp(v->version, "f47154f") == 0);
     HAC_CHECK(strcmp(v->broker_state, "online") == 0);
     HAC_CHECK(strcmp(v->sent, "sent 412") == 0);
     HAC_CHECK(strcmp(v->last, "last 14:07") == 0);
@@ -568,6 +571,35 @@ static void the_home_screen_is_drawn_in_the_look_it_is_given(void)
     }
 }
 
+// The menu and its languages have the home screen's signs, and one that changes while they are
+// up is drawn at once, by a partial refresh of the header and of nothing under it; what only
+// trembles, or is on no sign, is not.
+static void the_signs_in_the_menus_header_are_of_now(void)
+{
+    static uint8_t before[PANEL_W / 2u * PANEL_H];
+    static const screen_id_t k_pages[] = {SCREEN_MENU, SCREEN_LANGUAGES};
+    for (size_t i = 0u; i < 2u; ++i) {
+        open_the_menu();
+        screen_redraw_note_t note;
+        if (k_pages[i] == SCREEN_LANGUAGES) {
+            (void)tap(on_the_languages());
+            (void)pass(FULL_MS, &note);
+        }
+        g_reading.wifi_rssi_dbm = -80;
+        g_reading.wall_time_ms = 1792148862000u;
+        HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+
+        memcpy(before, g_pixels, sizeof(before));
+        g_reading.link = LINK_NO_WIFI;
+        HAC_CHECK_EQ_INT(pass(250u, &note).action, UPDATE_PARTIAL);
+        HAC_CHECK_EQ_INT(note.screen, k_pages[i]);
+        const size_t header = (size_t)MENU_HEADER_H * g_fb.stride;
+        HAC_CHECK(memcmp(before, g_pixels, header) != 0);
+        HAC_CHECK(memcmp(before + header, g_pixels + header, sizeof(before) - header) == 0);
+        HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+    }
+}
+
 static void a_tap_beside_the_options_does_nothing(void)
 {
     open_the_menu();
@@ -617,7 +649,9 @@ static void the_languages_are_a_page_of_the_menu(void)
     static uint8_t menu[PANEL_W / 2u * PANEL_H];
     memcpy(menu, g_pixels, sizeof(menu));
     const screen_inputs_t in = inputs();
-    screen_menu_render(&g_fb, &g_look, in.version);
+    vm_signs_t signs;
+    view_model_build_signs(&signs, &g_reading);
+    screen_menu_render(&g_fb, &g_look, &signs, in.version);
     HAC_CHECK_EQ_INT(g_look.chosen[LOOK_LANGUAGE], LANGUAGE_POLISH);
     HAC_CHECK(memcmp(menu, g_pixels, sizeof(menu)) == 0);
     one_tap_leads_back_to(SCREEN_HOME);
@@ -674,8 +708,8 @@ static void the_pages_of_the_menu_go_home_by_themselves(void)
     }
 }
 
-// The menu alone says which firmware runs, and nothing where nobody has said.
-static void the_menu_says_the_version_it_is_given(void)
+// The menu and the diagnostics say which firmware runs, and nothing where nobody has said.
+static void two_screens_say_the_version_they_are_given(void)
 {
     static uint8_t without[PANEL_W / 2u * PANEL_H];
     for (int screen = (int)SCREEN_HOME; screen <= (int)SCREEN_BATTERY_EMPTY; ++screen) {
@@ -687,7 +721,7 @@ static void the_menu_says_the_version_it_is_given(void)
         in.version = "f47154f";
         screen_controller_render(&g_sc, &g_fb, &in);
         const bool another = memcmp(without, g_pixels, sizeof(without)) != 0;
-        HAC_CHECK(another == (screen == (int)SCREEN_MENU));
+        HAC_CHECK(another == (screen == (int)SCREEN_MENU || screen == (int)SCREEN_DIAGNOSTICS));
     }
 }
 
@@ -801,7 +835,8 @@ int main(void)
     HAC_RUN(the_languages_are_a_page_of_the_menu);
     HAC_RUN(the_diagnostics_lead_back_to_the_menu_and_by_their_header_alone);
     HAC_RUN(the_pages_of_the_menu_go_home_by_themselves);
-    HAC_RUN(the_menu_says_the_version_it_is_given);
+    HAC_RUN(two_screens_say_the_version_they_are_given);
+    HAC_RUN(the_signs_in_the_menus_header_are_of_now);
     HAC_RUN(the_screens_speak_the_language_that_is_chosen);
     HAC_RUN(the_menu_goes_home_a_minute_after_the_last_touch);
     HAC_RUN(a_tap_before_the_new_screen_has_come_counts_for_neither);

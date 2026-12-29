@@ -14,7 +14,6 @@
 
 #include "config/look.h"
 #include "frame/framebuffer.h"
-#include "ui/fonts/font.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,6 +36,7 @@ typedef struct {
 // For a 960x540 frame. The header, with the line that ends it, and its title's first letter.
 #define MENU_HEADER_H 73
 #define MENU_TITLE_X 68
+#define MENU_TITLE_BASELINE 50
 #define MENU_MARGIN 20
 // The lines under it are as high as a finger and more; each answers over its whole height.
 #define MENU_FIRST_LINE_Y MENU_HEADER_H
@@ -51,9 +51,6 @@ bool menu_on_header(uint16_t y);
 
 // An empty page under the header, whose title it is.
 void menu_draw_page(framebuffer_t *fb, const char *title);
-
-// `text` at the other end of the header, in the grey `gray`.
-void menu_draw_beside_title(framebuffer_t *fb, const font_t *font, const char *text, uint8_t gray);
 
 typedef struct {
     uint8_t ink;

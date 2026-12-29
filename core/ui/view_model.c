@@ -409,16 +409,22 @@ static uint64_t youngest_age_ms(const vm_field_view_t fields[VM_FIELD_COUNT],
 
 // --- assembly --------------------------------------------------------------
 
+void view_model_build_signs(vm_signs_t *signs, const air_reading_t *reading)
+{
+    memset(signs, 0, sizeof(*signs));
+    build_battery(&signs->battery, reading);
+    signs->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
+    signs->broker = broker_of(reading->link, reading->unreported);
+    signs->touch = reading->touch;
+    signs->usb = reading->usb;
+}
+
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
                       const time_zone_t *zone, const look_t *look)
 {
     memset(vm, 0, sizeof(*vm));
     build_fields(vm->fields, &reading->air, look);
-    build_battery(&vm->battery, reading);
-    vm->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
-    vm->broker = broker_of(reading->link, reading->unreported);
-    vm->touch = reading->touch;
-    vm->usb = reading->usb;
+    view_model_build_signs(&vm->signs, reading);
 
     const uint64_t wall_ms = reading->wall_time_ms;
     const uint64_t age_ms = youngest_age_ms(vm->fields, &reading->air, now_ms);

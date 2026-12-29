@@ -277,6 +277,11 @@ void update_policy_init(update_policy_t *p, const port_clock_t *clock,
 void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
                             const home_layout_t *layout, update_decision_t *out);
 
+// Whether a sign of the bar (core/ui/bar_signs.h) is to be drawn anew, by the home screen's rule:
+// the Wi-Fi's signal, which trembles, and the battery's percentage are no reason. For a screen
+// that has the signs and none of the readings.
+bool update_policy_signs_differ(const update_policy_t *p, const air_reading_t *reading);
+
 // The same decision for a screen that compares what it would draw with what it
 // drew itself: `changed` is a redraw due for UPDATE_REASON_STATUS. Its content
 // redraws stay partial, without a count limit or budget-forced full refreshes,

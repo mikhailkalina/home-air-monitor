@@ -9,8 +9,9 @@ diagnostics screen's layout (ADR 0025, 0031, 0038): the clock moves from the
 last line to the title's middle. Verified on the host; the firmware, its BSEC
 variant, the test app and the slideshow build. Not yet seen on the board
 (`docs/hardware/board_notes.md`, open item "Touch, RTC and battery on the
-diagnostics screen"). Since 2026-12-29 the clock is at the title's right end,
-where the hint to tap was (ADR 0058).
+diagnostics screen"). Since 2026-12-29 the clock has a line of its own under the
+network's, which gas resistance gave up, and the firmware's version is where
+the hint to tap was (ADR 0058).
 
 ## Context
 

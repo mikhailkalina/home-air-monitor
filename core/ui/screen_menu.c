@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "ui/bar_signs.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/home_icons.h"
@@ -273,7 +274,21 @@ static void draw_text(framebuffer_t *fb, int32_t x, int32_t line_y, const char *
                         ink_in(fb, INK_PRIMARY));
 }
 
-static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const look_t *look)
+// What the line of the diagnostics says already, in thinner letters than a name's.
+static void draw_version(framebuffer_t *fb, int32_t line_y, const char *caption,
+                         const char *version)
+{
+    const font_t *font = &font_roboto_version_30;
+    char whole[LANGUAGE_TEXT_MAX];
+    char fits[LANGUAGE_TEXT_MAX];
+    language_fill(whole, sizeof(whole), caption, version);
+    gfx_fit_text(fits, sizeof(fits), font, whole, SCREEN_MENU_VERSION_W);
+    (void)gfx_draw_text(fb, SCREEN_MENU_OPTION_X, line_y + MENU_BASELINE, font, fits,
+                        ink_in(fb, INK_PRIMARY));
+}
+
+static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const look_t *look,
+                      const char *version)
 {
     const language_t *language = language_of(look);
     draw_icon(fb, line->icon, y);
@@ -281,6 +296,9 @@ static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const lo
     if (line->action == MENU_LANGUAGES) {
         // Where a line's options begin: the one that is chosen, as its own speakers call it.
         draw_text(fb, SCREEN_MENU_OPTION_X, y, language->name);
+    }
+    if (line->action == MENU_DIAGNOSTICS && version != NULL) {
+        draw_version(fb, y, language->words[WORD_FIRMWARE], version);
     }
     if (line->action != MENU_CHOICE) {
         menu_draw_angle_on(fb, y);
@@ -291,18 +309,17 @@ static void draw_line(framebuffer_t *fb, const line_t *line, int32_t y, const lo
     }
 }
 
-void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *version)
+void screen_menu_render(framebuffer_t *fb, const look_t *look, const vm_signs_t *signs,
+                        const char *version)
 {
     menu_draw_page(fb, language_of(look)->words[WORD_MENU]);
-    if (version != NULL) {
-        menu_draw_beside_title(fb, &font_roboto_version_30, version, INK_MENU_VERSION);
-    }
+    bar_signs_draw(fb, signs);
     for (size_t i = 0u; i < LINE_COUNT; ++i) {
         const int32_t y = MENU_FIRST_LINE_Y + (int32_t)i * MENU_LINE_H;
         if (i > 0u) {
             gfx_hline(fb, MENU_MARGIN, y - 1, (int32_t)fb->width - 2 * MENU_MARGIN,
                       ink_in(fb, INK_SECONDARY));
         }
-        draw_line(fb, &k_lines[i], y, look);
+        draw_line(fb, &k_lines[i], y, look, version);
     }
 }

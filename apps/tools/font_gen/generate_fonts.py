@@ -92,15 +92,17 @@ HOME_WORDS = ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR", "TEMPERATURE_SHO
               "HUMIDITY_SHORT", "PRESSURE_SHORT", "GAS", "TEMPERATURE", "HUMIDITY")
 UNIT_WORDS = ("KILOOHM", "MEGAOHM", "MMHG")
 # The menu's, which writes HOME_WORDS and UNIT_WORDS too, in one font, and what is its pages'
-# title alone, in a larger one; the update's and the empty cell's screens, their large lines and
-# their small ones.
+# title alone, in a larger one, and the firmware's version; the update's and the empty cell's
+# screens, their large lines and their small ones.
 MENU_WORDS = ("LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "DIAGNOSTICS", "AIR", "CLIMATE")
 TITLE_WORDS = ("MENU",)
+VERSION_WORDS = ("FIRMWARE",)
 LARGE_WORDS = ("FIRMWARE_UPDATE", "WRITTEN", "BATTERY_EMPTY")
 SMALL_WORDS = ("CHECKING_IMAGE", "WRITING_FIRMWARE", "VERIFYING_IMAGE", "PREPARING_RESTART",
                "KEEP_POWER_ON", "RESTARTING", "UPDATE_FAILED", "IMAGE_REJECTED",
                "TAP_TO_RETURN", "CONNECT_USB", "NO_MEASUREMENTS_SINCE")
-assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + TITLE_WORDS + LARGE_WORDS + SMALL_WORDS)
+assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + TITLE_WORDS + VERSION_WORDS + LARGE_WORDS
+               + SMALL_WORDS)
         == sorted(LANGUAGES[0].words)), "each word has its font, and only one"
 
 # What is the same in every language (core/ui/view_model.c, core/ui/screen_menu.c).
@@ -186,8 +188,9 @@ FONTS = (
     Font("font_roboto_time_40", ROBOTO, 40, TIMES, weight=530),
     Font("font_roboto_percent_28", ROBOTO, 28, characters_of("0123456789"), weight=740,
          width=80, pitch=18),
-    # The firmware's version, on the menu: whatever git makes of a tag.
-    Font("font_roboto_version_30", ROBOTO, 30, ASCII, weight=480),
+    # The firmware's version, on the menu and its diagnostics: whatever git makes of a tag.
+    Font("font_roboto_version_30", ROBOTO, 30, characters_of(*ASCII, *said(VERSION_WORDS)),
+         weight=480),
 )
 
 THRESHOLD = 128

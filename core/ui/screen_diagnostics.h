@@ -6,7 +6,7 @@
 // diag_view_t (core/ui/diagnostics_view.h) under the menu's header
 // (core/ui/menu_parts.h), whose title alone is in the language that is chosen.
 //
-//   <  Diagnostics                                       Clock: set (sntp)
+//   <  Diagnostics                                           f47154f-dirty
 //   ----------------------------------------------------------------------
 //   scd4x        running      failures 0          restarts 0
 //   bme68x       failing      failures 3          restarts 1
@@ -15,10 +15,11 @@
 //   ----------------------------------------------------------------------
 //   CO2          ok     -                from scd4x
 //   Temperature  ok     follows scd4x    from bme68x
-//   ...                                                (six readings)
+//   ...                                               (five readings)
 //   ----------------------------------------------------------------------
 //   Wi-Fi  up      sim-ap        -61 dBm                   192.0.2.10
 //   MQTT   online  sent 412      refused 0                 last 14:07
+//   Clock  set     from sntp
 //   Battery 74 % 3976 mV                                  Recording: on
 //
 // All text under the header 32px, laid out in fixed columns wide enough for the widest thing
@@ -29,19 +30,21 @@
 // and the network's name are shortened to their columns.
 // tests/unit/test_screen_diagnostics_layout.c holds the worst cases to that by pixels. Trouble -- a
 // failing source, an error, an uncalibrated number, a device missing or an RTC with no time, the
-// link not up, no session, a refusal, a recorder that cannot write, a clock not set, a gauge in
+// link not up, no session, a refusal, a clock not set, a recorder that cannot write, a gauge in
 // error -- is black; what is well is grey, so the eye goes to what is wrong.
 //
 // The sources' section has room for SCREEN_DIAG_SOURCE_LINES lines: the
 // sensor sources first, then the devices beside them -- the touch controller,
 // the RTC -- in the sources' columns, while room remains: with the board's two
-// sources, both. The battery has the last line's left half, and the clock the
-// header's right end: the two of them and the recorder do not fit one line at
-// their widest (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md).
+// sources, both. The battery has the last line's left half, the recorder its right one
+// (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md), and the firmware's
+// version the header's right end: there is room for the 31 characters that ESP-IDF lets one
+// have. The clock's line is of the time that the device goes by and not the RTC's: while that has
+// "no time" the network sets it all the same.
 //
 // Under the header there is room for these thirteen lines and no more: four of
-// sources and devices, six readings, the network's two
-// (docs/adr/0031-the-network-on-the-screen.md) and the battery's. The held link
+// sources and devices, five readings, the network's two
+// (docs/adr/0031-the-network-on-the-screen.md), the clock's and the battery's. The held link
 // is not among them: the MQTT line says the same, live (docs/adr/0038).
 
 #ifndef HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
@@ -71,10 +74,10 @@ extern "C" {
 // The sources' and the devices' lines together (above).
 #define SCREEN_DIAG_SOURCE_LINES DIAG_MAX_SLOTS
 
-#define SCREEN_DIAG_FIELDS_BASELINE 243  // the first reading's line; DIAG_FIELD_COUNT of them
-#define SCREEN_DIAG_FIELDS_RULE_Y 424
+#define SCREEN_DIAG_FIELDS_BASELINE 243  // the first reading's line; VM_FIELD_COUNT of them
+#define SCREEN_DIAG_FIELDS_RULE_Y 390
 
-#define SCREEN_DIAG_NET_BASELINE 454  // the Wi-Fi line; the MQTT line a pitch below
+#define SCREEN_DIAG_NET_BASELINE 420  // the Wi-Fi line; the MQTT and the clock's below it
 #define SCREEN_DIAG_FOOT_BASELINE 522
 
 // The columns, as x of each text's left end. A device's line uses the same:

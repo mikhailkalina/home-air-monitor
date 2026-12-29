@@ -59,7 +59,7 @@ static void a_normal_reading_becomes_numbers_and_units(void)
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_HUMIDITY], "45"));
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_PRESSURE], "1013"));
     HAC_CHECK(text_is(&vm.fields[VM_FIELD_IAQ], "84"));
-    HAC_CHECK(strcmp(vm.battery.percent, "87") == 0);
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "87") == 0);
 
     static const char *const k_names[VM_FIELD_COUNT][2] = {
         [VM_FIELD_CO2] = {"CO₂", "ppm"},       [VM_FIELD_TEMPERATURE] = {"Temp.", "°C"},
@@ -543,8 +543,8 @@ static void the_link_is_two_icons(void)
         view_model_t vm;
         view_model_build(&vm, &r, 1000u, &k_utc, &k_look);
         const char *name = link_status_name(cases[i].link);
-        hac_test_check(vm.broker == cases[i].broker, name, __FILE__, __LINE__);
-        hac_test_check(vm.wifi == cases[i].wifi, name, __FILE__, __LINE__);
+        hac_test_check(vm.signs.broker == cases[i].broker, name, __FILE__, __LINE__);
+        hac_test_check(vm.signs.wifi == cases[i].wifi, name, __FILE__, __LINE__);
     }
 }
 
@@ -565,8 +565,8 @@ static void a_report_behind_the_numbers_has_an_icon(void)
         r.unreported = true;
         view_model_t vm;
         view_model_build(&vm, &r, 1000u, &k_utc, &k_look);
-        hac_test_check(vm.broker == cases[i].broker, link_status_name(cases[i].link), __FILE__,
-                       __LINE__);
+        hac_test_check(vm.signs.broker == cases[i].broker, link_status_name(cases[i].link),
+                       __FILE__, __LINE__);
     }
 }
 
@@ -616,7 +616,7 @@ static void wifi_has_a_level_by_its_signal(void)
         r.wifi_rssi_dbm = cases[i].rssi_dbm;
         view_model_t vm;
         view_model_build(&vm, &r, 1000u, &k_utc, &k_look);
-        HAC_CHECK_EQ_INT(vm.wifi, cases[i].wifi);
+        HAC_CHECK_EQ_INT(vm.signs.wifi, cases[i].wifi);
     }
 }
 
@@ -651,28 +651,28 @@ static void the_battery_has_a_percentage_a_bolt_or_neither(void)
     air_reading_t r = normal_reading(0u);
     r.battery_bars = 3u;
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(!vm.battery.on_usb);  // a reading without a power port
-    HAC_CHECK(strcmp(vm.battery.percent, "87") == 0);
-    HAC_CHECK_EQ_INT(vm.battery.bars, 3);
+    HAC_CHECK(!vm.signs.battery.on_usb);  // a reading without a power port
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "87") == 0);
+    HAC_CHECK_EQ_INT(vm.signs.battery.bars, 3);
 
     r.power_source = POWER_SOURCE_USB;
     r.battery_bars = 2u;
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(vm.battery.on_usb);
-    HAC_CHECK(strcmp(vm.battery.percent, "") == 0);
-    HAC_CHECK_EQ_INT(vm.battery.bars, 2);
+    HAC_CHECK(vm.signs.battery.on_usb);
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "") == 0);
+    HAC_CHECK_EQ_INT(vm.signs.battery.bars, 2);
 
     r.power_source = POWER_SOURCE_BATTERY;
     r.battery_percent = measurement_ok(100.0f, 0u, 3u);
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(!vm.battery.on_usb);
-    HAC_CHECK(strcmp(vm.battery.percent, "100") == 0);
+    HAC_CHECK(!vm.signs.battery.on_usb);
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "100") == 0);
 
     r.battery_percent = measurement_status(VAL_ERROR, 0u, 3u);  // the gauge silent
     r.battery_bars = 0u;
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK(!vm.battery.on_usb);
-    HAC_CHECK(strcmp(vm.battery.percent, "") == 0);
+    HAC_CHECK(!vm.signs.battery.on_usb);
+    HAC_CHECK(strcmp(vm.signs.battery.percent, "") == 0);
 }
 
 static void the_bar_says_whether_touch_works(void)
@@ -682,7 +682,7 @@ static void the_bar_says_whether_touch_works(void)
     for (unsigned t = 0u; t < TOUCH_STATUS_COUNT; ++t) {
         r.touch = (touch_status_t)t;
         view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-        HAC_CHECK_EQ_INT(vm.touch, t);
+        HAC_CHECK_EQ_INT(vm.signs.touch, t);
     }
 }
 
@@ -691,10 +691,10 @@ static void the_bar_says_what_the_device_is_to_a_pc(void)
     view_model_t vm;
     air_reading_t r = normal_reading(0u);
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK_EQ_INT(vm.usb, USB_LINK_NONE);
+    HAC_CHECK_EQ_INT(vm.signs.usb, USB_LINK_NONE);
     r.usb = USB_LINK_DISK;
     view_model_build(&vm, &r, 0u, &k_utc, &k_look);
-    HAC_CHECK_EQ_INT(vm.usb, USB_LINK_DISK);
+    HAC_CHECK_EQ_INT(vm.signs.usb, USB_LINK_DISK);
 }
 
 // --- the units --------------------------------------------------------------------

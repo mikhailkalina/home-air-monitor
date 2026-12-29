@@ -4,20 +4,20 @@
 // tests/golden/screen_diagnostics_*.bin (docs/adr/0025-touch-input-gt911.md):
 //
 //   normal   both sensors running, every reading fresh, BSEC's IAQ rated
-//            high, the clock set from the RTC, recording on, the MQTT
+//            high, recording on, the MQTT
 //            session up over the Wi-Fi; the touch controller at 0x5D, the
 //            RTC drifting -20.8 ppm, a cell at 74 %
 //   trouble  the BME68x failing and restarted twice, its readings in error
-//            or taken over by the SCD41, the clock not set, no card, the
+//            or taken over by the SCD41, no wall time, no card, the
 //            Wi-Fi being joined again, no session, refusals, the last
 //            message from the evening before; the touch controller missing
 //            after three failed reads, the RTC with no time, the gauge
 //            silent; and the menu in Russian, which only the title is here
 //   no_telemetry  the normal device without telemetry, as a board without
-//            a network in its image is: both network lines "off", the RTC's
-//            drift never measured, USB with no cell -- no percentage, the
-//            supply's millivolts; minutes after a power-on, temperature and
-//            humidity waiting for the SCD41
+//            a network in its image is: both network lines "off", the clock
+//            set from the RTC, whose drift was never measured, USB with no
+//            cell -- no percentage, the supply's millivolts; minutes after a
+//            power-on, temperature and humidity waiting for the SCD41
 //   usb      the normal device on USB, a cell charging behind it: "USB" and
 //            the charger's millivolts; temperature and humidity the BME680's
 //            moved by the SCD41
@@ -122,7 +122,8 @@ static void normal(void)
         .sources = {k_scd4x, k_bme68x},
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
-        .clock_source = "rtc",
+        .clock_source = "sntp",
+        .version = "f47154f-dirty",
         .network = n,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,
@@ -146,6 +147,7 @@ static void on_usb(void)
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
         .clock_source = "sntp",
+        .version = "f47154f-dirty",
         .follows =
             {[QUANTITY_TEMPERATURE] = {FOLLOW_MOVED, 1u}, [QUANTITY_HUMIDITY] = {FOLLOW_MOVED, 1u}},
         .network = n,
@@ -168,6 +170,7 @@ static void no_telemetry(void)
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
         .clock_source = "rtc",
+        .version = "f47154f-dirty",
         .follows =
             {[QUANTITY_TEMPERATURE] = {FOLLOW_WAITS, 1u}, [QUANTITY_HUMIDITY] = {FOLLOW_WAITS, 1u}},
         .now_ms = NOW_MS,
@@ -209,7 +212,7 @@ static void trouble(void)
         .sources = {k_scd4x, bme68x},
         .source_count = 2u,
         .recorder = DIAG_RECORDER_NO_MEDIUM,
-        .clock_source = NULL,
+        .version = "f47154f-dirty",
         .network = n,
         .now_ms = NOW_MS,
         .zone = &k_vilnius_summer,

@@ -913,8 +913,8 @@ its entry.
   - the page of them: a tap on each, and the menu's globe told for what it is by whoever cannot read the word;
   - the pictures before the menu's lines (ADR 0058, amended), accepted by the owner, but not yet asked of anybody who has
     to guess them;
-  - the header of the menu and its pages, and the way back by one level; the version's grey, 11, in letters thinner than
-    anything that has it yet; the diagnostics' lines, 2 px closer together;
+  - the header of the menu and its pages, with the bar's icons, and the way back by one level; an icon that changes while
+    the menu is up, seen in the log once and not yet by eye; the diagnostics' lines, 2 px closer together;
   - the comma of the large numbers, raised by a twenty-fourth of their size, at a glance and close up;
   - Cyrillic and Lithuanian letters at the sizes of names and words, "ў", "ї" and "ė" above all, whose marks are thin;
   - a date before the time with a PC on the cable, which comes to 5 px from the trident in German, 12 with "28/12";
