@@ -69,9 +69,7 @@ static void render_and_check(const diag_facts_t *facts, language_id_t language, 
     framebuffer_init(&fb, g_pixels, sizeof(g_pixels), PANEL_WIDTH, PANEL_HEIGHT, PIXFMT_GRAY4);
     diag_view_t v;
     diag_view_build(&v, facts);
-    vm_signs_t signs;
-    view_model_build_signs(&signs, facts->reading);
-    screen_diagnostics_render(&fb, &v, &languages[language], &signs);
+    screen_diagnostics_render(&fb, &v, &languages[language]);
     HAC_CHECK(golden_check_framebuffer(&fb, HAC_GOLDEN_DIR, HAC_DUMP_DIR, name));
 }
 

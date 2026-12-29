@@ -193,6 +193,39 @@ static void a_round_rect_loses_its_corners_alone(void)
     }
 }
 
+// The same corners in outline, and within the line another value, all the way round; with square
+// ones a frame, and a box too small for an inside is all line.
+static void a_round_box_is_an_outline_of_one_thickness(void)
+{
+    uint8_t storage[10 * 10];
+    framebuffer_t fb;
+    make_fb(&fb, storage, sizeof(storage), 20, 10);
+    const rect_t box = {1u, 1u, 12u, 8u};
+    gfx_round_box(&fb, &box, 4, 2, FG, 5u);
+    static const char *const k_rows[] = {"....................", "...########.........",
+                                         "..##########........", ".###555555###.......",
+                                         ".##55555555##.......", ".##55555555##.......",
+                                         ".###555555###.......", "..##########........",
+                                         "...########.........", "...................."};
+    for (int32_t y = 0; y < 10; ++y) {
+        for (int32_t x = 0; x < 20; ++x) {
+            const char c = k_rows[y][x];
+            const uint8_t want = (c == '#') ? FG : (c == '5') ? 5u : BG;
+            HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, x, y), want);
+        }
+    }
+    make_fb(&fb, storage, sizeof(storage), 20, 10);
+    const rect_t square = {0u, 0u, 6u, 6u};
+    gfx_round_box(&fb, &square, 0, 2, FG, 5u);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 0, 0), FG);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 1, 1), FG);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 2, 2), 5);
+    const rect_t small = {10u, 0u, 4u, 4u};
+    gfx_round_box(&fb, &small, 0, 2, FG, 5u);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 11, 1), FG);
+    HAC_CHECK_EQ_INT(framebuffer_get_pixel(&fb, 12, 2), FG);
+}
+
 static void a_non_positive_width_or_height_draws_nothing(void)
 {
     uint8_t storage[18] = {0};  // 6x6 GRAY4
@@ -604,6 +637,7 @@ int main(void)
     HAC_RUN(rect_draws_the_outline_only);
     HAC_RUN(fill_rect_draws_every_pixel_in_the_area);
     HAC_RUN(a_round_rect_loses_its_corners_alone);
+    HAC_RUN(a_round_box_is_an_outline_of_one_thickness);
     HAC_RUN(a_non_positive_width_or_height_draws_nothing);
 
     HAC_RUN(blit_paints_set_bits_and_leaves_clear_bits_untouched);

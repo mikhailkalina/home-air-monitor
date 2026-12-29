@@ -116,7 +116,8 @@ home-air-monitor/
 │   │                               #   home_layouts.c, where and how the home screen has it, a table
 │   │                               #   for each style and layout (ADR 0060); screen_*.c: drawn, with gfx.c,
 │   │                               #   fonts/ and icons/, both generated (ADR 0057); the menu's and
-│   │                               #   its pages', over menu_parts.c, also say what is under a finger
+│   │                               #   its pages', over menu_parts.c, also say what is under a finger,
+│   │                               #   which is a button.c wherever it leads somewhere
 │   │                               #   (ADR 0058); languages.c, every word in every language (ADR 0061)
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
 │   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024)

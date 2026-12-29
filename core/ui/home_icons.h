@@ -7,23 +7,14 @@
 #ifndef HAC_CORE_UI_HOME_ICONS_H
 #define HAC_CORE_UI_HOME_ICONS_H
 
-#include <stdint.h>
-
 #include "domain/air_quality.h"
 #include "domain/measurement.h"
+#include "ui/icon.h"
 #include "ui/view_model.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-// A picture in one ink, as gfx_blit_glyph1bpp() takes it: MSB first, each row padded to a
-// byte. A clear bit leaves what is under it.
-typedef struct {
-    uint8_t width;
-    uint8_t height;
-    const uint8_t *bits;
-} icon_t;
 
 // A number in a name is the pictures' side in pixels.
 typedef struct {
@@ -49,10 +40,12 @@ typedef struct {
     icon_t language;
     icon_t firmware;
     icon_t diagnostics;
-    icon_t back;  // before the title of a page that the menu leads to, and its own
+    icon_t back;  // on the button that leads from a page to the menu
     icon_t on;    // at the end of a line that leads to one
+    // In the bar's corner: three stripes that open the menu, and there the way home.
+    icon_t menu;
+    icon_t house;
     // The bar's.
-    icon_t menu;                 // three stripes
     icon_t updated;              // before the time: of the last reading, not of now
     icon_t usb[USB_LINK_COUNT];  // none for USB_LINK_NONE
     // Of touch, the broker and Wi-Fi, what is drawn over all of it in a grey: a line across it

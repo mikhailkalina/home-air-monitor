@@ -42,6 +42,7 @@ set(HAC_UNIT_TESTS
     test_diagnostics_facts
     test_home_layouts
     test_screen_home_layout
+    test_button
     test_menu_header
     test_screen_menu
     test_screen_look

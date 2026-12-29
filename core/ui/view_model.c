@@ -409,9 +409,8 @@ static uint64_t youngest_age_ms(const vm_field_view_t fields[VM_FIELD_COUNT],
 
 // --- assembly --------------------------------------------------------------
 
-void view_model_build_signs(vm_signs_t *signs, const air_reading_t *reading)
+static void build_signs(vm_signs_t *signs, const air_reading_t *reading)
 {
-    memset(signs, 0, sizeof(*signs));
     build_battery(&signs->battery, reading);
     signs->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
     signs->broker = broker_of(reading->link, reading->unreported);
@@ -424,7 +423,7 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
 {
     memset(vm, 0, sizeof(*vm));
     build_fields(vm->fields, &reading->air, look);
-    view_model_build_signs(&vm->signs, reading);
+    build_signs(&vm->signs, reading);
 
     const uint64_t wall_ms = reading->wall_time_ms;
     const uint64_t age_ms = youngest_age_ms(vm->fields, &reading->air, now_ms);

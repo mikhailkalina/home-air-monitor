@@ -7,11 +7,12 @@
 //
 // Five ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h), and its
 // pages: the look (core/ui/screen_look.h), the languages (core/ui/screen_languages.h) and the
-// diagnostics (core/ui/screen_diagnostics.h). A tap (core/app/tap.h) on the home screen's title
-// opens the menu, whose lines open the pages, and the title of each leads one level back: of a page
-// to the menu, of the menu home. A tap on nothing does nothing. All of them go home on their own
-// once nothing has touched the panel for a while -- a screen left up would otherwise hide the
-// readings the device exists to show (docs/adr/0058-the-menu-and-the-look.md).
+// diagnostics (core/ui/screen_diagnostics.h). A tap (core/app/tap.h) on the stripes in the home
+// screen's corner opens the menu, whose lines open the pages; a page's header has a button back to
+// the menu, and the house in the corner leads home from each. A tap on nothing does nothing. All of
+// them go home on their own once nothing has touched the panel for a while -- a screen left up
+// would otherwise hide the readings the device exists to show
+// (docs/adr/0058-the-menu-and-the-look.md).
 //
 // A choice on a page is the caller's to carry out:
 // screen_controller_input() says which, and the look that is then in force comes back with
@@ -33,8 +34,8 @@
 // While a screen is up, what makes it redraw is that screen's own business:
 // the home screen's is update_policy_evaluate() over the reading; the
 // diagnostics screen compares the view it would draw with the one it drew
-// (diag_view_equal()), the menu and its other pages the look, all of them the signs in their
-// header (update_policy_signs_differ()), and each asks update_policy_evaluate_partial_content().
+// (diag_view_equal()), the menu and its other pages the look, and each asks
+// update_policy_evaluate_partial_content().
 //
 // A firmware update is modal (ui/screen_firmware_update.h): milestones
 // redraw immediately, while touch and the diagnostics timeout are ignored.

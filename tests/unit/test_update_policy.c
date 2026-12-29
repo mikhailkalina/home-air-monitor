@@ -1753,45 +1753,6 @@ static void past_the_budget_by_the_budget_again_a_redraw_waits(void)
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&f.policy), 0);
 }
 
-// For a screen that has the bar's signs and none of the readings: what of the bar the home
-// screen would be redrawn for is due there too, and nothing else is.
-static void the_signs_alone_are_asked_for(void)
-{
-    fixture_t f;
-    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
-    air_reading_t drawn = reading_at(&f, 620.0f, 22.0f, 45.0f);
-    drawn.power_source = POWER_SOURCE_BATTERY;
-    drawn.battery_percent = measurement_ok(80.0f, f.clock.now_ms, 3u);
-    drawn.link = LINK_SENT;
-    drawn.unreported = true;
-    HAC_CHECK(!update_policy_signs_differ(&f.policy, &drawn));  // the first frame is due anyway
-    draw(&f, &drawn);
-    HAC_CHECK(!update_policy_signs_differ(&f.policy, &drawn));
-
-    air_reading_t r = drawn;
-    r.air.co2_ppm = measurement_ok(1900.0f, f.clock.now_ms, 1u);
-    r.air.temperature_c = measurement_status(VAL_ERROR, f.clock.now_ms, 2u);
-    r.wall_time_ms = 1000u;
-    r.wifi_rssi_dbm = -80;
-    r.battery_percent.value = 60.0f;
-    HAC_CHECK(!update_policy_signs_differ(&f.policy, &r));
-
-    air_reading_t signs[6];
-    for (size_t i = 0u; i < 6u; ++i) {
-        signs[i] = drawn;
-    }
-    signs[0].link = LINK_NO_WIFI;
-    signs[1].unreported = false;
-    signs[2].power_source = POWER_SOURCE_USB;
-    signs[3].touch = TOUCH_WORKS;
-    signs[4].usb = USB_LINK_SERIAL;
-    signs[5].battery_percent.status = VAL_ERROR;
-    for (size_t i = 0u; i < 6u; ++i) {
-        HAC_CHECK(update_policy_signs_differ(&f.policy, &signs[i]));
-        HAC_CHECK_EQ_INT(reason_for(&f, k_shows_all, &signs[i]), UPDATE_REASON_STATUS);
-    }
-}
-
 // Diagnostics content stays partial beyond the budget and the former bound,
 // even after the minimum full-refresh interval, and goes out at once -- not
 // held to the sensor cycle (docs/adr/0038's amendment). Entering and leaving
@@ -1979,7 +1940,6 @@ int main(void)
     HAC_RUN(a_request_past_the_budget_is_full_and_starts_the_budget_over);
     HAC_RUN(a_request_before_the_first_frame_is_the_first_frame);
     HAC_RUN(past_the_budget_by_the_budget_again_a_redraw_waits);
-    HAC_RUN(the_signs_alone_are_asked_for);
     HAC_RUN(diagnostics_content_stays_partial_without_a_count_limit);
     HAC_RUN(partial_only_on_a_panel_without_partials_is_full);
     HAC_RUN(limits_come_from_the_display_port);

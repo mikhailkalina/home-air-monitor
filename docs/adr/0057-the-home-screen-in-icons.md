@@ -18,7 +18,8 @@ is what is there" below). Until then a crossed-out cloud and Wi-Fi were black al
 was not known had the units' grey, which is nearly black on this panel, and an arc out of reach was a thin black line.
 The hand is crossed out only when the controller does not answer: asleep, it turns grey with the menu's stripes. Its
 picture, USB's and the memory stick's are new, and what is charged of the battery is round at both ends. The bar is drawn
-to the owner's page, `docs/status-bar/`. The five icons are in the header of the menu and of all its pages too, without the time (ADR 0058, amended).
+to the owner's page, `docs/status-bar/`. The three stripes stand in a frame, which is the button that opens the menu, and "Pavetra"
+beside them opens nothing (ADR 0058, amended). And a letter's uprights are of one thickness ("Text is UTF-8", below).
 
 **Amended by ADR 0060**, 2026-12-28, in what the states look like and not in what they say. The bar is 72 px high, its
 icons are drawn heavier, all from one line to another in its middle, and three stripes before "Home Air" say that it
@@ -151,6 +152,15 @@ is in kOhm up to 999 and in MOhm from there, so it needs no more than IAQ's thre
 **Text is UTF-8** (`core/text/utf8.h`), a font a few runs of codepoints (`core/ui/fonts/font.h`). A character that
 the font does not have is a box, never nothing: a blank would hide a missing translation. The three fonts of the
 numbers have digits and signs alone; a letter at 200 px costs more than the whole of the 16 px font.
+
+**A letter's uprights are as thick wherever it falls** (2026-12-29, the owner's finding: in "Pavetra", "t" and "r" were
+thicker than the rest). A glyph is one bit a pixel, and an upright 5.4 px wide covers five or six by half, as it lies
+between them: "P" and "a" had five, "t" and "r" six. The generator moves each glyph by the least part of a pixel, half of
+one at most, that gives its uprights the width of the font's, and where a letter has two that no shift serves both, as
+"н" at 42 px, it moves the inner side of one. What is thicker than 8 px stays as it falls. The small rings are drawn
+apart, the degree's and the two of the units' percent, for each fell in its own way and was crooked in its own way. A ring is
+drawn large and brought to whole pixels, its own mirror image both ways; the percent has one set down twice, and the
+degree's is a circle. `tests/unit/test_font.c` holds all of it.
 
 **Icons are pictures of one bit**, generated and committed as the fonts are (`apps/tools/icon_gen`), a theme's set
 of them one table by role. One bit because this panel kept residue in greys and never in black or white. At one bit

@@ -5065,4 +5065,15 @@ there; the firmware's line at the foot; and a few words beside the diagnostics t
 
 **The pages described, the firmware last**, 12:59 UTC (`df3372d-dirty`, 1,554,560 bytes; ADR 0058, amended). On USB, at the broker in
 18 s after two failed attempts at the Wi-Fi, -63 dBm, 3,356 bytes of the event loop's stack left at the first frame, no line of
-an error or a warning in its first 35 s. No finger on it yet.
+an error or a warning in its first 35 s. In its first six minutes the owner's finger went through the menu, 99 events of the
+controller without a failed read.
+
+**Buttons, and even letters**, 14:23 UTC (`07d8ff8-dirty`, 1,555,088 bytes; ADR 0057 and 0058, amended). On USB, at the broker in 18 s
+after two failed attempts at the Wi-Fi, -66 dBm, its first two redraws without an error, 3,468 bytes of the event loop's stack left at
+the first frame, no line of an error or a warning in its first 45 s. In the next two minutes the owner's finger went through
+the pages, back by the button at 183,32 and home by the house at 31,25 among it, 24 events of the controller without a failed read.
+*By the owner*: the degree's ring is crooked too.
+
+**The degree's ring**, 14:32 UTC (`07d8ff8-dirty`, 1,555,088 bytes; ADR 0057, amended). On USB, at the broker in 18 s after two failed
+attempts at the Wi-Fi, -61 dBm, its first two redraws without an error, 3,468 bytes of the event loop's stack left at the first frame,
+no line of an error or a warning in its first 45 s.

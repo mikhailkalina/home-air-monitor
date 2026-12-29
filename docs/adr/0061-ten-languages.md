@@ -47,7 +47,7 @@ once, by a partial refresh, as every choice of the menu (ADR 0058), and the titl
 back to the menu. The line has a globe and the language's own name, for whoever cannot read the word beside them.
 *Since the same day every line of the menu begins with such a picture (ADR 0058), and the globe moved there with them.
 And since the same day the page is titled with the menu's word for it, which changes with the choice, and leads back to the
-menu: "home, where it is seen" was one level more than a tap on "back" says. It is the menu's second line since the layout,
+menu, and home by the house beside that: "home, where it is seen" was one level more than a tap on "back" says. It is the menu's second line since the layout,
 the style and the units have a page too.*
 
 **Which one is chosen is a number under a key of its own**, `look_language`, as ADR 0058 has it for the others. The number

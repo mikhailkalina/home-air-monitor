@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The diagnostics screen (docs/adr/0025-touch-input-gt911.md): the last line
-// of the menu brings it, its title leads back there, and five minutes
+// The diagnostics screen (docs/adr/0025-touch-input-gt911.md): a line of the
+// menu brings it, its header leads back there, and home, and five minutes
 // untouched take it away (core/app/screen_controller.h). It draws a
-// diag_view_t (core/ui/diagnostics_view.h) under the menu's header
-// (core/ui/menu_parts.h), whose title alone is in the language that is chosen.
+// diag_view_t (core/ui/diagnostics_view.h) under the header of the menu's pages
+// (core/ui/menu_parts.h), which alone is in the language that is chosen.
 //
-//   <  Diagnostics                              (the home screen's signs)
+//   [home] [< Menu]          Diagnostics
 //   ----------------------------------------------------------------------
 //   scd4x        running      failures 0          restarts 0
 //   bme68x       failing      failures 3          restarts 1
@@ -44,8 +44,7 @@
 // Under the header there is room for these thirteen lines and no more: four of
 // sources and devices, five readings, the network's two
 // (docs/adr/0031-the-network-on-the-screen.md), the clock's and the battery's. The held link
-// is not among them, for the MQTT line says the same, live (docs/adr/0038): it is a sign in the
-// header, as everywhere.
+// is not among them, for the MQTT line says the same, live (docs/adr/0038).
 
 #ifndef HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
 #define HAC_CORE_UI_SCREEN_DIAGNOSTICS_H
@@ -105,14 +104,13 @@ extern "C" {
 // What a column's text keeps clear of the next column.
 #define SCREEN_DIAG_COLUMN_GAP 14
 
-// What a tap at (x, y) asks for: MENU_BACK, or nothing, for nothing else on it leads anywhere.
+// What a tap at (x, y) asks for: MENU_HOME, MENU_BACK, or nothing, for only the header leads
+// anywhere.
 menu_answer_t screen_diagnostics_answer(const language_t *language, uint16_t x, uint16_t y);
 
-// Repaints the whole of `fb`, its title in `language`, `signs` beside it. Laid out for 960x540;
-// every primitive clips, so a smaller buffer renders a cropped screen rather than
-// corrupting memory.
-void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language,
-                               const vm_signs_t *signs);
+// Repaints the whole of `fb`, its header in `language`. Laid out for 960x540; every primitive
+// clips, so a smaller buffer renders a cropped screen rather than corrupting memory.
+void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language);
 
 #ifdef __cplusplus
 }

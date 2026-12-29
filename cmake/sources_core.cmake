@@ -45,9 +45,11 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/text/text_append.c
     ${HAC_ROOT}/core/text/utf8.c
     ${HAC_ROOT}/core/ui/bar_signs.c
+    ${HAC_ROOT}/core/ui/button.c
     ${HAC_ROOT}/core/ui/diagnostics_view.c
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/home_layouts.c
+    ${HAC_ROOT}/core/ui/icon.c
     ${HAC_ROOT}/core/ui/ink.c
     ${HAC_ROOT}/core/ui/languages.c
     ${HAC_ROOT}/core/ui/menu_parts.c
@@ -71,6 +73,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/fonts/font_roboto_text_38.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_text_40.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_text_42.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_value_30.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_28.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_30.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_33.generated.c

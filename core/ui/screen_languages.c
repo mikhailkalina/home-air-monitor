@@ -19,12 +19,12 @@ _Static_assert(SCREEN_LANGUAGES_COLUMNS *SCREEN_LANGUAGES_ROWS == LANGUAGE_COUNT
 
 menu_answer_t screen_languages_answer(const look_t *look, uint16_t x, uint16_t y)
 {
-    if (menu_leads_back(language_of(look)->words[WORD_LANGUAGE], x, y)) {
-        return (menu_answer_t){.action = MENU_BACK};
-    }
     const int32_t row = menu_line_at(y);
+    if (row == MENU_NO_LINE) {
+        return menu_header_answer(language_of(look), WORD_LANGUAGE, x, y);
+    }
     const int32_t from_left = x - MENU_MARGIN + SCREEN_LANGUAGES_BUTTON_GAP / 2;
-    if (row == MENU_NO_LINE || row >= SCREEN_LANGUAGES_ROWS || from_left < 0 ||
+    if (row >= SCREEN_LANGUAGES_ROWS || from_left < 0 ||
         from_left >= SCREEN_LANGUAGES_COLUMNS * COLUMN_STEP) {
         return (menu_answer_t){.action = MENU_NOTHING};
     }
@@ -33,15 +33,15 @@ menu_answer_t screen_languages_answer(const look_t *look, uint16_t x, uint16_t y
                            .option = (uint8_t)k_page[from_left / COLUMN_STEP][row]};
 }
 
-void screen_languages_render(framebuffer_t *fb, const look_t *look, const vm_signs_t *signs)
+void screen_languages_render(framebuffer_t *fb, const look_t *look)
 {
-    menu_draw_page(fb, language_of(look)->words[WORD_LANGUAGE], signs);
+    menu_draw_page(fb, language_of(look), WORD_LANGUAGE);
     for (int32_t column = 0; column < SCREEN_LANGUAGES_COLUMNS; ++column) {
         for (int32_t row = 0; row < SCREEN_LANGUAGES_ROWS; ++row) {
             const language_id_t language = k_page[column][row];
             const int32_t x = MENU_MARGIN + column * COLUMN_STEP;
             const int32_t line_y = menu_line_y(row);
-            const menu_inks_t inks =
+            const button_inks_t inks =
                 menu_draw_button(fb, x, line_y, SCREEN_LANGUAGES_BUTTON_W,
                                  look->chosen[LOOK_LANGUAGE] == (uint8_t)language);
             menu_draw_button_text(fb, x + SCREEN_LANGUAGES_BUTTON_W / 2, line_y,

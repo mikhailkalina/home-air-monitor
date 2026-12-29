@@ -1572,3 +1572,23 @@ language with so long a name the whole column begins further right.
 On the host: the menu's two golden frames and the diagnostics' four changed, the page "Screen" has three, and not one of the
 home screen's or of the languages' changed. Thirty-five faults put in on purpose are each found, two of them only after a test was
 written for it: a version too long for its line, and a tap on a page whose new language the panel had failed to draw.
+
+**Buttons, and even letters**, the owner's drawing of that evening, made to scale before a line of it was written. What leads
+somewhere has a frame with round corners: the stripes on the home screen, a house in their place on every page behind it, the
+way back to the menu beside that, the menu's lines, the options. The page's name is in the middle and leads nowhere, as
+"Pavetra" does not any more. The bar's icons left the pages again, a day after they had come: nobody reads them there, and
+nothing but a finger redraws the menu now. Of three houses the owner chose the one in a single line, its wall open
+at the door.
+
+`button.c` draws them all, so the corners that the owner then wanted of the options too were there already. Three copies of the
+function that draws an icon became `icon.c`. Laid over the drawings, with the letters as they were then, the menu in ten languages, the way back and the home
+screen came out the same bit for bit; seven of forty page names stand 1 px left of theirs, where half a pixel is rounded.
+
+They saw as well that "t" and "r" of "Pavetra" were thicker than its other letters, and that the two rings of "%" were
+crooked, each in its own way. Both were so, and both were rounding: an upright 5.4 px wide was five pixels in one place and six in another. It was
+so in nearly every font under 50 px, and worst in the menu's at 32, whose capitals had five and small letters four. The generator
+evens them out now (ADR 0057, amended). It also measures a glyph by what is drawn of it, and not by the grey around that, so
+whatever is placed by its ink moved by a pixel or two. So every golden frame with letters changed; each was compared by
+where it differs, and nine of them were looked at. Twenty-two faults put in the buttons on purpose are each found, and with
+the glyphs of before the new tests of the fonts fail 73 times. The owner asked of the degree's ring too before it was
+committed: it was crooked in all six sizes of the units, and is drawn as the percent's are.

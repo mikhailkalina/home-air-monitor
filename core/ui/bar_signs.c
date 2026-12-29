@@ -14,8 +14,7 @@
 
 static void draw_icon(framebuffer_t *fb, int32_t x, const icon_t *icon, uint8_t gray)
 {
-    gfx_blit_glyph1bpp(fb, x, BAR_SIGNS_MIDDLE - (int32_t)icon->height / 2, icon->bits, icon->width,
-                       icon->height, ink_in(fb, gray));
+    icon_draw(fb, x, BAR_SIGNS_MIDDLE, icon, gray);
 }
 
 // The percentage, or what stands in its place.

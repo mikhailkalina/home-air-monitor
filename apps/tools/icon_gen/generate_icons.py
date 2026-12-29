@@ -386,6 +386,21 @@ def menu(p):  # three stripes, the last one shorter
         p.line([(BAR_LINE / 2, y), (end, y)], BAR_LINE)
 
 
+HOUSE_W = 39  # odd: the top of its roof is a pixel
+
+
+def house(p):  # the way home, its door open
+    def corner(start, by, end, steps=4):  # a quadratic Bezier; finer, Pillow's discs are uneven
+        for t in (step / steps for step in range(1, steps + 1)):
+            yield tuple((1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c
+                        for a, b, c in zip(start, by, end))
+
+    half = [(13.5, 29.5), (9.5, 29.5), *corner((9.5, 29.5), (5.5, 29.5), (5.5, 25.5)),
+            (5.5, 18), *corner((5.5, 18), (5.5, 16.5), (7, 15)), (HOUSE_W / 2, 2.5)]
+    p.line(half, BAR_LINE)
+    p.line([(HOUSE_W - x, y) for x, y in half], BAR_LINE)
+
+
 UPDATED_W = 43
 
 
@@ -577,6 +592,7 @@ ICONS = {
     "back": angle_back(),
     "on": angle_back().transpose(Image.Transpose.FLIP_LEFT_RIGHT),
     "menu": drawn(40, 33, menu),
+    "house": drawn(HOUSE_W, 32, house),
     "updated": drawn(UPDATED_W, BAR_H, updated),
     "usb": {
         "USB_LINK_SERIAL": sign(usb),

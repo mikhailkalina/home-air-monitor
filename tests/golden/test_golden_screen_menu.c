@@ -14,32 +14,25 @@
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
-#include "ui/view_model.h"
 
 #define PANEL_WIDTH 960u
 #define PANEL_HEIGHT 540u
 static uint8_t g_pixels[PANEL_WIDTH / 2u * PANEL_HEIGHT];
 
-// A battery's device, its last report delivered.
-static const vm_signs_t k_signs = {.battery = {.percent = "87", .bars = 3u},
-                                   .wifi = VM_WIFI_STRONG,
-                                   .broker = VM_BROKER_SENT,
-                                   .touch = TOUCH_WORKS};
-
 // The version as the board has it from git.
 static void draw_menu(framebuffer_t *fb, const look_t *look)
 {
-    screen_menu_render(fb, look, &k_signs, "f47154f-dirty");
+    screen_menu_render(fb, look, "f47154f-dirty");
 }
 
 static void draw_look(framebuffer_t *fb, const look_t *look)
 {
-    screen_look_render(fb, look, &k_signs);
+    screen_look_render(fb, look);
 }
 
 static void draw_languages(framebuffer_t *fb, const look_t *look)
 {
-    screen_languages_render(fb, look, &k_signs);
+    screen_languages_render(fb, look);
 }
 
 static void render(void (*draw)(framebuffer_t *fb, const look_t *look), const look_t *look,

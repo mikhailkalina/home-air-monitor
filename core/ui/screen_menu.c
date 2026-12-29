@@ -2,15 +2,24 @@
 
 #include "ui/screen_menu.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
+#include "ui/button.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/home_icons.h"
+#include "ui/icon.h"
 #include "ui/ink.h"
 #include "ui/language.h"
 
-#define NAME_GAP 20  // CHOICE: at the least, from a name to what stands beside it
+#define NAME_GAP 10  // at the least, from a name to the button beside it
+// A button in its line, a little larger than the pages' (ui/menu_parts.h), for it stands alone;
+// what is written on it and the angle at its end keep the same from its ends.
+#define BUTTON_Y 8
+#define BUTTON_H 61
+#define BUTTON_PAD 16
+#define VALUE_BASELINE 49
 
 typedef struct {
     const icon_t *icon;
@@ -29,14 +38,12 @@ _Static_assert(SCREEN_MENU_FIRMWARE == SCREEN_MENU_LINE_COUNT - 1,
 
 menu_answer_t screen_menu_answer(const look_t *look, uint16_t x, uint16_t y)
 {
-    if (menu_leads_back(language_of(look)->words[WORD_MENU], x, y)) {
-        return (menu_answer_t){.action = MENU_BACK};
-    }
     const int32_t line = menu_line_at(y);
-    if (line == MENU_NO_LINE || line >= SCREEN_MENU_LINE_COUNT || x < SCREEN_MENU_TARGET_X) {
-        return (menu_answer_t){.action = MENU_NOTHING};
+    if (line == MENU_NO_LINE) {
+        return menu_header_answer(language_of(look), WORD_MENU, x, y);
     }
-    return (menu_answer_t){.action = k_lines[line].opens};
+    const bool on_button = line < SCREEN_MENU_LINE_COUNT && x >= SCREEN_MENU_BUTTON_X;
+    return (menu_answer_t){.action = on_button ? k_lines[line].opens : MENU_NOTHING};
 }
 
 // What stands beside the name of `line`.
@@ -58,11 +65,10 @@ static const char *value_of(screen_menu_line_t line, const language_t *language,
     }
 }
 
-// Where all of them begin: as the options of the pages do, but further right in a language with a
-// name that would touch them.
-static int32_t values_x(const language_t *language)
+// Where all of the buttons begin: further right in a language with a name that would touch them.
+static int32_t buttons_x(const language_t *language)
 {
-    int32_t x = MENU_VALUE_X;
+    int32_t x = SCREEN_MENU_BUTTON_X;
     for (int32_t i = 0; i < SCREEN_MENU_LINE_COUNT; ++i) {
         const char *name = language->words[k_lines[i].name];
         const int32_t next =
@@ -72,25 +78,36 @@ static int32_t values_x(const language_t *language)
     return x;
 }
 
-static void draw_value(framebuffer_t *fb, int32_t x, int32_t line_y, const char *value)
+// The button from `x` to the margin, with the angle that leads on.
+static void draw_way_on(framebuffer_t *fb, int32_t x, int32_t line_y)
 {
-    const font_t *font = &font_roboto_text_32;
-    char fits[LANGUAGE_TEXT_MAX];
-    gfx_fit_text(fits, sizeof(fits), font, value, MENU_VALUE_X + SCREEN_MENU_VALUE_W - x);
-    (void)gfx_draw_text(fb, x, line_y + MENU_BASELINE, font, fits, ink_in(fb, INK_PRIMARY));
+    const int32_t end = (int32_t)fb->width - MENU_MARGIN;
+    const rect_t place = {(uint16_t)x, (uint16_t)(line_y + BUTTON_Y), (uint16_t)(end - x),
+                          BUTTON_H};
+    const icon_t *on = &home_icons.on;
+    (void)button_draw(fb, &place, false);
+    icon_draw(fb, end - BUTTON_PAD - on->width, place.y + BUTTON_H / 2, on, INK_PRIMARY);
 }
 
-void screen_menu_render(framebuffer_t *fb, const look_t *look, const vm_signs_t *signs,
-                        const char *version)
+static void draw_value(framebuffer_t *fb, int32_t x, int32_t line_y, const char *value)
+{
+    const font_t *font = &font_roboto_value_30;
+    char fits[LANGUAGE_TEXT_MAX];
+    gfx_fit_text(fits, sizeof(fits), font, value, SCREEN_MENU_VALUE_END - x);
+    (void)gfx_draw_text(fb, x, line_y + VALUE_BASELINE, font, fits, ink_in(fb, INK_PRIMARY));
+}
+
+void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *version)
 {
     const language_t *language = language_of(look);
-    const int32_t x = values_x(language);
-    menu_draw_page(fb, language->words[WORD_MENU], signs);
+    const int32_t x = buttons_x(language);
+    menu_draw_page(fb, language, WORD_MENU);
     for (int32_t i = 0; i < SCREEN_MENU_LINE_COUNT; ++i) {
+        const int32_t line_y = menu_line_y(i);
         menu_draw_line(fb, i, k_lines[i].icon, language->words[k_lines[i].name]);
-        draw_value(fb, x, menu_line_y(i), value_of((screen_menu_line_t)i, language, version));
         if (k_lines[i].opens != MENU_NOTHING) {
-            menu_draw_angle_on(fb, menu_line_y(i));
+            draw_way_on(fb, x, line_y);
         }
+        draw_value(fb, x + BUTTON_PAD, line_y, value_of((screen_menu_line_t)i, language, version));
     }
 }

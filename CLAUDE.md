@@ -172,12 +172,12 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-env scenarios/normal_day.csv --time-scale 60 --duration 600
 
 # Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
-# title, which opens the menu, its line Screen, mmHg, and the title twice, to the menu and home;
-# Languages is at 600,188, Diagnostics at 600,265, and a line answers right of its name. The window's
-# clicks do the same
+# stripes, which open the menu, its line Screen, mmHg, the way back to the menu, and the house, home
+# from any page; Languages is at 600,188, Diagnostics at 600,265, and a line answers on its button.
+# The window's clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --taps "30:60,30;35:600,111;40:523,337;50:60,30;55:60,30"
+    --taps "30:60,30;35:600,111;40:523,337;50:200,36;55:60,30"
 
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump
@@ -392,7 +392,7 @@ cut-off at an empty cell and the battery in Home Assistant, but for a cell run d
 Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each step of its "In this
 order". Done of it: all before the languages, the home screen drawn from tables and its redraws by
 what the layout shows (ADR 0056), its states in icons, with fonts of any characters (ADR 0057), the
-menu that the title opens, for the layout and the units (ADR 0058), three styles in each of
+menu that the stripes open, for the layout and the units (ADR 0058), three styles in each of
 two layouts, a table for each (ADR 0060), and ten languages, whose words are drafts until a native
 speaker has read them (ADR 0061).
 

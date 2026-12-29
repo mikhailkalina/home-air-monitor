@@ -476,7 +476,7 @@ static void every_state_has_its_icon(void)
     check_a_set(&icon->charge[1], BATTERY_BARS, "a battery's charge");
     HAC_CHECK(icon->battery.bits != NULL && icon->bolt.bits != NULL);
     HAC_CHECK(icon->no_charge.bits != NULL && icon->updated.bits != NULL);
-    HAC_CHECK(icon->menu.bits != NULL && icon->dot.bits != NULL);
+    HAC_CHECK(icon->menu.bits != NULL && icon->house.bits != NULL && icon->dot.bits != NULL);
 }
 
 // By the number's ink, or by what stands for it, alone: the marks are left out.

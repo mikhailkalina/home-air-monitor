@@ -10,7 +10,7 @@ in `core/ui/screen_home.h`, every point and radius in `apps/tools/icon_gen/gener
 
 | Icon | How it is drawn | Pixels |
 |---|---|---|
-| The way to the menu | Three stripes of 5 px, 8 px of white between them, as high as the text | 39 × 31 |
+| The way to the menu | Three stripes of 5 px, 8 px of white between them, as high as the text, in the middle of a frame of 65 × 55 (`core/ui/button.h`) | 39 × 31 |
 | USB | The trident lying down, its arms curved, one line with round ends | 58 × 44 |
 | The memory stick | An outline, two windows in its plug, no slot in its body | 58 × 40, in the middle |
 | Touch | One hand and four strokes about its fingertip | 58 × 44 |
@@ -36,7 +36,8 @@ line from corner to corner where it does not work. Touch has all three:
 | is asleep, or not looked for yet | grey | grey |
 | does not answer | grey, with the black line across | grey |
 
-On a battery it is asleep nearly always, by design, so that has no line: a line is for a fault.
+On a battery it is asleep nearly always, by design, so that has no line: a line is for a fault. The stripes' frame stays as
+it is in all three. The pictures here are from before it had one.
 
 ## The battery
 

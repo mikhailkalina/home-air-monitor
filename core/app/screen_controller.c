@@ -123,24 +123,20 @@ static bool to_choose_on(screen_id_t screen)
     return screen == SCREEN_MENU || screen == SCREEN_LOOK || screen == SCREEN_LANGUAGES;
 }
 
-// One level up from the menu or one of its pages.
-static screen_id_t back_from(const screen_controller_t *sc)
-{
-    return (sc->screen == SCREEN_MENU) ? rest_screen(sc) : SCREEN_MENU;
-}
-
 // The screen that `tap` asks for: the one that is up for none.
 static screen_id_t next_screen(const screen_controller_t *sc, const tap_event_t *tap)
 {
     if (sc->screen == SCREEN_HOME) {
-        return screen_home_on_title(tap->x, tap->y) ? SCREEN_MENU : SCREEN_HOME;
+        return screen_home_opens_menu(tap->x, tap->y) ? SCREEN_MENU : SCREEN_HOME;
     }
     if (sc->screen == SCREEN_FIRMWARE_UPDATE) {
         return rest_screen(sc);
     }
     switch (menu_answer(sc, tap).action) {
+        case MENU_HOME:
+            return rest_screen(sc);
         case MENU_BACK:
-            return back_from(sc);
+            return SCREEN_MENU;
         case MENU_LOOK:
             return SCREEN_LOOK;
         case MENU_LANGUAGES:
@@ -261,11 +257,10 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
         update_policy_evaluate(policy, in->reading, home_layout_of(in->look), out);
         return;
     }
-    const bool signs = update_policy_signs_differ(policy, in->reading);
     if (to_choose_on(sc->screen)) {
         // A person's taps pace it, and the way home is a full refresh.
         const bool chosen = memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
-        update_policy_evaluate_partial_content(policy, chosen || signs, out);
+        update_policy_evaluate_partial_content(policy, chosen, out);
         return;
     }
     if (sc->screen == SCREEN_BATTERY_EMPTY) {
@@ -278,27 +273,25 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
         !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
     // A developer's screen: content redraws stay partial without a count limit
     // and go out at once (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
-    update_policy_evaluate_partial_content(policy, changed || signs, out);
+    update_policy_evaluate_partial_content(policy, changed, out);
 }
 
 // The menu, or the page of it that is up.
 static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
 {
-    vm_signs_t signs;
-    view_model_build_signs(&signs, in->reading);
     switch (sc->screen) {
         case SCREEN_MENU:
-            screen_menu_render(fb, in->look, &signs, in->version);
+            screen_menu_render(fb, in->look, in->version);
             return;
         case SCREEN_LOOK:
-            screen_look_render(fb, in->look, &signs);
+            screen_look_render(fb, in->look);
             return;
         case SCREEN_LANGUAGES:
-            screen_languages_render(fb, in->look, &signs);
+            screen_languages_render(fb, in->look);
             return;
         case SCREEN_DIAGNOSTICS:
             build_diagnostics(sc, in);
-            screen_diagnostics_render(fb, &sc->pending_diag, language_of(in->look), &signs);
+            screen_diagnostics_render(fb, &sc->pending_diag, language_of(in->look));
             return;
         case SCREEN_HOME:
         case SCREEN_FIRMWARE_UPDATE:

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The menu (core/ui/screen_menu.h): a line for each page, which answers at the right of its name
-// and nowhere else, and one that says which firmware runs. And in every language: what is written
+// The menu (core/ui/screen_menu.h): a line for each page, with a button at the right of its name
+// that alone answers, and one that says which firmware runs. And in every language: what is written
 // has room, and no character of it is missing. Its header is test_menu_header.c's; how it looks,
 // the golden frames' (tests/golden/).
 
@@ -21,11 +21,12 @@
 #include "ui/ink.h"
 #include "ui/language.h"
 #include "ui/menu_parts.h"
-#include "ui/screen_home.h"
-#include "ui/view_model.h"
+#include "ui/screen_look.h"
 
 #define PANEL_W 960
 #define PANEL_H 540
+#define BUTTON_PAD 16  // from a button's end to what is on it
+#define ANGLE_X 906    // PANEL_W, less the margin, that and the angle's 18
 
 // As long as ESP-IDF lets one be (esp_app_desc_t), and as wide as git makes them.
 #define LONGEST_VERSION "phase-6-languages-88-g0b480a1-d"
@@ -34,10 +35,6 @@ static uint8_t g_one_pixels[PANEL_W / 2 * PANEL_H];
 static uint8_t g_other_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_one;
 static framebuffer_t g_other;
-static const vm_signs_t k_signs = {.battery = {.percent = "87", .bars = 3u},
-                                   .wifi = VM_WIFI_STRONG,
-                                   .broker = VM_BROKER_SENT,
-                                   .touch = TOUCH_WORKS};
 
 static const struct {
     menu_action_t opens;
@@ -64,12 +61,12 @@ static void in_every_language(void (*check)(const look_t *look))
     look_t look = look_default();
     for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
         look.chosen[LOOK_LANGUAGE] = language;
-        screen_menu_render(&g_one, &look, &k_signs, LONGEST_VERSION);
+        screen_menu_render(&g_one, &look, LONGEST_VERSION);
         check(&look);
     }
 }
 
-// From where the longest name ends to the panel's edge, over the line's whole height; the name and
+// From where the buttons begin to the panel's edge, over the line's whole height; the name and
 // its picture are nothing to tap, and neither is what is under the last line.
 static void a_line_answers_at_the_right_of_its_name(void)
 {
@@ -95,8 +92,7 @@ static void fingers_find_the_lines(void)
     const struct {
         finger_at_t at;
         menu_action_t action;
-    } taps[] = {{on_title(), MENU_BACK},
-                {on_the_look(), MENU_LOOK},
+    } taps[] = {{on_the_look(), MENU_LOOK},
                 {on_the_languages(), MENU_LANGUAGES},
                 {on_diagnostics(), MENU_DIAGNOSTICS},
                 {on_a_reading(), MENU_NOTHING}};
@@ -106,42 +102,51 @@ static void fingers_find_the_lines(void)
     }
 }
 
-// The way in is the title, whatever stands beside and under it is not.
-static void the_home_screens_title_ends_before_the_time_and_the_readings(void)
+// Where the outline of the line's button begins; -1 where it has none.
+static int32_t button_x(unsigned line)
 {
-    const finger_at_t title = on_title();
-    HAC_CHECK(screen_home_on_title(title.x, title.y));
-    HAC_CHECK(screen_home_on_title(0u, 0u));
-    HAC_CHECK(screen_home_on_title(265u, 71u));
-    HAC_CHECK(!screen_home_on_title(266u, title.y));
-    HAC_CHECK(!screen_home_on_title(title.x, 72u));
-    // All of the title is in it, and nothing of the arrow before the time.
-    HAC_CHECK(SCREEN_HOME_TITLE_X + gfx_measure_text_ink(&font_roboto_text_40, SCREEN_HOME_TITLE) <
-              SCREEN_HOME_TITLE_TARGET_W);
-    HAC_CHECK(SCREEN_HOME_UPDATED_X > SCREEN_HOME_TITLE_TARGET_W);
-    const finger_at_t reading = on_a_reading();
-    HAC_CHECK(!screen_home_on_title(reading.x, reading.y));
+    const int32_t y = top_of(line) + MENU_LINE_H / 2;
+    for (int32_t x = MENU_NAME_X; x < PANEL_W; ++x) {
+        if (pixels_all(&g_one, INK_SECONDARY, x, y - 10, x + 2, y + 10)) {
+            return x;
+        }
+    }
+    return -1;
 }
 
-// A name ends before the place that answers, and what stands beside it 20 px before the angle;
-// nothing is in the panel's margins or under the last line, and no character is missing.
+// A name ends 10 px before the buttons at the least, which end at the margin and are one under the
+// other, with as much white above each as below; nothing is in the panel's margins or under the
+// last line, and no character is missing.
 static void check_what_is_written(const look_t *look)
 {
-    const int32_t angle = PANEL_W - MENU_MARGIN - home_icons.on.width;
+    const int32_t x = button_x(SCREEN_MENU_LOOK);
+    const int32_t right = PANEL_W - MENU_MARGIN;
+    int32_t longest = 0;
     for (unsigned line = 0u; line < SCREEN_MENU_LINE_COUNT; ++line) {
         const int32_t y = top_of(line);
-        const int32_t bottom = y + MENU_LINE_H - 1;
+        const int32_t bottom = y + MENU_LINE_H;
         const char *name = language_of(look)->words[k_lines[line].name];
         const int32_t end = MENU_NAME_X + gfx_measure_text_ink(&font_roboto_text_32, name);
-        HAC_CHECK(end <= SCREEN_MENU_TARGET_X);
+        longest = (end > longest) ? end : longest;
         HAC_CHECK(!clear(MENU_NAME_X, y, end, bottom));
-        HAC_CHECK(clear(end, y, MENU_VALUE_X, bottom));
-        HAC_CHECK(clear(angle - 20, y, angle, bottom));
+        HAC_CHECK(clear(end, y, x, bottom));
+        HAC_CHECK(clear(0, y, PANEL_W, y + 8) && clear(0, bottom - 8, PANEL_W, bottom));
+        if (k_lines[line].opens != MENU_NOTHING) {
+            HAC_CHECK_EQ_INT(button_x(line), x);
+            HAC_CHECK(pixels_all(&g_one, INK_SECONDARY, right - 2, y + 20, right, y + 50));
+            HAC_CHECK(pixels_all(&g_one, INK_SECONDARY, x + 20, y + 8, right - 20, y + 10));
+            HAC_CHECK(
+                pixels_all(&g_one, INK_SECONDARY, x + 20, bottom - 10, right - 20, bottom - 8));
+        } else {
+            HAC_CHECK_EQ_INT(button_x(line), -1);
+        }
     }
-    HAC_CHECK(clear(0, 0, MENU_MARGIN, PANEL_H));
-    HAC_CHECK(clear(PANEL_W - MENU_MARGIN, 0, PANEL_W, PANEL_H));
+    HAC_CHECK_EQ_INT(x, (longest + 10 > 278) ? longest + 10 : 278);
+    HAC_CHECK(clear(0, top_of(0), MENU_MARGIN, PANEL_H));
+    HAC_CHECK(clear(right, 0, PANEL_W, PANEL_H));
     HAC_CHECK(clear(0, top_of(SCREEN_MENU_LINE_COUNT) - 1, PANEL_W, PANEL_H));
     HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
+    HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_value_30, INK_PRIMARY, INK_BACKGROUND));
 }
 
 static void what_is_written_has_room_in_every_language(void)
@@ -173,8 +178,8 @@ static void check_the_pictures(const look_t *look)
 static void each_line_begins_with_a_picture_of_its_own(void)
 {
     const look_t english = look_default();
-    screen_menu_render(&g_one, &english, &k_signs, NULL);
-    screen_menu_render(&g_other, &english, &k_signs, NULL);
+    screen_menu_render(&g_one, &english, NULL);
+    screen_menu_render(&g_other, &english, NULL);
     for (unsigned line = 0u; line < SCREEN_MENU_LINE_COUNT; ++line) {
         const rect_t picture = before_the_name(line);
         HAC_CHECK(!clear(picture.x, picture.y, picture.x + picture.w, picture.y + picture.h));
@@ -187,52 +192,36 @@ static void each_line_begins_with_a_picture_of_its_own(void)
 
 // --- what stands beside the names ----------------------------------------------------
 
-// Whether `text`, and nothing else, stands beside the name of `line`, from `x` on and as heavy
-// as that.
-static bool says_at(int32_t x, unsigned line, const char *text)
+// Whether `text`, and nothing else, stands on the button of `line`, or where that would be, up to
+// the angle: 16 px from its beginning, as much as the angle has at its end.
+static bool says(unsigned line, const char *text)
 {
     framebuffer_clear(&g_other, INK_BACKGROUND);
-    (void)gfx_draw_text(&g_other, x, top_of(line) + MENU_BASELINE, &font_roboto_text_32, text,
-                        INK_PRIMARY);
-    const rect_t place = {.x = MENU_VALUE_X,
-                          .y = (uint16_t)top_of(line),
-                          .w = SCREEN_MENU_VALUE_W,
-                          .h = MENU_LINE_H - 1};
+    const int32_t x = button_x(SCREEN_MENU_LOOK) + BUTTON_PAD;
+    const int32_t top = top_of(line);
+    (void)gfx_draw_text(&g_other, x, top + 49, &font_roboto_value_30, text, INK_PRIMARY);
+    const rect_t place = {.x = (uint16_t)(x - 10),
+                          .y = (uint16_t)(top + 12),
+                          .w = (uint16_t)(ANGLE_X - x),
+                          .h = MENU_LINE_H - 24};
     return pixels_that_differ(&g_one, place, &g_other, place) == 0u;
 }
 
-static bool says(unsigned line, const char *text)
-{
-    return says_at(MENU_VALUE_X, line, text);
-}
-
-// Each of them whole, one under the other, and none so near to a name that the two read as one:
-// where a name is long they all stand further right.
 static void check_the_values(const look_t *look)
 {
     const language_t *language = language_of(look);
-    int32_t x = MENU_VALUE_X;
-    while (x < MENU_VALUE_X + 30 && !says_at(x, SCREEN_MENU_LANGUAGES, language->name)) {
-        ++x;
-    }
-    bool no_further = x == MENU_VALUE_X;
-    for (unsigned line = 0u; line < SCREEN_MENU_LINE_COUNT; ++line) {
-        const int32_t bottom = top_of(line + 1u) - 1;
-        HAC_CHECK(clear(x - 20, top_of(line), x, bottom));
-        no_further = no_further || !clear(x - 22, top_of(line), x - 20, bottom);
-    }
-    HAC_CHECK(no_further);
-    HAC_CHECK(says_at(x, SCREEN_MENU_LOOK, language->words[WORD_SCREEN_HOLDS]));
-    HAC_CHECK(says_at(x, SCREEN_MENU_LANGUAGES, language->name));
-    HAC_CHECK(says_at(x, SCREEN_MENU_FIRMWARE, LONGEST_VERSION));
-    HAC_CHECK(says_at(x, SCREEN_MENU_DIAGNOSTICS, language->words[WORD_DIAGNOSTICS_HOLDS]));
+    HAC_CHECK(says(SCREEN_MENU_LOOK, language->words[WORD_SCREEN_HOLDS]));
+    HAC_CHECK(says(SCREEN_MENU_LANGUAGES, language->name));
+    HAC_CHECK(says(SCREEN_MENU_DIAGNOSTICS, language->words[WORD_DIAGNOSTICS_HOLDS]));
+    HAC_CHECK(says(SCREEN_MENU_FIRMWARE, LONGEST_VERSION));
+    HAC_CHECK(!says(SCREEN_MENU_FIRMWARE, "phase-6"));
 }
 
 static void beside_a_name_stands_what_the_line_is_for(void)
 {
     in_every_language(check_the_values);
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, &k_signs, NULL);
+    screen_menu_render(&g_one, &look, NULL);
     HAC_CHECK(says(SCREEN_MENU_FIRMWARE, ""));
 }
 
@@ -243,9 +232,9 @@ static void a_version_may_be_of_any_characters(void)
                                         "ABCDEFGHIJKLMN", "OPQRSTUVWXYZ"};
     const look_t look = look_default();
     for (size_t i = 0u; i < sizeof(parts) / sizeof(parts[0]); ++i) {
-        screen_menu_render(&g_one, &look, &k_signs, parts[i]);
+        screen_menu_render(&g_one, &look, parts[i]);
         HAC_CHECK(says(SCREEN_MENU_FIRMWARE, parts[i]));
-        HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
+        HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_value_30, INK_PRIMARY, INK_BACKGROUND));
     }
 }
 
@@ -253,32 +242,34 @@ static void a_version_may_be_of_any_characters(void)
 static void a_version_too_long_for_its_line_is_cut(void)
 {
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, &k_signs, "a-branch-of-a-long-name-" LONGEST_VERSION);
-    const int32_t end = MENU_VALUE_X + SCREEN_MENU_VALUE_W;
+    screen_menu_render(&g_one, &look, "a-branch-of-a-long-name-" LONGEST_VERSION);
+    const int32_t end = ANGLE_X - BUTTON_PAD;
     const int32_t top = top_of(SCREEN_MENU_FIRMWARE);
-    HAC_CHECK(!clear(end - 60, top, end, top + MENU_LINE_H - 1));
-    HAC_CHECK(clear(end, top, PANEL_W, top + MENU_LINE_H - 1));
+    HAC_CHECK(!clear(end - 60, top, end, top + MENU_LINE_H));
+    HAC_CHECK(clear(end, top, PANEL_W, top + MENU_LINE_H));
 }
 
-// An angle ends the lines that lead on, the header's turned over; the firmware's has none.
+// An angle ends the lines that lead on, the way back's turned over and as far from its button's
+// end as from its top; the firmware's has none.
 static void the_angle_on_is_the_angle_back_turned_over(void)
 {
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, &k_signs, NULL);
+    screen_menu_render(&g_one, &look, NULL);
+    screen_look_render(&g_other, &look);
     const icon_t *back = &home_icons.back;
-    const int32_t right = PANEL_W - MENU_MARGIN;
     for (unsigned line = 0u; line < SCREEN_MENU_LINE_COUNT; ++line) {
         const int32_t top = top_of(line) + (MENU_LINE_H - back->height) / 2;
         if (k_lines[line].opens == MENU_NOTHING) {
-            HAC_CHECK(clear(right - back->width, top_of(line), right, top_of(line + 1u) - 1));
+            HAC_CHECK(clear(ANGLE_X, top_of(line), PANEL_W, top_of(line + 1u)));
             continue;
         }
         unsigned ink = 0u;
         for (int32_t y = 0; y < back->height; ++y) {
             for (int32_t x = 0; x < back->width; ++x) {
-                const bool on = !clear(right - 1 - x, top + y, right - x, top + y + 1);
-                HAC_CHECK(on == !clear(32 + x, 20 + y, 33 + x, 21 + y));
-                ink += on ? 1u : 0u;
+                const uint8_t on =
+                    framebuffer_get_pixel(&g_one, ANGLE_X + back->width - 1 - x, top + y);
+                HAC_CHECK_EQ_INT(on, framebuffer_get_pixel(&g_other, 140 + x, 20 + y));
+                ink += (on == INK_PRIMARY) ? 1u : 0u;
             }
         }
         HAC_CHECK(ink > 100u);
@@ -292,7 +283,6 @@ int main(void)
                      PIXFMT_GRAY4);
     HAC_RUN(a_line_answers_at_the_right_of_its_name);
     HAC_RUN(fingers_find_the_lines);
-    HAC_RUN(the_home_screens_title_ends_before_the_time_and_the_readings);
     HAC_RUN(what_is_written_has_room_in_every_language);
     HAC_RUN(each_line_begins_with_a_picture_of_its_own);
     HAC_RUN(beside_a_name_stands_what_the_line_is_for);

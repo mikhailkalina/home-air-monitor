@@ -423,11 +423,6 @@ static update_reason_t content_reason(const update_policy_t *p, bool changed)
     return changed ? UPDATE_REASON_STATUS : UPDATE_REASON_NONE;
 }
 
-bool update_policy_signs_differ(const update_policy_t *p, const air_reading_t *reading)
-{
-    return p->kept.have_last_rendered && signs_differ(reading, &p->kept.last_rendered);
-}
-
 void update_policy_evaluate_partial_content(const update_policy_t *p, bool changed,
                                             update_decision_t *out)
 {

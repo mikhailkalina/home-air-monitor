@@ -20,10 +20,17 @@ typedef struct {
     uint16_t y;
 } finger_at_t;
 
-// The title: on the home screen it opens the menu, on every page of that it leads back.
-static inline finger_at_t on_title(void)
+// The button in the corner: on the home screen it opens the menu, on that and its pages it leads
+// home.
+static inline finger_at_t on_the_corner(void)
 {
     return (finger_at_t){60u, 30u};
+}
+
+// The button beside it that leads from a page back to the menu.
+static inline finger_at_t on_back(void)
+{
+    return (finger_at_t){200u, 36u};
 }
 
 // A reading on the home screen, and nothing on the menu, where it is a line's name.

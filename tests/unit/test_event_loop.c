@@ -48,7 +48,7 @@ static persisted_state_t g_sleep_room;
 // Lifted now; the loop is woken as the touch task wakes it.
 static void tap(void)
 {
-    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
     event_loop_post_input();
 }
 

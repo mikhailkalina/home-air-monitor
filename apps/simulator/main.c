@@ -47,9 +47,10 @@
 //
 // Touch (docs/adr/0025-touch-input-gt911.md): the window's clicks, and with
 // --taps a script of taps for headless runs, go through port_input to
-// core/app/screen_controller.c, as the board's GT911 does -- a tap on the title opens the
-// menu and closes it, and a [screen] line says how long the change took to reach the glass
-// on the panel model. What is chosen there (a [look] line) lasts until the run ends.
+// core/app/screen_controller.c, as the board's GT911 does -- a tap on the stripes opens the
+// menu, one on the house there closes it, and a [screen] line says how long the change took
+// to reach the glass on the panel model. What is chosen there (a [look] line) lasts until the
+// run ends.
 //
 // Telemetry (docs/adr/0030-telemetry-ports-and-the-reporter.md): with
 // --telemetry, core/reporting/reporter.c publishes the readings over

@@ -15,13 +15,16 @@
 extern "C" {
 #endif
 
-// Names, words and the title; the menu's in 32, and its pages' titles in 40.
+// Names, words and the title; the menu's names and buttons in 32, and its pages' titles in 40.
 extern const font_t font_roboto_text_30;
 extern const font_t font_roboto_text_32;
 extern const font_t font_roboto_text_36;
 extern const font_t font_roboto_text_38;
 extern const font_t font_roboto_text_40;
 extern const font_t font_roboto_text_42;
+
+// What a line of the menu says of the page behind it, and the firmware's version.
+extern const font_t font_roboto_value_30;
 
 // Units, lighter and a little smaller than the name they stand beside.
 extern const font_t font_roboto_unit_28;

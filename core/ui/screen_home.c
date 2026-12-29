@@ -6,12 +6,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "text/utf8.h"
 #include "ui/bar_signs.h"
+#include "ui/button.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/home_icons.h"
 #include "ui/home_layout.h"
+#include "ui/icon.h"
 #include "ui/ink.h"
 
 #define CARD_RADIUS 32
@@ -35,32 +36,11 @@ static void fill(framebuffer_t *fb, const rect_t *r, uint8_t gray)
     gfx_fill_rect(fb, r->x, r->y, r->w, r->h, ink_in(fb, gray));
 }
 
-static void draw_icon(framebuffer_t *fb, int32_t x, int32_t middle, const icon_t *icon,
-                      uint8_t gray)
-{
-    gfx_blit_glyph1bpp(fb, x, middle - (int32_t)icon->height / 2, icon->bits, icon->width,
-                       icon->height, ink_in(fb, gray));
-}
-
-// How far right of the cursor a text's ink begins, and how wide it is.
-typedef struct {
-    int32_t left;
-    int32_t width;
-} ink_span_t;
-
-static ink_span_t ink_of(const font_t *font, const char *text)
-{
-    const char *p = text;
-    const font_glyph_t *first = font_glyph(font, utf8_next(&p));
-    const int32_t left = (first != NULL) ? first->x_offset : 0;
-    return (ink_span_t){.left = left, .width = gfx_measure_text_ink(font, text) - left};
-}
-
 // Draws `text` with its ink from `x` on, and returns where that ends.
 static int32_t draw_text(framebuffer_t *fb, int32_t x, int32_t baseline, const font_t *font,
                          const char *text, uint8_t gray)
 {
-    const ink_span_t ink = ink_of(font, text);
+    const gfx_ink_t ink = gfx_text_ink(font, text);
     (void)gfx_draw_text(fb, x - ink.left, baseline, font, text, ink_in(fb, gray));
     return x + ink.width;
 }
@@ -93,9 +73,9 @@ static void draw_bar(framebuffer_t *fb, const view_model_t *vm)
     const home_icons_t *icon = &home_icons;
     const uint8_t menu_ink = (vm->signs.touch == TOUCH_WORKS) ? INK_PRIMARY : INK_HOME_FAINT;
 
-    draw_icon(fb, SCREEN_HOME_MENU_X, middle, &icon->menu, menu_ink);
+    button_draw_corner(fb, &icon->menu, menu_ink);
     draw_bar_text(fb, SCREEN_HOME_TITLE_X, &font_roboto_text_40, SCREEN_HOME_TITLE);
-    draw_icon(fb, SCREEN_HOME_UPDATED_X, middle, &icon->updated, INK_PRIMARY);
+    icon_draw(fb, SCREEN_HOME_UPDATED_X, middle, &icon->updated, INK_PRIMARY);
     draw_bar_text(fb, SCREEN_HOME_TIME_X, &font_roboto_time_40, vm->updated_text);
     bar_signs_draw(fb, &vm->signs);
 }
@@ -115,12 +95,13 @@ static int32_t draw_name(framebuffer_t *fb, const vm_field_view_t *f, const home
 
     const icon_t *symbol = (type->symbol != NULL) ? &type->symbol[f->quantity] : NULL;
     const int32_t before = (symbol != NULL) ? (int32_t)symbol->width + type->gap : 0;
-    const int32_t after = (f->unit[0] != '\0') ? type->gap + ink_of(type->unit, f->unit).width : 0;
-    const int32_t width = before + ink_of(type->font, name).width + after;
+    const int32_t after =
+        (f->unit[0] != '\0') ? type->gap + gfx_text_ink(type->unit, f->unit).width : 0;
+    const int32_t width = before + gfx_text_ink(type->font, name).width + after;
     int32_t x = from_side(w->form->name_at.side, (int32_t)w->place.x + w->form->name_at.x, width);
 
     if (symbol != NULL) {
-        draw_icon(fb, x, middle, symbol, INK_PRIMARY);
+        icon_draw(fb, x, middle, symbol, INK_PRIMARY);
     }
     x = draw_text(fb, x + before, baseline, type->font, name, INK_PRIMARY);
     if (f->unit[0] != '\0') {
@@ -128,7 +109,7 @@ static int32_t draw_name(framebuffer_t *fb, const vm_field_view_t *f, const home
     }
     if (f->mark != VM_MARK_NONE) {
         const icon_t *mark = &type->mark[f->mark];
-        draw_icon(fb, x + type->gap, middle, mark, INK_PRIMARY);
+        icon_draw(fb, x + type->gap, middle, mark, INK_PRIMARY);
         x += type->gap + (int32_t)mark->width;
     }
     return x;
@@ -164,7 +145,7 @@ static void draw_number(framebuffer_t *fb, const vm_field_view_t *f, const home_
     const uint8_t gray = k_number_inks[f->status];
     if (f->text[0] == '\0') {
         const icon_t *state = &w->form->state[f->status];
-        draw_icon(fb, from_side(at->side, x, state->width),
+        icon_draw(fb, from_side(at->side, x, state->width),
                   baseline - (int32_t)font->cap_height / 2, state, gray);
         return;
     }
@@ -181,7 +162,7 @@ static int32_t follow_name(framebuffer_t *fb, const vm_field_view_t *f,
     if (f->mark != VM_MARK_NONE || type->font == NULL) {
         return name_end + WORD_AFTER_MARK;
     }
-    draw_icon(fb, name_end + DOT_AFTER_NAME - (int32_t)home_icons.dot.width / 2, middle,
+    icon_draw(fb, name_end + DOT_AFTER_NAME - (int32_t)home_icons.dot.width / 2, middle,
               &home_icons.dot, INK_HOME_UNIT);
     return name_end + WORD_AFTER_NAME;
 }
@@ -197,7 +178,7 @@ static void draw_word(framebuffer_t *fb, const vm_field_view_t *f, const home_wi
     const int32_t pad = f->warns ? type->plate_pad : 0;
     const icon_t *face = (type->face != NULL) ? &type->face[f->level] : NULL;
     const int32_t before = pad + ((face != NULL) ? (int32_t)face->width + type->gap : 0);
-    const int32_t letters = (type->font != NULL) ? ink_of(type->font, f->word).width : 0;
+    const int32_t letters = (type->font != NULL) ? gfx_text_ink(type->font, f->word).width : 0;
     const int32_t width = before + letters + pad;
     const int32_t x = (at->side == HOME_AFTER_NAME)
                           ? follow_name(fb, f, type, name_end, middle)
@@ -210,7 +191,7 @@ static void draw_word(framebuffer_t *fb, const vm_field_view_t *f, const home_wi
                             type->plate_radius, ink_in(fb, INK_PRIMARY));
     }
     if (face != NULL) {
-        draw_icon(fb, x + pad, middle, face, gray);
+        icon_draw(fb, x + pad, middle, face, gray);
     }
     if (type->font != NULL) {
         (void)draw_text(fb, x + before, middle + (int32_t)type->font->cap_height / 2, type->font,
@@ -248,9 +229,9 @@ static void draw_ground(framebuffer_t *fb, const home_layout_t *layout)
     }
 }
 
-bool screen_home_on_title(uint16_t x, uint16_t y)
+bool screen_home_opens_menu(uint16_t x, uint16_t y)
 {
-    return x < SCREEN_HOME_TITLE_TARGET_W && y < SCREEN_HOME_BAR_H;
+    return button_on_corner(x, y);
 }
 
 void screen_home_render(framebuffer_t *fb, const view_model_t *vm, const look_t *look)

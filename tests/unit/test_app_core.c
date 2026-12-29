@@ -340,14 +340,14 @@ static void tap_and_look(finger_at_t at)
 // Through the menu, as a person goes.
 static void go_to_the_diagnostics(void)
 {
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     fake_clock_advance(&g_clock, SECOND_MS);  // for the finger, which was down before its lift
     tap_and_look(on_diagnostics());
 }
 
 static void go_to_the_look(void)
 {
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_the_look());
     fake_clock_advance(&g_clock, SECOND_MS);
@@ -479,7 +479,7 @@ static void a_tap_after_such_a_redraw_is_answered_at_once(void)
     settle_within_the_same_digits();
 
     const uint64_t lifted_ms = g_clock.now_ms;
-    fake_finger_tap(&g_finger, on_title(), lifted_ms);
+    fake_finger_tap(&g_finger, on_the_corner(), lifted_ms);
     (void)app_core_step(&g_core);
     HAC_CHECK_EQ_INT(g_panel.fulls, 2);
     HAC_CHECK_EQ_U64(g_panel.flush_ms[1], lifted_ms);
@@ -555,7 +555,7 @@ static void a_milestone_is_tried_past_the_backoff_and_drops_what_was_touched(voi
     HAC_CHECK_EQ_INT(g_told.ended[APP_REDRAW_FAILED], 1);
     HAC_CHECK(g_core.redraw_not_before_ms > g_clock.now_ms);
 
-    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
     const firmware_update_progress_t p = {.stage = FIRMWARE_UPDATE_CHECKING,
                                           .total_bytes = 1500000u};
     app_core_firmware_update(&g_core, &p);
@@ -576,13 +576,13 @@ static void a_tap_from_before_a_refusal_does_not_dismiss_it(void)
     firmware_update_progress_t p = {.stage = FIRMWARE_UPDATE_CHECKING, .total_bytes = 1500000u};
     app_core_firmware_update(&g_core, &p);
     run_until(g_clock.now_ms + 1u);
-    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
     p.stage = FIRMWARE_UPDATE_REFUSED;
     app_core_firmware_update(&g_core, &p);
     run_until(g_clock.now_ms + SECOND_MS);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_FIRMWARE_UPDATE);
 
-    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
     run_until(g_clock.now_ms + 1u);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_HOME);
 }
@@ -1050,12 +1050,12 @@ static void why_it_does_not_sleep(void)
 
     start_on_battery();
     (void)app_core_step(&g_core);
-    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
     HAC_CHECK(app_core_take_input(&g_core));  // asked for and not drawn yet
     HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_SCREEN);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_title());  // and closed again, but only just
+    tap_and_look(on_the_corner());  // and closed again, but only just
     HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_SCREEN);
     fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS);
     HAC_CHECK_EQ_U64(wake_ms, untouched);
@@ -1349,7 +1349,7 @@ static void somebody_waiting_does_not_wait_for_a_reading(void)
     g_room.ready_in_ms = 5u * SECOND_MS;
     (void)app_core_step(&g_core);
     const uint32_t flushes = g_panel.flushes;
-    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
     (void)app_core_step(&g_core);
     HAC_CHECK_EQ_INT(g_told.tapped_to, SCREEN_MENU);
     HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
@@ -1982,7 +1982,7 @@ static void open_the_menu_on_battery(void)
     g_touch = DIAG_DEVICE_RUNNING;
     (void)app_core_step(&g_core);
     fake_clock_advance(&g_clock, 20u * SECOND_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     fake_clock_advance(&g_clock, SECOND_MS);  // for the finger, which was down before its lift
 }
 
@@ -2024,7 +2024,7 @@ static void closed_by_a_tap_it_stays_for_another(void)
     open_the_menu_on_battery();
     fake_clock_advance(&g_clock, MINUTE_MS / 2u);
     uint64_t wake_ms = 0u;
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     check_home(true);
     const uint64_t home_ms = g_clock.now_ms;
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
@@ -2033,10 +2033,10 @@ static void closed_by_a_tap_it_stays_for_another(void)
     fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS - 1u);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
     HAC_CHECK_EQ_U64(app_core_step(&g_core), home_ms + APP_CORE_AFTER_A_PERSON_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_MENU);
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     check_home(true);
 
     const uint64_t again_ms = g_clock.now_ms;
@@ -2055,9 +2055,9 @@ static void a_tap_before_the_sleep_keeps_the_sign(void)
     uint64_t wake_ms = 0u;
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_TOUCH_SHOWN);
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     check_home(true);
 }
 
@@ -2071,7 +2071,7 @@ static void without_a_sleep_the_sign_stays(void)
     g_touch = DIAG_DEVICE_RUNNING;
     (void)app_core_step(&g_core);
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     run_until(3u * MINUTE_MS);
     HAC_CHECK_EQ_INT((int)g_core.screens.timeouts, 1);
     check_home(true);
@@ -2176,7 +2176,7 @@ static void a_tap_on_a_dead_panel_keeps_nobody_awake(void)
     g_touch = DIAG_DEVICE_RUNNING;
     (void)app_core_step(&g_core);
     g_panel.failures_left = FAKE_PANEL_FAILS_FOR_EVER;
-    fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
     const uint64_t tapped_ms = g_clock.now_ms;
     uint64_t wake_ms = 0u;
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_SCREEN);
@@ -2225,10 +2225,10 @@ static void a_choice_is_in_force_at_once_and_after_a_restart(void)
     HAC_CHECK_EQ_INT(g_told.choices, 1);
 
     run_until(g_clock.now_ms + SECOND_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_back());
     HAC_CHECK_EQ_INT(screen(), SCREEN_MENU);
     run_until(g_clock.now_ms + SECOND_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     HAC_CHECK_EQ_INT(g_panel.fulls, 5);
     HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
     HAC_CHECK_EQ_INT(update_policy_partials_since_full(&g_core.policy), 0);
@@ -2255,8 +2255,8 @@ static void a_choice_that_cannot_be_kept_is_in_force_all_the_same(void)
 {
     start_with_a_storage();
     g_storage.port.kv_set = broken_kv_set;
-    tap_and_look(on_title());
-    tap_and_look(on_title());  // held down over the end of the redraw: nothing yet
+    tap_and_look(on_the_corner());
+    tap_and_look(on_the_corner());  // held down over the end of the redraw: nothing yet
     HAC_CHECK_EQ_INT(screen(), SCREEN_MENU);
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_the_look());
@@ -2283,9 +2283,7 @@ static void a_choice_goes_through_a_deep_sleep(void)
     go_to_the_look();
     tap_and_look(on_option(LOOK_STYLE, STYLE_LINES));
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_title());
-    fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_title());
+    tap_and_look(on_the_corner());
     fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS);
     uint64_t wake_ms = 0u;
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
@@ -2382,7 +2380,7 @@ static void the_button_starts_nothing_on_an_empty_cell(void)
         boot_at(g_clock.now_ms + i * HOUR_MS);
         HAC_CHECK_EQ_INT(screen(), SCREEN_BATTERY_EMPTY);
         g_touch = DIAG_DEVICE_RUNNING;
-        fake_finger_tap(&g_finger, on_title(), g_clock.now_ms);
+        fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
         HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
         HAC_CHECK_EQ_U64(wake_ms, APP_CORE_NO_DEADLINE);
     }

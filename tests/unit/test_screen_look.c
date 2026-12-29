@@ -22,7 +22,6 @@
 #include "ui/language.h"
 #include "ui/menu_parts.h"
 #include "ui/screen_menu.h"
-#include "ui/view_model.h"
 
 #define PANEL_W 960
 #define PANEL_H 540
@@ -32,10 +31,6 @@ static uint8_t g_one_pixels[PANEL_W / 2 * PANEL_H];
 static uint8_t g_other_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_one;
 static framebuffer_t g_other;
-static const vm_signs_t k_signs = {.battery = {.percent = "87", .bars = 3u},
-                                   .wifi = VM_WIFI_STRONG,
-                                   .broker = VM_BROKER_SENT,
-                                   .touch = TOUCH_WORKS};
 static look_t g_english;  // the default
 
 static menu_answer_t answer_at(finger_at_t at)
@@ -48,9 +43,9 @@ static bool changed_in_line(unsigned line, look_item_t item, uint8_t a, uint8_t 
 {
     look_t look = look_default();
     look.chosen[item] = a;
-    screen_look_render(&g_one, &look, &k_signs);
+    screen_look_render(&g_one, &look);
     look.chosen[item] = b;
-    screen_look_render(&g_other, &look, &k_signs);
+    screen_look_render(&g_other, &look);
     const size_t y = MENU_FIRST_LINE_Y + (size_t)line * MENU_LINE_H;
     framebuffer_t of_one;
     framebuffer_t of_other;
@@ -125,7 +120,7 @@ static void a_styles_picture_is_of_the_chosen_layout(void)
         const uint8_t last = (uint8_t)((style + 2u) % STYLE_COUNT);
         look_t look = look_default();
         look.chosen[LOOK_STYLE] = style;
-        screen_look_render(&g_one, &look, &k_signs);
+        screen_look_render(&g_one, &look);
         HAC_CHECK(pixels_that_differ(&g_one, picture_of(next), &g_one, picture_of(last)) > 20u);
     }
 }
@@ -164,7 +159,7 @@ static void in_every_language(void (*check)(const look_t *look))
     look_t look = look_default();
     for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
         look.chosen[LOOK_LANGUAGE] = language;
-        screen_look_render(&g_one, &look, &k_signs);
+        screen_look_render(&g_one, &look);
         check(&look);
     }
 }
@@ -182,9 +177,9 @@ static void check_what_the_options_say(const look_t *look)
             const int32_t right = middle + SCREEN_LOOK_OPTION_W / 2 - FRAME_PX;
             const int32_t y = on_option(item, option).y;
             const uint8_t paper = (look->chosen[item] == option) ? INK_PRIMARY : INK_BACKGROUND;
-            HAC_CHECK(all(paper, left, y - 20, left + PAPER_PX, y + 20));
-            HAC_CHECK(all(paper, right - PAPER_PX, y - 20, right, y + 20));
-            HAC_CHECK(!all(paper, left, y - 20, right, y + 20));
+            HAC_CHECK(all(paper, left, y - 18, left + PAPER_PX, y + 18));
+            HAC_CHECK(all(paper, right - PAPER_PX, y - 18, right, y + 18));
+            HAC_CHECK(!all(paper, left, y - 18, right, y + 18));
             if (item == LOOK_STYLE) {  // its letter and its picture
                 const int32_t picture = picture_of(option).x;
                 HAC_CHECK(all(paper, picture - PAPER_PX, y - 20, picture, y + 20));
@@ -206,7 +201,7 @@ static void check_its_characters(const look_t *look)
         for (unsigned item = 0u; item < LINE_COUNT; ++item) {
             other.chosen[item] = option;
         }
-        screen_look_render(&g_one, &other, &k_signs);
+        screen_look_render(&g_one, &other);
         HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
         HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
     }

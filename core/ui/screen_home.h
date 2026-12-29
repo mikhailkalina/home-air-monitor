@@ -34,18 +34,14 @@ extern "C" {
 #define SCREEN_HOME_RULE_PX 2
 
 #define SCREEN_HOME_TITLE "Pavetra"
-#define SCREEN_HOME_MENU_X 32
-#define SCREEN_HOME_TITLE_X 86
+#define SCREEN_HOME_TITLE_X 97  // after the button of the menu (ui/button.h)
 // The arrow before the time, and the time: room after them for the longest one.
 #define SCREEN_HOME_UPDATED_X 272
 #define SCREEN_HOME_TIME_X 330
 
-// The menu's icon and the title: to the left of here a tap on the bar is meant for them.
-#define SCREEN_HOME_TITLE_TARGET_W 266
-
-// Whether a finger at (x, y) is on the title, a tap on which opens the menu
-// (ui/screen_menu.h): the title, the icon before it and what is empty around them.
-bool screen_home_on_title(uint16_t x, uint16_t y);
+// Whether a finger at (x, y) is on the button that opens the menu (ui/screen_menu.h), the three
+// stripes in the corner. The title beside them is only the device's name.
+bool screen_home_opens_menu(uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb` as `look` has chosen. Every primitive clips, so a buffer smaller
 // than the 960x540 a layout is made for renders a cropped screen rather than corrupting memory.

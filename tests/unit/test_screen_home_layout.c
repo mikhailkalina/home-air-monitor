@@ -19,6 +19,7 @@
 #include "frame/framebuffer.h"
 #include "hac_test.h"
 #include "ui/bar_signs.h"
+#include "ui/button.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
 #include "ui/home_icons.h"
@@ -41,8 +42,8 @@
 // What keeps clear of what: a text or a plate of a line above or below it, and of one beside it.
 #define RULE_CLEARANCE_DOWN 3
 #define RULE_CLEARANCE_ACROSS 13
-// ... and in the bar: the title of the arrow, the arrow of the time, the time and the icons
-// of the icons after them, and all of them of the bar's end.
+// ... and in the bar: the menu's button of the title, that of the arrow, the arrow of the time, the
+// time and the icons of the icons after them, and all of them of the bar's end.
 #define TITLE_CLEARANCE 14
 #define TIME_CLEARANCE 14
 #define ICONS_CLEARANCE 14
@@ -50,8 +51,9 @@
 // comes closest to the USB's icon. It is there for a moment after midnight, or when nothing has
 // been read since the day before.
 #define DATE_CLEARANCE 5
-#define BAR_TOP 10
-#define BAR_CONTENT_END 62
+#define BAR_TOP 9
+#define BAR_CONTENT_END 64
+#define MENU_ICON_X 32  // in its button (core/ui/button.h)
 #define BOTTOM_MARGIN 10
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
@@ -161,6 +163,10 @@ static span_t place_of(sign_t sign)
 static void check_bar(const char *what)
 {
     const int32_t bottom = BAR_CONTENT_END;
+    const int32_t button_end = BUTTON_CORNER_X + BUTTON_CORNER_W;
+    hac_test_check(!clear(button_end - 1, 0, button_end - 1, bottom) &&
+                       clear(button_end, 0, button_end + TITLE_CLEARANCE - 1, bottom),
+                   "the menu's button stays clear of the title", what, __LINE__);
     hac_test_check(
         clear(SCREEN_HOME_UPDATED_X - TITLE_CLEARANCE, 0, SCREEN_HOME_UPDATED_X - 1, bottom),
         "the title stays clear of the arrow", what, __LINE__);
@@ -176,9 +182,8 @@ static void check_bar(const char *what)
     }
     hac_test_check(place_of(SIGN_BATTERY).end == PANEL_W - SCREEN_HOME_MARGIN,
                    "the battery ends at the margin", what, __LINE__);
-    const int32_t m = SCREEN_HOME_MARGIN;
-    hac_test_check(clear(0, 0, m - 1, SCREEN_HOME_BAR_H - 1) &&
-                       clear(PANEL_W - m, 0, PANEL_W - 1, SCREEN_HOME_BAR_H - 1) &&
+    hac_test_check(clear(0, 0, BUTTON_CORNER_X - 1, SCREEN_HOME_BAR_H - 1) &&
+                       clear(PANEL_W - SCREEN_HOME_MARGIN, 0, PANEL_W - 1, SCREEN_HOME_BAR_H - 1) &&
                        clear(0, 0, PANEL_W - 1, BAR_TOP - 1) &&
                        clear(0, bottom, PANEL_W - 1, SCREEN_HOME_BAR_H - 1),
                    "the bar keeps its margins", what, __LINE__);
@@ -219,7 +224,7 @@ static void check_rule(const char *what, const rect_t *r)
 static void check_lines(const char *what, const home_layout_t *layout)
 {
     const int32_t m = SCREEN_HOME_MARGIN;
-    hac_test_check(clear(0, 0, m - 1, PANEL_H - 1) &&
+    hac_test_check(clear(0, SCREEN_HOME_BAR_H, m - 1, PANEL_H - 1) &&
                        clear(PANEL_W - m, 0, PANEL_W - 1, PANEL_H - 1),
                    "nothing in the left or right margin", what, __LINE__);
     hac_test_check(clear(0, PANEL_H - BOTTOM_MARGIN, PANEL_W - 1, PANEL_H - 1),
@@ -394,7 +399,7 @@ static bool in_place_of(sign_t sign, int32_t x, int32_t y)
 {
     const span_t at = place_of(sign);
     // Whether touch works, the menu's icon says as well.
-    const span_t menu = {SCREEN_HOME_MENU_X, SCREEN_HOME_MENU_X + home_icons.menu.width};
+    const span_t menu = {MENU_ICON_X, MENU_ICON_X + home_icons.menu.width};
     return y < BAR_CONTENT_END &&
            ((x >= at.x && x < at.end) || (sign == SIGN_TOUCH && x >= menu.x && x < menu.end));
 }
@@ -428,8 +433,7 @@ static void check_only_the_sign(const air_reading_t *from, const air_reading_t *
 // The middle one of the menu's stripes, on the screen drawn last.
 static uint8_t ink_of_the_menu(void)
 {
-    return framebuffer_get_pixel(&g_fb, SCREEN_HOME_MENU_X + home_icons.menu.width / 2,
-                                 BAR_SIGNS_MIDDLE);
+    return framebuffer_get_pixel(&g_fb, MENU_ICON_X + home_icons.menu.width / 2, BAR_SIGNS_MIDDLE);
 }
 
 // Whoever looks for a way to the menu sees there whether a finger will find it.

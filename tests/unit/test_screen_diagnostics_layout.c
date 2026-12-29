@@ -43,12 +43,7 @@ static diag_view_t g_view;  // the view rendered last
 
 static void render(const diag_view_t *v)
 {
-    static const vm_signs_t k_signs = {.battery = {.percent = "100", .bars = BATTERY_BARS},
-                                       .wifi = VM_WIFI_STRONG,
-                                       .broker = VM_BROKER_SENT,
-                                       .touch = TOUCH_WORKS,
-                                       .usb = USB_LINK_SERIAL};
-    screen_diagnostics_render(&g_fb, v, &languages[LANGUAGE_ENGLISH], &k_signs);
+    screen_diagnostics_render(&g_fb, v, &languages[LANGUAGE_ENGLISH]);
 }
 
 static bool inked(int32_t x, int32_t y)

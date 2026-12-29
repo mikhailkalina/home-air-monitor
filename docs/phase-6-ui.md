@@ -28,7 +28,7 @@ The owner's, 2026-12-26 and 27:
   bend them: no "ERR", "warm", "online", "USB" or "all sensors OK".
 - **The unit stands beside the quantity's name**, the name short enough for both, and the numbers
   grow. The footer goes, its room to the readings and what it said to the bar.
-- **The bar**: three stripes and "Pavetra", the working name since 2026-12-29, and four icons, from the right edge: the battery; Wi-Fi with its
+- **The bar**: three stripes in a frame and "Pavetra", the working name since 2026-12-29, and four icons, from the right edge: the battery; Wi-Fi with its
   last level; how the last exchange with the broker ended; touch, grey with the stripes while it is asleep and crossed
   out if it fails. What is off, not known or out of the signal's reach is grey, and black is what is there (2026-12-29,
   ADR 0057; its pictures are in `docs/status-bar/`).
@@ -38,10 +38,10 @@ The owner's, 2026-12-26 and 27:
 - **The battery has its charge inside twice**, as a percentage and as how much of it is black, the
   digits white over the black. On USB a bolt takes the digits' place, and the black says about how
   full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
-- **The menu**: the title opens it, and each of its lines opens a page, but for the firmware's, which only says the
+- **The menu**: the stripes open it, and each of its lines opens a page, but for the firmware's, which only says the
   version. "Screen" has the layout, the style and the units, a tap for each choice; then the languages, and the diagnostics
-  screen, which opens from nowhere else. Every page has one header: an angle and its name, which lead one level back, and
-  the bar's icons (2026-12-29, ADR 0058, amended). What is to come gets a line of its own with what it does: the network,
+  screen, which opens from nowhere else. Every page has one header: a house, which leads home, the way back to the menu,
+  and its name in the middle. What leads somewhere has a frame, and nothing else answers (2026-12-29, ADR 0058, amended). What is to come gets a line of its own with what it does: the network,
   the sensors.
 - **The languages have a page of their own** (2026-12-29): ten buttons in two columns,
   English first and the others by the alphabet of their own names ("What the languages ask", at its end).

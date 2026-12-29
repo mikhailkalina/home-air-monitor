@@ -19,18 +19,14 @@
 #include "ui/ink.h"
 #include "ui/language.h"
 #include "ui/menu_parts.h"
-#include "ui/view_model.h"
 
 #define PANEL_W 960
 #define PANEL_H 540
-#define PAPER_PX 5  // between a button's frame and its name
+#define PAPER_PX 5    // between a button's frame and its name
+#define CORNER_PX 10  // of a button's side, its rounded corner
 
 static uint8_t g_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_fb;
-static const vm_signs_t k_signs = {.battery = {.percent = "87", .bars = 3u},
-                                   .wifi = VM_WIFI_STRONG,
-                                   .broker = VM_BROKER_SENT,
-                                   .touch = TOUCH_WORKS};
 
 static menu_answer_t answer(uint16_t x, uint16_t y)
 {
@@ -79,19 +75,19 @@ static void the_chosen_one_alone_is_black_and_each_name_fits(void)
     look_t look = look_default();
     for (uint8_t chosen = 0u; chosen < LANGUAGE_COUNT; ++chosen) {
         look.chosen[LOOK_LANGUAGE] = chosen;
-        screen_languages_render(&g_fb, &look, &k_signs);
+        screen_languages_render(&g_fb, &look);
         for (unsigned i = 0u; i < LANGUAGE_COUNT; ++i) {
             const rect_t r = button_of((language_id_t)i);
             const uint8_t paper = (i == chosen) ? INK_PRIMARY : INK_BACKGROUND;
             const int32_t left = r.x + 2;
             const int32_t right = r.x + r.w - 2;
-            const int32_t top = r.y + 2;
-            const int32_t bottom = r.y + r.h - 2;
+            const int32_t top = r.y + CORNER_PX;
+            const int32_t bottom = r.y + r.h - CORNER_PX;
             HAC_CHECK(all(paper, left, top, left + PAPER_PX, bottom));
             HAC_CHECK(all(paper, right - PAPER_PX, top, right, bottom));
             HAC_CHECK(!all(paper, left, top, right, bottom));
             const uint8_t frame = (i == chosen) ? INK_PRIMARY : INK_SECONDARY;
-            HAC_CHECK(all(frame, r.x, r.y, r.x + r.w, r.y + 2));
+            HAC_CHECK(all(frame, r.x + CORNER_PX, r.y, r.x + r.w - CORNER_PX, r.y + 2));
         }
     }
 }
@@ -102,7 +98,7 @@ static void no_character_of_it_is_missing(void)
     look_t look = look_default();
     for (uint8_t chosen = 0u; chosen < LANGUAGE_COUNT; ++chosen) {
         look.chosen[LOOK_LANGUAGE] = chosen;
-        screen_languages_render(&g_fb, &look, &k_signs);
+        screen_languages_render(&g_fb, &look);
         HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
     }
 }

@@ -14,13 +14,14 @@
 # not given here is an empty box on the screen (core/ui/gfx.c).
 
 import datetime
+import math
 import pathlib
 import re
 import shutil
 import subprocess
 from typing import NamedTuple, Optional
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 OUT_DIR = ROOT / "core" / "ui" / "fonts"
@@ -91,22 +92,24 @@ LANGUAGES = read_languages()
 HOME_WORDS = ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR", "TEMPERATURE_SHORT",
               "HUMIDITY_SHORT", "PRESSURE_SHORT", "GAS", "TEMPERATURE", "HUMIDITY")
 UNIT_WORDS = ("KILOOHM", "MEGAOHM", "MMHG")
-# The menu's, which writes HOME_WORDS and UNIT_WORDS too, in one font, and what is its pages'
-# title alone, in a larger one; the update's and the empty cell's screens, their large lines and
-# their small ones.
-MENU_WORDS = ("SCREEN", "SCREEN_HOLDS", "LAYOUT", "STYLE", "PRESSURE", "LANGUAGE",
-              "FIRMWARE", "DIAGNOSTICS", "DIAGNOSTICS_HOLDS", "AIR", "CLIMATE")
-TITLE_WORDS = ("MENU",)
+# The menu's and its pages': names and buttons, which have HOME_WORDS and UNIT_WORDS too, and
+# those of them that are a title, in a larger font as well; and what is said of a page beside its
+# name. The update's and the empty cell's screens, their large lines and their small ones.
+MENU_WORDS = ("MENU", "SCREEN", "LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "FIRMWARE",
+              "DIAGNOSTICS", "AIR", "CLIMATE")
+TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS")
+VALUE_WORDS = ("SCREEN_HOLDS", "DIAGNOSTICS_HOLDS")
 LARGE_WORDS = ("FIRMWARE_UPDATE", "WRITTEN", "BATTERY_EMPTY")
 SMALL_WORDS = ("CHECKING_IMAGE", "WRITING_FIRMWARE", "VERIFYING_IMAGE", "PREPARING_RESTART",
                "KEEP_POWER_ON", "RESTARTING", "UPDATE_FAILED", "IMAGE_REJECTED",
                "TAP_TO_RETURN", "CONNECT_USB", "NO_MEASUREMENTS_SINCE")
-assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + TITLE_WORDS + LARGE_WORDS + SMALL_WORDS)
+assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + VALUE_WORDS + LARGE_WORDS + SMALL_WORDS)
         == sorted(LANGUAGES[0].words)), "each word has its font, and only one"
 
 # What is the same in every language (core/ui/view_model.c, core/ui/screen_look.c).
 TITLE = "Pavetra"
 SIGNS = ("CO₂", "IAQ")
+STYLES = ("A", "B", "C")
 MENU_UNIT_SIGNS = ("°C", "°F", "hPa", "inHg", "kPa")
 UNIT_SIGNS = (*MENU_UNIT_SIGNS, "%", "ppm")
 
@@ -131,10 +134,12 @@ NUMBERS = list("0123456789-.+?")
 HOME_NUMBERS = characters_of(*NUMBERS, *(language.decimal_sign for language in LANGUAGES))
 HOME_TEXTS = characters_of(TITLE, *SIGNS, *said(HOME_WORDS))
 HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
+LANGUAGE_NAMES = [language.name for language in LANGUAGES]
+MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG"]), *STYLES, *MENU_UNIT_SIGNS,
+                           *LANGUAGE_NAMES)
+MENU_TITLES = characters_of(*said(TITLE_WORDS))
 # All of ASCII for the firmware's version, which is whatever git makes of a tag.
-MENU_TEXTS = characters_of(*ASCII, *said([*MENU_WORDS, "MMHG"]), *MENU_UNIT_SIGNS,
-                           *(language.name for language in LANGUAGES))
-MENU_TITLES = characters_of(*said([*TITLE_WORDS, "SCREEN", "LANGUAGE", "DIAGNOSTICS"]))
+MENU_VALUES = characters_of(*ASCII, *said(VALUE_WORDS), *LANGUAGE_NAMES)
 # A date's letters stand for its digits.
 TIMES = characters_of("0123456789:- ", *(re.sub("[DM]", "", language.date)
                                          for language in LANGUAGES))
@@ -171,6 +176,7 @@ FONTS = (
     # The home screen's (core/ui/home_layouts.c), and the menu's in 32 and its pages' titles in 40.
     *(text(size, {32: MENU_TEXTS, 40: MENU_TITLES}.get(size, ()))
       for size in (30, 32, 36, 38, 40, 42)),
+    Font("font_roboto_value_30", ROBOTO, 30, MENU_VALUES, weight=520),
     *(unit(size) for size in (28, 30, 33, 35, 37, 39)),
     digits(108, -2),
     digits(112, -2),
@@ -189,8 +195,6 @@ FONTS = (
          width=80, pitch=18),
 )
 
-THRESHOLD = 128
-
 
 def opened(font):
     path = ROOT / "third_party" / "fonts" / font.face.directory / font.face.file
@@ -200,54 +204,238 @@ def opened(font):
     return face
 
 
-def rasterize_glyph(font, size, ch):
-    # The canvas and pen scale with the size, so no glyph is clipped by the
-    # canvas itself -- every glyph of either typeface stays within one em of its
-    # pen in every direction -- and only the font's own ink is measured back
-    # out via getbbox(). The pen is a whole pixel, so the raster does not
-    # depend on where on the canvas it lands.
-    canvas = 4 * size
+# --- one bit a pixel ------------------------------------------------------------------
+#
+# An upright 5.4 pixels wide covers five or six of them by half, as it happens to fall between
+# them, and so "t" and "r" would stand thicker than "P" and "a" beside them. So a glyph is moved by
+# the least part of a pixel that gives its uprights the width that the font's have, and where two
+# of its own lie so that no shift serves both, one is given it.
+
+
+class Span(NamedTuple):  # of ink in a row, its ends to a part of a pixel
+    start: float
+    end: float
+
+    @property
+    def width(self):
+        return self.end - self.start
+
+
+def spans_of(row):
+    """Of a row of an anti-aliased glyph: from half a pixel's cover to half a pixel's."""
+    cover = [0, *(v / 255 for v in row), 0]
+    spans = []
+    x = 1
+    while x < len(cover):
+        if cover[x] < 0.5:
+            x += 1
+            continue
+        first = x
+        while cover[x] >= 0.5:
+            x += 1
+        whole = max(cover[first:x])  # less than one where a bar covers a part of the row
+        start = first - (cover[first] + cover[first - 1]) / whole
+        end = x - 2 + (cover[x - 1] + cover[x]) / whole
+        # Unmoved, they are the pixels covered by half and no others.
+        spans.append(Span(max(start, first - 1.49), min(end, x - 0.51)))
+    return spans
+
+
+def nearest(edge):  # the pixel whose half is reached is in
+    return math.ceil(edge - 0.5)
+
+
+UPRIGHT_ROWS = 5  # as many rows, at the least, as go straight down
+THICK = 8  # pixels: from there on nobody sees one more or less
+
+
+def uprights_of(rows, stroke):
+    """The spans about a stroke wide that stand under one like them, for UPRIGHT_ROWS on end."""
+    uprights = []
+    chains = []  # that reach the row above
+    for spans in rows:
+        longer = []
+        for span in spans:
+            if abs(span.width - stroke) > 1:
+                continue
+            chain = next((c for c in chains if alike(c[-1].start, span.start)
+                          and alike(c[-1].end, span.end)), [])
+            chain.append(span)
+            longer.append(chain)
+            if len(chain) == UPRIGHT_ROWS:
+                uprights.append(chain)
+        chains = longer
+    return [span for chain in uprights for span in chain]
+
+
+SAME = 0.05  # of a pixel, between two edges that are one
+
+
+def alike(one, other):
+    return abs(one - other) < SAME
+
+
+def in_pixels(rows, stroke):
+    """The spans of `rows` as whole pixels, start and end, every upright of one width."""
+    uprights = uprights_of(rows, stroke) if stroke < THICK else []
+    wanted = round(stroke)
+
+    def moved(span, shift):
+        return nearest(span.start + shift), nearest(span.end + shift)
+
+    def uneven(shift):  # and of two shifts that do as well, the shorter
+        ends = [moved(span, shift) for span in uprights]
+        return sum(end - start != wanted for start, end in ends), abs(shift)
+
+    shift = min((eighths / 8 for eighths in range(-4, 5)), key=uneven)
+
+    pixels = {}  # of each upright
+    for span in set(uprights):
+        start, end = moved(span, shift)
+        # The side that more rows share is the letter's outline, and stays.
+        starts = sum(alike(s.start, span.start) for spans in rows for s in spans)
+        ends = sum(alike(s.end, span.end) for spans in rows for s in spans)
+        pixels[span] = (start, start + wanted) if starts >= ends else (end - wanted, end)
+
+    def drawn(span):
+        if span in pixels:
+            return pixels[span]
+        # What goes over an upright, an arch or a bar, has its pixels too.
+        over = [pixels[u] for u in pixels
+                if span.start < u.start + SAME and u.end < span.end + SAME]
+        starts, ends = zip(moved(span, shift), *over)
+        return min(starts), max(ends)
+
+    return [[drawn(span) for span in spans] for spans in rows]
+
+
+def grey_rows(face, size, ch):
+    """A character's rows, anti-aliased, and where their first pixel is from the pen."""
+    # The canvas and the pen scale with the size, so no glyph is clipped by the canvas itself --
+    # every glyph of either typeface stays within one em of its pen in every direction. The pen is
+    # a whole pixel, so the raster does not depend on where on the canvas it lands.
     pen = 2 * size
-    img = Image.new("L", (canvas, canvas), 0)
+    img = Image.new("L", (4 * size, 4 * size), 0)
     draw = ImageDraw.Draw(img)
-    draw.text((pen, pen), ch, font=font, fill=255, anchor="ls")
+    draw.text((pen, pen), ch, font=face, fill=255, anchor="ls")
+    advance = round(draw.textlength(ch, font=face))
     bbox = img.getbbox()
-    advance = round(draw.textlength(ch, font=font))
-
     if bbox is None:
-        # No ink (space and similar): a zero-sized bitmap that still advances
-        # the cursor.
-        return {
-            "width": 0,
-            "height": 0,
-            "x_offset": 0,
-            "y_offset": 0,
-            "advance": advance,
-            "rows": [],
-        }
-
+        return [], 0, 0, advance
     x0, y0, x1, y1 = bbox
-    width = x1 - x0
-    height = y1 - y0
-    cropped = img.crop(bbox)
+    data = img.crop(bbox).tobytes()
+    rows = [data[i:i + x1 - x0] for i in range(0, len(data), x1 - x0)]
+    return rows, x0 - pen, y0 - pen, advance
 
-    rows = []
-    row_bytes = (width + 7) // 8
-    for y in range(height):
-        row = bytearray(row_bytes)
-        for x in range(width):
-            if cropped.getpixel((x, y)) >= THRESHOLD:
+
+def stroke_of(face, size):  # an "I"'s is in either typeface
+    rows, *_ = grey_rows(face, size, "I")
+    return sum(rows[len(rows) // 2]) / 255
+
+
+def packed(rows, x_offset, y_offset, advance):
+    """What `rows` of (start, end) in pixels hold, cut to their ink."""
+    inked = [y for y, spans in enumerate(rows) if spans]
+    if not inked:  # a space: it only moves the pen
+        return {"width": 0, "height": 0, "x_offset": 0, "y_offset": 0, "advance": advance,
+                "rows": []}
+    rows = rows[inked[0]:inked[-1] + 1]
+    left = min(start for spans in rows for start, _ in spans)
+    width = max(end for spans in rows for _, end in spans) - left
+    bits = []
+    for spans in rows:
+        row = bytearray((width + 7) // 8)
+        for start, end in spans:
+            for x in range(start - left, end - left):
                 row[x // 8] |= 0x80 >> (x % 8)
-        rows.append(bytes(row))
+        bits.append(bytes(row))
+    return {"width": width, "height": len(rows), "x_offset": x_offset + left,
+            "y_offset": y_offset + inked[0], "advance": advance, "rows": bits}
 
-    return {
-        "width": width,
-        "height": height,
-        "x_offset": x0 - pen,
-        "y_offset": y0 - pen,
-        "advance": advance,
-        "rows": rows,
-    }
+
+def rasterize_glyph(face, size, ch):
+    grey, x_offset, y_offset, advance = grey_rows(face, size, ch)
+    rows = in_pixels([spans_of(row) for row in grey], stroke_of(face, size))
+    return packed(rows, x_offset, y_offset, advance)
+
+
+# --- the rings ------------------------------------------------------------------------
+#
+# The degree's one and the percent's two are a few pixels wide, and each falls between them in a way
+# of its own: they came out crooked, and the percent's each differently. So a ring is drawn large and
+# brought down about its own middle, the same from every side, and the percent has one set down twice.
+
+FINE = 16  # pixels of the large drawing in one of the glyph's
+
+
+def rasterize_degree(face, size):
+    """Of the face opened at `size` times FINE."""
+    sheet, advance = drawn_large(face, size, "\u00b0")
+    glyph = Image.new("1", (4 * size, 4 * size), 0)
+    set_down(glyph, even_ring(sheet), sheet)
+    return packed(rows_of(glyph), -2 * size, -2 * size, advance)
+
+
+def rasterize_percent(face, size):
+    """Of the face opened at `size` times FINE."""
+    sheet, advance = drawn_large(face, size, "%")
+    left, top, right, bottom = sheet.getbbox()
+    upper = part_at(sheet, (left, sheet.crop((left, top, left + 1, bottom)).getbbox()[1] + top))
+    lower = part_at(sheet, (right - 1, sheet.crop((right - 1, top, right, bottom)).getbbox()[1]
+                            + top))
+    slash = ImageChops.subtract(ImageChops.subtract(sheet, upper), lower)
+
+    glyph = slash.resize((4 * size, 4 * size), Image.BOX).point(lambda v: v >= 128, "1")
+    ring = even_ring(upper)
+    set_down(glyph, ring, upper)
+    set_down(glyph, ring, lower)
+    return packed(rows_of(glyph), -2 * size, -2 * size, advance)
+
+
+def drawn_large(face, size, ch):
+    """A sheet of 4 x `size` of the glyph's pixels, FINE times as large, the pen in its middle."""
+    pen = 2 * size * FINE
+    sheet = Image.new("L", (2 * pen, 2 * pen), 0)
+    draw = ImageDraw.Draw(sheet)
+    draw.text((pen, pen), ch, font=face, fill=255, anchor="ls")
+    return (sheet.point(lambda v: 255 if v >= 128 else 0),
+            round(draw.textlength(ch, font=face) / FINE))
+
+
+def set_down(glyph, ring, sheet):
+    """`ring` on `glyph`, about the middle of what `sheet` has of it."""
+    left, top, right, bottom = sheet.getbbox()
+    glyph.paste(1, (nearest((left + right) / 2 / FINE - ring.width / 2),
+                    nearest((top + bottom) / 2 / FINE - ring.height / 2)), ring)
+
+
+def rows_of(glyph):
+    return [[(x, x + 1) for x in range(glyph.width) if glyph.getpixel((x, y))]
+            for y in range(glyph.height)]
+
+
+def part_at(sheet, point):
+    """What hangs together with the ink at `point`, alone on a sheet of its size."""
+    marked = sheet.copy()
+    ImageDraw.floodfill(marked, point, 128)
+    return marked.point(lambda v: 255 if v == 128 else 0)
+
+
+def even_ring(sheet):
+    """The ring of the large drawing in whole pixels of the glyph's, its own mirror image both
+    ways, and where it is as good as round, a circle: Roboto's degree is an eighth of a pixel
+    higher than wide."""
+    box = left, top, right, bottom = sheet.getbbox()
+    width, height = (right - left) / FINE, (bottom - top) / FINE
+    circle = abs(width - height) < 0.2
+    if circle:
+        width = height = (width + height) / 2
+    ring = sheet.resize((round(width), round(height)), Image.BOX, box)
+    ring = ImageChops.add(ring, ImageOps.mirror(ring), scale=2)
+    ring = ImageChops.add(ring, ImageOps.flip(ring), scale=2)
+    if circle:
+        ring = ImageChops.add(ring, ring.transpose(Image.Transpose.TRANSPOSE), scale=2)
+    return ring.point(lambda v: v >= 128, "1")
 
 
 # Runs of neighbouring codepoints: (first, count), rising.
@@ -266,7 +454,14 @@ def glyphs_of(font):
     glyphs = []
     for character in sorted(font.characters):
         size, weight = font.larger.get(character, (font.size, font.weight))
-        g = rasterize_glyph(opened(font._replace(size=size, weight=weight)), size, character)
+        drawn = font._replace(size=size, weight=weight)
+        large = drawn._replace(size=size * FINE)
+        if character == "\u00b0":
+            g = rasterize_degree(opened(large), size)
+        elif character == "%" and font.larger:
+            g = rasterize_percent(opened(large), size)
+        else:
+            g = rasterize_glyph(opened(drawn), size, character)
         g["advance"] += font.tracking
         g["y_offset"] -= font.raised.get(character, 0)
         if font.pitch is not None:

@@ -185,14 +185,12 @@ static void draw_foot(framebuffer_t *fb, const diag_view_t *v)
 
 menu_answer_t screen_diagnostics_answer(const language_t *language, uint16_t x, uint16_t y)
 {
-    const bool back = menu_leads_back(language->words[WORD_DIAGNOSTICS], x, y);
-    return (menu_answer_t){.action = back ? MENU_BACK : MENU_NOTHING};
+    return menu_header_answer(language, WORD_DIAGNOSTICS, x, y);
 }
 
-void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language,
-                               const vm_signs_t *signs)
+void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language)
 {
-    menu_draw_page(fb, language->words[WORD_DIAGNOSTICS], signs);
+    menu_draw_page(fb, language, WORD_DIAGNOSTICS);
     draw_slots(fb, v);
     draw_fields(fb, v);
     draw_network(fb, v);

@@ -52,11 +52,11 @@ static menu_answer_t option_at(look_item_t item, int32_t x)
 
 menu_answer_t screen_look_answer(const look_t *look, uint16_t x, uint16_t y)
 {
-    if (menu_leads_back(language_of(look)->words[WORD_SCREEN], x, y)) {
-        return (menu_answer_t){.action = MENU_BACK};
-    }
     const int32_t line = menu_line_at(y);
-    if (line == MENU_NO_LINE || line >= LINE_COUNT) {
+    if (line == MENU_NO_LINE) {
+        return menu_header_answer(language_of(look), WORD_SCREEN, x, y);
+    }
+    if (line >= LINE_COUNT) {
         return (menu_answer_t){.action = MENU_NOTHING};
     }
     return option_at(k_lines[line].item, x);
@@ -96,16 +96,6 @@ static int32_t down(const picture_t *p, int32_t screen_y)
     const int32_t room = PICTURE_H - 2 * p->wall;
     const int32_t screen_h = (int32_t)p->fb->height - SCREEN_HOME_BAR_H;
     return p->y + p->wall + ((screen_y - SCREEN_HOME_BAR_H) * room + screen_h / 2) / screen_h;
-}
-
-// A box with rounded corners, or square ones, in outline.
-static void draw_box(const picture_t *p, const rect_t *box, int32_t radius)
-{
-    gfx_fill_round_rect(p->fb, box->x, box->y, box->w, box->h, radius, p->ink);
-    const int32_t inner = (radius > PICTURE_LINE_PX) ? radius - PICTURE_LINE_PX : 0;
-    gfx_fill_round_rect(p->fb, box->x + PICTURE_LINE_PX, box->y + PICTURE_LINE_PX,
-                        box->w - 2 * PICTURE_LINE_PX, box->h - 2 * PICTURE_LINE_PX, inner,
-                        p->paper);
 }
 
 static rect_t in_picture(const picture_t *p, const rect_t *r)
@@ -195,7 +185,7 @@ static void draw_picture(framebuffer_t *fb, int32_t x, int32_t y, const home_lay
                          .paper = paper};
     if (!layout->cards) {
         const rect_t frame = {(uint16_t)x, (uint16_t)y, PICTURE_W, PICTURE_H};
-        draw_box(&p, &frame, 0);
+        gfx_round_box(fb, &frame, 0, PICTURE_LINE_PX, ink, paper);
     }
     for (size_t i = 0u; i < layout->rule_count; ++i) {
         const rect_t whole = to_its_neighbours(&p, layout, &layout->rules[i]);
@@ -205,7 +195,7 @@ static void draw_picture(framebuffer_t *fb, int32_t x, int32_t y, const home_lay
     for (size_t i = 0u; i < layout->widget_count; ++i) {
         if (layout->cards) {
             const rect_t card = place_in_picture(&p, &layout->widgets[i]);
-            draw_box(&p, &card, PICTURE_CARD_RADIUS);
+            gfx_round_box(fb, &card, PICTURE_CARD_RADIUS, PICTURE_LINE_PX, ink, paper);
         }
         draw_strokes(&p, &layout->widgets[i]);
     }
@@ -238,7 +228,7 @@ static void draw_option(framebuffer_t *fb, int32_t line_y, look_item_t item, uin
                         const look_t *look)
 {
     const int32_t x = option_x(option);
-    const menu_inks_t inks =
+    const button_inks_t inks =
         menu_draw_button(fb, x, line_y, SCREEN_LOOK_OPTION_W, look->chosen[item] == option);
     const int32_t middle = (item == LOOK_STYLE) ? STYLE_LETTER_X : SCREEN_LOOK_OPTION_W / 2;
     menu_draw_button_text(fb, x + middle, line_y, option_text(item, option, language_of(look)),
@@ -252,12 +242,16 @@ static void draw_option(framebuffer_t *fb, int32_t line_y, look_item_t item, uin
     }
 }
 
-void screen_look_render(framebuffer_t *fb, const look_t *look, const vm_signs_t *signs)
+void screen_look_render(framebuffer_t *fb, const look_t *look)
 {
     const language_t *language = language_of(look);
-    menu_draw_page(fb, language->words[WORD_SCREEN], signs);
+    menu_draw_page(fb, language, WORD_SCREEN);
     for (int32_t i = 0; i < LINE_COUNT; ++i) {
         const line_t *line = &k_lines[i];
+        if (i > 0) {
+            gfx_hline(fb, MENU_MARGIN, menu_line_y(i) - 1, (int32_t)fb->width - 2 * MENU_MARGIN,
+                      ink_in(fb, INK_SECONDARY));
+        }
         menu_draw_line(fb, i, line->icon, language->words[line->name]);
         for (uint8_t option = 0u; option < look_option_count(line->item); ++option) {
             draw_option(fb, menu_line_y(i), line->item, option, look);

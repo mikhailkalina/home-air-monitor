@@ -183,7 +183,7 @@ typedef struct {
     uint8_t bars;                       // 0 to BATTERY_BARS
 } vm_battery_t;
 
-// The bar's five icons, which the menu and its pages have too (ui/bar_signs.h).
+// The bar's five icons (ui/bar_signs.h).
 typedef struct {
     vm_battery_t battery;
     vm_wifi_t wifi;
@@ -218,9 +218,6 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air);
 // Nothing here reads a clock.
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
                       const time_zone_t *zone, const look_t *look);
-
-// The icons alone, for a screen that shows no reading.
-void view_model_build_signs(vm_signs_t *signs, const air_reading_t *reading);
 
 // A unit as the screens write it, "°F" or "mmHg".
 const char *view_model_temperature_unit(temperature_unit_t unit);
