@@ -5094,3 +5094,8 @@ first attempt. The owner's finger went through the menu and chose a layout, 1.75
 Installed into ota_0 in 33 s, confirmed at its first frame; at the broker 9 s after the restart. The card's free space was there
 10 s after the mount and took 0 ms to count: 14,545 MB. No line of an error in its first minute but the SCD41's two refusals
 that every reset has which leaves it measuring.
+
+**The review's pictures, pixel for pixel**, 22:27 UTC (`6f3e1c3`, 1,545,408 bytes; ADR 0057, amended), with the second review's two
+fixes of the diagnostics. Flashed over USB. On USB, at the broker in 24 s after three failed attempts at the Wi-Fi, -66 dBm, its
+first two redraws without an error, 3,468 bytes of the event loop's stack left at the first frame, no line of an error or a warning from
+its second second to its 46th. By eye it is still to be seen.
