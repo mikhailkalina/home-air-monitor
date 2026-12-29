@@ -41,7 +41,9 @@ static const font_t *const k_said = &font_roboto_diag_30;
 
 static uint8_t g_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_fb;
-static diag_view_t g_view;  // the view rendered last
+static uint8_t g_alone_pixels[PANEL_W / 2 * PANEL_H];
+static framebuffer_t g_alone;  // one text by itself, to know it by
+static diag_view_t g_view;     // the view rendered last
 
 static void render(const diag_view_t *v)
 {
@@ -466,6 +468,60 @@ static void a_long_network_name_is_shortened_to_its_column(void)
         !clear(SCREEN_DIAG_LAST_X - 3 * SCREEN_DIAG_COLUMN_GAP, top, SCREEN_DIAG_LAST_X, bottom));
 }
 
+// Whether `text`, begun at x, stands there whole with nothing else over it.
+static bool stands_at(int32_t x, int32_t baseline, const char *text)
+{
+    framebuffer_clear(&g_alone, INK_BACKGROUND);
+    (void)gfx_draw_text(&g_alone, x, baseline, k_said, text, INK_PRIMARY);
+    const gfx_ink_t ink = gfx_text_ink(k_said, text);
+    for (int32_t y = LINE_TOP(baseline); y <= LINE_BOTTOM(baseline); ++y) {
+        for (int32_t at = x + ink.left; at < x + ink.left + ink.width; ++at) {
+            if (inked(at, y) != (framebuffer_get_pixel(&g_alone, at, y) != INK_BACKGROUND)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// The signal follows the name, and never nearer to the address than a gap: spaces at a name's end
+// draw nothing, and take the pen on all the same.
+static void the_signal_keeps_clear_of_the_address(void)
+{
+    static const char k_signal[] = "-61 dBm";
+    static const struct {
+        const char *name;
+        bool follows;  // a gap after the name; or else as far right as it may
+    } k_cases[] = {
+        {"sim-ap", true},
+        {"", true},
+        {"Pavetra", true},
+        {"Pavetra Home", false},  // whole, and as wide as its room
+        {"Pavetra Home  ", false},
+        {"Pavetra Home    Guest", false},  // shortened to its spaces
+        {"                                ", false},
+        {"WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", false},
+    };
+    const int32_t gap = SCREEN_DIAG_LAST_X - SCREEN_DIAG_COLUMN_GAP;
+    const int32_t latest = gap - gfx_measure_text_ink(k_said, k_signal);
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        const char *name = k_cases[i].name;
+        g_view = widest("sntp");
+        set(g_view.ssid, sizeof(g_view.ssid), name);
+        set(g_view.rssi, sizeof(g_view.rssi), k_signal);
+        render(&g_view);
+        const int32_t x =
+            k_cases[i].follows
+                ? SCREEN_DIAG_DETAIL_X + gfx_measure_text(k_said, name) + SCREEN_DIAG_COLUMN_GAP
+                : latest;
+        hac_test_check(stands_at(x, SCREEN_DIAG_WIFI_BASELINE, k_signal), "the signal, whole", name,
+                       __LINE__);
+        hac_test_check(clear(gap, LINE_TOP(SCREEN_DIAG_WIFI_BASELINE), SCREEN_DIAG_LAST_X - 1,
+                             LINE_BOTTOM(SCREEN_DIAG_WIFI_BASELINE)),
+                       "a gap before the address", name, __LINE__);
+    }
+}
+
 static void a_long_name_is_shortened_to_its_column(void)
 {
     diag_view_t v = widest("sntp");
@@ -589,6 +645,8 @@ static void the_held_link_is_in_none_of_its_lines(void)
 int main(void)
 {
     framebuffer_init(&g_fb, g_pixels, sizeof(g_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
+    framebuffer_init(&g_alone, g_alone_pixels, sizeof(g_alone_pixels), PANEL_W, PANEL_H,
+                     PIXFMT_GRAY4);
     HAC_RUN(every_line_has_the_same_columns);
     HAC_RUN(an_ordinary_day_is_said_whole);
     HAC_RUN(two_texts_of_a_column_stay_apart);
@@ -596,6 +654,7 @@ int main(void)
     HAC_RUN(every_state_of_the_card_fits);
     HAC_RUN(every_network_word_fits);
     HAC_RUN(a_long_network_name_is_shortened_to_its_column);
+    HAC_RUN(the_signal_keeps_clear_of_the_address);
     HAC_RUN(a_name_in_brackets_stays_a_line_of_its_own);
     HAC_RUN(the_held_link_is_in_none_of_its_lines);
     HAC_RUN(a_long_name_is_shortened_to_its_column);

@@ -1624,3 +1624,10 @@ out of its column, and the millivolts drawn over the percentage.
 
 All of it together the image is some 10 KB smaller, with BSEC and without, 1.50 MB without: DejaVu Sans is no longer in it, which
 had been more than Roboto's two new fonts are.
+
+**What a second review found**, of the same evening's commit. The masks, the fonts and the frames were as they should be, and two
+things of the new diagnostics were not. A network's name shortened at its spaces drew its signal over the address: the name was
+measured by its ink, and the pen goes on past spaces. So did one as wide as its room, by a pixel. The signal begins a gap before
+the last column at the latest now. And from 100 GB a card's size was rounded twice, to tenths and to whole GB, one value in
+twenty a GB too high. Neither was to be seen on the owner's board, for its card has 16 GB. The search in the hourglass's test
+stays within the picture.

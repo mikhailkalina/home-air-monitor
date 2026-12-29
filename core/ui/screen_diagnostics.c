@@ -126,13 +126,16 @@ static void draw_fields(framebuffer_t *fb, const diag_view_t *v)
 // The network's name and its signal, one after the other in one column: the name gives way.
 static void draw_wifi(framebuffer_t *fb, int32_t y, const diag_view_t *v)
 {
+    const int32_t latest =
+        SCREEN_DIAG_LAST_X - SCREEN_DIAG_COLUMN_GAP - gfx_measure_text_ink(k_said, v->rssi);
     char name[TEXT_MAX];
     gfx_fit_text(name, sizeof(name), k_said, v->ssid,
-                 SCREEN_DIAG_LAST_X - SCREEN_DIAG_DETAIL_X - 2 * SCREEN_DIAG_COLUMN_GAP -
-                     gfx_measure_text_ink(k_said, v->rssi));
+                 latest - SCREEN_DIAG_COLUMN_GAP - SCREEN_DIAG_DETAIL_X);
     draw_state(fb, y, "Wi-Fi", v->wifi_state, v->wifi_trouble);
-    const int32_t end = draw_said(fb, SCREEN_DIAG_DETAIL_X, y, name, false);
-    (void)draw_said(fb, end + SCREEN_DIAG_COLUMN_GAP, y, v->rssi, false);
+    // The name fits by its ink, and spaces at its end, which have none, take the pen further.
+    const int32_t after =
+        draw_said(fb, SCREEN_DIAG_DETAIL_X, y, name, false) + SCREEN_DIAG_COLUMN_GAP;
+    (void)draw_said(fb, (after < latest) ? after : latest, y, v->rssi, false);
     (void)draw_said(fb, SCREEN_DIAG_LAST_X, y, v->address, false);
 }
 
