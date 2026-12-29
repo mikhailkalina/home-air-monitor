@@ -1631,3 +1631,16 @@ measured by its ink, and the pen goes on past spaces. So did one as wide as its 
 the last column at the latest now. And from 100 GB a card's size was rounded twice, to tenths and to whole GB, one value in
 twenty a GB too high. Neither was to be seen on the owner's board, for its card has 16 GB. The search in the hourglass's test
 stays within the picture.
+
+**The review's pictures, pixel for pixel**, 2026-12-30. What it had asked for in numbers was so, and 28 of its 58 masks were still
+not its own: lines and arcs that say the same fall otherwise by a part of a pixel. The owner asked why, and wanted them as
+they had been drawn. For most of them another end of an arc or an eighth of a pixel did it, found by trying: the curl of CO2's
+sign begins at 141 degrees and not at 140. Rings, the hourglass's glass and the two large zeros wanted only to be made
+even in another way, and the dash the ends of a half circle. Twenty-two pixels no line gave, ten of them beside the bolt; those are
+named one by one.
+
+One picture is not the review's to the last row: with two bars on USB its charge ended a row above the other steps', 3 px of white
+under it where they have 2. The owner had it drawn as they are.
+
+Of the review's 48 frames 20 are the device's now, bit for bit. The others differ by what was decided after it: 21 by the drop's
+light, the one on USB by the charge's row as well, three by the palette, four by the diagnostics as one table.

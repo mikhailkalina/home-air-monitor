@@ -57,7 +57,8 @@ class Font(NamedTuple):
     pitch: Optional[int] = None  # every advance, each character in its middle
     larger: dict = {}  # by character, where one is drawn otherwise: its size and weight
     raised: dict = {}  # by character: how many pixels above its place
-    even: str = ""  # characters whose left half is their right one turned over
+    even: dict = {}  # by character, to be its own mirror image: what of the two is kept, `min` what
+    # both have, `max` what either has
 
 
 # --- what the screens say, in every language ---------------------------------------
@@ -167,7 +168,7 @@ def raised_comma(size):  # a card's largest number stands 28 px above its edge, 
     return {",": round(size / 24)}
 
 
-def digits(size, tracking, even=""):
+def digits(size, tracking, even={}):
     return Font(f"font_roboto_digits_{size}", ROBOTO, size, HOME_NUMBERS, weight=550,
                 tracking=tracking, raised=raised_comma(size), even=even)
 
@@ -192,8 +193,8 @@ FONTS = (
     *(unit(size) for size in (28, 30, 33, 35, 37, 39)),
     # In these two the walls of the nought were a pixel apart in thickness: they are over THICK, and seen
     # all the same, two straight strokes side by side.
-    digits(108, -2, even="0"),
-    digits(112, -2, even="0"),
+    digits(108, -2, even={"0": min}),
+    digits(112, -2, even={"0": max}),
     digits(118, -2),
     digits(150, -2),
     digits(162, -3),
@@ -373,8 +374,8 @@ def rasterize_glyph(face, size, ch):
     return packed(rows, x_offset, y_offset, advance)
 
 
-def turned_over(g):
-    """A glyph's right half, and the same turned over for the left one."""
+def with_its_mirror_image(g, kept):
+    """A glyph and the same turned over, `kept` of the two."""
     width = g["width"]
 
     def ink(row, x):
@@ -384,7 +385,7 @@ def turned_over(g):
     for row in g["rows"]:
         even = bytearray(len(row))
         for x in range(width):
-            if ink(row, max(x, width - 1 - x)):
+            if kept(ink(row, x), ink(row, width - 1 - x)):
                 even[x // 8] |= 0x80 >> (x % 8)
         rows.append(bytes(even))
     return {**g, "rows": rows}
@@ -527,7 +528,7 @@ def glyphs_of(font):
         if character in ".:" and font.face is ROBOTO:
             g = with_even_points(g)
         if character in font.even:
-            g = turned_over(g)
+            g = with_its_mirror_image(g, font.even[character])
         g["advance"] += font.tracking
         g["y_offset"] -= font.raised.get(character, 0)
         if font.pitch is not None:

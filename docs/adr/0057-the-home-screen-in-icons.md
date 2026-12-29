@@ -170,7 +170,7 @@ apart, the degree's and the two of the units' percent, for each fell in its own 
 drawn large and brought to whole pixels, its own mirror image both ways; the percent has one set down twice, and the
 degree's is a circle. Every percent in Roboto is drawn so, not the units' alone. A point is an oval in the box that it had, or
 all of a box only 3 px high, and a colon two of them. The zero of the numbers at 108 and 112, one wall of which was a pixel
-thicker than the other, has its left half turned over for its right. A character's width and place in a line stay the font's.
+thicker than the other, is one with its mirror image: at 108 what both of them have, at 112 what either has. A character's width and place in a line stay the font's.
 `tests/unit/test_font.c` holds all of it.
 
 **Icons are pictures of one bit**, generated and committed as the fonts are (`apps/tools/icon_gen`), a theme's set
@@ -185,7 +185,11 @@ turned over; what there are several of, a gauge's marks, a cloud's dots, a molec
 px the thermometer has two marks beside it, for three as thick as its other lines have no room there. The drop's light is an arc
 along its wall, as thick as it and with 3 px of white between them. The menu's palette is one line all round, drawn in for the thumb, with four
 paints: a bay cut out of a ring looked like a bite.
-`tests/unit/test_home_icons.c` counts the shapes and the holes of the finished masks.
+**The pictures are the review's, pixel for pixel** (2026-12-30), but for the drop's light and the palette, which the owner chose
+after it, and the last row of the charge beside the bolt, which it had left out. The generator draws them from lines
+and arcs all the same, so that a picture can be changed by a number; where no line gives a pixel of the agreed
+picture, `touched()` names that pixel, for that one size. `tests/unit/test_home_icons.c` counts the shapes and the
+holes of the finished masks.
 
 ### Not taken
 
