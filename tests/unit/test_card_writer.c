@@ -58,6 +58,8 @@ static struct {
     bool in_slot;
     uint32_t count_free_ms;  // how long its free space takes to count
     uint32_t mount_ms;       // ... and a mount
+    uint32_t counts;         // of its free space
+    adp_sd_card_info_t info;
     card_file_t files[CARD_FILES_MAX];
     size_t file_count;
     uint32_t loud_mounts;
@@ -227,9 +229,11 @@ hal_status_t adp_sd_card_info(adp_sd_t *sd, bool with_free, adp_sd_card_info_t *
     if (sd->state != ADP_SD_MOUNTED) {
         return HAL_ERR_NOT_READY;
     }
+    *out = g_card.info;
+    out->free_known = with_free;
     if (with_free) {
+        g_card.counts++;
         vTaskDelay(pdMS_TO_TICKS(g_card.count_free_ms));
-        out->free_known = true;
     }
     return HAL_OK;
 }
@@ -571,6 +575,97 @@ static void lines_from_before_the_clock_was_set_carry_their_time(void)
     after(RECORD_LOG_FLUSH_INTERVAL_MS + SECOND_MS);
     HAC_CHECK(
         strcmp(on_card("log/2026-12-22.log"), "2026-12-22T11:59:58.000Z I (0) boot: first\n") == 0);
+    fake_rtos_stop();
+}
+
+// --- what card it is ------------------------------------------------------------------
+
+#define MB (1024ull * 1024ull)
+
+static card_writer_card_t the_card(void)
+{
+    card_writer_card_t c;
+    HAC_CHECK(card_writer_card(&c));
+    return c;
+}
+
+// The free space is counted once the boot's own work on the card is over, and then every minute.
+static void the_card_and_what_is_free_of_it(void)
+{
+    boot(true, true);
+    g_card.info = (adp_sd_card_info_t){
+        .sdhc = true, .capacity_bytes = 14772u * MB, .free_bytes = 14543u * MB};
+    g_card.count_free_ms = 5u * SECOND_MS;  // a card that does not hold the number
+    card_writer_card_t c;
+    start();
+    HAC_CHECK(!card_writer_card(&c));  // the task has not run yet
+    after(SECOND_MS);
+    c = the_card();
+    HAC_CHECK_EQ_INT(c.state, ADP_SD_MOUNTED);
+    HAC_CHECK(strcmp(c.type, "SDHC") == 0);
+    HAC_CHECK_EQ_U64(c.capacity_mb, 14772u);
+    HAC_CHECK(!c.free_known);
+    after(CARD_WRITER_COUNT_FREE_AFTER_MS - 2u * SECOND_MS);
+    HAC_CHECK_EQ_U64(g_card.counts, 0u);
+    after(8u * SECOND_MS);
+    c = the_card();
+    HAC_CHECK(c.free_known);
+    HAC_CHECK_EQ_U64(c.free_mb, 14543u);
+    HAC_CHECK_EQ_INT((int)said("the card's free space"), 1);
+
+    g_card.count_free_ms = 0u;
+    g_card.info.free_bytes = 14500u * MB;
+    after(CARD_WRITER_COUNT_FREE_INTERVAL_MS + SECOND_MS);
+    HAC_CHECK_EQ_U64(the_card().free_mb, 14500u);
+    HAC_CHECK_EQ_U64(g_card.counts, 2u);
+    HAC_CHECK_EQ_INT((int)said("the card's free space"), 1);
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_STATUS), HAL_OK);
+    HAC_CHECK(strcmp(g_status.card_type, "SDHC") == 0);
+
+    // Given up, it says no more than that; back again, it is counted anew.
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_EJECT), HAL_OK);
+    after(SECOND_MS);
+    c = the_card();
+    HAC_CHECK_EQ_INT(c.state, ADP_SD_EJECTED);
+    HAC_CHECK(c.type == NULL && !c.free_known);
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_MOUNT), HAL_OK);
+    after(SECOND_MS);
+    HAC_CHECK(the_card().type != NULL && !the_card().free_known);
+    after(CARD_WRITER_COUNT_FREE_AFTER_MS);
+    HAC_CHECK(the_card().free_known);
+    fake_rtos_stop();
+}
+
+static void the_cards_type_is_by_its_size(void)
+{
+    static const struct {
+        bool sdhc;
+        uint64_t mb;
+        const char *type;
+    } k_cards[] = {
+        {false, 968u, "SDSC"},  {true, 3780u, "SDHC"},   {true, 32768u, "SDHC"},
+        {true, 32769u, "SDXC"}, {true, 121942u, "SDXC"},
+    };
+    for (size_t i = 0u; i < sizeof(k_cards) / sizeof(k_cards[0]); ++i) {
+        boot(true, true);
+        g_card.info =
+            (adp_sd_card_info_t){.sdhc = k_cards[i].sdhc, .capacity_bytes = k_cards[i].mb * MB};
+        start();
+        after(SECOND_MS);
+        HAC_CHECK(strcmp(the_card().type, k_cards[i].type) == 0);
+        fake_rtos_stop();
+    }
+}
+
+// Nobody looks at a battery's lean wake, and its card is left alone.
+static void a_batterys_wake_says_nothing_of_the_card(void)
+{
+    boot(true, true);
+    start_as(true);
+    after(MINUTE_MS);
+    card_writer_card_t c;
+    HAC_CHECK(!card_writer_card(&c));
+    HAC_CHECK_EQ_U64(g_card.counts, 0u);
     fake_rtos_stop();
 }
 
@@ -1001,6 +1096,9 @@ int main(void)
     HAC_RUN(readings_and_the_log_reach_the_card);
     HAC_RUN(a_reading_that_finds_the_queue_full_is_dropped_not_waited_for);
     HAC_RUN(lines_from_before_the_clock_was_set_carry_their_time);
+    HAC_RUN(the_card_and_what_is_free_of_it);
+    HAC_RUN(the_cards_type_is_by_its_size);
+    HAC_RUN(a_batterys_wake_says_nothing_of_the_card);
     HAC_RUN(a_card_put_in_later_is_found_within_a_minute);
     HAC_RUN(a_card_pulled_out_is_noticed_and_used_again);
     HAC_RUN(an_ejected_card_stays_out_until_asked_for);

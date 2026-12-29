@@ -9,9 +9,9 @@ diagnostics screen's layout (ADR 0025, 0031, 0038): the clock moves from the
 last line to the title's middle. Verified on the host; the firmware, its BSEC
 variant, the test app and the slideshow build. Not yet seen on the board
 (`docs/hardware/board_notes.md`, open item "Touch, RTC and battery on the
-diagnostics screen"). Since 2026-12-29 the clock has a line of its own under the
-network's, which gas resistance gave up, and the firmware's version is where
-the hint to tap was (ADR 0058).
+diagnostics screen"). Amended 2026-12-29: the screen is one table, the card and
+the power have a line each and the clock ends the power's ("One table", at the
+end), and the firmware's version is where the hint to tap was (ADR 0058).
 
 ## Context
 
@@ -87,3 +87,20 @@ room for four lines of which the board uses two.
 - An RTC whose oscillator stopped with VL clear still reads `running`: the
   chip does not say so, and only the network's comparison shows it (the drift's
   sync, and its log line). The screen is no better than the chip's own report.
+
+## One table (2026-12-29)
+
+At the owner's request, once Roboto had left room beside the words (ADR 0060, amended).
+
+- **Four columns for all thirteen lines**: what a line is about at 20, its state at 220, more of that at 360, the last
+  column at 686. Each section had its own before, and the states began at 262, 250 and 130. The columns are as wide as the
+  widest word that the board has for each, "bme68x_bsec" the narrowest fit. What needs more, a million messages sent with a
+  thousand refused, or the simulator's name for its clock, moves its neighbour or itself, and is not cut.
+- **The card has a line**: "recording" where it said "Recording: on", its type and size, and what is free. The core is told why
+  nothing is recorded where the composition knows it, for a card lent to a PC was "no medium".
+- **The power has a line**: "USB" or "battery", then the percentage on a battery alone, and the millivolts.
+- **The clock gave its line up to the card** and ends the power's, "clock from sntp", as the recorder ended the battery's. A
+  fourteenth line would put them 31 px apart, 2 px between the tails of one and the heads of the next.
+- **What is free is a tenth of a GB**, from the number that FatFs keeps in the card's FSINFO sector: it read 50 MB more than a PC
+  counted on the board's card. The card's task asks for it 10 s after a mount and every minute, not only the console's `sd` (ADR
+  0024): the sector holds it, so that costs nothing, and a card without it is read through once, some 5 s of that task.

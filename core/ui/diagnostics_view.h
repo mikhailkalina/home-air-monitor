@@ -34,7 +34,8 @@
 //     adapter refused, and the local time the last state message went;
 //   * whether the wall clock is set, and from where when the composition
 //     says;
-//   * the recorder's state;
+//   * the card: what the recorder does with it, or why it has none, and of one that is there its
+//     type, its size and how much of it is free;
 //   * the devices beside the sensors that no sensor manager drives -- the
 //     touch controller and the RTC -- as the composition finds them: a state
 //     in the sources' words where they fit ("starting", "running") and words
@@ -44,7 +45,7 @@
 //     (board_log.md, "The touch panel on the board"), and the RTC's drift
 //     against the network's time
 //     (docs/adr/0041-touch-rtc-and-battery-on-the-diagnostics-screen.md);
-//   * the battery: the status bar's percentage and the millivolts behind it.
+//   * the power: where it comes from, the status bar's percentage and the millivolts behind it.
 //
 // The screen is a developer's, up for minutes while someone tests the device,
 // and it is live: everything it draws redraws as soon as it changes
@@ -148,6 +149,22 @@ typedef enum {
     DIAG_RECORDER_FAILED,
 } diag_recorder_state_t;
 
+// Why a card that is there cannot be recorded to, where the composition knows it.
+typedef enum {
+    DIAG_CARD_AS_RECORDED = 0,  // it does not, or it can: the recorder's state says all
+    DIAG_CARD_NO_FAT,           // no filesystem on it that can be mounted
+    DIAG_CARD_EJECTED,          // given up on purpose, until it is asked for again
+    DIAG_CARD_LENT,  // an external disk to a PC (docs/adr/0036-the-card-as-a-usb-disk.md)
+} diag_card_state_t;
+
+typedef struct {
+    diag_card_state_t state;
+    const char *type;  // "SDSC", "SDHC", "SDXC"; NULL: none is mounted, or it is not known
+    uint32_t capacity_mb;
+    bool free_known;
+    uint32_t free_mb;
+} diag_card_t;
+
 typedef struct {
     bool present;                // telemetry configured; without it nothing below is read
     bool has_net;                // a network to ask; without one the next three say nothing
@@ -223,8 +240,13 @@ typedef struct {
     diag_device_view_t devices[DIAG_DEVICE_COUNT];
     uint8_t device_count;
     diag_field_view_t fields[VM_FIELD_COUNT];
-    bool recorder_trouble;              // no medium, full, failed
-    char recorder_text[DIAG_LINE_MAX];  // "Recording: on", ...
+
+    // The card: "recording", "waiting" for something to record, "off" without a recorder; "no
+    // card", "no FAT", "ejected", "USB disk", "full", "failed".
+    const char *card_state;
+    bool card_trouble;                    // nothing can be recorded to it
+    char card_size[DIAG_SHORT_TEXT_MAX];  // "SDHC 14.4 GB"; "" while none is mounted
+    char card_free[DIAG_SHORT_TEXT_MAX];  // "14.2 GB free"; "" while it is not known
 
     // The network (above).
     bool network_present;    // a reporter: telemetry configured
@@ -245,9 +267,11 @@ typedef struct {
     bool clock_set;
     const char *clock_source;  // where the time came from, as it is given; NULL for not said
 
-    // The battery: "Battery 74 %", the status bar's number, "Battery n/a", "Battery ERR"
-    // -- or "USB" on USB (docs/adr/0043), and "3976 mV"
-    // whenever the gauge has a voltage, a cell's or not; "" without one.
+    // The supply: "USB", "battery", or "-" where nothing tells (docs/adr/0043).
+    const char *power;
+    // "74 %", the status bar's number, "n/a", "ERR"; "" on USB, where it is the charger's float
+    // and no cell's charge. And "3976 mV" whenever the gauge has a voltage, a cell's or not; ""
+    // without one.
     char battery[DIAG_SHORT_TEXT_MAX];
     bool battery_trouble;  // the gauge in error: no burst for minutes
     char battery_mv[DIAG_SHORT_TEXT_MAX];
@@ -259,6 +283,7 @@ typedef struct {
     uint8_t source_count;
     measurement_follow_t follows[QUANTITY_COUNT];  // how each of reading->air goes on
     diag_recorder_state_t recorder;
+    diag_card_t card;
     // Where the wall clock came from, in the composition's word -- "rtc",
     // "sntp", "--wall-time" -- or NULL. Shown only while it is set.
     const char *clock_source;

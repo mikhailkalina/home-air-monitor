@@ -125,6 +125,65 @@ static void a_styles_picture_is_of_the_chosen_layout(void)
     }
 }
 
+// How long the runs of ink and of paper are along a row of `g_one` within `picture`, from its
+// first ink to its last; how many there are.
+#define RUNS_MAX 16
+static int32_t runs_along(rect_t picture, int32_t y, int32_t runs[RUNS_MAX])
+{
+    int32_t count = 0;
+    int32_t length = 0;
+    bool was = false;
+    for (int32_t x = picture.x; x < picture.x + picture.w; ++x) {
+        const bool ink = framebuffer_get_pixel(&g_one, x, y) != INK_BACKGROUND;
+        if (ink != was) {
+            if (length > 0 && count < RUNS_MAX) {
+                runs[count++] = length;
+            }
+            was = ink;
+            length = 0;
+        }
+        length += (ink || count > 0) ? 1 : 0;
+    }
+    return count;
+}
+
+// The frame of a picture is two pixels wide, and so is what is between two of its cards, which are
+// empty: with a stroke in each, and one pixel between them, they ran together.
+static void a_small_card_is_an_outline(void)
+{
+    static const int32_t k_cards[] = {2, 3};  // in the upper row and in the lower
+    const rect_t picture = picture_of(STYLE_CARDS);
+    look_t look = look_default();
+    look.chosen[LOOK_STYLE] = STYLE_LINES;  // so that the cards are black on white
+    for (uint8_t layout = 0u; layout < LAYOUT_COUNT; ++layout) {
+        look.chosen[LOOK_LAYOUT] = layout;
+        screen_look_render(&g_one, &look);
+        for (int32_t row = 0; row < 2; ++row) {
+            const int32_t y = picture.y + picture.h / 4 + row * picture.h / 2;
+            int32_t runs[RUNS_MAX];
+            const int32_t count = runs_along(picture, y, runs);
+            HAC_CHECK_EQ_INT(count, 4 * k_cards[row] - 1);
+            for (int32_t i = 0; i < count; ++i) {
+                const bool within_a_card = i % 4 == 1;
+                HAC_CHECK(within_a_card ? runs[i] > 10 : runs[i] == 2);
+            }
+        }
+    }
+}
+
+// A list's lines have their numbers at the right and nothing at the left: the large number, the
+// line beside it, the small number, and the frame around.
+static void a_small_list_has_no_names(void)
+{
+    const rect_t picture = picture_of(STYLE_LIST);
+    look_t look = look_default();
+    look.chosen[LOOK_STYLE] = STYLE_LINES;
+    screen_look_render(&g_one, &look);
+    int32_t runs[RUNS_MAX];
+    HAC_CHECK_EQ_INT(runs_along(picture, picture.y + picture.h / 4, runs), 9);
+    HAC_CHECK(runs[6] > 2 * runs[4]);  // the number's stroke, and the line
+}
+
 // The tests of the other layers tap where fingers.h says.
 static void a_tap_in_the_middle_of_an_option_chooses_it(void)
 {
@@ -241,6 +300,8 @@ int main(void)
     g_english = look_default();
     HAC_RUN(every_option_answers_where_it_is_drawn);
     HAC_RUN(a_styles_picture_is_of_the_chosen_layout);
+    HAC_RUN(a_small_card_is_an_outline);
+    HAC_RUN(a_small_list_has_no_names);
     HAC_RUN(a_tap_in_the_middle_of_an_option_chooses_it);
     HAC_RUN(what_an_option_says_fits_it);
     HAC_RUN(no_character_of_it_is_missing);

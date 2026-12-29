@@ -1592,3 +1592,35 @@ whatever is placed by its ink moved by a pixel or two. So every golden frame wit
 where it differs, and nine of them were looked at. Twenty-two faults put in the buttons on purpose are each found, and with
 the glyphs of before the new tests of the fonts fail 73 times. The owner asked of the degree's ring too before it was
 committed: it was crooked in all six sizes of the units, and is drawn as the percent's are.
+
+**Every picture gone over, and one typeface**, by a review of the screens that the owner wrote down the same day, with masks
+and frames of what was meant. The icons had been drawn once each and shrunk, and at 34 px a wall came out a pixel thicker than
+the other: the thermometer, the gauge, the wind, the leaf, the drop and the molecule are drawn for each of their two sides now,
+and what is to be even is turned over from one half (ADR 0057, amended). With two bars on USB the charge ended within the bolt, which
+looked broken; that state alone has a picture of its own. The diagnostics screen, the update's and the empty battery's left
+DejaVu Sans for Roboto (ADR 0060, amended), the update's bar has round corners, and the empty cell is the bar's battery drawn
+large, 205 px wide where it was 274. In the menu the small cards are outlines alone.
+
+What was compared with the review's: of the fifteen frames of the three service screens eleven were the same pixel for pixel, and
+the diagnostics' four differed by 4 to 16 pixels, in points and colons, which the review had left uneven at 30/440. The home
+screen's differed by 0 to 410, along slanted edges. Of the 107 states of the battery the one meant to change did. Of 48 golden frames 46
+changed, the two of the languages did not, and a simulator's two hours with telemetry and four on a battery print what they
+did, line for line.
+
+`tests/support/pictures.c` finds the shapes and the holes of a mask, and `test_home_icons.c` holds the icons to theirs. With the
+pictures, the fonts and the screens of before, the new tests fail in every one of their parts but three, which asked for what was
+so already; those were seen to fail on masks spoilt on purpose and on lines 3 px closer together.
+
+On the board the same evening the owner missed the light that the drop had had, and took the palette for a biscuit that somebody had
+bitten: a round bay cut out of a ring leaves two corners, and three paints look like raisins. They were shown both, before a line was
+changed, beside two other palettes. The drop has its light again, an even arc, its outline untouched; the palette is one
+line all round, drawn in for the thumb, with four paints.
+
+**The diagnostics as one table**, by the owner that evening: each column at one x from the sensors to the power, the card with its
+type, its size and what is free of it, and the power as such (ADR 0041, amended). The clock lost the line that it had got that
+morning. A card lent to a PC says so now. A test holds every line's four beginnings by pixels, and forty faults put in on
+purpose, in the columns, the words and the card's task, are each found, two of them only after a test was written for it: a dash
+out of its column, and the millivolts drawn over the percentage.
+
+All of it together the image is some 10 KB smaller, with BSEC and without, 1.50 MB without: DejaVu Sans is no longer in it, which
+had been more than Roboto's two new fonts are.

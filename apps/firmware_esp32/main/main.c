@@ -890,6 +890,8 @@ static void facts(void *ctx, screen_inputs_t *in)
     recorder_state_t state = RECORDER_WAITING;
     in->recorder.present = card_writer_recorder_state(&state);
     in->recorder.state = state;
+    card_writer_card_t card;
+    in->card = screen_facts_card(card_writer_card(&card) ? &card : NULL);
     in->clock_source = screen_facts_clock_word(b->wall_source);
     adp_input_health_t touch = {.asleep = b->lean};  // not set up in a lean wake
     if (!b->lean) {

@@ -7,6 +7,7 @@ add_library(hac_test_support STATIC
     support/fake_clock.c
     support/fake_device.c
     support/empty_box.c
+    support/pictures.c
 )
 target_include_directories(hac_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(hac_test_support PUBLIC hac_core)  # for ports/ and core/ headers
@@ -41,6 +42,7 @@ set(HAC_UNIT_TESTS
     test_diagnostics_view
     test_diagnostics_facts
     test_home_layouts
+    test_home_icons
     test_screen_home_layout
     test_button
     test_menu_header
@@ -397,6 +399,7 @@ add_executable(test_screen_facts
     ${HAC_ROOT}/apps/firmware_esp32/main/wall_clock.c
 )
 target_include_directories(test_screen_facts PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
     ${HAC_ROOT}/apps/firmware_esp32/main
     ${HAC_ROOT}/platform/esp32_t5s3
 )

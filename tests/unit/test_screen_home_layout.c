@@ -18,6 +18,7 @@
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "hac_test.h"
+#include "pictures.h"
 #include "ui/bar_signs.h"
 #include "ui/button.h"
 #include "ui/fonts/font_roboto.h"
@@ -498,16 +499,10 @@ static void each_icon_changes_its_own_place_alone(void)
 #define BATTERY_END_PX 13
 #define BATTERY_MIDDLE BAR_SIGNS_MIDDLE
 
-static bool icon_has(const icon_t *icon, int32_t x, int32_t y)
-{
-    const uint8_t byte = icon->bits[y * ((icon->width + 7) / 8) + x / 8];
-    return ((byte >> (7 - x % 8)) & 1u) != 0u;
-}
-
 static bool ink_in_row(const icon_t *icon, int32_t y)
 {
     for (int32_t x = 0; x < icon->width; ++x) {
-        if (icon_has(icon, x, y)) {
+        if (picture_has(icon, x, y)) {
             return true;
         }
     }
@@ -570,7 +565,7 @@ static void the_bars_signs_are_of_one_width_and_evenly_apart(void)
 static int32_t foot_of(const icon_t *icon)
 {
     int32_t rows = 0;
-    while (rows < icon->height && icon_has(icon, icon->width / 2, icon->height - 1 - rows)) {
+    while (rows < icon->height && picture_has(icon, icon->width / 2, icon->height - 1 - rows)) {
         ++rows;
     }
     return rows;
@@ -596,7 +591,7 @@ static void check_the_hand(touch_status_t status)
     for (int32_t y = 0; y < touch->height; ++y) {
         for (int32_t x = 0; x < touch->width; ++x) {
             const uint8_t drawn = framebuffer_get_pixel(&g_fb, BAR_SIGNS_TOUCH_X + x, top + y);
-            otherwise += drawn != (icon_has(touch, x, y) ? menu : INK_BACKGROUND);
+            otherwise += drawn != (picture_has(touch, x, y) ? menu : INK_BACKGROUND);
         }
     }
     HAC_CHECK_EQ_INT(otherwise, 0);
@@ -611,9 +606,9 @@ static void the_hand_is_as_dark_as_the_menu(void)
 // How far it is from `y` down to where ink begins or ends, in the column of the icon's middle.
 static int32_t run_at(const icon_t *icon, int32_t y)
 {
-    const bool ink = icon_has(icon, icon->width / 2, y);
+    const bool ink = picture_has(icon, icon->width / 2, y);
     int32_t rows = 0;
-    while (y + rows < icon->height && icon_has(icon, icon->width / 2, y + rows) == ink) {
+    while (y + rows < icon->height && picture_has(icon, icon->width / 2, y + rows) == ink) {
         ++rows;
     }
     return rows;
@@ -716,7 +711,7 @@ static bool the_line_is_whole(const icon_t *icon, int32_t left, int32_t top)
         for (int32_t x = 0; x < icon->width; ++x) {
             const bool line = y < BATTERY_LINE_PX || y >= icon->height - BATTERY_LINE_PX ||
                               x < BATTERY_LINE_PX || x >= icon->width - BATTERY_END_PX;
-            if (line && icon_has(icon, x, y) != inked(left + x, top + y)) {
+            if (line && picture_has(icon, x, y) != inked(left + x, top + y)) {
                 return false;
             }
         }
@@ -730,7 +725,7 @@ static span_t inked_columns(const icon_t *icon)
     span_t of = {.x = icon->width, .end = 0};
     for (int32_t x = 0; x < icon->width; ++x) {
         for (int32_t y = 0; y < icon->height; ++y) {
-            if (icon_has(icon, x, y)) {
+            if (picture_has(icon, x, y)) {
                 of.x = (x < of.x) ? x : of.x;
                 of.end = x + 1;
             }
@@ -749,10 +744,41 @@ static void the_bolt_is_even_and_in_the_middle(void)
     for (int32_t y = 0; y < bolt->height; ++y) {
         for (int32_t x = full.x; x < full.end; ++x) {
             const int32_t turned_x = full.x + full.end - 1 - x;
-            uneven += icon_has(bolt, x, y) != icon_has(bolt, turned_x, bolt->height - 1 - y);
+            uneven += picture_has(bolt, x, y) != picture_has(bolt, turned_x, bolt->height - 1 - y);
         }
     }
     HAC_CHECK_EQ_INT(uneven, 0);
+}
+
+// The charge of two bars ends within the bolt, where the one cannot be knocked out of the other
+// and be seen as a bolt: it is whole there, all black, and the charge stops short of it.
+static void the_bolt_is_whole_where_the_charge_ends_within_it(void)
+{
+    const icon_t *both = &home_icons.charge_with_bolt;
+    const icon_t *charge = &home_icons.charge[2];
+    shape_t alone[PICTURE_SHAPES_MAX];
+    shape_t within[PICTURE_SHAPES_MAX];
+    HAC_CHECK_EQ_INT(picture_shapes(&home_icons.bolt, alone), 1);
+    HAC_CHECK_EQ_INT(picture_shapes(both, within), 2);  // the charge in one piece, and the bolt
+    HAC_CHECK(memcmp(&within[1], &alone[0], sizeof(shape_t)) == 0);
+    for (int32_t y = 0; y < both->height; ++y) {
+        for (int32_t x = 0; x < both->width; ++x) {
+            const bool bolt = picture_has(&home_icons.bolt, x, y);
+            HAC_CHECK(picture_has(both, x, y) ? bolt || picture_has(charge, x, y) : !bolt);
+        }
+    }
+    // And that is what is drawn.
+    const int32_t top = BATTERY_MIDDLE - both->height / 2;
+    air_reading_t r = widest_numbers();
+    r.power_source = POWER_SOURCE_USB;
+    r.battery_bars = 2u;
+    render(&r);
+    for (int32_t y = 0; y < both->height; ++y) {
+        for (int32_t x = 0; x < both->width; ++x) {
+            HAC_CHECK(inked(BAR_SIGNS_BATTERY_X + x, top + y) ==
+                      (picture_has(both, x, y) || picture_has(&home_icons.battery, x, y)));
+        }
+    }
 }
 
 static void nothing_breaks_the_battery(void)
@@ -789,14 +815,14 @@ static void the_charge_is_round_at_both_ends(void)
         const span_t within = inked_columns(charge);
         HAC_CHECK_EQ_INT(within.x, BATTERY_LINE_PX);
         HAC_CHECK_EQ_INT(within.end, k_ends[bars - 1u]);
-        HAC_CHECK(!icon_has(charge, within.end - 1, BATTERY_LINE_PX));
-        HAC_CHECK(icon_has(charge, within.end - 1, BATTERY_LINE_PX + 5));  // its corner's radius
+        HAC_CHECK(!picture_has(charge, within.end - 1, BATTERY_LINE_PX));
+        HAC_CHECK(picture_has(charge, within.end - 1, BATTERY_LINE_PX + 5));  // its corner's radius
         int32_t uneven = 0;
         for (int32_t y = 0; y < height; ++y) {
             for (int32_t x = within.x; x < within.end; ++x) {
-                const bool has = icon_has(charge, x, y);
-                uneven += has != icon_has(charge, within.x + within.end - 1 - x, y);
-                uneven += has != icon_has(charge, x, height - 1 - y);
+                const bool has = picture_has(charge, x, y);
+                uneven += has != picture_has(charge, within.x + within.end - 1 - x, y);
+                uneven += has != picture_has(charge, x, height - 1 - y);
             }
         }
         HAC_CHECK_EQ_INT(uneven, 0);
@@ -807,7 +833,7 @@ static void the_charge_is_round_at_both_ends(void)
 static int32_t end_in_row(const icon_t *charge, int32_t y)
 {
     int32_t end = charge->width;
-    while (end > 0 && !icon_has(charge, end - 1, y)) {
+    while (end > 0 && !picture_has(charge, end - 1, y)) {
         --end;
     }
     return end;
@@ -864,6 +890,7 @@ int main(void)
     HAC_RUN(wifi_fills_with_its_signal);
     HAC_RUN(what_is_off_is_crossed_out_in_grey);
     HAC_RUN(the_bolt_is_even_and_in_the_middle);
+    HAC_RUN(the_bolt_is_whole_where_the_charge_ends_within_it);
     HAC_RUN(nothing_breaks_the_battery);
     HAC_RUN(the_charge_is_round_at_both_ends);
     HAC_RUN(no_digit_is_cut_by_the_charge);

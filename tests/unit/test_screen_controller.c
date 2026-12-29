@@ -386,7 +386,8 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     network.last_published_ms = g_clock.now_ms;
     screen_inputs_t in = inputs();
     in.recorder.present = true;
-    in.recorder.state = RECORDER_NO_MEDIUM;
+    in.recorder.state = RECORDER_ON;
+    in.card = (diag_card_t){.type = "SDHC", .capacity_mb = 14772u, .free_known = true};
     in.clock_source = "sntp";
     in.network = &network;
     in.touch.state = DIAG_DEVICE_RUNNING;
@@ -396,7 +397,8 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     const diag_view_t *v = &g_sc.pending_diag;
     HAC_CHECK_EQ_INT(v->slot_count, 1);
     HAC_CHECK(strcmp(v->fields[VM_FIELD_CO2].source, "scd4x") == 0);
-    HAC_CHECK(strcmp(v->recorder_text, "Recording: no medium") == 0);
+    HAC_CHECK(strcmp(v->card_state, "recording") == 0);
+    HAC_CHECK(strcmp(v->card_size, "SDHC 14.4 GB") == 0);
     HAC_CHECK(strcmp(v->clock_source, "sntp") == 0);
     HAC_CHECK(strcmp(v->broker_state, "online") == 0);
     HAC_CHECK(strcmp(v->sent, "sent 412") == 0);
@@ -406,7 +408,7 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     // Without a recorder its state says nothing.
     in.recorder.present = false;
     screen_controller_evaluate(&g_sc, &g_policy, &in, &d);
-    HAC_CHECK(strcmp(g_sc.pending_diag.recorder_text, "Recording: off") == 0);
+    HAC_CHECK(strcmp(g_sc.pending_diag.card_state, "off") == 0);
 }
 
 // An empty cell's screen is drawn once, full, takes home's place for whatever goes home,

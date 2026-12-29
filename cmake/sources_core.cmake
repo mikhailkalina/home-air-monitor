@@ -74,6 +74,8 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/fonts/font_roboto_text_40.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_text_42.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_value_30.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_diag_30.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_written_56.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_28.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_30.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_unit_33.generated.c

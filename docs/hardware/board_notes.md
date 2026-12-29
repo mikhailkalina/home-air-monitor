@@ -913,12 +913,18 @@ its entry.
   - the page of them: a tap on each, and the menu's globe told for what it is by whoever cannot read the word;
   - the pictures before the menu's lines (ADR 0058, amended), accepted by the owner, but not yet asked of anybody who has
     to guess them;
-  - the menu in sections (ADR 0058, amended): the page "Screen", the pictures before it and before the firmware; the
-    diagnostics' lines, 2 px closer together;
+  - the menu in sections (ADR 0058, amended): the page "Screen", the pictures before it and before the firmware;
+  - the diagnostics as one table (ADR 0041, amended): its columns, the lines of the card and of the power, the clock at the end
+    of the power's, "ejected" and "lent to a PC" in the card's;
   - what leads somewhere in a frame (ADR 0058, amended): whether the house is told from the way back at a glance; whether
     anybody still taps "Pavetra" or a page's name, which open nothing; the frame's 2 px in the grey of a line, whole and as
     dark at the corners; the stripes grey in a dark frame while touch is asleep;
   - letters with uprights of one thickness, and the small rings of the percent and the degree (ADR 0057), by whoever saw them uneven;
+  - the icons drawn for each of their sizes and the service screens in Roboto (ADR 0057 and 0060, amended 2026-12-29), on the board
+    since that evening: whether the white between the gauge's marks, the thermometer's walls, a face's eyes and the drop's light
+    stays open, on white and knocked out of black; the palette, told for one; the bolt with two bars; the thin lines of the diagnostics' values, 30/440 in the grey of 4, beside their
+    names; the round corners of the large battery and of the update's bar; and what a partial refresh leaves of them, the update's
+    percentage above all, whose digits change in place;
   - the comma of the large numbers, raised by a twenty-fourth of their size, at a glance and close up;
   - Cyrillic and Lithuanian letters at the sizes of names and words, "ў", "ї" and "ė" above all, whose marks are thin;
   - a date before the time with a PC on the cable, which comes to 5 px from the trident in German, 12 with "28/12";

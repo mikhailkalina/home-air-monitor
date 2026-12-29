@@ -2,7 +2,8 @@
 //
 // core/ui/fonts/font.c: a character's glyph among a font's runs of codepoints; and of the
 // generated fonts what the lookup relies on, that their runs rise and do not touch, and what the
-// eye does: letters of one thickness, a percent's rings alike and a degree's round.
+// eye does: letters of one thickness, a zero's walls alike, a percent's rings alike, a degree's
+// and a point round.
 
 #include "ui/fonts/font.h"
 
@@ -11,6 +12,7 @@
 #include <stdint.h>
 
 #include "hac_test.h"
+#include "pictures.h"
 #include "ui/fonts/font_dejavu_sans.h"
 #include "ui/fonts/font_roboto.h"
 
@@ -23,11 +25,13 @@ static const font_t *const k_fonts[] = {
     &font_roboto_digits_112, &font_roboto_digits_118,     &font_roboto_digits_150,
     &font_roboto_digits_162, &font_roboto_digits_172,     &font_roboto_narrow_82,
     &font_roboto_time_40,    &font_roboto_percent_28,     &font_roboto_value_30,
-    &font_roboto_text_30,    &font_roboto_text_32,        &font_roboto_text_36,
-    &font_roboto_text_38,    &font_roboto_text_40,        &font_roboto_text_42,
-    &font_roboto_unit_28,    &font_roboto_unit_30,        &font_roboto_unit_33,
-    &font_roboto_unit_35,    &font_roboto_unit_37,        &font_roboto_unit_39};
-#define WITH_DIGITS 15u
+    &font_roboto_diag_30,    &font_roboto_written_56,     &font_roboto_text_30,
+    &font_roboto_text_32,    &font_roboto_text_36,        &font_roboto_text_38,
+    &font_roboto_text_40,    &font_roboto_text_42,        &font_roboto_unit_28,
+    &font_roboto_unit_30,    &font_roboto_unit_33,        &font_roboto_unit_35,
+    &font_roboto_unit_37,    &font_roboto_unit_39};
+#define WITH_DIGITS 17u
+#define FIRST_ROBOTO 5u  // after DejaVu's, which are the test apps' and the benches'
 
 static void a_glyph_is_found_in_its_run(void)
 {
@@ -91,23 +95,18 @@ static void a_capital_is_as_high_as_the_font_says(void)
     HAC_CHECK(with_capitals >= 13u);  // four of DejaVu's, nine of Roboto's
 }
 
-static bool ink_at(const font_t *f, const font_glyph_t *g, uint32_t x, uint32_t y)
-{
-    const uint32_t row_bytes = ((uint32_t)g->width + 7u) / 8u;
-    return (f->bitmap_data[g->bitmap_offset + row_bytes * y + x / 8u] & (0x80u >> (x % 8u))) != 0u;
-}
-
 // How wide the first ink of a letter's row is, that many rows above the line it stands on.
 static uint32_t upright_of(const font_t *f, uint32_t letter, int32_t above)
 {
-    const font_glyph_t *g = font_glyph(f, letter);
-    const uint32_t y = (uint32_t)(-g->y_offset - above);
-    uint32_t x = 0u;
-    while (x < g->width && !ink_at(f, g, x, y)) {
+    const icon_t picture = picture_of_character(f, letter);
+    const int32_t y = -font_glyph(f, letter)->y_offset - above;
+    int32_t x = 0;
+    while (x < picture.width && !picture_has(&picture, x, y)) {
         ++x;
     }
     uint32_t wide = 0u;
-    while (x + wide < g->width && ink_at(f, g, x + wide, y)) {
+    while (x < picture.width && picture_has(&picture, x, y)) {
+        ++x;
         ++wide;
     }
     return wide;
@@ -136,28 +135,77 @@ static void the_uprights_of_a_font_are_of_one_thickness(void)
 }
 
 // How far the first ink of a row is from its left end, or from its right one.
-static uint32_t inset_of(const font_t *f, const font_glyph_t *g, uint32_t y, bool from_right)
+static int32_t inset_of(const icon_t *picture, int32_t y, bool from_right)
 {
-    uint32_t inset = 0u;
-    while (inset < g->width && !ink_at(f, g, from_right ? g->width - 1u - inset : inset, y)) {
+    int32_t inset = 0;
+    while (inset < picture->width &&
+           !picture_has(picture, from_right ? picture->width - 1 - inset : inset, y)) {
         ++inset;
     }
     return inset;
 }
 
-// A percent's two rings are one, set down twice: from the upper left the same as from the lower
-// right.
+// A percent's two rings are one, set down twice: its holes are, and from the upper left it is the
+// same as from the lower right.
 static void the_rings_of_a_percent_are_alike(void)
 {
-    static const font_t *const k_units[] = {&font_roboto_unit_28, &font_roboto_unit_30,
-                                            &font_roboto_unit_33, &font_roboto_unit_35,
-                                            &font_roboto_unit_37, &font_roboto_unit_39};
-    for (size_t i = 0u; i < COUNT_OF(k_units); ++i) {
-        const font_glyph_t *percent = font_glyph(k_units[i], '%');
-        for (uint32_t y = 0u; y < percent->height * 2u / 5u; ++y) {
-            HAC_CHECK_EQ_INT(inset_of(k_units[i], percent, y, false),
-                             inset_of(k_units[i], percent, percent->height - 1u - y, true));
+    size_t with_percents = 0u;
+    for (size_t i = FIRST_ROBOTO; i < COUNT_OF(k_fonts); ++i) {
+        const icon_t percent = picture_of_character(k_fonts[i], '%');
+        if (percent.width == 0u) {
+            continue;
         }
+        ++with_percents;
+        shape_t holes[PICTURE_SHAPES_MAX];
+        HAC_CHECK_EQ_INT(picture_holes(&percent, holes), 2);
+        HAC_CHECK(picture_boxes_alike(&percent, &holes[0], &holes[1]));
+        for (int32_t y = 0; y < percent.height * 2 / 5; ++y) {
+            HAC_CHECK_EQ_INT(inset_of(&percent, y, false),
+                             inset_of(&percent, percent.height - 1 - y, true));
+        }
+    }
+    HAC_CHECK_EQ_U64(with_percents, 9u);  // the units' six, two of 30 pixels and the update's
+}
+
+// A point is as round as its box lets it be, and a colon is two of them.
+static void a_point_is_even(void)
+{
+    static const uint32_t k_points[] = {'.', ':'};
+    size_t with_points = 0u;
+    for (size_t i = FIRST_ROBOTO; i < COUNT_OF(k_fonts); ++i) {
+        const icon_t point = picture_of_character(k_fonts[i], '.');
+        for (size_t p = 0u; p < COUNT_OF(k_points); ++p) {
+            const icon_t picture = picture_of_character(k_fonts[i], k_points[p]);
+            shape_t shapes[PICTURE_SHAPES_MAX];
+            if (picture.width == 0u) {
+                continue;
+            }
+            ++with_points;
+            HAC_CHECK_EQ_INT(picture_uneven_across(&picture), 0);
+            HAC_CHECK_EQ_INT(picture_uneven_down(&picture), 0);
+            HAC_CHECK_EQ_INT(picture_shapes(&picture, shapes), (int32_t)p + 1);
+            HAC_CHECK(shapes[0].w == point.width && shapes[0].h == point.height);
+            // A circle has more than three quarters of its box, a cross less.
+            HAC_CHECK(4 * shapes[0].pixels >= 3 * point.width * point.height);
+        }
+    }
+    HAC_CHECK(with_points >= 17u);
+}
+
+// The zero is the digit whose two walls are seen side by side: straight, and of one thickness.
+static void a_large_zeros_walls_are_alike(void)
+{
+    static const struct {
+        const font_t *font;
+        int32_t wall;
+    } k_zeros[] = {{&font_roboto_digits_108, 13}, {&font_roboto_digits_112, 14}};
+    for (size_t i = 0u; i < COUNT_OF(k_zeros); ++i) {
+        const icon_t zero = picture_of_character(k_zeros[i].font, '0');
+        shape_t hole[PICTURE_SHAPES_MAX];
+        HAC_CHECK_EQ_INT(picture_holes(&zero, hole), 1);
+        HAC_CHECK_EQ_INT(hole[0].x, k_zeros[i].wall);
+        HAC_CHECK_EQ_INT(zero.width - hole[0].x - hole[0].w, k_zeros[i].wall);
+        HAC_CHECK_EQ_INT(picture_uneven_across(&zero), 0);
     }
 }
 
@@ -166,19 +214,16 @@ static void the_ring_of_a_degree_is_round(void)
 {
     size_t with_degrees = 0u;
     for (size_t i = 0u; i < COUNT_OF(k_fonts); ++i) {
-        const font_t *f = k_fonts[i];
-        const font_glyph_t *ring = font_glyph(f, 0xB0u);
-        if (ring == NULL) {
+        const icon_t ring = picture_of_character(k_fonts[i], 0xB0u);
+        if (ring.width == 0u) {
             continue;
         }
         ++with_degrees;
-        const uint32_t side = ring->width;
-        HAC_CHECK_EQ_INT(ring->height, side);
-        for (uint32_t y = 0u; y < side && ring->height == side; ++y) {
-            for (uint32_t x = 0u; x < side; ++x) {
-                const bool here = ink_at(f, ring, x, y);
-                HAC_CHECK(here == ink_at(f, ring, side - 1u - x, y));
-                HAC_CHECK(here == ink_at(f, ring, y, x));
+        HAC_CHECK_EQ_INT(ring.height, ring.width);
+        HAC_CHECK_EQ_INT(picture_uneven_across(&ring), 0);
+        for (int32_t y = 0; y < ring.height && ring.height == ring.width; ++y) {
+            for (int32_t x = 0; x < y; ++x) {
+                HAC_CHECK(picture_has(&ring, x, y) == picture_has(&ring, y, x));
             }
         }
     }
@@ -193,6 +238,8 @@ int main(void)
     HAC_RUN(a_capital_is_as_high_as_the_font_says);
     HAC_RUN(the_uprights_of_a_font_are_of_one_thickness);
     HAC_RUN(the_rings_of_a_percent_are_alike);
+    HAC_RUN(a_point_is_even);
+    HAC_RUN(a_large_zeros_walls_are_alike);
     HAC_RUN(the_ring_of_a_degree_is_round);
     return hac_test_summary();
 }

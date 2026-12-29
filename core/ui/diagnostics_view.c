@@ -175,9 +175,9 @@ static const char *recorder_word(diag_recorder_state_t state)
         case DIAG_RECORDER_WAITING:
             return "waiting";
         case DIAG_RECORDER_ON:
-            return "on";
+            return "recording";
         case DIAG_RECORDER_NO_MEDIUM:
-            return "no medium";
+            return "no card";
         case DIAG_RECORDER_FULL:
             return "full";
         case DIAG_RECORDER_FAILED:
@@ -186,6 +186,59 @@ static const char *recorder_word(diag_recorder_state_t state)
             break;
     }
     return "off";
+}
+
+static const char *card_word(diag_card_state_t state, diag_recorder_state_t recorder)
+{
+    switch (state) {
+        case DIAG_CARD_NO_FAT:
+            return "no FAT";
+        case DIAG_CARD_EJECTED:
+            return "ejected";
+        case DIAG_CARD_LENT:
+            return "USB disk";
+        case DIAG_CARD_AS_RECORDED:
+            break;
+    }
+    return recorder_word(recorder);
+}
+
+#define MB_PER_GB 1024u
+#define GB_IN_TENTHS_MAX_MB (100u * MB_PER_GB)
+
+// "980 MB", "14.4 GB", "119 GB", as a PC counts them.
+static size_t append_size(char *dst, size_t cap, size_t len, uint32_t mb)
+{
+    if (mb < MB_PER_GB) {
+        len = text_append_u64(dst, cap, len, mb, 1u);
+        return text_append_str(dst, cap, len, " MB");
+    }
+    const uint64_t tenths = ((uint64_t)mb * 10u + MB_PER_GB / 2u) / MB_PER_GB;
+    if (mb < GB_IN_TENTHS_MAX_MB) {
+        len = text_append_u64(dst, cap, len, tenths / 10u, 1u);
+        len = text_append_char(dst, cap, len, '.');
+        len = text_append_u64(dst, cap, len, tenths % 10u, 1u);
+    } else {
+        len = text_append_u64(dst, cap, len, (tenths + 5u) / 10u, 1u);
+    }
+    return text_append_str(dst, cap, len, " GB");
+}
+
+static void build_card(diag_view_t *v, diag_recorder_state_t recorder, const diag_card_t *card)
+{
+    v->card_state = card_word(card->state, recorder);
+    v->card_trouble = card->state != DIAG_CARD_AS_RECORDED || recorder == DIAG_RECORDER_NO_MEDIUM ||
+                      recorder == DIAG_RECORDER_FULL || recorder == DIAG_RECORDER_FAILED;
+    if (card->type == NULL) {
+        return;
+    }
+    size_t len = text_append_str(v->card_size, sizeof(v->card_size), 0u, card->type);
+    len = text_append_char(v->card_size, sizeof(v->card_size), len, ' ');
+    (void)append_size(v->card_size, sizeof(v->card_size), len, card->capacity_mb);
+    if (card->free_known) {
+        len = append_size(v->card_free, sizeof(v->card_free), 0u, card->free_mb);
+        (void)text_append_str(v->card_free, sizeof(v->card_free), len, " free");
+    }
 }
 
 // --- the devices beside the sensors --------------------------------------------------
@@ -272,32 +325,42 @@ static void build_devices(diag_view_t *v, const diag_facts_t *f)
     }
 }
 
-// --- the battery ---------------------------------------------------------------------
+// --- the power -----------------------------------------------------------------------
 
-// "Battery 74 %", "Battery n/a", "Battery ERR".
+// "74 %", "n/a", "ERR".
 static void build_battery_percent(diag_view_t *v, const measurement_f32_t *pct)
 {
-    size_t len = text_append_str(v->battery, sizeof(v->battery), 0u, "Battery ");
     if (pct->status == VAL_OK && text_fixed_representable((double)pct->value, 0u)) {
-        len = text_append_fixed(v->battery, sizeof(v->battery), len, (double)pct->value, 0u);
+        const size_t len =
+            text_append_fixed(v->battery, sizeof(v->battery), 0u, (double)pct->value, 0u);
         (void)text_append_str(v->battery, sizeof(v->battery), len, " %");
     } else {
-        (void)text_append_str(v->battery, sizeof(v->battery), len,
+        (void)text_append_str(v->battery, sizeof(v->battery), 0u,
                               status_word((pct->status == VAL_OK) ? VAL_ERROR : pct->status));
     }
     v->battery_trouble = pct->status == VAL_ERROR;
 }
 
-static void build_battery(diag_view_t *v, const air_reading_t *r)
+static const char *power_word(power_source_t source)
 {
-    const measurement_f32_t *pct = &r->battery_percent;
-    if (r->power_source == POWER_SOURCE_USB) {
-        // Not the percentage: on USB the node is the charger's float, no
-        // cell's charge (docs/adr/0043). The millivolts below still show it.
-        (void)text_append_str(v->battery, sizeof(v->battery), 0u, "USB");
-        v->battery_trouble = false;
-    } else {
-        build_battery_percent(v, pct);
+    switch (source) {
+        case POWER_SOURCE_USB:
+            return "USB";
+        case POWER_SOURCE_BATTERY:
+            return "battery";
+        case POWER_SOURCE_UNKNOWN:
+            break;
+    }
+    return "-";
+}
+
+static void build_power(diag_view_t *v, const air_reading_t *r)
+{
+    v->power = power_word(r->power_source);
+    // Not the percentage on USB: the node is the charger's float, no cell's charge
+    // (docs/adr/0043). The millivolts still show it.
+    if (r->power_source != POWER_SOURCE_USB) {
+        build_battery_percent(v, &r->battery_percent);
     }
 
     const measurement_f32_t *mv = &r->battery_mv;
@@ -436,13 +499,8 @@ void diag_view_build(diag_view_t *v, const diag_facts_t *facts)
     v->clock_set = r->wall_time_ms != 0u;
     v->clock_source = v->clock_set ? facts->clock_source : NULL;
 
-    const size_t len = append(v->recorder_text, sizeof(v->recorder_text), 0u, "Recording: ");
-    (void)append(v->recorder_text, sizeof(v->recorder_text), len, recorder_word(facts->recorder));
-    v->recorder_trouble = facts->recorder == DIAG_RECORDER_NO_MEDIUM ||
-                          facts->recorder == DIAG_RECORDER_FULL ||
-                          facts->recorder == DIAG_RECORDER_FAILED;
-
-    build_battery(v, r);
+    build_card(v, facts->recorder, &facts->card);
+    build_power(v, r);
     build_network(v, facts);
 }
 
@@ -457,9 +515,9 @@ static bool same_text(const char *a, const char *b)
 bool diag_view_equal(const diag_view_t *a, const diag_view_t *b)
 {
     if (a->slot_count != b->slot_count || a->clock_set != b->clock_set ||
-        !same_text(a->clock_source, b->clock_source) ||
-        a->recorder_trouble != b->recorder_trouble ||
-        !same_text(a->recorder_text, b->recorder_text)) {
+        !same_text(a->clock_source, b->clock_source) || !same_text(a->card_state, b->card_state) ||
+        a->card_trouble != b->card_trouble || !same_text(a->card_size, b->card_size) ||
+        !same_text(a->card_free, b->card_free)) {
         return false;
     }
     if (a->network_present != b->network_present || !same_text(a->ssid, b->ssid) ||
@@ -470,8 +528,8 @@ bool diag_view_equal(const diag_view_t *a, const diag_view_t *b)
         !same_text(a->refused, b->refused) || a->refused_trouble != b->refused_trouble) {
         return false;
     }
-    if (!same_text(a->battery, b->battery) || a->battery_trouble != b->battery_trouble ||
-        !same_text(a->battery_mv, b->battery_mv)) {
+    if (!same_text(a->power, b->power) || !same_text(a->battery, b->battery) ||
+        a->battery_trouble != b->battery_trouble || !same_text(a->battery_mv, b->battery_mv)) {
         return false;
     }
     if (a->device_count != b->device_count) {

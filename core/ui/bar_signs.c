@@ -12,6 +12,8 @@
 // In the battery's icon, whose contact at the right end has no room for digits.
 #define BATTERY_SHELL_W 69
 
+#define BARS_WITHIN_THE_BOLT 2u  // home_icons.charge_with_bolt's
+
 static void draw_icon(framebuffer_t *fb, int32_t x, const icon_t *icon, uint8_t gray)
 {
     icon_draw(fb, x, BAR_SIGNS_MIDDLE, icon, gray);
@@ -36,12 +38,17 @@ static void draw_charge(framebuffer_t *fb, const vm_battery_t *battery)
                         ink_in(fb, INK_PRIMARY));
 }
 
-// What is said over the bars is black where the battery is empty and white where it is full.
+// What is said over the bars is black where the battery is empty and white where it is full; the
+// bolt is black alone where they end within it.
 static void draw_battery(framebuffer_t *fb, const vm_battery_t *battery)
 {
     const int32_t x = BAR_SIGNS_BATTERY_X;
     const icon_t *full = &home_icons.charge[battery->bars];
     draw_icon(fb, x, &home_icons.battery, INK_PRIMARY);
+    if (battery->on_usb && battery->bars == BARS_WITHIN_THE_BOLT) {
+        draw_icon(fb, x, &home_icons.charge_with_bolt, INK_PRIMARY);
+        return;
+    }
     draw_charge(fb, battery);
     gfx_swap_1bpp(fb, x, BAR_SIGNS_MIDDLE - (int32_t)full->height / 2, full->bits, full->width,
                   full->height, ink_in(fb, INK_PRIMARY), ink_in(fb, INK_BACKGROUND));

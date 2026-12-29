@@ -74,6 +74,37 @@ static void its_drift_is_the_networks_to_know(void)
     HAC_CHECK_EQ_F32(r.drift_ppm, -20.8f, 0.001f);
 }
 
+static void the_card(void)
+{
+    static const struct {
+        adp_sd_state_t of_the_card;
+        diag_card_state_t shown;
+    } k_states[] = {
+        {ADP_SD_NOT_TRIED, DIAG_CARD_AS_RECORDED},
+        {ADP_SD_MOUNTED, DIAG_CARD_AS_RECORDED},
+        {ADP_SD_NO_CARD, DIAG_CARD_AS_RECORDED},
+        {ADP_SD_LOST, DIAG_CARD_AS_RECORDED},
+        {ADP_SD_UNREADABLE, DIAG_CARD_NO_FAT},
+        {ADP_SD_EJECTED, DIAG_CARD_EJECTED},
+        {ADP_SD_LENT, DIAG_CARD_LENT},
+    };
+    for (size_t i = 0u; i < sizeof(k_states) / sizeof(k_states[0]); ++i) {
+        const card_writer_card_t c = {.state = k_states[i].of_the_card};
+        HAC_CHECK_EQ_INT(screen_facts_card(&c).state, k_states[i].shown);
+    }
+    const card_writer_card_t mounted = {.state = ADP_SD_MOUNTED,
+                                        .type = "SDHC",
+                                        .capacity_mb = 14772u,
+                                        .free_known = true,
+                                        .free_mb = 14543u};
+    const diag_card_t c = screen_facts_card(&mounted);
+    HAC_CHECK(strcmp(c.type, "SDHC") == 0 && c.free_known);
+    HAC_CHECK_EQ_INT(c.capacity_mb, 14772);
+    HAC_CHECK_EQ_INT(c.free_mb, 14543);
+    HAC_CHECK(screen_facts_card(NULL).type == NULL);
+    HAC_CHECK_EQ_INT(screen_facts_card(NULL).state, DIAG_CARD_AS_RECORDED);
+}
+
 static void the_other_end_of_the_usb_cable(void)
 {
     HAC_CHECK_EQ_INT(screen_facts_usb(false, false), USB_LINK_NONE);
@@ -88,6 +119,7 @@ int main(void)
     HAC_RUN(the_touch_controller);
     HAC_RUN(the_rtc);
     HAC_RUN(its_drift_is_the_networks_to_know);
+    HAC_RUN(the_card);
     HAC_RUN(the_other_end_of_the_usb_cable);
     return hac_test_summary();
 }

@@ -57,6 +57,7 @@ class Font(NamedTuple):
     pitch: Optional[int] = None  # every advance, each character in its middle
     larger: dict = {}  # by character, where one is drawn otherwise: its size and weight
     raised: dict = {}  # by character: how many pixels above its place
+    even: str = ""  # characters whose left half is their right one turned over
 
 
 # --- what the screens say, in every language ---------------------------------------
@@ -94,17 +95,20 @@ HOME_WORDS = ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR", "TEMPERATURE_SHO
 UNIT_WORDS = ("KILOOHM", "MEGAOHM", "MMHG")
 # The menu's and its pages': names and buttons, which have HOME_WORDS and UNIT_WORDS too, and
 # those of them that are a title, in a larger font as well; and what is said of a page beside its
-# name. The update's and the empty cell's screens, their large lines and their small ones.
+# name. The update's and the empty cell's screens: what is as large as a title, how much is written,
+# which is the largest line there and a small one once the update has failed, and their small lines.
 MENU_WORDS = ("MENU", "SCREEN", "LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "FIRMWARE",
               "DIAGNOSTICS", "AIR", "CLIMATE")
 TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS")
 VALUE_WORDS = ("SCREEN_HOLDS", "DIAGNOSTICS_HOLDS")
-LARGE_WORDS = ("FIRMWARE_UPDATE", "WRITTEN", "BATTERY_EMPTY")
+NOTICE_WORDS = ("FIRMWARE_UPDATE", "UPDATE_FAILED", "IMAGE_REJECTED", "BATTERY_EMPTY")
+WRITTEN_WORDS = ("WRITTEN",)
 SMALL_WORDS = ("CHECKING_IMAGE", "WRITING_FIRMWARE", "VERIFYING_IMAGE", "PREPARING_RESTART",
-               "KEEP_POWER_ON", "RESTARTING", "UPDATE_FAILED", "IMAGE_REJECTED",
-               "TAP_TO_RETURN", "CONNECT_USB", "NO_MEASUREMENTS_SINCE")
-assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + VALUE_WORDS + LARGE_WORDS + SMALL_WORDS)
-        == sorted(LANGUAGES[0].words)), "each word has its font, and only one"
+               "KEEP_POWER_ON", "RESTARTING", "TAP_TO_RETURN", "CONNECT_USB",
+               "NO_MEASUREMENTS_SINCE")
+assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + VALUE_WORDS + NOTICE_WORDS + WRITTEN_WORDS
+               + SMALL_WORDS)
+        == sorted(LANGUAGES[0].words)), "each word is in one of the groups, and only one"
 
 # What is the same in every language (core/ui/view_model.c, core/ui/screen_look.c).
 TITLE = "Pavetra"
@@ -137,9 +141,12 @@ HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
 LANGUAGE_NAMES = [language.name for language in LANGUAGES]
 MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG"]), *STYLES, *MENU_UNIT_SIGNS,
                            *LANGUAGE_NAMES)
-MENU_TITLES = characters_of(*said(TITLE_WORDS))
-# All of ASCII for the firmware's version, which is whatever git makes of a tag.
-MENU_VALUES = characters_of(*ASCII, *said(VALUE_WORDS), *LANGUAGE_NAMES)
+TITLES = characters_of(*said(TITLE_WORDS + NOTICE_WORDS))
+# All of ASCII for the firmware's version, which is whatever git makes of a tag, for the names of the
+# diagnostics' lines, and for the dates and numbers of the update's and the empty cell's screens.
+VALUES = characters_of(*ASCII, *said(VALUE_WORDS + WRITTEN_WORDS + SMALL_WORDS), *LANGUAGE_NAMES)
+# With its percentage in the place of "{}".
+WRITTEN = characters_of("0123456789", *(text.replace("{}", "") for text in said(WRITTEN_WORDS)))
 # A date's letters stand for its digits.
 TIMES = characters_of("0123456789:- ", *(re.sub("[DM]", "", language.date)
                                          for language in LANGUAGES))
@@ -160,26 +167,33 @@ def raised_comma(size):  # a card's largest number stands 28 px above its edge, 
     return {",": round(size / 24)}
 
 
-def digits(size, tracking):
+def digits(size, tracking, even=""):
     return Font(f"font_roboto_digits_{size}", ROBOTO, size, HOME_NUMBERS, weight=550,
-                tracking=tracking, raised=raised_comma(size))
+                tracking=tracking, raised=raised_comma(size), even=even)
 
 
 FONTS = (
-    # 16 for the slideshow's caption and the test card, 88 for the power probe's counter; the
-    # screens but the home screen and the menu are in 32 and 48; 40 is the bench's.
+    # No screen of the product's: 16 for the slideshow's caption, 88 for the power probe's counter, the
+    # others for the bench's texts, 16 and 32 for the test card too.
     Font("font_dejavu_sans_16", DEJAVU, 16, ASCII),
-    Font("font_dejavu_sans_32", DEJAVU, 32, characters_of(*SCREENS, *said(SMALL_WORDS))),
+    Font("font_dejavu_sans_32", DEJAVU, 32, SCREENS),
     Font("font_dejavu_sans_40", DEJAVU, 40, SCREENS),
-    Font("font_dejavu_sans_48", DEJAVU, 48, characters_of(*SCREENS, *said(LARGE_WORDS))),
+    Font("font_dejavu_sans_48", DEJAVU, 48, SCREENS),
     Font("font_dejavu_sans_digits_88", DEJAVU, 88, NUMBERS),
-    # The home screen's (core/ui/home_layouts.c), and the menu's in 32 and its pages' titles in 40.
-    *(text(size, {32: MENU_TEXTS, 40: MENU_TITLES}.get(size, ()))
+    # The home screen's (core/ui/home_layouts.c), the menu's in 32, and in 40 its pages' titles and what
+    # the update's and the empty cell's screens say as large.
+    *(text(size, {32: MENU_TEXTS, 40: TITLES}.get(size, ()))
       for size in (30, 32, 36, 38, 40, 42)),
-    Font("font_roboto_value_30", ROBOTO, 30, MENU_VALUES, weight=520),
+    # What is said beside a name or under a title; the diagnostics' names, and lighter their values;
+    # the line of an update that says how much is written.
+    Font("font_roboto_value_30", ROBOTO, 30, VALUES, weight=520),
+    Font("font_roboto_diag_30", ROBOTO, 30, ASCII, weight=440),
+    Font("font_roboto_written_56", ROBOTO, 56, WRITTEN, weight=610),
     *(unit(size) for size in (28, 30, 33, 35, 37, 39)),
-    digits(108, -2),
-    digits(112, -2),
+    # In these two the walls of the nought were a pixel apart in thickness: they are over THICK, and seen
+    # all the same, two straight strokes side by side.
+    digits(108, -2, even="0"),
+    digits(112, -2, even="0"),
     digits(118, -2),
     digits(150, -2),
     digits(162, -3),
@@ -359,11 +373,59 @@ def rasterize_glyph(face, size, ch):
     return packed(rows, x_offset, y_offset, advance)
 
 
+def turned_over(g):
+    """A glyph's right half, and the same turned over for the left one."""
+    width = g["width"]
+
+    def ink(row, x):
+        return bool(row[x // 8] & (0x80 >> (x % 8)))
+
+    rows = []
+    for row in g["rows"]:
+        even = bytearray(len(row))
+        for x in range(width):
+            if ink(row, max(x, width - 1 - x)):
+                even[x // 8] |= 0x80 >> (x % 8)
+        rows.append(bytes(even))
+    return {**g, "rows": rows}
+
+
+# --- the points -----------------------------------------------------------------------
+
+
+def with_even_points(g):
+    """A point's or a colon's glyph, each of its points an oval as wide and high as it was. Where one
+    falls between the pixels it had a corner more on one side than on the other."""
+    ys = [y for y, row in enumerate(g["rows"]) if any(row)]
+    tops = [y for y in ys if y - 1 not in ys]
+    rows = list(g["rows"])
+    for top in tops:
+        height = next(y for y in range(top, len(rows) + 1) if y not in ys) - top
+        rows[top:top + height] = oval(g["width"], height)
+    return {**g, "rows": rows}
+
+
+def oval(width, height):
+    """What touches the four sides of width x height: the pixels whose middles are within. Three
+    pixels are too few for that, without its corners it is a cross: all of the box then."""
+    full = min(width, height) < 4
+    rows = []
+    for y in range(height):
+        row = bytearray((width + 7) // 8)
+        for x in range(width):
+            within = ((2 * x + 1 - width) / width) ** 2 + ((2 * y + 1 - height) / height) ** 2 <= 1
+            if full or within:
+                row[x // 8] |= 0x80 >> (x % 8)
+        rows.append(bytes(row))
+    return rows
+
+
 # --- the rings ------------------------------------------------------------------------
 #
 # The degree's one and the percent's two are a few pixels wide, and each falls between them in a way
 # of its own: they came out crooked, and the percent's each differently. So a ring is drawn large and
 # brought down about its own middle, the same from every side, and the percent has one set down twice.
+# DejaVu's percent, which only the bench could show, is left as it falls.
 
 FINE = 16  # pixels of the large drawing in one of the glyph's
 
@@ -458,10 +520,14 @@ def glyphs_of(font):
         large = drawn._replace(size=size * FINE)
         if character == "\u00b0":
             g = rasterize_degree(opened(large), size)
-        elif character == "%" and font.larger:
+        elif character == "%" and font.face is ROBOTO:
             g = rasterize_percent(opened(large), size)
         else:
             g = rasterize_glyph(opened(drawn), size, character)
+        if character in ".:" and font.face is ROBOTO:
+            g = with_even_points(g)
+        if character in font.even:
+            g = turned_over(g)
         g["advance"] += font.tracking
         g["y_offset"] -= font.raised.get(character, 0)
         if font.pitch is not None:

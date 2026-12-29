@@ -400,7 +400,7 @@ sizes, the characters, or the source font change.
 
 ## Notes on Roboto
 
-The home screen's typeface since ADR 0060, "Copyright 2011 The Roboto Project
+The typeface of the product's screens (ADR 0060), "Copyright 2011 The Roboto Project
 Authors (https://github.com/googlefonts/roboto-classic)", under the SIL Open
 Font License 1.1, whose text is vendored at `third_party/fonts/roboto/LICENSE`.
 It names no Reserved Font Name.

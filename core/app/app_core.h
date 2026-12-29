@@ -122,9 +122,9 @@ typedef struct {
 
     // What the screens show that only the composition knows: the touch controller
     // and the USB cable's other end, which are signs on the home screen, the firmware's version
-    // for the menu, and for the diagnostics the recorder's state, where the wall clock came from
-    // and the RTC. Fills those fields of `in`; the rest are set already. Every step, and at every
-    // redraw.
+    // for the menu, and for the diagnostics the recorder's state and its card, where the wall
+    // clock came from and the RTC. Fills those fields of `in`; the rest are set already. Every
+    // step, and at every redraw.
     void (*facts)(void *ctx, screen_inputs_t *in);
 
     // Work of the composition's that has to be done on this thread, in short

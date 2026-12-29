@@ -237,6 +237,7 @@ static void build_diagnostics(screen_controller_t *sc, const screen_inputs_t *in
     diagnostics_facts_sources(&f, in->sensors);
     f.recorder =
         in->recorder.present ? diagnostics_facts_recorder(in->recorder.state) : DIAG_RECORDER_NONE;
+    f.card = in->card;
     f.clock_source = in->clock_source;
     diagnostics_facts_network(&f, in->network);
     f.now_ms = in->now_ms;

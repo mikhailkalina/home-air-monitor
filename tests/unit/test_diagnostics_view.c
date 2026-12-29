@@ -243,26 +243,90 @@ static void how_a_reading_goes_on_between_its_source_s(void)
     }
 }
 
-static void what_the_recorder_does(void)
+// What becomes of the recordings, and why where the composition knows more than the recorder: a
+// card that is an external disk now is not "no card".
+static void what_the_card_does(void)
 {
+    static const struct {
+        diag_recorder_state_t recorder;
+        diag_card_state_t card;
+        const char *word;
+        bool trouble;
+    } k_cases[] = {
+        {DIAG_RECORDER_ON, DIAG_CARD_AS_RECORDED, "recording", false},
+        {DIAG_RECORDER_WAITING, DIAG_CARD_AS_RECORDED, "waiting", false},
+        {DIAG_RECORDER_NONE, DIAG_CARD_AS_RECORDED, "off", false},
+        {DIAG_RECORDER_NO_MEDIUM, DIAG_CARD_AS_RECORDED, "no card", true},
+        {DIAG_RECORDER_FULL, DIAG_CARD_AS_RECORDED, "full", true},
+        {DIAG_RECORDER_FAILED, DIAG_CARD_AS_RECORDED, "failed", true},
+        {DIAG_RECORDER_NO_MEDIUM, DIAG_CARD_NO_FAT, "no FAT", true},
+        {DIAG_RECORDER_NO_MEDIUM, DIAG_CARD_EJECTED, "ejected", true},
+        {DIAG_RECORDER_NO_MEDIUM, DIAG_CARD_LENT, "USB disk", true},
+        {DIAG_RECORDER_ON, DIAG_CARD_LENT, "USB disk", true},  // before the next row finds out
+    };
     setup();
-    diag_view_t v = build(DIAG_RECORDER_ON);
-    HAC_CHECK(strcmp(v.recorder_text, "Recording: on") == 0);
-    HAC_CHECK(!v.recorder_trouble);
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        diag_facts_t f = facts();
+        f.recorder = k_cases[i].recorder;
+        f.card.state = k_cases[i].card;
+        diag_view_t v;
+        diag_view_build(&v, &f);
+        hac_test_check(strcmp(v.card_state, k_cases[i].word) == 0, v.card_state, k_cases[i].word,
+                       __LINE__);
+        HAC_CHECK_EQ_INT(v.card_trouble, k_cases[i].trouble);
+        HAC_CHECK(v.card_size[0] == '\0' && v.card_free[0] == '\0');
+    }
+}
 
-    v = build(DIAG_RECORDER_NO_MEDIUM);
-    HAC_CHECK(strcmp(v.recorder_text, "Recording: no medium") == 0);
-    HAC_CHECK(v.recorder_trouble);
+static diag_view_t build_card(const char *type, uint32_t capacity_mb, bool free_known,
+                              uint32_t free_mb)
+{
+    diag_facts_t f = facts();
+    f.recorder = DIAG_RECORDER_ON;
+    f.card = (diag_card_t){
+        .type = type, .capacity_mb = capacity_mb, .free_known = free_known, .free_mb = free_mb};
+    diag_view_t v;
+    diag_view_build(&v, &f);
+    return v;
+}
 
-    v = build(DIAG_RECORDER_NONE);
-    HAC_CHECK(strcmp(v.recorder_text, "Recording: off") == 0);
-
-    v = build(DIAG_RECORDER_FULL);
-    HAC_CHECK(strcmp(v.recorder_text, "Recording: full") == 0);
-    v = build(DIAG_RECORDER_FAILED);
-    HAC_CHECK(strcmp(v.recorder_text, "Recording: failed") == 0);
-    v = build(DIAG_RECORDER_WAITING);
-    HAC_CHECK(strcmp(v.recorder_text, "Recording: waiting") == 0);
+// Its type, its size and what is free of it, as a PC counts them.
+static void what_card_it_is(void)
+{
+    static const struct {
+        const char *type;
+        uint32_t capacity_mb;
+        uint32_t free_mb;
+        const char *size;
+        const char *free;
+    } k_cases[] = {
+        {"SDHC", 14772u, 14543u, "SDHC 14.4 GB", "14.2 GB free"},  // the board's
+        {"SDSC", 968u, 0u, "SDSC 968 MB", "0 MB free"},
+        {"SDSC", 1023u, 1024u, "SDSC 1023 MB", "1.0 GB free"},
+        {"SDXC", 102399u, 102400u, "SDXC 100.0 GB", "100 GB free"},
+        {"SDXC", 121942u, 60000u, "SDXC 119 GB", "58.6 GB free"},
+        {"SDXC", 2097152u, 1047552u, "SDXC 2048 GB", "1023 GB free"},
+    };
+    setup();
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        const diag_view_t v =
+            build_card(k_cases[i].type, k_cases[i].capacity_mb, true, k_cases[i].free_mb);
+        hac_test_check(strcmp(v.card_size, k_cases[i].size) == 0, v.card_size, k_cases[i].size,
+                       __LINE__);
+        hac_test_check(strcmp(v.card_free, k_cases[i].free) == 0, v.card_free, k_cases[i].free,
+                       __LINE__);
+    }
+    // Not counted yet: its size alone.
+    const diag_view_t counted = build_card("SDHC", 14772u, true, 14543u);
+    const diag_view_t not_yet = build_card("SDHC", 14772u, false, 0u);
+    HAC_CHECK(strcmp(not_yet.card_size, "SDHC 14.4 GB") == 0);
+    HAC_CHECK(not_yet.card_free[0] == '\0');
+    HAC_CHECK(!diag_view_equal(&counted, &not_yet));
+    // Another card is another picture, a day's recordings of 4 MB are not.
+    const diag_view_t another = build_card("SDXC", 14772u, true, 14543u);
+    HAC_CHECK(!diag_view_equal(&counted, &another));
+    const diag_view_t tomorrow = build_card("SDHC", 14772u, true, 14539u);
+    HAC_CHECK(diag_view_equal(&counted, &tomorrow));
 }
 
 static void equal_ignores_what_the_screen_does_not_draw(void)
@@ -655,49 +719,55 @@ static void the_battery_in_each_of_the_gauges_states(void)
     setup();
     diag_view_t v =
         build_battery(measurement_ok(74.0f, 100u, 3u), measurement_ok(3976.0f, 100u, 3u));
-    HAC_CHECK(strcmp(v.battery, "Battery 74 %") == 0);
+    HAC_CHECK(strcmp(v.battery, "74 %") == 0);
     HAC_CHECK(strcmp(v.battery_mv, "3976 mV") == 0);
     HAC_CHECK(!v.battery_trouble);
     // Not a cell: the voltage is real, the percentage is not.
     v = build_battery(measurement_status(VAL_UNAVAILABLE, 100u, 3u),
                       measurement_ok(4612.0f, 100u, 3u));
-    HAC_CHECK(strcmp(v.battery, "Battery n/a") == 0);
+    HAC_CHECK(strcmp(v.battery, "n/a") == 0);
     HAC_CHECK(strcmp(v.battery_mv, "4612 mV") == 0);
     HAC_CHECK(!v.battery_trouble);
     // No sample yet -- and the simulator, which has no gauge.
     v = build_battery(measurement_status(VAL_UNAVAILABLE, 0u, 0u),
                       measurement_status(VAL_UNAVAILABLE, 0u, 0u));
-    HAC_CHECK(strcmp(v.battery, "Battery n/a") == 0);
+    HAC_CHECK(strcmp(v.battery, "n/a") == 0);
     HAC_CHECK(v.battery_mv[0] == '\0');
     // Silent: no burst for minutes.
     v = build_battery(measurement_status(VAL_ERROR, 100u, 3u),
                       measurement_status(VAL_ERROR, 100u, 3u));
-    HAC_CHECK(strcmp(v.battery, "Battery ERR") == 0);
+    HAC_CHECK(strcmp(v.battery, "ERR") == 0);
     HAC_CHECK(v.battery_mv[0] == '\0');
     HAC_CHECK(v.battery_trouble);
 }
 
-// On USB the line says "USB" and keeps the millivolts, the charger's; the
-// source changing changes the picture (docs/adr/0043).
-static void on_usb_the_battery_line_says_usb(void)
+// Where the power comes from; on USB without the percentage, which would be the charger's, and with
+// its millivolts. The source changing changes the picture (docs/adr/0043).
+static void the_power_and_where_it_comes_from(void)
 {
     setup();
+    const measurement_f32_t percent = measurement_ok(100.0f, 100u, 3u);
+    const measurement_f32_t mv = measurement_ok(4224.0f, 100u, 3u);
     g_r.power_source = POWER_SOURCE_USB;
-    diag_view_t usb =
-        build_battery(measurement_ok(100.0f, 100u, 3u), measurement_ok(4224.0f, 100u, 3u));
-    HAC_CHECK(strcmp(usb.battery, "USB") == 0);
+    const diag_view_t usb = build_battery(percent, mv);
+    HAC_CHECK(strcmp(usb.power, "USB") == 0);
+    HAC_CHECK(usb.battery[0] == '\0');
     HAC_CHECK(strcmp(usb.battery_mv, "4224 mV") == 0);
     HAC_CHECK(!usb.battery_trouble);
     const diag_view_t silent = build_battery(measurement_status(VAL_ERROR, 100u, 3u),
                                              measurement_status(VAL_ERROR, 100u, 3u));
-    HAC_CHECK(strcmp(silent.battery, "USB") == 0);
+    HAC_CHECK(strcmp(silent.power, "USB") == 0);
     HAC_CHECK(!silent.battery_trouble);
     g_r.power_source = POWER_SOURCE_BATTERY;
-    const diag_view_t cell =
-        build_battery(measurement_ok(100.0f, 100u, 3u), measurement_ok(4224.0f, 100u, 3u));
-    HAC_CHECK(strcmp(cell.battery, "Battery 100 %") == 0);
+    const diag_view_t cell = build_battery(percent, mv);
+    HAC_CHECK(strcmp(cell.power, "battery") == 0);
+    HAC_CHECK(strcmp(cell.battery, "100 %") == 0);
     HAC_CHECK(!diag_view_equal(&usb, &cell));
     g_r.power_source = POWER_SOURCE_UNKNOWN;
+    const diag_view_t unknown = build_battery(percent, mv);
+    HAC_CHECK(strcmp(unknown.power, "-") == 0);
+    HAC_CHECK(strcmp(unknown.battery, "100 %") == 0);
+    HAC_CHECK(!diag_view_equal(&unknown, &cell));
 }
 
 static bool same_as(const diag_view_t *a, diag_touch_t touch, diag_rtc_t rtc)
@@ -754,7 +824,8 @@ int main(void)
     HAC_RUN(how_a_reading_goes_on_between_its_source_s);
     HAC_RUN(one_line_for_iaq_or_the_gas);
     HAC_RUN(the_clock);
-    HAC_RUN(what_the_recorder_does);
+    HAC_RUN(what_the_card_does);
+    HAC_RUN(what_card_it_is);
     HAC_RUN(equal_ignores_what_the_screen_does_not_draw);
     HAC_RUN(without_sources_there_are_no_lines_for_them);
     HAC_RUN(a_working_session_and_its_network);
@@ -769,7 +840,7 @@ int main(void)
     HAC_RUN(a_device_the_build_does_not_have_has_no_line);
     HAC_RUN(the_drift_in_tenths_then_whole_ppm_never_wider);
     HAC_RUN(the_battery_in_each_of_the_gauges_states);
-    HAC_RUN(on_usb_the_battery_line_says_usb);
+    HAC_RUN(the_power_and_where_it_comes_from);
     HAC_RUN(what_of_the_devices_and_the_battery_redraws);
     return hac_test_summary();
 }

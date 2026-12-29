@@ -1154,6 +1154,9 @@ clusters to it when the installed update is deleted; the card's logs name 21 ins
 MB in all. Left as it is: nothing but `sd` reads the count, FatFs refuses a write by it only at zero,
 and `CONFIG_FATFS_DONT_TRUST_FREE_CLUSTER_CNT` would cost a scan of the FAT, some 5 s here.
 
+*2026-12-29*: the diagnostics screen shows it too, to a tenth of a GB (ADR 0041, amended). With the card on the PC's cable Windows
+had 14,495 MB free, and the board a minute later, an update installed from it, 14,545: 50 MB too high, 14.2 GB both.
+
 ## The touch panel on the board (phase 3g)
 
 **Done 2026-10-20**:
@@ -5077,3 +5080,17 @@ the pages, back by the button at 183,32 and home by the house at 31,25 among it,
 **The degree's ring**, 14:32 UTC (`07d8ff8-dirty`, 1,555,088 bytes; ADR 0057, amended). On USB, at the broker in 18 s after two failed
 attempts at the Wi-Fi, -61 dBm, its first two redraws without an error, 3,468 bytes of the event loop's stack left at the first frame,
 no line of an error or a warning in its first 45 s.
+
+**The icons redrawn, and Roboto everywhere**, 19:48 UTC (`7033eae-dirty`, 1,544,256 bytes; ADR 0057 and 0060, amended). Flashed over
+USB. Its first frame, the Wi-Fi at the third attempt and the session without an error, the touch controller at 0x14. Ten minutes
+on a battery followed, button wakes and lean ones among them, and USB again. *By the owner*: the drop has lost its light, and the
+palette looks like a bitten biscuit.
+
+**The drop's light and the palette, by an update from the card**, 20:11 UTC (`7033eae-dirty`, 1,544,256 bytes), at the owner's wish
+from the card and not over USB. Installed into ota_1, the restart, confirmed at its first frame; at the broker 9 s after it, at the
+first attempt. The owner's finger went through the menu and chose a layout, 1.75 to 1.99 s from a tap to the finished screen.
+
+**The diagnostics as one table, by an update from the card**, 20:25 UTC (`7033eae-dirty`, 1,545,472 bytes; ADR 0041, amended).
+Installed into ota_0 in 33 s, confirmed at its first frame; at the broker 9 s after the restart. The card's free space was there
+10 s after the mount and took 0 ms to count: 14,545 MB. No line of an error in its first minute but the SCD41's two refusals
+that every reset has which leaves it measuring.

@@ -150,6 +150,7 @@ typedef struct {
     const look_t *look;               // required: the owner's choices, as they are now
     const sensor_manager_t *sensors;  // may be NULL
     screen_recorder_t recorder;
+    diag_card_t card;  // the medium it records to; zero: nothing more is known of it
     // The reporter and its network (reporter_status()), or NULL without
     // telemetry; the held link the bar shows is the reading's.
     const reporter_status_t *network;

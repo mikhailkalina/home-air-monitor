@@ -28,6 +28,11 @@
 
 #define BYTES_PER_MB (1024u * 1024u)
 
+// The SD Association's own bound: what is block-addressed is SDHC up to it and SDXC past it.
+#define SDHC_MAX_MB (32u * 1024u)
+
+#define FREE_NOT_COUNTED UINT32_MAX
+
 // The most log lines written per wake, so a backlog -- the boot's, once a
 // card is there -- does not keep the posted events and the console waiting.
 #define LOG_LINES_PER_WAKE 64u
@@ -87,6 +92,11 @@ typedef struct {
     // Written here only, read by the event loop's task for the diagnostics
     // screen (card_writer_recorder_state()): one aligned word each.
     volatile uint32_t published_rec_state;
+    volatile uint32_t published_sd_state;  // card_writer_card()'s, as are the next three
+    const char *volatile card_type;
+    volatile uint32_t card_mb;
+    volatile uint32_t card_free_mb;  // FREE_NOT_COUNTED until it is
+    uint64_t next_count_ms;
     volatile uint32_t running;
     volatile uint32_t updating;  // card_writer_busy()'s, as is the next
     volatile uint32_t lent;
@@ -126,16 +136,27 @@ static void choose_undated_seq(void)
     log_file_set_undated_seq(s_w.deps.log_file, seq);
 }
 
+static const char *card_type(const adp_sd_card_info_t *info)
+{
+    if (!info->sdhc) {
+        return "SDSC";
+    }
+    return (info->capacity_bytes / BYTES_PER_MB <= SDHC_MAX_MB) ? "SDHC" : "SDXC";
+}
+
 static void on_mounted(void)
 {
     if (!s_w.resumed) {  // its number of undated files goes on too, for the first mount
         choose_undated_seq();
     }
     s_w.resumed = false;
-    // Not its free space: counting it can mean reading the whole FAT, seconds
-    // of the card working at boot. `sd` asks for it.
+    // Not its free space yet (CARD_WRITER_COUNT_FREE_AFTER_MS).
     adp_sd_card_info_t info;
     (void)adp_sd_card_info(s_w.deps.sd, false, &info);
+    s_w.card_free_mb = FREE_NOT_COUNTED;
+    s_w.card_mb = (uint32_t)(info.capacity_bytes / BYTES_PER_MB);
+    s_w.card_type = card_type(&info);
+    s_w.next_count_ms = now_ms() + CARD_WRITER_COUNT_FREE_AFTER_MS;
     // What the card costs, measured where it is paid: the bus, FATFS and the
     // card's structures sit in internal RAM, the files' buffers in PSRAM.
     const log_field_t fields[] = {
@@ -170,6 +191,30 @@ static hal_status_t try_mount(bool quiet, uint64_t now)
     }
     s_w.next_mount_ms = now + CARD_WRITER_MOUNT_RETRY_MS;
     return status;
+}
+
+// The card's free space, when it is due.
+static void count_free(uint64_t now)
+{
+    if (!adp_sd_mounted(s_w.deps.sd) || now < s_w.next_count_ms) {
+        return;
+    }
+    s_w.next_count_ms = now + CARD_WRITER_COUNT_FREE_INTERVAL_MS;
+    const uint64_t began = now_ms();
+    adp_sd_card_info_t info;
+    if (adp_sd_card_info(s_w.deps.sd, true, &info) != HAL_OK || !info.free_known) {
+        return;
+    }
+    const uint32_t free_mb = (uint32_t)(info.free_bytes / BYTES_PER_MB);
+    if (s_w.card_free_mb == FREE_NOT_COUNTED) {
+        const log_field_t fields[] = {
+            log_u64("free_mb", free_mb),
+            log_u64("took_ms", now_ms() - began),
+        };
+        port_log_write(s_w.deps.log, LOG_LEVEL_INFO, TAG, "the card's free space counted", fields,
+                       sizeof(fields) / sizeof(fields[0]));
+    }
+    s_w.card_free_mb = free_mb;
 }
 
 // Each change of the card's state, once. A card found gone closes the files
@@ -484,6 +529,7 @@ static void fill_status(card_writer_status_t *out, bool with_free)
     out->mount_attempts = sd->mount_attempts;
     out->mounts = sd->mounts;
     out->have_card = adp_sd_card_info(s_w.deps.sd, with_free, &out->card) == HAL_OK;
+    out->card_type = out->have_card ? card_type(&out->card) : NULL;
     static const char *const DIRS[CARD_WRITER_DIRS] = {RECORD_DATA_DIR, RECORD_LOG_DIR};
     for (size_t i = 0u; i < CARD_WRITER_DIRS; ++i) {
         dir_count_t count = {0};
@@ -635,13 +681,19 @@ static void wait_for_the_last_lines(void)
     }
 }
 
+static void publish_states(void)
+{
+    s_w.published_rec_state = (uint32_t)s_w.deps.recorder->medium.state;
+    s_w.published_sd_state = (uint32_t)s_w.deps.sd->state;
+}
+
 static void keep_the_card(void)
 {
     uint64_t now = now_ms();
     (void)try_mount(true, now);
     note_state(now);
     s_w.next_stats_ms = now + CARD_WRITER_STATS_INTERVAL_MS;
-    s_w.published_rec_state = (uint32_t)s_w.deps.recorder->medium.state;
+    publish_states();
     s_w.running = 1u;
 
     while (!s_w.finished) {
@@ -672,8 +724,9 @@ static void keep_the_card(void)
         note_state(now);
         drain_log(now, false);
         recorder_tick(s_w.deps.recorder, now);
-        s_w.published_rec_state = (uint32_t)s_w.deps.recorder->medium.state;
         log_file_tick(s_w.deps.log_file, now);
+        count_free(now);
+        publish_states();
         if (now >= s_w.next_stats_ms) {
             log_stats();
             s_w.next_stats_ms = now + CARD_WRITER_STATS_INTERVAL_MS;
@@ -826,5 +879,21 @@ bool card_writer_recorder_state(recorder_state_t *out)
         return false;
     }
     *out = (recorder_state_t)s_w.published_rec_state;
+    return true;
+}
+
+bool card_writer_card(card_writer_card_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (s_w.running == 0u || s_w.deps.for_a_wake) {
+        return false;
+    }
+    out->state = (adp_sd_state_t)s_w.published_sd_state;
+    if (out->state == ADP_SD_MOUNTED) {
+        out->type = s_w.card_type;
+        out->capacity_mb = s_w.card_mb;
+        out->free_mb = s_w.card_free_mb;
+        out->free_known = out->free_mb != FREE_NOT_COUNTED;
+    }
     return true;
 }

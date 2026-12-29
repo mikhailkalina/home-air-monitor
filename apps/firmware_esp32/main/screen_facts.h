@@ -12,6 +12,7 @@
 #include <stdbool.h>
 
 #include "adp_input.h"
+#include "card_writer.h"
 #include "domain/measurement.h"
 #include "net_time.h"
 #include "ui/diagnostics_view.h"
@@ -32,6 +33,9 @@ diag_touch_t screen_facts_touch(const adp_input_health_t *h);
 // The boot's verdict, then every write's (wall_clock.h). `net_time` gives the
 // drift measured at the last answer; NULL without a network.
 diag_rtc_t screen_facts_rtc(const wall_clock_rtc_health_t *h, const net_time_status_t *net_time);
+
+// The card of the recordings. NULL: the card's task says nothing of it.
+diag_card_t screen_facts_card(const card_writer_card_t *c);
 
 // What the board is to a PC: `disk`, its card is lent as one (card_writer.h); `host`, a host
 // is on the serial port's end of the cable. The one USB PHY serves the disk or the port, so a

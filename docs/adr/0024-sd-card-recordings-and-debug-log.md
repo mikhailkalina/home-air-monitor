@@ -276,7 +276,8 @@ task did not cure that -- the cause was the log's hook, below -- but it stays
 moved: the task touches PSRAM and puts the card's current on `VDD3V3`, and
 neither belongs in the rail's inrush. Nothing is lost by waiting: the log's
 ring holds the lines from the top of `app_main()`. **A mount does not count the free space**; `sd` asks for
-it, and waits for the scan the first time after a mount. The event loop's part is `recorder_watch()` and a copy
+it, and waits for the scan the first time after a mount. *Since 2026-12-29 the task asks by itself too, 10 s after a mount and
+then every minute, for the diagnostics screen (ADR 0041, amended).* The event loop's part is `recorder_watch()` and a copy
 of each event into the task's queue with no wait (`card_writer_post()`),
 timed: `rec` prints the longest post beside the card's slowest write and
 flush, which is what the event loop would have waited had it written itself.

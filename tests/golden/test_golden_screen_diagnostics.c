@@ -63,6 +63,9 @@ static const diag_source_t k_scd4x = {.name = "scd4x", .id = 1u, .state = DIAG_S
 static const diag_source_t k_bme68x = {
     .name = "bme68x_bsec", .id = 2u, .state = DIAG_SOURCE_RUNNING};
 
+static const diag_card_t k_card = {
+    .type = "SDHC", .capacity_mb = 14772u, .free_known = true, .free_mb = 14543u};
+
 static void render_and_check(const diag_facts_t *facts, language_id_t language, const char *name)
 {
     framebuffer_t fb;
@@ -127,6 +130,7 @@ static void normal(void)
         .sources = {k_scd4x, k_bme68x},
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
+        .card = k_card,
         .clock_source = "sntp",
         .network = n,
         .now_ms = NOW_MS,
@@ -153,6 +157,7 @@ static void on_usb(void)
         .sources = {k_scd4x, k_bme68x},
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
+        .card = k_card,
         .clock_source = "sntp",
         .follows =
             {[QUANTITY_TEMPERATURE] = {FOLLOW_MOVED, 1u}, [QUANTITY_HUMIDITY] = {FOLLOW_MOVED, 1u}},
@@ -175,6 +180,7 @@ static void no_telemetry(void)
         .sources = {k_scd4x, k_bme68x},
         .source_count = 2u,
         .recorder = DIAG_RECORDER_ON,
+        .card = k_card,
         .clock_source = "rtc",
         .follows =
             {[QUANTITY_TEMPERATURE] = {FOLLOW_WAITS, 1u}, [QUANTITY_HUMIDITY] = {FOLLOW_WAITS, 1u}},
@@ -211,6 +217,7 @@ static void trouble(void)
     n.session = false;
     n.refusals = 3u;
     n.last_published_ms = NOW_MS - 75000u;
+    r.power_source = POWER_SOURCE_BATTERY;
     r.battery_percent = measurement_status(VAL_ERROR, TS_MS, BATTERY_SOURCE_ID);
     r.battery_mv = measurement_status(VAL_ERROR, TS_MS, BATTERY_SOURCE_ID);
     const diag_facts_t f = {

@@ -64,23 +64,22 @@ menu_answer_t screen_look_answer(const look_t *look, uint16_t x, uint16_t y)
 
 // --- drawing -------------------------------------------------------------------------
 
-// A home screen in little, from its own table: what is under the bar, its lines or its cards,
-// and a stroke in the middle of the room that each number has, as thick as it is large. In a
-// list the number is at the right and a stroke for its name at the left.
+// A home screen in little, from its own table: what is under the bar, its cards, or its lines and
+// between them a stroke in the middle of the room that each number has, as thick as it is large; in
+// a list it is at the right. Cards are outlines alone: with a stroke in each they ran together.
 #define PICTURE_W 66
 #define PICTURE_H 40
 #define PICTURE_LINE_PX 2
 #define PICTURE_CARD_RADIUS 5
-#define PICTURE_LIST_PAD 3  // from a list's strokes to the ends of its line
-#define PICTURE_NAME_W 5
-#define PICTURE_NAME_H 2
+#define PICTURE_CARD_GAP 2  // between two cards
+#define PICTURE_LIST_PAD 3  // from a list's stroke to the end of its line
 
 typedef struct {
     framebuffer_t *fb;
     int32_t x;
     int32_t y;
     int32_t wall;  // of the frame around it, 0 without one
-    int32_t gap;   // on the screen, between two places; what is left of it here is a pixel
+    int32_t gap;   // on the screen, between two places; here it is PICTURE_CARD_GAP
     uint8_t ink;
     uint8_t paper;
 } picture_t;
@@ -117,8 +116,8 @@ static rect_t place_in_picture(const picture_t *p, const home_widget_t *w)
     to_the_next.w = (uint16_t)(to_the_next.w + p->gap);
     to_the_next.h = (uint16_t)(to_the_next.h + p->gap);
     rect_t r = in_picture(p, &to_the_next);
-    r.w = (uint16_t)(r.w - 1u);
-    r.h = (uint16_t)(r.h - 1u);
+    r.w = (uint16_t)(r.w - PICTURE_CARD_GAP);
+    r.h = (uint16_t)(r.h - PICTURE_CARD_GAP);
     return r;
 }
 
@@ -134,7 +133,7 @@ static void draw_stroke(const picture_t *p, int32_t x, int32_t middle, int32_t w
     gfx_fill_rect(p->fb, x, middle - h / 2, w, h, p->ink);
 }
 
-static void draw_strokes(const picture_t *p, const home_widget_t *w)
+static void draw_number(const picture_t *p, const home_widget_t *w)
 {
     const home_form_t *form = w->form;
     const rect_t place = place_in_picture(p, w);
@@ -142,7 +141,6 @@ static void draw_strokes(const picture_t *p, const home_widget_t *w)
     const int32_t middle = place.y + place.h / 2;
     if (form->number_at.side == HOME_RIGHT) {
         const int32_t long_as = place.w * 2 / 5;
-        draw_stroke(p, place.x + PICTURE_LIST_PAD, middle, PICTURE_NAME_W, PICTURE_NAME_H);
         draw_stroke(p, place.x + place.w - PICTURE_LIST_PAD - long_as, middle, long_as, h);
         return;
     }
@@ -196,8 +194,9 @@ static void draw_picture(framebuffer_t *fb, int32_t x, int32_t y, const home_lay
         if (layout->cards) {
             const rect_t card = place_in_picture(&p, &layout->widgets[i]);
             gfx_round_box(fb, &card, PICTURE_CARD_RADIUS, PICTURE_LINE_PX, ink, paper);
+        } else {
+            draw_number(&p, &layout->widgets[i]);
         }
-        draw_strokes(&p, &layout->widgets[i]);
     }
 }
 

@@ -46,7 +46,8 @@ it is in all three. The pictures here are from before it had one.
 What is charged has a shape of its own at each step, never a full one cut off: four round corners, 30 px high, the
 first step as wide as its corners' diameter. The corners' radii are 12 outside, 7 inside the line and 5 of the charge,
 about one centre. The digits stand in the middle of the body, the contact not counted, and are knocked out where the
-charge is under them. The same steps say about how full the cell is on USB, with a bolt in the digits' place.
+charge is under them. The same steps say about how full the cell is on USB, with a bolt in the digits' place. At two bars the
+charge ends within the bolt, and there the bolt is whole and black, with 2 px of white between it and the charge.
 
 ## Why the trident's arms do not begin on the shaft's middle
 
@@ -72,5 +73,6 @@ for x in range(26, 42):
 ## What holds it
 
 `tests/unit/test_screen_home_layout.c` has the icons' heights, widths and spacing, the stripes and the arcs alike, touch in its
-three states, the charge round at both ends and no digit cut by it; `tests/golden/screen_home_*.png` the whole screens. What
+three states, the charge round at both ends, no digit cut by it and the bolt whole; `tests/unit/test_home_icons.c` that a pair of
+touch's strokes is alike and that what a cloud says stands free in it; `tests/golden/screen_home_*.png` the whole screens. What
 only the panel can say is in the open items of `docs/hardware/board_notes.md`.

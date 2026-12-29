@@ -60,6 +60,9 @@ typedef struct {
     icon_t charge[BATTERY_BARS + 1u];
     icon_t bolt;       // on USB
     icon_t no_charge;  // the percentage is not known
+    // With two bars on USB the charge would end within the bolt: both in one picture, instead of
+    // them.
+    icon_t charge_with_bolt;
 } home_icons_t;
 
 extern const home_icons_t home_icons;
