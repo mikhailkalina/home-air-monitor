@@ -46,6 +46,7 @@
 #include "adp_clock.h"
 #include "adp_display.h"
 #include "adp_display_null.h"
+#include "adp_flash.h"
 #include "adp_i2c.h"
 #include "adp_input.h"
 #include "adp_log.h"
@@ -70,6 +71,7 @@
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
+#include "history/history.h"
 #include "recording/log_file.h"
 #include "recording/recorder.h"
 #include "reporting/ha_discovery.h"
@@ -261,6 +263,9 @@ typedef bme68x_source_config_t bme68x_composed_config_t;
 #define HA_ORIGIN_NAME "home-air-monitor"
 #define HA_SUPPORT_URL "https://github.com/mikhailkalina/home-air-monitor"
 
+// The partition that the readings' history is in (partitions.csv).
+#define HISTORY_PARTITION "history"
+
 // The source id the battery's numbers carry: not a sensor's.
 #define BATTERY_SOURCE_ID 3u
 
@@ -280,6 +285,7 @@ typedef struct {
     adp_power_t power_adapter;
     adp_sd_t sd;
     adp_storage_t storage_adapter;
+    adp_flash_t history_flash;
 
     // The adapters above as ports, as each comes up.
     const port_log_t *log;
@@ -294,6 +300,7 @@ typedef struct {
     sensor_manager_t sensors;
     power_status_t power;
     reporter_t *reporter;  // NULL without a broker: no telemetry
+    history_t *history;    // NULL without its partition or its memory: no graphs
     app_core_t core;
 
     time_zone_t zone;
@@ -1096,6 +1103,27 @@ static void log_panel(const board_t *b)
                    sizeof(fields) / sizeof(fields[0]));
 }
 
+// The readings' history (docs/adr/0062), in PSRAM: nine kilobytes, most of them the graph that
+// is on the screen. NULL, and a line that says why, on a board whose partition table is from
+// before it: an update from the card brings no table.
+static history_t *open_history(board_t *b)
+{
+    if (adp_flash_init(&b->history_flash, HISTORY_PARTITION) != HAL_OK) {
+        port_log_write(b->log, LOG_LEVEL_ERROR, "main",
+                       "no history: this board's partition table has no room for it, a flash over "
+                       "USB brings one",
+                       NULL, 0u);
+        return NULL;
+    }
+    history_t *h = heap_caps_malloc(sizeof(*h), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (h == NULL) {
+        port_log_write(b->log, LOG_LEVEL_ERROR, "main", "no history: no memory for it", NULL, 0u);
+        return NULL;
+    }
+    history_init(h, adp_flash_port(&b->history_flash));
+    return h;
+}
+
 static app_core_deps_t core_deps(board_t *b)
 {
     const size_t frame_bytes =
@@ -1108,6 +1136,7 @@ static app_core_deps_t core_deps(board_t *b)
         .sensors = &b->sensors,
         .power = &b->power,
         .reporter = b->reporter,
+        .history = b->history,
         // In PSRAM as the display's own framebuffer is: internal RAM has
         // nowhere near the room for a second 253 KB (docs/hardware/board_notes.md,
         // "Memory budget").
@@ -1141,6 +1170,7 @@ static bool start_loop(board_t *b)
 {
     loop_log_init(&b->loop_log, b->log, &b->sensors, &b->power,
                   adp_power_last_burst(&b->power_adapter), b->clock->now_ms(b->clock));
+    b->history = open_history(b);
     const app_core_deps_t deps = core_deps(b);
     const app_core_config_t cfg = app_core_config_default();
     const hal_status_t st = app_core_init(&b->core, &deps, &cfg);

@@ -6,8 +6,8 @@
 //
 // What they are held to is the same day of a device that waits those sleeps out awake,
 // its RAM kept: the same readings and the same redraws at the same moments, the same
-// picture after each, and the same over MQTT. Whatever a module forgets to keep shows
-// here as a difference.
+// picture after each, the same over MQTT and the same history in the flash. Whatever a module
+// forgets to keep shows here as a difference.
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -105,6 +105,8 @@ static void check_the_days_are_the_same(const battery_rig_day_t *a, const batter
     HAC_CHECK_EQ_INT(a->discovery, b->discovery);
     HAC_CHECK_EQ_INT(a->looks_that_found, b->looks_that_found);
     HAC_CHECK_EQ_INT(a->extra_measurements, b->extra_measurements);
+    HAC_CHECK_EQ_INT(a->records, b->records);
+    HAC_CHECK_EQ_U64(a->history, b->history);
     HAC_CHECK_EQ_U64(a->asleep_ms, b->asleep_ms);
     HAC_CHECK(memcmp(&a->meter.use, &b->meter.use, sizeof(a->meter.use)) == 0);
 }
@@ -138,6 +140,9 @@ static void a_day_asleep_is_a_day_awake(void)
     HAC_CHECK_EQ_INT(g_asleep.wills, 0);
     // BSEC's stand-in: once an interval, whatever CO2 does, and never started over.
     HAC_CHECK_EQ_INT(g_asleep.meter.use.air_measurements, DAY_HOURS * INTERVALS_AN_HOUR);
+    // The history has each wake that measured, and one a minute at the most.
+    HAC_CHECK(g_asleep.records >= DAY_HOURS * INTERVALS_AN_HOUR);
+    HAC_CHECK(g_asleep.records <= DAY_HOURS * 60u + 1u);
 }
 
 // CO2 still, and a heater on: a tenth of a degree in three minutes, for a look to find.

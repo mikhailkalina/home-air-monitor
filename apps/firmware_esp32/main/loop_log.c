@@ -9,6 +9,8 @@
 #include "app/power_policy.h"
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
+#include "hal_status.h"
+#include "history/history_log.h"
 #include "port_input.h"
 #include "port_sensor.h"
 #include "reporting/publish_policy.h"
@@ -203,6 +205,21 @@ static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
     port_log_write(l->log, LOG_LEVEL_INFO, LOOP_TAG, "a look", fields, COUNT_OF(fields));
 }
 
+// Once a start, which says where the ring over the flash goes on, and at a failure and its end.
+static void history_status(void *ctx, hal_status_t status, const history_log_kept_t *end,
+                           uint64_t now_ms)
+{
+    const loop_log_t *l = ctx;
+    const log_field_t fields[] = {
+        log_str("status", hal_status_name(status)),
+        log_u64("sector", end->sector),
+        log_u64("slot", end->used),
+        log_u64("now_ms", now_ms),
+    };
+    port_log_write(l->log, (status == HAL_OK) ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, LOOP_TAG,
+                   "history", fields, COUNT_OF(fields));
+}
+
 static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms)
 {
     const loop_log_t *l = ctx;
@@ -302,6 +319,7 @@ app_observer_t loop_log_observer(loop_log_t *l)
         .mode_changed = mode_changed,
         .look_chosen = look_chosen,
         .paced = paced,
+        .history_status = history_status,
         .link_changed = link_changed,
         .redraw_begins = redraw_begins,
         .redraw_ended = redraw_ended,

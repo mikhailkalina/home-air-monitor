@@ -48,6 +48,7 @@
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "hal_status.h"
+#include "history/history.h"
 #include "port_clock.h"
 #include "port_display.h"
 #include "port_input.h"
@@ -98,6 +99,10 @@ typedef struct {
     // On a battery, between two regular measurements: an extra one asked for, or a look
     // taken.
     void (*paced)(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms);
+    // The history's flash answers otherwise than before, the first time among it: with HAL_OK
+    // `end` is where its records are written on.
+    void (*history_status)(void *ctx, hal_status_t status, const history_log_kept_t *end,
+                           uint64_t now_ms);
     // The link the screen shows is another one, for the `changes`-th time.
     void (*link_changed)(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms);
     // A redraw begins; `partials` as in app_redraw_t, before it. `unreported`: it says that
@@ -170,6 +175,7 @@ typedef struct {
     sensor_manager_t *sensors;  // set up, its sources and priorities added
     power_status_t *power;      // set up, or NULL: the bar has no battery
     reporter_t *reporter;       // set up, or NULL: no telemetry
+    history_t *history;         // set up, or NULL: the graphs have nothing to show
 
     // Room for a second frame, what the glass shows, so that a partial refresh
     // is only as large as what changed: framebuffer_required_size() of the
@@ -247,6 +253,8 @@ typedef struct {
     uint32_t failures;              // redraws failed in a row
     uint64_t redraw_not_before_ms;  // after one: none is tried sooner
     bool deferral_told;
+    bool history_told;  // observer.history_status was, of ...
+    hal_status_t history_status;
     uint32_t shortest_sleep_ms;
 
     bool update_pending;  // a firmware update's milestone waits for its redraw

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Where a finger goes on the screens, for the tests that tap their way through them. That a
-// tap there means what the screen draws there is unit/test_menu_header.c's,
-// unit/test_screen_menu.c's, unit/test_screen_look.c's and unit/test_screen_languages.c's.
+// tap there means what the screen draws there is the test's of each: unit/test_menu_header.c,
+// unit/test_screen_menu.c, unit/test_screen_look.c, unit/test_screen_sensors.c,
+// unit/test_screen_history.c and unit/test_screen_languages.c.
 
 #ifndef HAC_TESTS_FINGERS_H
 #define HAC_TESTS_FINGERS_H
@@ -10,10 +11,15 @@
 #include <stdint.h>
 
 #include "config/look.h"
+#include "domain/measurement.h"
+#include "ui/graph_view.h"
 #include "ui/menu_parts.h"
+#include "ui/screen_history.h"
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
+#include "ui/screen_sensor.h"
+#include "ui/screen_sensors.h"
 
 typedef struct {
     uint16_t x;
@@ -33,10 +39,18 @@ static inline finger_at_t on_back(void)
     return (finger_at_t){200u, 36u};
 }
 
-// A reading on the home screen, and nothing on the menu, where it is a line's name.
+// A reading on the home screen, CO2 in the default look, and nothing on the menu, where it is a
+// line's name.
 static inline finger_at_t on_a_reading(void)
 {
     return (finger_at_t){60u, 100u};
+}
+
+// The device's name in the home screen's bar, which is nothing; on a page with a short name on its
+// way back, neither is this.
+static inline finger_at_t on_the_title(void)
+{
+    return (finger_at_t){400u, 36u};
 }
 
 // In the middle of a line of the menu or of one of its pages.
@@ -52,6 +66,11 @@ static inline finger_at_t on_the_look(void)
     return in_menu_line(SCREEN_MENU_LOOK, 600u);
 }
 
+static inline finger_at_t on_the_sensors(void)
+{
+    return in_menu_line(SCREEN_MENU_SENSORS, 600u);
+}
+
 static inline finger_at_t on_the_languages(void)
 {
     return in_menu_line(SCREEN_MENU_LANGUAGES, 600u);
@@ -62,13 +81,38 @@ static inline finger_at_t on_diagnostics(void)
     return in_menu_line(SCREEN_MENU_DIAGNOSTICS, 600u);
 }
 
-// The look's page has a line for each thing to choose, in look_item_t's order, and its options on
-// it by their numbers.
+// The options of a choice by their numbers: on the look's page a line for each of its two, in
+// look_item_t's order, and on a sensor's page its units.
 static inline finger_at_t on_option(look_item_t item, unsigned option)
 {
-    const unsigned x = MENU_VALUE_X + SCREEN_LOOK_OPTION_W / 2u +
-                       option * (SCREEN_LOOK_OPTION_W + SCREEN_LOOK_OPTION_GAP);
-    return in_menu_line((unsigned)item, (uint16_t)x);
+    const unsigned x =
+        MENU_VALUE_X + MENU_OPTION_W / 2u + option * (MENU_OPTION_W + MENU_OPTION_GAP);
+    const unsigned line = (item <= LOOK_STYLE) ? (unsigned)item : (unsigned)SCREEN_SENSOR_UNITS;
+    return in_menu_line(line, (uint16_t)x);
+}
+
+// On the sensors' page, the line of `quantity`.
+static inline finger_at_t on_the_sensor(quantity_t quantity)
+{
+    unsigned line = 0u;
+    while (line < SCREEN_SENSORS_LINE_COUNT && screen_sensors_lines[line] != quantity) {
+        ++line;
+    }
+    return in_menu_line(line, 600u);
+}
+
+// On a sensor's page.
+static inline finger_at_t on_the_history(void)
+{
+    return in_menu_line(SCREEN_SENSOR_HISTORY, 600u);
+}
+
+// On a history.
+static inline finger_at_t on_period(graph_period_t period)
+{
+    const unsigned step = SCREEN_HISTORY_PERIOD_W + SCREEN_HISTORY_PERIOD_GAP;
+    const unsigned x = MENU_MARGIN + SCREEN_HISTORY_PERIOD_W / 2u + (unsigned)period * step;
+    return (finger_at_t){(uint16_t)x, SCREEN_HISTORY_PERIODS_Y + 38u};
 }
 
 // The languages' buttons are found by what they answer.

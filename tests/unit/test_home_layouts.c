@@ -330,6 +330,48 @@ static void check_the_readings_it_has(drawn_t *d)
     }
 }
 
+// A finger beside a reading is on it all the same: the nearest one, all over what is under the
+// bar.
+static void check_whose_a_finger_is(drawn_t *d)
+{
+    for (int32_t y = SCREEN_HOME_BAR_H; y < PANEL_H; y += 9) {
+        for (int32_t x = 0; x < PANEL_W; x += 16) {
+            const vm_field_t field = home_layout_field_at(d->layout, (uint16_t)x, (uint16_t)y);
+            const rect_t spot = {.x = (uint16_t)x, .y = (uint16_t)y, .w = 1u, .h = 1u};
+            const rect_t *its = NULL;
+            bool on_another = false;
+            for (size_t i = 0u; i < d->layout->widget_count; ++i) {
+                const home_widget_t *w = &d->layout->widgets[i];
+                its = (w->field == field) ? &w->place : its;
+                on_another = on_another || (w->field != field && within(&spot, &w->place));
+            }
+            check(its != NULL && !on_another, "a finger on a reading", d, __LINE__);
+            // None is farther than the space between two of them, or their margin.
+            const rect_t about = {.x = (uint16_t)((x > 60) ? x - 60 : 0),
+                                  .y = (uint16_t)((y > 60) ? y - 60 : 0),
+                                  .w = 121u,
+                                  .h = 121u};
+            check(its == NULL || !apart(&about, its, 0, 0), "a finger near a reading", d, __LINE__);
+        }
+    }
+}
+
+static void a_finger_is_on_the_nearest_reading(void)
+{
+    in_every_table(check_whose_a_finger_is);
+}
+
+static void the_nearest_is_so_by_the_straight_line(void)
+{
+    static const home_widget_t k_widgets[] = {
+        {.field = VM_FIELD_CO2, .place = {.x = 100u, .y = 140u, .w = 1u, .h = 1u}},
+        {.field = VM_FIELD_PRESSURE, .place = {.x = 200u, .y = 200u, .w = 1u, .h = 1u}},
+    };
+    const home_layout_t two = {.widgets = k_widgets, .widget_count = 2u};
+    // 70 from the first; 30 and 60 from the second, which add up to more and are 67.
+    HAC_CHECK_EQ_INT(home_layout_field_at(&two, 170u, 140u), VM_FIELD_PRESSURE);
+}
+
 static void every_table_has_every_reading(void)
 {
     in_every_table(check_the_readings_it_has);
@@ -765,6 +807,8 @@ int main(void)
     }
     HAC_RUN(every_reading_keeps_to_its_place);
     HAC_RUN(every_table_has_every_reading);
+    HAC_RUN(a_finger_is_on_the_nearest_reading);
+    HAC_RUN(the_nearest_is_so_by_the_straight_line);
     HAC_RUN(no_two_places_meet);
     HAC_RUN(the_cards_stand_evenly);
     HAC_RUN(every_status_is_seen);

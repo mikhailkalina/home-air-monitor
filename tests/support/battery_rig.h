@@ -5,7 +5,8 @@
 // panel in memory, a cell, and a broker behind a network. Every wait of the core's loop
 // that may be a deep sleep is one: what the chip has in its RAM is wiped, the clock
 // jumps, and everything is set up again as a boot does it. What goes on without the chip
-// stays: the clock, the sensors, the glass, the storage, the network and the broker.
+// stays: the clock, the sensors, the glass, the storage, the history's flash, the network and the
+// broker.
 //
 // What a day was is written down, for the test to hold it to something. One rig at a
 // time; it checks by itself what is true of every day.
@@ -74,6 +75,8 @@ typedef struct {
     uint32_t states;     // state messages the broker took
     uint32_t discovery;  // and discovery configs
     uint32_t wills;
+    uint32_t records;  // in the history, and a sum of its flash; both from battery_rig_end() on
+    uint32_t history;
     uint64_t asleep_ms;
     uint32_t verdicts[BATTERY_RIG_SLEEP_VERDICTS];  // app_core_prepare_sleep()'s
 

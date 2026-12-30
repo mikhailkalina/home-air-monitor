@@ -26,6 +26,7 @@ set(HAC_CONTRACT_SOURCES
     ${HAC_ROOT}/tests/contract/port_telemetry_contract.c
     ${HAC_ROOT}/tests/contract/port_power_contract.c
     ${HAC_ROOT}/tests/contract/port_storage_contract.c
+    ${HAC_ROOT}/tests/contract/port_flash_contract.c
 )
 
 # Resolves "port_clock.h" from ports/, "contract_report.h" and

@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// What the menu (ui/screen_menu.h) and the pages that it opens (ui/screen_look.h,
-// ui/screen_languages.h, ui/screen_diagnostics.h) have in common
-// (docs/adr/0058-the-menu-and-the-look.md): the header, which says in its middle where one is, with
-// a house in the corner that leads home from every one of them and beside it, on a page, the button
-// that leads back to the menu; lines of one height, a button that turns over when it is chosen, and
-// what a tap may ask for.
+// What the menu (ui/screen_menu.h) and the pages under it (ui/screen_look.h, ui/screen_sensors.h,
+// ui/screen_sensor.h, ui/screen_history.h, ui/screen_languages.h, ui/screen_diagnostics.h) have in
+// common (docs/adr/0058-the-menu-and-the-look.md): the header, which says in its middle where one
+// is, with a house in the corner that leads home from every one of them and beside it, on a page,
+// the button that leads one level up; lines of one height, a button that turns over when it is
+// chosen, one that leads on, and what a tap may ask for.
 //
-// What is under a finger is asked in the language that the page was drawn in: the way back is as
-// wide as the menu's name.
+// What is under a finger is asked of the header that the page was drawn with: the way back is as
+// wide as the name on it.
 
 #ifndef HAC_CORE_UI_MENU_PARTS_H
 #define HAC_CORE_UI_MENU_PARTS_H
@@ -17,8 +17,10 @@
 #include <stdint.h>
 
 #include "config/look.h"
+#include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "ui/button.h"
+#include "ui/graph_view.h"
 #include "ui/icon.h"
 #include "ui/language.h"
 
@@ -28,19 +30,32 @@ extern "C" {
 
 typedef enum {
     MENU_NOTHING = 0,
+    MENU_OPEN,  // from the home screen to the menu
     MENU_HOME,
-    MENU_BACK,  // from a page to the menu
+    MENU_BACK,  // one level up: from a page of the menu's to the menu
     MENU_LOOK,
+    MENU_SENSORS,
+    MENU_SENSOR,   // the page of `quantity`
+    MENU_HISTORY,  // its history
     MENU_LANGUAGES,
     MENU_DIAGNOSTICS,
     MENU_CHOICE,  // `item` is to be `option`
+    MENU_PERIOD,  // the graph is to be of `period`
 } menu_action_t;
 
 typedef struct {
     menu_action_t action;
     look_item_t item;
     uint8_t option;
+    quantity_t quantity;
+    graph_period_t period;
 } menu_answer_t;
+
+// What a header says. The words are to outlive the call that is given it, and no more.
+typedef struct {
+    const char *back;  // the name of the page one level up; NULL on the menu, which has none
+    const char *title;
+} menu_header_t;
 
 // For a 960x540 frame. The header, with the line that ends it.
 #define MENU_HEADER_H 73
@@ -58,16 +73,27 @@ typedef struct {
 #define MENU_BUTTON_Y 9
 #define MENU_BUTTON_H 59
 #define MENU_BASELINE 50  // of whatever is written on a line
+// The options of a choice stand side by side from MENU_VALUE_X on: four of them end at the margin.
+#define MENU_OPTION_W 157
+#define MENU_OPTION_GAP 8
+// A button that leads on begins here, or further right where a name is longer, and ends at the
+// margin; the line answers from here to the panel's edge, and not on its name.
+#define MENU_WAY_ON_X 278
+#define MENU_WAY_ON_VALUE_END 890  // of what is written on it, 16 px before the angle
 
-// What a tap at (x, y) of the header asks for, on the page that is called `page`, WORD_MENU for the
-// menu itself: MENU_HOME; MENU_BACK, but on the menu; or nothing, above all on the title.
-menu_answer_t menu_header_answer(const language_t *language, word_t page, uint16_t x, uint16_t y);
+// The header of the menu, WORD_MENU, or of a page that it opens.
+menu_header_t menu_header_of(const language_t *language, word_t page);
+
+// What a tap at (x, y) of the header asks for: MENU_HOME; MENU_BACK, but on the menu; or nothing,
+// above all on the title.
+menu_answer_t menu_header_answer(const menu_header_t *header, uint16_t x, uint16_t y);
 
 // Which line a finger at the height `y` is on, from 0; MENU_NO_LINE on the header.
 int32_t menu_line_at(uint16_t y);
 
-// An empty page under the header, whose title is `page` in `language`.
-void menu_draw_page(framebuffer_t *fb, const language_t *language, word_t page);
+// An empty page under the header. The title is in the middle of the panel, or further right beside
+// a way back that is long.
+void menu_draw_page(framebuffer_t *fb, const menu_header_t *header);
 
 // Where the line `index` begins.
 int32_t menu_line_y(int32_t index);
@@ -83,6 +109,26 @@ button_inks_t menu_draw_button(framebuffer_t *fb, int32_t x, int32_t line_y, int
 // `text` on a button of the line that begins at `line_y`, about `middle`.
 void menu_draw_button_text(framebuffer_t *fb, int32_t middle, int32_t line_y, const char *text,
                            uint8_t ink);
+
+// Which option of `item` a finger at `x` is on, each half way to the next one: MENU_CHOICE, or
+// nothing.
+menu_answer_t menu_option_at(look_item_t item, uint16_t x);
+
+// The `option` of a line's choice. Returns where it begins, and in `inks` what to draw on it with.
+int32_t menu_draw_option(framebuffer_t *fb, int32_t line_y, uint8_t option, bool chosen,
+                         button_inks_t *inks);
+
+// A line that leads on, or only says something.
+typedef struct {
+    const icon_t *icon;
+    const char *name;
+    const char *value;  // what is found there; cut where it is too long
+    bool leads_on;      // it has a button
+} menu_line_t;
+
+// The `count` first lines of a page, their buttons one under the other from `x` on, or further
+// right where one of the names would touch them.
+void menu_draw_lines(framebuffer_t *fb, const menu_line_t *lines, int32_t count, int32_t x);
 
 #ifdef __cplusplus
 }

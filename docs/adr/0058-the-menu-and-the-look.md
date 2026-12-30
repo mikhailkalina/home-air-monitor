@@ -68,6 +68,22 @@ each image that day:
   the log has that.
 - The menu's lines are 77 px high for the header's sake, not 79.
 
+**Amended on 2026-12-30**, with the history of the readings (ADR 0062):
+
+- **The menu has a line for the sensors**, the second, under "Screen". Behind it is a list of the five readings, and behind each of them a
+  page with its settings and the way to its graph. In Russian it is "Датчики": "Сенсор" is the touch panel in that
+  language's words already.
+- **The units are chosen on the pages of temperature and pressure**, and no longer on "Screen", which has the layout and the
+  style. One setting has one place, and a unit is the reading's. It is four taps from home, or three by
+  way of the reading's graph. The graph is in the unit that is chosen, and nothing else is but the home screen.
+- **A tap on a reading at home opens its graph.** Under the bar everything answers, and a finger between two readings
+  means the nearer one. Nothing there has a frame: that rule is the menu's, and five frames would be the loudest thing on the
+  screen.
+- **The way back leads one level up**: from a graph to the reading's page, whichever way one came, from there to the
+  list, from that to the menu. The house leads home from everywhere, as before.
+- **A page says nothing of the part behind a reading.** The drafts had a line "Sensor  SCD41"; whoever looks at CO2 has
+  no use for it, and the diagnostics screen has it. The owner's word.
+
 ## Context
 
 The owner wants the home screen's layout and units chosen on the device, by whoever stands in front of it. There was one
@@ -81,7 +97,7 @@ size, and that is taken for none: the owner's interval would be lost by an updat
 
 **"Home Air" opens the menu and closes it.** *Since 2026-12-29 the stripes before it open the menu, and a house in
 their place closes it.* On the home screen the title alone answers; its target reaches down to the first reading and right to the time, for a finger is wider than
-a word. A tap on a reading does nothing until there are graphs.
+a word. A tap on a reading does nothing until there are graphs. *There are since 2026-12-30.*
 
 **Every choice is one tap, and in force at once**: nothing to confirm, nothing to leave with "OK" or "Cancel". The
 menu has a line for the layout, one for each unit, and the diagnostics screen as its last, which opens from

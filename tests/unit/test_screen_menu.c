@@ -41,6 +41,7 @@ static const struct {
     word_t name;
 } k_lines[SCREEN_MENU_LINE_COUNT] = {
     [SCREEN_MENU_LOOK] = {MENU_LOOK, WORD_SCREEN},
+    [SCREEN_MENU_SENSORS] = {MENU_SENSORS, WORD_SENSORS},
     [SCREEN_MENU_LANGUAGES] = {MENU_LANGUAGES, WORD_LANGUAGE},
     [SCREEN_MENU_DIAGNOSTICS] = {MENU_DIAGNOSTICS, WORD_DIAGNOSTICS},
     [SCREEN_MENU_FIRMWARE] = {MENU_NOTHING, WORD_FIRMWARE},
@@ -93,6 +94,7 @@ static void fingers_find_the_lines(void)
         finger_at_t at;
         menu_action_t action;
     } taps[] = {{on_the_look(), MENU_LOOK},
+                {on_the_sensors(), MENU_SENSORS},
                 {on_the_languages(), MENU_LANGUAGES},
                 {on_diagnostics(), MENU_DIAGNOSTICS},
                 {on_a_reading(), MENU_NOTHING}};
@@ -211,6 +213,7 @@ static void check_the_values(const look_t *look)
 {
     const language_t *language = language_of(look);
     HAC_CHECK(says(SCREEN_MENU_LOOK, language->words[WORD_SCREEN_HOLDS]));
+    HAC_CHECK(says(SCREEN_MENU_SENSORS, language->words[WORD_SENSORS_HOLD]));
     HAC_CHECK(says(SCREEN_MENU_LANGUAGES, language->name));
     HAC_CHECK(says(SCREEN_MENU_DIAGNOSTICS, language->words[WORD_DIAGNOSTICS_HOLDS]));
     HAC_CHECK(says(SCREEN_MENU_FIRMWARE, LONGEST_VERSION));

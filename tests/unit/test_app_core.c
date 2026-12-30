@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "adp_flash_host.h"
 #include "adp_net_sim.h"
 #include "adp_power_sim.h"
 #include "adp_storage_host.h"
@@ -37,6 +38,7 @@
 #include "fake_clock.h"
 #include "fake_device.h"
 #include "hac_test.h"
+#include "history/history.h"
 #include "port_net.h"
 #include "reporting/report_limits.h"
 #include "reporting/reporter.h"
@@ -66,6 +68,13 @@ static adp_power_sim_t g_power_port;
 static power_status_t g_power;
 static adp_storage_host_t g_storage;
 static persisted_state_t g_sleep_room;
+
+// Only a device that keeps a history has these.
+#define WALL_MS 1790000000000u  // some time in 2026
+#define HISTORY_SECTORS 4u
+static uint8_t g_flash_bytes[HISTORY_SECTORS * ADP_FLASH_HOST_SECTOR_BYTES];
+static adp_flash_host_t g_flash;
+static history_t g_history;
 
 // --- what the core tells -----------------------------------------------------------
 
@@ -100,6 +109,8 @@ static struct {
     uint32_t modes;  // how often it changed, to which, and what the cell read then
     power_mode_t mode;
     float mode_mv;
+    uint32_t histories;  // how often its flash answered otherwise, and what then
+    hal_status_t history;
     uint32_t paced[POWER_EXTRA_LOOK + 1];
     uint64_t paced_at_ms;
     uint64_t work_due_ms;
@@ -158,6 +169,16 @@ static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
     g_told.paced_at_ms = now_ms;
 }
 
+static void history_status(void *ctx, hal_status_t status, const history_log_kept_t *end,
+                           uint64_t now_ms)
+{
+    (void)ctx;
+    HAC_CHECK(end == &g_history.log.end);
+    HAC_CHECK_EQ_U64(now_ms, g_clock.now_ms);
+    g_told.histories++;
+    g_told.history = status;
+}
+
 static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms)
 {
     (void)ctx;
@@ -199,6 +220,7 @@ static const app_observer_t OBSERVER = {
     .reported = reported,
     .mode_changed = mode_changed,
     .paced = paced,
+    .history_status = history_status,
     .link_changed = link_changed,
     .redraw_begins = redraw_begins,
     .redraw_ended = redraw_ended,
@@ -2261,15 +2283,15 @@ static void a_choice_that_cannot_be_kept_is_in_force_all_the_same(void)
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_the_look());
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_option(LOOK_PRESSURE, PRESSURE_MMHG));
-    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_PRESSURE], PRESSURE_MMHG);
+    tap_and_look(on_option(LOOK_STYLE, STYLE_LIST));
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_STYLE], STYLE_LIST);
     HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_ERR_IO);
     HAC_CHECK_EQ_INT(g_panel.partials, 1);
 
     start();  // nowhere to keep it
     go_to_the_look();
-    tap_and_look(on_option(LOOK_TEMPERATURE, TEMPERATURE_FAHRENHEIT));
-    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_TEMPERATURE], TEMPERATURE_FAHRENHEIT);
+    tap_and_look(on_option(LOOK_LAYOUT, LAYOUT_CLIMATE));
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_CLIMATE);
     HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_ERR_UNSUPPORTED);
 }
 
@@ -2312,6 +2334,180 @@ static void a_restart_takes_the_look_from_the_flash(void)
     adp_storage_host_lose_retained(&g_storage);
     boot_at(wake_ms);
     HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_PRESSURE], PRESSURE_KPA);
+}
+
+// --- the history (docs/adr/0062-the-history-of-the-readings.md) --------------------------
+
+static void make_history(void)
+{
+    memset(&g_history, 0xA5, sizeof(g_history));  // as a boot finds it
+    history_init(&g_history, adp_flash_host_port(&g_flash));
+}
+
+static void make_history_in_an_empty_flash(void)
+{
+    adp_flash_host_init(&g_flash, g_flash_bytes, HISTORY_SECTORS);
+    adp_flash_host_erase_all(&g_flash);
+    make_history();
+}
+
+static void start_with_a_history(void)
+{
+    make_device();
+    fake_clock_advance(&g_clock, SECOND_MS);  // nothing is measured at 0
+    fake_clock_set_wall(&g_clock, WALL_MS);
+    make_history_in_an_empty_flash();
+    app_core_deps_t deps = usual_deps();
+    deps.history = &g_history;
+    init_core(&deps);
+}
+
+// How many records of CO2 the last hour has.
+static uint32_t recorded(void)
+{
+    const uint64_t now_ms = fake_clock_port(&g_clock)->wall_ms(fake_clock_port(&g_clock));
+    return history_read(&g_history, QUANTITY_CO2, now_ms, 3600u, 60u)->count;
+}
+
+// Of the readings that come every five seconds, one a minute; and where they are kept is told
+// once, with the first.
+static void one_reading_a_minute_is_recorded(void)
+{
+    start_with_a_history();
+    run_until(10u * MINUTE_MS + 2u * SECOND_MS);
+    HAC_CHECK_EQ_INT((int)recorded(), 11);
+    HAC_CHECK_EQ_INT(g_told.histories, 1);
+    HAC_CHECK_EQ_INT(g_told.history, HAL_OK);
+}
+
+static void without_the_time_nothing_is_recorded(void)
+{
+    start_with_a_history();
+    g_clock.wall_synced = false;
+    run_until(10u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_told.histories, 0);
+    fake_clock_set_wall(&g_clock, WALL_MS);
+    run_until(12u * MINUTE_MS + SECOND_MS);
+    HAC_CHECK(recorded() >= 2u && recorded() <= 3u);
+}
+
+static hal_status_t broken_write(port_flash_t *self, uint32_t offset, const void *data, size_t size)
+{
+    (void)self;
+    (void)offset;
+    (void)data;
+    (void)size;
+    return HAL_ERR_IO;
+}
+
+// It is said once when the flash fails and once when it works again; everything else goes on.
+static void a_history_that_fails_stops_nothing(void)
+{
+    start_with_a_history();
+    run_until(2u * MINUTE_MS);
+    const uint32_t before = recorded();
+    hal_status_t (*const write)(port_flash_t *, uint32_t, const void *, size_t) =
+        g_flash.port.write;
+    g_flash.port.write = broken_write;
+    g_room.co2_ppm += 200.0f;
+    run_until(6u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_told.histories, 2);
+    HAC_CHECK_EQ_INT(g_told.history, HAL_ERR_IO);
+    HAC_CHECK_EQ_INT((int)recorded(), (int)before);
+    HAC_CHECK(g_panel.flushes >= 2u && fake_panel_shows_the_last_frame(&g_panel));
+    g_flash.port.write = write;
+    run_until(8u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_told.histories, 3);
+    HAC_CHECK_EQ_INT(g_told.history, HAL_OK);
+    HAC_CHECK(recorded() > before);
+}
+
+// Somebody who looks at the graph sees each new record there, by partial refreshes.
+static void the_graph_grows_while_it_is_looked_at(void)
+{
+    start_with_a_history();
+    run_until(3u * MINUTE_MS + SECOND_MS);
+    tap_and_look(on_a_reading());
+    HAC_CHECK_EQ_INT(screen(), SCREEN_HISTORY);
+    const uint32_t fulls = g_panel.fulls;
+    const uint32_t partials = g_panel.partials;
+    run_until(g_clock.now_ms + MINUTE_MS + SECOND_MS);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_HISTORY);
+    HAC_CHECK_EQ_INT(g_panel.fulls, fulls);
+    HAC_CHECK_EQ_INT(g_panel.partials, partials + 1u);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    // Another period at once.
+    fake_finger_tap(&g_finger, on_period(GRAPH_DAY), g_clock.now_ms);
+    HAC_CHECK(app_core_take_input(&g_core));
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_panel.partials, partials + 2u);
+    HAC_CHECK_EQ_INT(g_panel.fulls, fulls);
+}
+
+static app_core_deps_t recording_deps(void)
+{
+    app_core_deps_t deps = sleeping_deps();
+    deps.history = &g_history;
+    return deps;
+}
+
+// A battery's wake has one record of what it measured, the last of it among that, and goes on
+// after the sleep in the place where the one before it was, without looking for it.
+static void a_wake_makes_one_record_of_all_it_measured(void)
+{
+    start_on_battery();
+    fake_clock_advance(&g_clock, SECOND_MS);
+    fake_clock_set_wall(&g_clock, WALL_MS);
+    make_history_in_an_empty_flash();
+    app_core_deps_t deps = recording_deps();
+    init_core(&deps);
+    uint64_t wake_ms = 0u;
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT((int)recorded(), 1);
+    for (uint32_t sleeps = 1u; sleeps <= 5u; ++sleeps) {
+        make_history();
+        boot_with(&deps, wake_ms);
+        HAC_CHECK(g_history.log.end.open);
+        HAC_CHECK_EQ_INT((int)g_history.log.end.used, (int)sleeps + 1);
+        g_room.ready_in_ms = 5u * SECOND_MS;
+        g_room.co2_ppm = 800.0f + (float)sleeps;
+        (void)app_core_step(&g_core);
+        HAC_CHECK_EQ_INT((int)g_history.log.end.used, (int)sleeps + 1);  // not before it is there
+        (void)awake_until_it_may_sleep(&wake_ms);
+        HAC_CHECK_EQ_INT((int)g_history.log.end.used, (int)sleeps + 2);
+        HAC_CHECK_EQ_INT((int)recorded(), (int)sleeps + 1);
+        HAC_CHECK_EQ_INT(g_history.series.last, 800 + (int)sleeps);
+    }
+    HAC_CHECK_EQ_INT((int)g_flash.overwrites, 0);
+}
+
+// The first sensor of a wake has read, and the second is due: one record, once both are there.
+static void a_record_waits_for_every_sensor_that_is_due(void)
+{
+    static fake_room_t other;
+    start_on_battery();
+    fake_clock_advance(&g_clock, SECOND_MS);
+    fake_clock_set_wall(&g_clock, WALL_MS);
+    make_history_in_an_empty_flash();
+    const app_core_deps_t deps = recording_deps();
+    init_core(&deps);
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    fake_room_init(&other, &g_clock);
+    other.port.id = g_room.port.id + 1u;
+    HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &other.port, SLOW_CYCLE_MS), HAL_OK);
+    (void)sensor_manager_poll(&g_sensors, &g_core.reading.air);
+
+    fake_clock_advance(&g_clock, SLOW_CYCLE_MS);
+    other.read_takes_ms = 200u;
+    sensor_manager_move_next(&g_sensors, other.port.id, g_clock.now_ms);
+    sensor_manager_move_next(&g_sensors, g_room.port.id, g_clock.now_ms + 50u);
+    g_room.co2_ppm = 820.0f;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT((int)recorded(), 1);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT((int)recorded(), 2);
+    HAC_CHECK_EQ_INT(g_history.series.last, 820);
 }
 
 // --- the cut-off (docs/adr/0054-the-cut-off.md) ---------------------------------------
@@ -2616,6 +2812,12 @@ int main(void)
     HAC_RUN(a_choice_that_cannot_be_kept_is_in_force_all_the_same);
     HAC_RUN(a_choice_goes_through_a_deep_sleep);
     HAC_RUN(a_restart_takes_the_look_from_the_flash);
+    HAC_RUN(one_reading_a_minute_is_recorded);
+    HAC_RUN(without_the_time_nothing_is_recorded);
+    HAC_RUN(a_history_that_fails_stops_nothing);
+    HAC_RUN(the_graph_grows_while_it_is_looked_at);
+    HAC_RUN(a_wake_makes_one_record_of_all_it_measured);
+    HAC_RUN(a_record_waits_for_every_sensor_that_is_due);
     HAC_RUN(every_reason_has_a_name);
     return hac_test_summary();
 }

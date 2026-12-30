@@ -5,14 +5,16 @@
 // it as it calls sensor_manager_poll() and update_policy, and it says when it
 // next wants to be called.
 //
-// Five ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h), and its
-// pages: the look (core/ui/screen_look.h), the languages (core/ui/screen_languages.h) and the
-// diagnostics (core/ui/screen_diagnostics.h). A tap (core/app/tap.h) on the stripes in the home
-// screen's corner opens the menu, whose lines open the pages; a page's header has a button back to
-// the menu, and the house in the corner leads home from each. A tap on nothing does nothing. All of
-// them go home on their own once nothing has touched the panel for a while -- a screen left up
-// would otherwise hide the readings the device exists to show
-// (docs/adr/0058-the-menu-and-the-look.md).
+// The ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h), its
+// pages -- the look (core/ui/screen_look.h), the sensors (core/ui/screen_sensors.h), the languages
+// (core/ui/screen_languages.h) and the diagnostics (core/ui/screen_diagnostics.h) -- and under the
+// sensors' page one of them (core/ui/screen_sensor.h) and its history (core/ui/screen_history.h). A
+// tap (core/app/tap.h) on the stripes in the home screen's corner opens the menu, whose lines open
+// the pages, and one on a reading there its history. A page's header has a button one level up,
+// the same however it was come to, and the house in the corner leads home from each. A tap on
+// nothing does nothing. All of them go home on their own once nothing has touched the panel for a
+// while -- a screen left up would otherwise hide the readings the device exists to show
+// (docs/adr/0058-the-menu-and-the-look.md, docs/adr/0062-the-history-of-the-readings.md).
 //
 // A choice on a page is the caller's to carry out:
 // screen_controller_input() says which, and the look that is then in force comes back with
@@ -34,7 +36,8 @@
 // While a screen is up, what makes it redraw is that screen's own business:
 // the home screen's is update_policy_evaluate() over the reading; the
 // diagnostics screen compares the view it would draw with the one it drew
-// (diag_view_equal()), the menu and its other pages the look, and each asks
+// (diag_view_equal()), the menu and its other pages the look, and a history
+// its period and how many records there are too; and each asks
 // update_policy_evaluate_partial_content().
 //
 // A firmware update is modal (ui/screen_firmware_update.h): milestones
@@ -59,11 +62,13 @@
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
+#include "history/history.h"
 #include "port_input.h"
 #include "recording/recorder.h"
 #include "reporting/reporter.h"
 #include "sensing/sensor_manager.h"
 #include "ui/diagnostics_view.h"
+#include "ui/graph_view.h"
 #include "ui/screen_firmware_update.h"
 
 #ifdef __cplusplus
@@ -83,6 +88,10 @@ extern "C" {
 // look from one line to the next, and nothing is lost by it: each choice is in force already.
 #define SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS 60000u
 
+// CHOICE: a history goes home after this long untouched. It is read longer than a menu; and on a
+// battery the device stays awake for as long.
+#define SCREEN_CONTROLLER_DEFAULT_HISTORY_TIMEOUT_MS 120000u
+
 // CHOICE: while the diagnostics screen is up, the loop looks at what it would
 // say at least this often, so a change no event announces -- the signal the
 // network adapter reads on its own task, the card's state, the RTC written at
@@ -100,6 +109,9 @@ typedef enum {
     SCREEN_HOME = 0,
     SCREEN_MENU,
     SCREEN_LOOK,
+    SCREEN_SENSORS,
+    SCREEN_SENSOR,
+    SCREEN_HISTORY,
     SCREEN_LANGUAGES,
     SCREEN_DIAGNOSTICS,
     SCREEN_FIRMWARE_UPDATE,
@@ -118,12 +130,13 @@ typedef struct {
     tap_config_t tap;
     uint32_t diagnostics_timeout_ms;
     uint32_t menu_timeout_ms;
+    uint32_t history_timeout_ms;
 } screen_controller_config_t;
 
 // What an event from port_input came to.
 typedef enum {
     SCREEN_TAP_NOTHING = 0,  // no tap yet, or nothing there to tap
-    SCREEN_TAP_CHANGES,      // another screen: its redraw is asked for
+    SCREEN_TAP_CHANGES,      // another screen, or another graph on this one: to be redrawn
     SCREEN_TAP_CHOOSES,      // `item` is to be `option`, which may be what it is
 } screen_tap_kind_t;
 
@@ -149,6 +162,7 @@ typedef struct {
     const time_zone_t *zone;          // required: the home screen's local time
     const look_t *look;               // required: the owner's choices, as they are now
     const sensor_manager_t *sensors;  // may be NULL
+    history_t *history;               // may be NULL: the graphs have nothing to show
     screen_recorder_t recorder;
     diag_card_t card;  // the medium it records to; zero: nothing more is known of it
     // The reporter and its network (reporter_status()), or NULL without
@@ -171,6 +185,12 @@ typedef struct {
                           // of the flush
 } screen_redraw_note_t;
 
+// What a graph was drawn from.
+typedef struct {
+    graph_period_t period;
+    uint32_t records;  // that the history had then (history_t)
+} screen_graph_t;
+
 typedef struct {
     screen_controller_config_t cfg;
     tap_t tap;
@@ -192,6 +212,13 @@ typedef struct {
     // The look that the screen on the glass is drawn in, and that of the one being drawn now.
     look_t shown_look;
     look_t pending_look;
+
+    // The sensor whose page or history is up, how long a history, and which one is on the glass
+    // and which is being drawn now.
+    quantity_t quantity;
+    graph_period_t period;
+    screen_graph_t shown_graph;
+    screen_graph_t pending_graph;
 
     firmware_update_progress_t update;
     bool update_changed;
@@ -257,8 +284,8 @@ screen_id_t screen_controller_screen(const screen_controller_t *sc);
 // another: nothing of the screens is lost if they start from it again.
 bool screen_controller_at_rest(const screen_controller_t *sc);
 
-// "home", "menu", "look", "languages", "diagnostics", "firmware_update", "battery_empty"; never
-// NULL.
+// "home", "menu", "look", "sensors", "sensor", "history", "languages", "diagnostics",
+// "firmware_update", "battery_empty"; never NULL.
 const char *screen_controller_screen_name(screen_id_t screen);
 
 // "tap", "timeout", "firmware", "supply"; never NULL.

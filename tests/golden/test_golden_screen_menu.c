@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The menu (core/ui/screen_menu.h), the page of the look (core/ui/screen_look.h) and that of the
+// The menu (core/ui/screen_menu.h), the page of the look (core/ui/screen_look.h), that of the
+// sensors and of one of them (core/ui/screen_sensors.h, core/ui/screen_sensor.h) and that of the
 // languages (core/ui/screen_languages.h) at the panel's real 960x540, byte-compared against
-// tests/golden/screen_menu*.bin, screen_look*.bin and screen_languages*.bin: with the default
-// look, with another option chosen on each line, and in another language.
+// tests/golden/screen_menu*.bin, screen_look*.bin, screen_sensor*.bin and screen_languages*.bin:
+// with the default look, with another option chosen on each line, and in another language.
 
 #include <stdint.h>
 
@@ -14,6 +15,8 @@
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
+#include "ui/screen_sensor.h"
+#include "ui/screen_sensors.h"
 
 #define PANEL_WIDTH 960u
 #define PANEL_HEIGHT 540u
@@ -28,6 +31,21 @@ static void draw_menu(framebuffer_t *fb, const look_t *look)
 static void draw_look(framebuffer_t *fb, const look_t *look)
 {
     screen_look_render(fb, look);
+}
+
+static void draw_sensors(framebuffer_t *fb, const look_t *look)
+{
+    screen_sensors_render(fb, look);
+}
+
+static void draw_co2(framebuffer_t *fb, const look_t *look)
+{
+    screen_sensor_render(fb, look, QUANTITY_CO2);
+}
+
+static void draw_pressure(framebuffer_t *fb, const look_t *look)
+{
+    screen_sensor_render(fb, look, QUANTITY_PRESSURE);
 }
 
 static void draw_languages(framebuffer_t *fb, const look_t *look)
@@ -49,11 +67,14 @@ static void the_menu_and_what_is_chosen(void)
     look_t look = look_default();
     render(draw_menu, &look, "screen_menu");
     render(draw_look, &look, "screen_look");
+    render(draw_sensors, &look, "screen_sensors");
+    render(draw_co2, &look, "screen_sensor_co2");
     look.chosen[LOOK_LAYOUT] = LAYOUT_CLIMATE;
     look.chosen[LOOK_STYLE] = STYLE_LINES;
     look.chosen[LOOK_TEMPERATURE] = TEMPERATURE_FAHRENHEIT;
     look.chosen[LOOK_PRESSURE] = PRESSURE_INHG;
     render(draw_look, &look, "screen_look_chosen");
+    render(draw_pressure, &look, "screen_sensor_pressure");
 }
 
 static void in_the_language_that_is_chosen(void)
@@ -64,6 +85,8 @@ static void in_the_language_that_is_chosen(void)
     look.chosen[LOOK_PRESSURE] = PRESSURE_MMHG;
     render(draw_menu, &look, "screen_menu_ukrainian");
     render(draw_look, &look, "screen_look_ukrainian");
+    render(draw_sensors, &look, "screen_sensors_ukrainian");
+    render(draw_pressure, &look, "screen_sensor_pressure_ukrainian");
     render(draw_languages, &look, "screen_languages_ukrainian");
 }
 

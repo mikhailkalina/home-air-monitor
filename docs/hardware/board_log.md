@@ -5099,3 +5099,25 @@ that every reset has which leaves it measuring.
 fixes of the diagnostics. Flashed over USB. On USB, at the broker in 24 s after three failed attempts at the Wi-Fi, -66 dBm, its
 first two redraws without an error, 3,468 bytes of the event loop's stack left at the first frame, no line of an error or a warning from
 its second second to its 46th. By eye it is still to be seen.
+
+## The history of the readings (phase 6, ADR 0062)
+
+**The first flash of the new partition table**, 2026-12-30, from 23:58 UTC the evening before. The board ran `6f3e1c3` and had nothing under
+way. Flashed over USB with everything that `flash_args` names.
+
+- *The test app*: 17 cases, 1 failure. `port_flash`'s contract passes over the partition `storage`, all nine of its checks, in some 0.13 s
+  with its erasures, and a partition that there is not has no sectors. `port_storage`, which shares the flash with it, passes as before.
+- *The failure is the SCD41's*, `sensor.read_after_ready_in_ms_ok` in the periodic mode, and not this branch's: neither the driver nor
+  the suite has changed in it. The firmware had left the sensor measuring, the driver let it go on (`goes_on=true`), and the
+  next measurement was up to 5 s away, where the suite asks eight times, 250 ms apart. The rest of the case, after an `init()`
+  that starts the sensor over, passes.
+- *The firmware with BSEC* (`a458c11-dirty`, 1,559,216 bytes): the bootloader lists `history` at 0x820000, `coredump` and `storage`. The
+  home screen, the settings and the session at the broker in 10 s after the start, as before. The first record 5.9 s after
+  the start, in slot 1 of sector 0, `history status=ok`.
+- *A restart* from the console 92 s after the start, with two records made: the third, at 0.4 s, went into slot 3 of the same
+  sector, so the ring's end was found.
+- Of the event loop's stack 3,468 bytes were left at the first frame, and with a session 31,303 bytes of internal RAM, 27,831 at the
+  least: as in the image of the evening before, 3,468, 31,387 and 27,327. The history's own 8.5 KB are in PSRAM.
+
+*Not seen yet*, for each takes a finger or a battery: a graph on the glass, how long a week's takes to read, a period's partial refresh, and a
+record after a deep sleep.

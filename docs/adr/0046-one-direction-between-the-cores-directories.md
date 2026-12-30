@@ -7,6 +7,8 @@ Date: 2026-12-23
 Accepted, at the owner's request after a review of the code. Verified on the
 host; no behaviour changes.
 
+**Amended 2026-12-30** by ADR 0062: `history` has its place between `config` and `ui`, which draws its graphs.
+
 **Amended 2026-12-24** by ADR 0052: `config` has its place after `ports`; it holds the owner's
 settings and needs nothing but `port_storage`.
 

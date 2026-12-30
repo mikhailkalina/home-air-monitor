@@ -57,6 +57,21 @@ typedef enum {
     WORD_FIRMWARE,
     WORD_AIR,      // the layout with CO2 and IAQ large
     WORD_CLIMATE,  // ... with temperature and humidity
+    // The sensors (ui/screen_sensors.h), one of them (ui/screen_sensor.h) and its history
+    // (ui/screen_history.h).
+    WORD_SENSORS,
+    WORD_SENSORS_HOLD,  // WORD_HISTORY, and the units
+    WORD_HISTORY,
+    WORD_HISTORY_HOLDS,  // the graph, and the three numbers over it
+    WORD_UNITS,
+    WORD_HOUR,  // how long a graph is
+    WORD_8_HOURS,
+    WORD_DAY,
+    WORD_WEEK,
+    WORD_MIN,
+    WORD_MEAN,
+    WORD_MAX,
+    WORD_NO_DATA,
     // An update from the card (ui/screen_firmware_update.h).
     WORD_FIRMWARE_UPDATE,
     WORD_CHECKING_IMAGE,

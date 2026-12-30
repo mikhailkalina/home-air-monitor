@@ -16,6 +16,7 @@ endif()
 set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/domain/air_quality.c
     ${HAC_ROOT}/core/domain/civil_time.c
+    ${HAC_ROOT}/core/domain/crc32.c
     ${HAC_ROOT}/core/domain/measurement.c
     ${HAC_ROOT}/core/app/app_core.c
     ${HAC_ROOT}/core/app/battery_gauge.c
@@ -30,6 +31,9 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/app/update_policy.c
     ${HAC_ROOT}/core/config/look.c
     ${HAC_ROOT}/core/frame/framebuffer.c
+    ${HAC_ROOT}/core/history/history.c
+    ${HAC_ROOT}/core/history/history_log.c
+    ${HAC_ROOT}/core/history/history_series.c
     ${HAC_ROOT}/core/recording/log_file.c
     ${HAC_ROOT}/core/recording/record_files.c
     ${HAC_ROOT}/core/recording/record_format.c
@@ -54,12 +58,16 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/languages.c
     ${HAC_ROOT}/core/ui/menu_parts.c
     ${HAC_ROOT}/core/ui/view_model.c
+    ${HAC_ROOT}/core/ui/graph_view.c
     ${HAC_ROOT}/core/ui/screen_battery_empty.c
     ${HAC_ROOT}/core/ui/screen_diagnostics.c
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c
     ${HAC_ROOT}/core/ui/screen_languages.c
     ${HAC_ROOT}/core/ui/screen_look.c
+    ${HAC_ROOT}/core/ui/screen_sensors.c
+    ${HAC_ROOT}/core/ui/screen_sensor.c
+    ${HAC_ROOT}/core/ui/screen_history.c
     ${HAC_ROOT}/core/ui/screen_menu.c
     ${HAC_ROOT}/core/ui/fonts/font.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_16.generated.c

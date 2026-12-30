@@ -99,9 +99,11 @@ UNIT_WORDS = ("KILOOHM", "MEGAOHM", "MMHG")
 # name. The update's and the empty cell's screens: what is as large as a title, how much is written,
 # which is the largest line there and a small one once the update has failed, and their small lines.
 MENU_WORDS = ("MENU", "SCREEN", "LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "FIRMWARE",
-              "DIAGNOSTICS", "AIR", "CLIMATE")
-TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS")
-VALUE_WORDS = ("SCREEN_HOLDS", "DIAGNOSTICS_HOLDS")
+              "DIAGNOSTICS", "AIR", "CLIMATE", "SENSORS", "HISTORY", "UNITS", "HOUR", "8_HOURS",
+              "DAY", "WEEK")
+TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS", "SENSORS", "PRESSURE", "HISTORY")
+VALUE_WORDS = ("SCREEN_HOLDS", "DIAGNOSTICS_HOLDS", "SENSORS_HOLD", "HISTORY_HOLDS", "MIN", "MEAN",
+               "MAX", "NO_DATA")
 NOTICE_WORDS = ("FIRMWARE_UPDATE", "UPDATE_FAILED", "IMAGE_REJECTED", "BATTERY_EMPTY")
 WRITTEN_WORDS = ("WRITTEN",)
 SMALL_WORDS = ("CHECKING_IMAGE", "WRITING_FIRMWARE", "VERIFYING_IMAGE", "PREPARING_RESTART",
@@ -142,15 +144,20 @@ HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
 LANGUAGE_NAMES = [language.name for language in LANGUAGES]
 MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG"]), *STYLES, *MENU_UNIT_SIGNS,
                            *LANGUAGE_NAMES)
-TITLES = characters_of(*said(TITLE_WORDS + NOTICE_WORDS))
+# A history's title has its unit after it.
+TITLES = characters_of(*said(TITLE_WORDS + NOTICE_WORDS), ", ", *UNIT_SIGNS, *said(["MMHG"]))
 # All of ASCII for the firmware's version, which is whatever git makes of a tag, for the names of the
 # diagnostics' lines, and for the dates and numbers of the update's and the empty cell's screens.
 VALUES = characters_of(*ASCII, *said(VALUE_WORDS + WRITTEN_WORDS + SMALL_WORDS), *LANGUAGE_NAMES)
-# With its percentage in the place of "{}".
-WRITTEN = characters_of("0123456789", *(text.replace("{}", "") for text in said(WRITTEN_WORDS)))
 # A date's letters stand for its digits.
-TIMES = characters_of("0123456789:- ", *(re.sub("[DM]", "", language.date)
-                                         for language in LANGUAGES))
+DATES = characters_of("0123456789", *(re.sub("[DM]", "", language.date) for language in LANGUAGES))
+TIMES = characters_of(*DATES, ":- ")
+# With its percentage in the place of "{}"; and the three numbers over a graph
+# (core/ui/screen_history.c), a dash for each that there is none of.
+WRITTEN = characters_of(*HOME_NUMBERS, "\u2013",
+                        *(text.replace("{}", "") for text in said(WRITTEN_WORDS)))
+# What stands at a graph's axes.
+AXES = characters_of(*HOME_NUMBERS, *DATES, ":")
 
 
 def text(size, also=()):  # names and words
@@ -159,8 +166,8 @@ def text(size, also=()):  # names and words
                 tracking=-1 if size > 40 else 0)
 
 
-def unit(size):  # the percent's two rings are lost on the panel at the others' size and weight
-    return Font(f"font_roboto_unit_{size}", ROBOTO, size, HOME_UNITS, weight=480,
+def unit(size, also=()):  # the percent's two rings are lost on the panel at the others' size and weight
+    return Font(f"font_roboto_unit_{size}", ROBOTO, size, characters_of(*HOME_UNITS, *also), weight=480,
                 larger={"%": (round(1.15 * size), 700)})
 
 
@@ -190,7 +197,8 @@ FONTS = (
     Font("font_roboto_value_30", ROBOTO, 30, VALUES, weight=520),
     Font("font_roboto_diag_30", ROBOTO, 30, ASCII, weight=440),
     Font("font_roboto_written_56", ROBOTO, 56, WRITTEN, weight=610),
-    *(unit(size) for size in (28, 30, 33, 35, 37, 39)),
+    # In 28 a graph's axes too.
+    *(unit(size, {28: AXES}.get(size, ())) for size in (28, 30, 33, 35, 37, 39)),
     # In these two the walls of the nought were a pixel apart in thickness: they are over THICK, and seen
     # all the same, two straight strokes side by side.
     digits(108, -2, even={"0": min}),

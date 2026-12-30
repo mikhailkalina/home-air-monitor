@@ -4,8 +4,18 @@
 # CONFIG_ESPTOOLPY_FLASHSIZE_16MB), with two OTA app slots: firmware from the
 # card goes into the one that is not running (docs/adr/0037). There is no
 # factory slot: first boot runs ota_0, exactly as if an OTA update had
-# already happened once. `storage` is spiffs rather than littlefs for
-# subtype-support portability across ESP-IDF versions; nothing uses it yet.
+# already happened once.
+#
+# What follows the app slots is for data (docs/adr/0062):
+#   history   the readings' history, a ring over its sectors, without a file
+#             system (core/history/history_log.h). Its subtype is the project's
+#             own, from the range that ESP-IDF leaves to applications.
+#   coredump  for the report of a crash, which nothing writes yet: here because
+#             a table changes only by a flash over USB, never by an update from
+#             the card.
+#   storage   the rest, free. The port_flash contract writes over it on the
+#             board (tests/contract/esp32/test_port_flash_contract.c). Its
+#             subtype says nothing: no file system is on it.
 #
 # Offsets and sizes below sum to exactly 0x1000000 (16 MiB) from the first
 # data partition onward; each app partition starts on a 0x10000 boundary, as
@@ -17,4 +27,6 @@ otadata,    data, ota,      0xF000,   0x2000
 phy_init,   data, phy,      0x11000,  0x1000
 ota_0,      app,  ota_0,    0x20000,  0x400000
 ota_1,      app,  ota_1,    0x420000, 0x400000
-storage,    data, spiffs,   0x820000, 0x7E0000
+history,    data, 0x40,     0x820000, 0x100000
+coredump,   data, coredump, 0x920000, 0x100000
+storage,    data, spiffs,   0xA20000, 0x5E0000

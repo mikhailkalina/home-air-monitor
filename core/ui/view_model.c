@@ -127,17 +127,72 @@ static const name_t k_names[QUANTITY_COUNT] = {
     [QUANTITY_GAS_RESISTANCE] = {{.word = WORD_GAS}, {.word = WORD_GAS}},
 };
 
+// What a value as it is measured becomes: `value * scale + offset`.
+typedef struct {
+    term_t name;
+    float scale;
+    float offset;
+    unsigned decimals;
+    float whole_from;  // no decimals from here on
+} unit_t;
+
+static const unit_t k_temperature_units[TEMPERATURE_UNIT_COUNT] = {
+    [TEMPERATURE_CELSIUS] = {{.sign = "°C"}, 1.0f, 0.0f, 1u, INFINITY},
+    [TEMPERATURE_FAHRENHEIT] =
+        {{.sign = "°F"}, 1.8f, 32.0f, 1u, 99.95f},  // which would read "100.0"
+};
+
+// The conventional millimetre and inch of mercury, 133.322 and 3386.39 Pa.
+static const unit_t k_pressure_units[PRESSURE_UNIT_COUNT] = {
+    [PRESSURE_HPA] = {{.sign = "hPa"}, 1.0f, 0.0f, 0u, INFINITY},
+    [PRESSURE_MMHG] = {{.word = WORD_MMHG}, 0.750062f, 0.0f, 0u, INFINITY},
+    [PRESSURE_INHG] = {{.sign = "inHg"}, 0.0295300f, 0.0f, 2u, INFINITY},
+    [PRESSURE_KPA] = {{.sign = "kPa"}, 0.1f, 0.0f, 1u, INFINITY},
+};
+
+static const unit_t *unit_of(quantity_t quantity, const look_t *look)
+{
+    static const unit_t k_ppm = {{.sign = "ppm"}, 1.0f, 0.0f, 0u, INFINITY};
+    static const unit_t k_percent = {{.sign = "%"}, 1.0f, 0.0f, 0u, INFINITY};
+    static const unit_t k_none = {{.sign = ""}, 1.0f, 0.0f, 0u, INFINITY};
+    switch (quantity) {
+        case QUANTITY_TEMPERATURE:
+            return &k_temperature_units[look->chosen[LOOK_TEMPERATURE]];
+        case QUANTITY_PRESSURE:
+            return &k_pressure_units[look->chosen[LOOK_PRESSURE]];
+        case QUANTITY_HUMIDITY:
+            return &k_percent;
+        case QUANTITY_CO2:
+            return &k_ppm;
+        case QUANTITY_IAQ:
+        case QUANTITY_VOC_INDEX:
+        case QUANTITY_GAS_RESISTANCE:  // which build_gas_field() scales by what it is
+        case QUANTITY_COUNT:
+        default:
+            return &k_none;
+    }
+}
+
+static void format_in(char *dst, size_t cap, float value, const unit_t *unit,
+                      const language_t *language)
+{
+    const float converted = value * unit->scale + unit->offset;
+    format_fixed(dst, cap, converted, (converted >= unit->whole_from) ? 0u : unit->decimals,
+                 language->decimal_sign);
+}
+
+// Only the number is converted; status, time and source are the measurement's own.
 static void build_field(vm_field_view_t *out, const measurement_f32_t *m, quantity_t quantity,
-                        const term_t *unit, unsigned decimals, const language_t *language)
+                        const unit_t *unit, const language_t *language)
 {
     out->quantity = quantity;
     out->name = said(&k_names[quantity].cell, language);
     out->full_name = said(&k_names[quantity].full, language);
-    out->unit = said(unit, language);
+    out->unit = said(&unit->name, language);
     out->status = m->status;
     out->mark = mark_for(m);
     if (measurement_has_value(m)) {
-        format_fixed(out->text, sizeof(out->text), m->value, decimals, language->decimal_sign);
+        format_in(out->text, sizeof(out->text), m->value, unit, language);
     }
 }
 
@@ -167,92 +222,54 @@ static void build_gas_field(vm_field_view_t *out, const measurement_f32_t *gas,
 {
     measurement_f32_t scaled = *gas;
     scaled.value = gas->value / OHM_PER_KOHM;
-    term_t unit = {.word = WORD_KILOOHM};
+    unit_t unit = {{.word = WORD_KILOOHM}, 1.0f, 0.0f, 1u, ONE_DECIMAL_BELOW};
     if (scaled.value >= KOHM_BELOW) {
         scaled.value /= OHM_PER_KOHM;
-        unit.word = WORD_MEGAOHM;
+        unit.name.word = WORD_MEGAOHM;
     }
-    build_field(out, &scaled, QUANTITY_GAS_RESISTANCE, &unit,
-                (scaled.value < ONE_DECIMAL_BELOW) ? 1u : 0u, language);
+    build_field(out, &scaled, QUANTITY_GAS_RESISTANCE, &unit, language);
 }
 
-// What a measurement in Celsius or in hectopascals becomes: `value * scale + offset`.
-typedef struct {
-    term_t name;
-    float scale;
-    float offset;
-    unsigned decimals;
-    float whole_from;  // no decimals from here on
-} unit_t;
-
-static const unit_t k_temperature_units[TEMPERATURE_UNIT_COUNT] = {
-    [TEMPERATURE_CELSIUS] = {{.sign = "°C"}, 1.0f, 0.0f, 1u, INFINITY},
-    [TEMPERATURE_FAHRENHEIT] =
-        {{.sign = "°F"}, 1.8f, 32.0f, 1u, 99.95f},  // which would read "100.0"
-};
-
-// The conventional millimetre and inch of mercury, 133.322 and 3386.39 Pa.
-static const unit_t k_pressure_units[PRESSURE_UNIT_COUNT] = {
-    [PRESSURE_HPA] = {{.sign = "hPa"}, 1.0f, 0.0f, 0u, INFINITY},
-    [PRESSURE_MMHG] = {{.word = WORD_MMHG}, 0.750062f, 0.0f, 0u, INFINITY},
-    [PRESSURE_INHG] = {{.sign = "inHg"}, 0.0295300f, 0.0f, 2u, INFINITY},
-    [PRESSURE_KPA] = {{.sign = "kPa"}, 0.1f, 0.0f, 1u, INFINITY},
-};
-
-const char *view_model_temperature_unit(temperature_unit_t unit)
-{
-    return k_temperature_units[unit].name.sign;
-}
-
-const char *view_model_pressure_unit(pressure_unit_t unit, const language_t *language)
-{
-    return said(&k_pressure_units[unit].name, language);
-}
-
-// Only the number is converted; status, time and source are the measurement's own.
-static void build_field_in(vm_field_view_t *out, const measurement_f32_t *m, quantity_t quantity,
-                           const unit_t *unit, const language_t *language)
-{
-    measurement_f32_t converted = *m;
-    converted.value = m->value * unit->scale + unit->offset;
-    build_field(out, &converted, quantity, &unit->name,
-                (converted.value >= unit->whole_from) ? 0u : unit->decimals, language);
-}
-
-quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
+quantity_t view_model_own_quantity(vm_field_t field)
 {
     static const quantity_t k_own[VM_FIELD_COUNT] = {
         [VM_FIELD_CO2] = QUANTITY_CO2,           [VM_FIELD_TEMPERATURE] = QUANTITY_TEMPERATURE,
         [VM_FIELD_HUMIDITY] = QUANTITY_HUMIDITY, [VM_FIELD_PRESSURE] = QUANTITY_PRESSURE,
         [VM_FIELD_IAQ] = QUANTITY_IAQ,
     };
+    return k_own[field];
+}
+
+quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air)
+{
     if (field == VM_FIELD_IAQ && air->iaq.status == VAL_UNAVAILABLE &&
         air->gas_resistance_ohm.status != VAL_UNAVAILABLE) {
         return QUANTITY_GAS_RESISTANCE;
     }
-    return k_own[field];
+    return view_model_own_quantity(field);
+}
+
+static air_level_t level_of(quantity_t quantity, const measurement_f32_t *m)
+{
+    if (quantity == QUANTITY_CO2) {
+        return air_quality_co2_level(m);
+    }
+    return (quantity == QUANTITY_IAQ) ? air_quality_iaq_level(m) : AIR_LEVEL_UNKNOWN;
 }
 
 static void build_fields(vm_field_view_t fields[VM_FIELD_COUNT], const air_sample_t *air,
                          const look_t *look)
 {
-    static const term_t k_ppm = {.sign = "ppm"};
-    static const term_t k_percent = {.sign = "%"};
-    static const term_t k_none = {.sign = ""};
     const language_t *language = language_of(look);
-    build_field(&fields[VM_FIELD_CO2], &air->co2_ppm, QUANTITY_CO2, &k_ppm, 0u, language);
-    build_word(&fields[VM_FIELD_CO2], air_quality_co2_level(&air->co2_ppm), language);
-    build_field_in(&fields[VM_FIELD_TEMPERATURE], &air->temperature_c, QUANTITY_TEMPERATURE,
-                   &k_temperature_units[look->chosen[LOOK_TEMPERATURE]], language);
-    build_field(&fields[VM_FIELD_HUMIDITY], &air->humidity_rh, QUANTITY_HUMIDITY, &k_percent, 0u,
-                language);
-    build_field_in(&fields[VM_FIELD_PRESSURE], &air->pressure_hpa, QUANTITY_PRESSURE,
-                   &k_pressure_units[look->chosen[LOOK_PRESSURE]], language);
-    if (view_model_quantity(VM_FIELD_IAQ, air) == QUANTITY_GAS_RESISTANCE) {
-        build_gas_field(&fields[VM_FIELD_IAQ], &air->gas_resistance_ohm, language);
-    } else {
-        build_field(&fields[VM_FIELD_IAQ], &air->iaq, QUANTITY_IAQ, &k_none, 0u, language);
-        build_word(&fields[VM_FIELD_IAQ], air_quality_iaq_level(&air->iaq), language);
+    for (size_t i = 0u; i < (size_t)VM_FIELD_COUNT; ++i) {
+        const quantity_t quantity = view_model_quantity((vm_field_t)i, air);
+        const measurement_f32_t *m = &air->by_quantity[quantity];
+        if (quantity == QUANTITY_GAS_RESISTANCE) {
+            build_gas_field(&fields[i], m, language);
+        } else {
+            build_field(&fields[i], m, quantity, unit_of(quantity, look), language);
+        }
+        build_word(&fields[i], level_of(quantity, m), language);
     }
 }
 
@@ -270,6 +287,39 @@ bool view_model_same_numbers(const air_sample_t *a, const air_sample_t *b, const
         }
     }
     return true;
+}
+
+// --- one quantity by itself ---------------------------------------------------
+
+static look_item_t choice_of_unit(quantity_t quantity)
+{
+    if (quantity == QUANTITY_TEMPERATURE) {
+        return LOOK_TEMPERATURE;
+    }
+    return (quantity == QUANTITY_PRESSURE) ? LOOK_PRESSURE : LOOK_ITEM_COUNT;
+}
+
+vm_quantity_t view_model_describe(quantity_t quantity, const look_t *look)
+{
+    const language_t *language = language_of(look);
+    const unit_t *unit = unit_of(quantity, look);
+    return (vm_quantity_t){.name = said(&k_names[quantity].full, language),
+                           .unit = said(&unit->name, language),
+                           .scale = unit->scale,
+                           .offset = unit->offset,
+                           .chosen_by = choice_of_unit(quantity)};
+}
+
+void view_model_value_text(char *dst, size_t cap, quantity_t quantity, float value,
+                           const look_t *look)
+{
+    format_in(dst, cap, value, unit_of(quantity, look), language_of(look));
+}
+
+void view_model_number_text(char *dst, size_t cap, float value, unsigned decimals,
+                            const language_t *language)
+{
+    format_fixed(dst, cap, value, decimals, language->decimal_sign);
 }
 
 // --- the bar ---------------------------------------------------------------
@@ -331,7 +381,7 @@ static size_t str_append_2d(char *dst, size_t cap, size_t len, uint8_t value)
     return str_append(dst, cap, len, digits);
 }
 
-// As the language's `date` says (ui/language.h), and a space.
+// As the language's `date` says (ui/language.h).
 static size_t append_date(char *dst, size_t cap, size_t len, const civil_time_t *t,
                           const char *date)
 {
@@ -344,7 +394,7 @@ static size_t append_date(char *dst, size_t cap, size_t len, const civil_time_t 
             len = str_append(dst, cap, len, between);
         }
     }
-    return str_append(dst, cap, len, " ");
+    return len;
 }
 
 // "HH:MM".
@@ -353,6 +403,16 @@ static void append_time(char *dst, size_t cap, size_t len, const civil_time_t *t
     len = str_append_2d(dst, cap, len, t->hour);
     len = str_append(dst, cap, len, ":");
     (void)str_append_2d(dst, cap, len, t->minute);
+}
+
+void view_model_time_text(char *dst, size_t cap, const civil_time_t *t)
+{
+    append_time(dst, cap, 0u, t);
+}
+
+void view_model_date_text(char *dst, size_t cap, const civil_time_t *t, const language_t *language)
+{
+    (void)append_date(dst, cap, 0u, t, language->date);
 }
 
 // "HH:MM", with the date before it when `measured` is on an earlier day than `now`; both
@@ -369,6 +429,7 @@ static void format_updated(char *dst, size_t cap, const civil_time_t *measured,
     const int64_t today = civil_days_from_date(now->year, now->month, now->day);
     if (measured_day < today) {
         len = append_date(dst, cap, len, measured, language->date);
+        len = str_append(dst, cap, len, " ");
     }
     append_time(dst, cap, len, measured);
 }
@@ -385,7 +446,8 @@ void view_model_local_date_time_text(char *dst, size_t cap, uint64_t at_wall_ms,
                                      const time_zone_t *zone, const language_t *language)
 {
     const civil_time_t at = civil_time_local(at_wall_ms, zone);
-    append_time(dst, cap, append_date(dst, cap, 0u, &at, language->date), &at);
+    const size_t len = append_date(dst, cap, 0u, &at, language->date);
+    append_time(dst, cap, str_append(dst, cap, len, " "), &at);
 }
 
 // The age of the freshest value that a field shows a number of; MEASUREMENT_AGE_UNKNOWN

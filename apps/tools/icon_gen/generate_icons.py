@@ -468,6 +468,18 @@ def pulse(p):  # a heart's, as a doctor sees it: up and down at one slant
     p.line([(1.5, 17.5), (9.5, 17.5), (13.5, 5.5), (21.5, 29.5), (25.5, 17.5), (33.5, 17.5)], LINE_PX)
 
 
+def sliders(p):  # what can be set, each at its own place
+    for y, x in ((6.5, 23.5), (17.5, 10.5), (28.5, 20.5)):
+        p.box(0, y - 1.5, LINE_SIDE, y + 1.5)
+        p.disc(x, y, 5.5)
+        p.disc(x, y, 2.5, 0)
+
+
+def graph(p):  # a line over its two axes
+    p.line([(1.5, 2), (1.5, 33.5), (33.5, 33.5)], LINE_PX)
+    p.line([(8.5, 24.5), (15.5, 14.5), (22.5, 19.5), (32, 6.5)], LINE_PX)
+
+
 # The way back beside a page's title, and turned over at the end of a line that leads on: two
 # strokes at 45 degrees and as heavy as the home screen's stripes, of a size that the owner chose.
 ANGLE_W, ANGLE_H = 18, 32
@@ -740,6 +752,8 @@ ICONS = {
     "language": drawn(LINE_SIDE, LINE_SIDE, globe),
     "firmware": mirrored(drawn(LINE_SIDE, LINE_SIDE, update)),
     "diagnostics": drawn(LINE_SIDE, LINE_SIDE, pulse),
+    "sensors": drawn(LINE_SIDE, LINE_SIDE, sliders),
+    "history": drawn(LINE_SIDE, LINE_SIDE, graph),
     "back": angle_back(),
     "on": angle_back().transpose(Image.Transpose.FLIP_LEFT_RIGHT),
     "menu": drawn(40, 33, menu),

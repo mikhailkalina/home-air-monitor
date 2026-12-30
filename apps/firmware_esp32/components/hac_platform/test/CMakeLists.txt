@@ -23,6 +23,7 @@ idf_component_register(
         ${HAC_ROOT}/tests/contract/esp32/test_port_telemetry_contract.c
         ${HAC_ROOT}/tests/contract/esp32/test_port_power_contract.c
         ${HAC_ROOT}/tests/contract/esp32/test_port_storage_contract.c
+        ${HAC_ROOT}/tests/contract/esp32/test_port_flash_contract.c
         ${HAC_ROOT}/tests/contract/esp32/test_board_button.c
         ${HAC_ROOT}/tests/contract/esp32/test_scd41_asleep.c
         # The Wi-Fi station both network cases share (ESP-IDF's is one).

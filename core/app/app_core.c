@@ -53,6 +53,10 @@ static void go_on_after_a_sleep(app_core_t *c)
     if (c->deps.reporter != NULL) {
         reporter_resume(c->deps.reporter, &was->reporter);
     }
+    if (c->deps.history != NULL) {
+        history_resume(c->deps.history, &was->history);
+        c->history_told = true;
+    }
     duty_cycle_resume(&c->duty, &was->duty);
     screen_controller_resume(&c->screens, was->duty.policy.mode == POWER_MODE_CRITICAL);
     link_hold_resume(&c->link, was->link_shown);
@@ -186,6 +190,7 @@ static screen_inputs_t screen_inputs(const app_core_t *c, uint64_t now_ms)
     in.look = &c->look;
     in.sensors = c->deps.sensors;
     in.network = (c->deps.reporter != NULL) ? &c->network : NULL;
+    in.history = c->deps.history;
     if (c->deps.hooks.facts != NULL) {
         c->deps.hooks.facts(c->deps.hooks.ctx, &in);
     }
@@ -560,14 +565,37 @@ static uint64_t complete_reading(app_core_t *c, uint64_t now_ms)
     return due;
 }
 
-// Whether a redraw and a report are to wait for a reading that is only seconds away: a
-// battery's wake shows and sends what it measured, not what it woke with, and once.
-// Somebody who looks at the screen, and a firmware update, wait for nothing.
-static bool waits_for_a_reading(const app_core_t *c, uint64_t sensors_due_ms, uint64_t now_ms)
+// Whether a battery's wake is still at its measurements: what it woke with is not what it is
+// to show, send and record.
+static bool gathering(const app_core_t *c, uint64_t sensors_due_ms, uint64_t now_ms)
 {
-    return on_battery(c) && screen_controller_at_rest(&c->screens) &&
+    return on_battery(c) &&
            (sensors_due_ms <= now_ms ||
             sensor_manager_measuring(c->deps.sensors, now_ms, DUTY_CYCLE_GATHER_MS));
+}
+
+// The history's record of what was measured, once the wake has it all.
+static void step_history(app_core_t *c, uint64_t sensors_due_ms, uint64_t now_ms)
+{
+    history_t *h = c->deps.history;
+    if (h == NULL || gathering(c, sensors_due_ms, now_ms) ||
+        history_step(h, &c->reading.air, now_ms, c->reading.wall_time_ms) == HISTORY_NOT_DUE) {
+        return;
+    }
+    const app_observer_t *o = &c->deps.observer;
+    if ((!c->history_told || h->status != c->history_status) && o->history_status != NULL) {
+        o->history_status(o->ctx, h->status, &h->log.end, now_ms);
+    }
+    c->history_told = true;
+    c->history_status = h->status;
+}
+
+// Whether a redraw and a report are to wait for a reading that is only seconds away, so that
+// there is one of each. Somebody who looks at the screen, and a firmware update, wait for
+// nothing.
+static bool waits_for_a_reading(const app_core_t *c, uint64_t sensors_due_ms, uint64_t now_ms)
+{
+    return screen_controller_at_rest(&c->screens) && gathering(c, sensors_due_ms, now_ms);
 }
 
 // The redraw first, then the report: the panel and the radio each draw the cell's most,
@@ -644,6 +672,7 @@ uint64_t app_core_step(app_core_t *c)
     if (c->deps.hooks.work != NULL) {
         due = earlier(due, c->deps.hooks.work(c->deps.hooks.ctx, now_ms));
     }
+    step_history(c, sensors_due, now_ms);  // before a redraw, which may be of it
     due = earlier(due, step_outputs(c, sensors_due, now_ms));
     c->others_due_ms = earlier(due, person_gone_at(c, now_ms));
     return earlier(earlier(sensors_due, c->others_due_ms), c->report_due_ms);
@@ -714,6 +743,9 @@ static void keep(const app_core_t *c, persisted_state_t *s)
     }
     if (c->deps.reporter != NULL) {
         reporter_keep(c->deps.reporter, &s->reporter);
+    }
+    if (c->deps.history != NULL) {
+        history_keep(c->deps.history, &s->history);
     }
 }
 

@@ -6,7 +6,7 @@
 # The contract bodies themselves (port_clock_contract.c, port_log_contract.c,
 # port_i2c_contract.c, port_sensor_contract.c, port_files_contract.c,
 # port_input_contract.c, port_net_contract.c, port_telemetry_contract.c,
-# port_power_contract.c, port_storage_contract.c) are NOT
+# port_power_contract.c, port_storage_contract.c, port_flash_contract.c) are NOT
 # compiled directly by this file. They come from
 # cmake/sources_contract.cmake, the same list
 # apps/firmware_esp32/components/hac_contract/CMakeLists.txt includes, so the
@@ -108,6 +108,15 @@ target_compile_definitions(test_port_storage_contract PRIVATE
 )
 hac_apply_warnings(test_port_storage_contract)
 add_test(NAME test_port_storage_contract COMMAND test_port_storage_contract)
+
+# port_flash (docs/adr/0062-the-history-of-the-readings.md): the shared body against
+# the host's flash, plus broken wrappers. The same body runs on the board against a
+# partition in the test app.
+add_executable(test_port_flash_contract test_port_flash_contract.c)
+target_link_libraries(test_port_flash_contract PRIVATE
+    hac_contract_bodies hac_platform_host hac_test_support)
+hac_apply_warnings(test_port_flash_contract)
+add_test(NAME test_port_flash_contract COMMAND test_port_flash_contract)
 
 # port_net and port_telemetry (docs/adr/0030-telemetry-ports-and-the-reporter.md):
 # the shared bodies against the simulator's network and the loopback client
