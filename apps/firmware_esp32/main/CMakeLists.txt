@@ -3,8 +3,8 @@
 get_filename_component(HAC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../.. ABSOLUTE)
 
 # Tested on the host from this location, by a test of the file's own name in
-# tests/unit/: all but the composition, the boot's two, the console and, of the
-# bench, what drives the board.
+# tests/unit/: all but the composition, the boot's two, the console, the access to
+# a crash's dump and, of the bench, what drives the board.
 idf_component_register(
     SRCS
         main.c
@@ -35,8 +35,11 @@ idf_component_register(
         # OTA slot, and the image's header.
         fw_update.c
         fw_image.c
-        # The task watchdog over the event loop (docs/adr/0045).
+        # The task watchdog over the event loop (docs/adr/0045), and what a panic
+        # left in flash, onto the card (docs/adr/0063).
         hang_watch.c
+        crash_dump.c
+        crash_report.c
         measuring_since.c
         # The bench: what a board is measured with, each called only in an
         # image built for it -- the bring-up pattern
@@ -61,6 +64,8 @@ idf_component_register(
              esp_driver_usb_serial_jtag
              # fw_update.c: the OTA slots, the image's header, the partitions.
              app_update bootloader_support esp_partition
+             # crash_dump.c: what is in the dump.
+             espcoredump
              # bench/power_probe.c: NVS for its run's end, the station's power save,
              # automatic light sleep, sleep and pad holds.
              nvs_flash esp_wifi esp_pm esp_hw_support esp_driver_gpio

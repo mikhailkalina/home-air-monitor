@@ -26,6 +26,7 @@ typedef enum {
     PUMP_EVENT_NETWORK,
     PUMP_EVENT_USB,
     PUMP_EVENT_TIME,
+    PUMP_EVENT_CRASH_REPORT,
     PUMP_EVENT_UPDATE,
 } pump_event_t;
 
@@ -190,6 +191,11 @@ void event_loop_post_usb(void)
 void event_loop_post_time(void)
 {
     post(PUMP_EVENT_TIME);
+}
+
+void event_loop_post_crash_report(void)
+{
+    post(PUMP_EVENT_CRASH_REPORT);
 }
 
 // The card's task is the only caller. The queue holds one milestone, and a

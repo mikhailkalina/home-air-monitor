@@ -4,9 +4,9 @@
 // compiled from where the firmware compiles it and run on a fake FreeRTOS in
 // virtual time (tests/support/fake_rtos/fake_rtos.h). The recorder, the log's
 // files and its ring are the real ones. The slot with its card -- in memory --
-// the USB disk, the button and the firmware updater are made here, as
-// platform/esp32_t5s3/adp_sd.h, usb_disk.h, board_button.h and fw_update.h
-// promise them.
+// the USB disk, the button, the firmware updater and what copies a crash's
+// report are made here, as platform/esp32_t5s3/adp_sd.h, usb_disk.h,
+// board_button.h, fw_update.h and crash_report.h promise them.
 
 #include "card_writer.h"
 
@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "board_button.h"
+#include "crash_report.h"
 #include "domain/civil_time.h"
 #include "fake_clock.h"
 #include "fake_rtos.h"
@@ -387,6 +388,21 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
     return g_update;
 }
 
+static struct {
+    uint32_t looks;     // for a crash's report
+    uint64_t first_ms;  // ... the first of them
+} g_crash;
+
+void crash_report_to_card(port_files_t *files)
+{
+    HAC_CHECK(files == &g_sd.port);
+    HAC_CHECK(adp_sd_mounted(&g_sd));
+    if (g_crash.looks == 0u) {
+        g_crash.first_ms = g_clock.now_ms;
+    }
+    g_crash.looks++;
+}
+
 // --- what the task logs ----------------------------------------------------------
 
 static struct {
@@ -424,6 +440,7 @@ static void begin(void)
 {
     memset(&g_sd, 0, sizeof(g_sd));
     memset(&g_usb, 0, sizeof(g_usb));
+    memset(&g_crash, 0, sizeof(g_crash));
     memset(&g_said, 0, sizeof(g_said));
     memset(&g_status, 0, sizeof(g_status));
     g_button = false;
@@ -884,6 +901,48 @@ static void an_installed_update_leaves_its_lines_on_the_card_and_restarts(void)
     HAC_CHECK_EQ_INT(g_sd.state, ADP_SD_EJECTED);
     HAC_CHECK_EQ_U64(open_files(), 0u);
     HAC_CHECK(strstr(on_card("log/undated-0001.log"), "fw_update: installed\n") != NULL);
+    HAC_CHECK_EQ_INT(g_crash.looks, 0);  // the updated firmware's to copy
+    fake_rtos_stop();
+}
+
+// --- a crash's report (docs/adr/0063) ----------------------------------------------------
+
+static void a_card_is_looked_at_for_firmware_and_then_for_a_crashs_report(void)
+{
+    boot(true, false);
+    start();
+    after(5u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_crash.looks, 0);
+
+    g_card.in_slot = true;
+    g_update_ms = 2u * SECOND_MS;
+    const uint64_t asked_ms = g_clock.now_ms;
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_MOUNT), HAL_OK);
+    HAC_CHECK_EQ_INT(g_crash.looks, 1);
+    HAC_CHECK(g_crash.first_ms >= asked_ms + g_update_ms);
+
+    // Every card that comes, and not once more for one that stays.
+    after(5u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_crash.looks, 1);
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_EJECT), HAL_OK);
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_MOUNT), HAL_OK);
+    HAC_CHECK_EQ_INT(g_crash.looks, 2);
+    fake_rtos_stop();
+}
+
+// A wake has a second or so, and a crash's own restart is none.
+static void a_batterys_wake_leaves_a_crashs_report_where_it_is(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(g_crash.looks, 1);
+    HAC_CHECK(card_writer_put_away());
+    sleep_and_wake(true);
+    post_reading(700.0f);
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK_EQ_INT(g_sd.mount_attempts, 1);
+    HAC_CHECK_EQ_INT(g_crash.looks, 0);
     fake_rtos_stop();
 }
 
@@ -1107,6 +1166,8 @@ int main(void)
     HAC_RUN(the_button_held_lends_the_card_and_a_press_ends_it);
     HAC_RUN(on_a_battery_the_button_held_lends_the_card_to_nobody);
     HAC_RUN(an_installed_update_leaves_its_lines_on_the_card_and_restarts);
+    HAC_RUN(a_card_is_looked_at_for_firmware_and_then_for_a_crashs_report);
+    HAC_RUN(a_batterys_wake_leaves_a_crashs_report_where_it_is);
     HAC_RUN(before_a_deep_sleep_the_card_has_everything_and_is_let_go);
     HAC_RUN(a_wake_touches_the_card_once_and_goes_on_in_its_files);
     HAC_RUN(after_a_reset_the_next_file_starts);

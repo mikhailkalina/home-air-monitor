@@ -61,7 +61,7 @@ for a graph is read longer.
 | Partition | Size | For |
 |---|---|---|
 | `history` | 1 MB | the ring. A subtype of the project's own, 0x40 |
-| `coredump` | 1 MB | a crash's report, which nothing writes yet |
+| `coredump` | 1 MB | a crash's report, which nothing writes yet (*since the same day it is: ADR 0063*) |
 | `storage` | 5.9 MB | nothing; the port's contract writes over it on the board |
 
 What stood before them keeps its place, so that settings, what BSEC has learnt and both app slots outlive the change. **An update

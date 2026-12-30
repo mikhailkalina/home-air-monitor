@@ -25,6 +25,9 @@
 // rows are dropped and counted, as with no card, and the log stays in the
 // ring.
 //
+// At every mount but a wake's it looks for firmware (fw_update.h) and for what a crash left
+// (crash_report.h).
+//
 // Before a battery's deep sleep the task puts the card away
 // (card_writer_put_away(), docs/adr/0053): everything that waits for it written, the
 // files closed so that the next boot's rows go on in them, the card unmounted. The wake

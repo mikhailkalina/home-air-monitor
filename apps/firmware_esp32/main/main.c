@@ -100,6 +100,7 @@
 #include "boot_report.h"
 #include "card_writer.h"
 #include "console.h"
+#include "crash_report.h"
 #include "event_loop.h"
 #include "fw_update.h"
 #include "hang_watch.h"
@@ -161,8 +162,8 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 #define EVENT_LOOP_TASK_CORE 1
 
 // The card's task (card_writer.c): FATFS and the SD driver under the
-// recorder's and the log's formatting, and an update from the card, the deepest
-// of them. 1,304 bytes left: more before anything else lands on it. Below the
+// recorder's and the log's formatting, an update from the card, the deepest of
+// them -- 1,304 bytes left -- and a crash's report, 1,956. Below the
 // event loop, on the other core: whatever the card makes it wait, the screen and
 // the sensors do not.
 #define CARD_WRITER_TASK_STACK_BYTES 6144u
@@ -941,6 +942,18 @@ static void rail_rising(void *ctx, bool rising)
 }
 #endif
 
+// What is due on this task beside the core: a crash's report cleared from the flash, now that it
+// is on the card, and the RTC's time.
+static uint64_t loop_work(void *ctx, uint64_t now_ms)
+{
+    const board_t *b = ctx;
+    crash_report_step();
+    // The constant first, as in start_net_time(): without a network the step is not
+    // referenced at all.
+    return (CONFIG_HAC_WIFI_SSID[0] != '\0' && b->net_time) ? net_time_step(ctx, now_ms)
+                                                            : APP_CORE_NO_DEADLINE;
+}
+
 // An image that got this far after an update from the card is confirmed, so
 // the bootloader keeps it (docs/adr/0037-firmware-from-the-card.md) -- the boot,
 // the rail, the sensors' bring-up and a frame on the glass behind it. One whose
@@ -994,14 +1007,16 @@ static app_sleep_t prepare_core(void *ctx, uint64_t *wake_ms)
 // An image that has not confirmed itself is to run on to its first frame, or to be rolled
 // back by a reset, which a wake from deep sleep is not. But not for a panel that shows nothing,
 // awake until the cell is empty and beyond: the tries go on between sleeps, and so does the
-// wait for a reset. Nor is the RTC left in the middle of being set (net_time_busy()).
+// wait for a reset. Nor is the RTC left in the middle of being set (net_time_busy()), or a crash's
+// report on the card and still in the flash.
 static bool kept_awake(void *ctx)
 {
     const board_t *b = ctx;
     const bool first_frame_due = b->unconfirmed && !app_core_panel_given_up(&b->core);
     // The constant first, as in start_net_time().
     const bool rtc_busy = CONFIG_HAC_WIFI_SSID[0] != '\0' && b->net_time && net_time_busy();
-    return !b->boot_over || first_frame_due || rtc_busy || card_writer_busy();
+    return !b->boot_over || first_frame_due || rtc_busy || card_writer_busy() ||
+           crash_report_busy();
 }
 
 static void wait_for_the_radio(board_t *b)
@@ -1153,9 +1168,7 @@ static app_core_deps_t core_deps(board_t *b)
                 .ctx = b,
                 .on_reading = on_reading,
                 .facts = facts,
-                // The constant first, as in start_net_time(): without a
-                // network the step is not referenced at all.
-                .work = (CONFIG_HAC_WIFI_SSID[0] != '\0' && b->net_time) ? net_time_step : NULL,
+                .work = loop_work,
 #if !CONFIG_HAC_DISPLAY_NULL
                 .around_redraw = around_redraw,
 #endif
@@ -1245,6 +1258,13 @@ static void start_card(board_t *b)
                        "button not set up: usb_disk at the console only", fields, 1u);
     }
 
+    const crash_report_deps_t crash = {
+        .clock = b->clock,
+        .log = b->log,
+        .zone = &b->zone,
+        .clear_due = event_loop_post_crash_report,
+    };
+    crash_report_init(&crash);
     const card_writer_deps_t deps = {
         .clock = b->clock,
         .log = b->log,

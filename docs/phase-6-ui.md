@@ -353,6 +353,8 @@ In this order:
 6. The languages, ten of them, and their page. *Built 2026-12-29, ADR 0061; on the board since that day, and the words are drafts.*
 7. History, and a graph for a tap on a reading. *Built 2026-12-30, ADR 0062; on the board since that day.*
 
+What came after these is under "What the phase was to have before this plan".
+
 The update and empty-cell screens get the languages, and need no styles.
 
 The first two steps change nothing that is seen. What is seen changes in the third.
@@ -371,7 +373,7 @@ left the rest out. Held against the code on 2026-12-29:
 | Firmware updates | In part: from the card, rolled back if the new one does not start (ADR 0037). Not over the network |
 | The watchdog | Done: ADR 0045 |
 | Contract tests on the device | Done for every port but `port_display`, which has no suite on the host either |
-| Crash diagnostics | In part: the reason of the last reset, and after a hang which task stood still, are in the log. What a crash prints reaches only an attached terminal |
+| Crash diagnostics | Done: the reason of the last reset, and after a hang what stood still, are in the log, and since 2026-12-30 every task's stack is on the card (ADR 0063) |
 
 So these are left as well, a branch for each, after the languages and the graphs:
 
@@ -380,8 +382,8 @@ So these are left as well, a branch for each, after the languages and the graphs
 2. **Firmware over the network**, after the first and not before it: an image has the passwords in plain text today, and
    one offered on the network would give them to whoever asks. An image with BSEC comes from the owner's own network in
    any case, never from a public release: the library is Bosch's (`THIRD_PARTY_NOTICES.md`).
-3. **A crash's dump kept in flash**, for the next boot to put on the card. Its partition, `coredump`, a megabyte, came with the
-   history's (ADR 0062), so that a board flashed over USB since then needs no other table for it.
+3. **A crash's dump kept in flash**, for the next boot to put on the card. Done, 2026-12-30 (ADR 0063), in the partition that
+   came with the history's.
 4. **The SCD41's calibration** (`requirements.md` 13.1, 17.3): a forced one, in outdoor air, and the automatic one
    switched on and off, on CO2's page behind "Sensors". The driver offers neither; the sensor runs with the automatic one on, as it comes.
 5. **A contract suite for `port_display`**, over the PC's displays and the board's.

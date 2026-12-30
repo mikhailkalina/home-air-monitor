@@ -16,6 +16,7 @@
 #include "esp_timer.h"
 
 #include "board_button.h"
+#include "crash_report.h"
 #include "fw_update.h"
 #include "log_tee.h"
 #include "recording/record_files.h"
@@ -180,6 +181,10 @@ static void on_mounted(void)
         restart_into_update();
     }
     s_w.updating = 0u;
+
+    // After it: an update may be the cure for what crashes, and must not wait for anything that
+    // a crash left. The report is there for the updated firmware too.
+    crash_report_to_card(files());
 }
 
 static hal_status_t try_mount(bool quiet, uint64_t now)
