@@ -5,11 +5,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "sdkconfig.h"  // CONFIG_HAC_WIFI_*, from sdkconfig.credentials
-
 #include "adp_clock.h"
 #include "adp_log.h"
 #include "adp_net_pure.h"
+#include "adp_storage.h"
+#include "net_settings.h"
 
 // The firmware's, as its main.c gives them.
 #define NET_TASK_STACK_BYTES 6144u
@@ -22,6 +22,8 @@
 static adp_log_t s_log;
 static adp_clock_t s_clock;
 static adp_net_t s_net;
+static adp_storage_t s_storage;
+static net_settings_wifi_t s_wifi;
 static test_station_t s_station;
 static bool s_ready;
 
@@ -36,9 +38,15 @@ const test_station_t *test_station(void)
     s_station.clock = adp_clock_port(&s_clock);
     s_station.log = adp_log_port(&s_log);
     s_station.net = &s_net;
+    adp_storage_init(&s_storage);
+    s_station.storage = adp_storage_port(&s_storage);
+    s_station.status = net_settings_load_wifi(s_station.storage, &s_wifi);
+    if (s_station.status != HAL_OK) {
+        return &s_station;
+    }
     const adp_net_config_t cfg = {
-        .ssid = CONFIG_HAC_WIFI_SSID,
-        .password = CONFIG_HAC_WIFI_PASSWORD,
+        .ssid = s_wifi.ssid,
+        .password = s_wifi.password,
         .hostname = NULL,
         .clock = s_station.clock,
         .log = s_station.log,

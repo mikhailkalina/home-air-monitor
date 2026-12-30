@@ -137,6 +137,10 @@ shows the name Home Assistant will.
 
 ### Credentials
 
+**Replaced by ADR 0065, 2026-12-30**: the network and its password are kept on the board, given at its console, and in no image. The two
+symbols, the overlay and its check are gone, and every image links the Wi-Fi stack. What the driver keeps, and what is logged, is as
+below. Until then:
+
 `CONFIG_HAC_WIFI_SSID` and `CONFIG_HAC_WIFI_PASSWORD`, in
 `components/hac_platform/Kconfig` so that the firmware and the test app see
 the same symbols, as `HAC_BSEC` is in `hac_drivers`'s. Empty, their default,

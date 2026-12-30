@@ -324,9 +324,8 @@ static void the_card_lent_wakes_the_loop_at_once(void)
     stop();
 }
 
-// The report is on the card: its flash is cleared now, and not in ten seconds' time -- a
-// restart until then would copy it again.
-static void a_crashs_report_on_the_card_wakes_the_loop_at_once(void)
+// The composition's work, once, at the post and not in ten seconds' time.
+static void check_that_work_is_done_at_once(void (*post)(void))
 {
     start();
     fake_rtos_run_until(MINUTE_MS);
@@ -334,11 +333,24 @@ static void a_crashs_report_on_the_card_wakes_the_loop_at_once(void)
     fake_rtos_run_until(posted_ms);
     const uint32_t calls = g_work.calls;
 
-    event_loop_post_crash_report();
+    post();
     fake_rtos_run_until(posted_ms + 100u);
     HAC_CHECK_EQ_INT(g_work.calls - calls, 1);
     HAC_CHECK(g_work.last_ms < posted_ms + TICK_MS);
     stop();
+}
+
+// The report is on the card: its flash is cleared now -- a restart until then would copy it
+// again.
+static void a_crashs_report_on_the_card_wakes_the_loop_at_once(void)
+{
+    check_that_work_is_done_at_once(event_loop_post_crash_report);
+}
+
+// Somebody at the console waits for the answer.
+static void settings_to_be_kept_wake_the_loop_at_once(void)
+{
+    check_that_work_is_done_at_once(event_loop_post_settings);
 }
 
 static void with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone(void)
@@ -412,6 +424,7 @@ int main(void)
     HAC_RUN(a_tap_wakes_the_loop_at_once);
     HAC_RUN(the_card_lent_wakes_the_loop_at_once);
     HAC_RUN(a_crashs_report_on_the_card_wakes_the_loop_at_once);
+    HAC_RUN(settings_to_be_kept_wake_the_loop_at_once);
     HAC_RUN(with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone);
     HAC_RUN(a_failing_panel_does_not_keep_the_loop_awake);
     HAC_RUN(a_wait_slept_through_is_not_waited_again);

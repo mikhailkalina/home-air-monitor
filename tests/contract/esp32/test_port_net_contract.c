@@ -3,12 +3,12 @@
 // On-target runner for port_net_contract.c: the same body the host runner
 // (tests/contract/test_port_net_contract.c) runs against the simulator's
 // network, here against adp_net -- ESP-IDF's Wi-Fi station on the board,
-// joining the network sdkconfig.credentials names (phase 4e,
-// docs/adr/0032-wifi-on-the-board.md). Built into the test app with
+// joining the network kept on the board (phase 4e, docs/adr/0032-wifi-on-the-board.md;
+// docs/adr/0065-the-networks-settings-on-the-device.md). Built into the test app with
 //
 //   cd apps/firmware_esp32/test_app && idf.py -T hac_platform build
 //
-// An image without credentials has nothing to join: the case is IGNORED,
+// A board that keeps no network has nothing to join: the case is IGNORED,
 // not failed, and says so. The runner cannot take the access point away, so
 // cut and restore are NULL and the checks that need them are reported as not
 // exercised; the board's own recovery checks are in
@@ -27,8 +27,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#include "sdkconfig.h"  // CONFIG_HAC_WIFI_*, from sdkconfig.credentials
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -63,16 +61,14 @@ static void advance(void *ctx, uint64_t ms)
 
 TEST_CASE("adp_net satisfies the port_net contract", "[contract][port_net]")
 {
-    if (CONFIG_HAC_WIFI_SSID[0] == '\0') {
-        printf("contract port_net %s: no network in this image -- set CONFIG_HAC_WIFI_SSID in "
-               "apps/firmware_esp32/sdkconfig.credentials and rebuild from a fresh sdkconfig\n",
-               IMPLEMENTATION);
-        TEST_IGNORE_MESSAGE(
-            "no Wi-Fi credentials in this image: the port_net contract was not run");
-    }
-
     // The station the port_telemetry case shares (test_station.h).
     const test_station_t *station = test_station();
+    if (station->status == HAL_ERR_NOT_FOUND) {
+        printf("contract port_net %s: no network is kept on this board -- wifi_set at the "
+               "firmware's console\n",
+               IMPLEMENTATION);
+        TEST_IGNORE_MESSAGE("no network on this board: the port_net contract was not run");
+    }
     TEST_ASSERT_EQUAL_INT(HAL_OK, station->status);
     const port_clock_t *clock = station->clock;
     s_clock = clock;

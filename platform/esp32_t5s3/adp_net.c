@@ -722,22 +722,11 @@ static void net_task(void *arg)
 
 static hal_status_t check_config(const adp_net_t *a, const adp_net_config_t *cfg)
 {
-    const size_t ssid_len = (cfg->ssid != NULL) ? strlen(cfg->ssid) : 0u;
-    const size_t pass_len = (cfg->password != NULL) ? strlen(cfg->password) : 0u;
-    const char *why = NULL;
-    if (ssid_len == 0u) {
-        why = "no SSID: nothing to join";
-    } else if (ssid_len > PORT_NET_SSID_MAX) {
-        why = "the SSID is longer than 32 octets";
-    } else if (pass_len > ADP_NET_PASSWORD_MAX) {
-        why = "the password is longer than 64 characters";
-    } else if (pass_len > 0u && pass_len < ADP_NET_PASSWORD_MIN) {
-        why = "the password is shorter than 8 characters, which WPA2 does not take";
-    }
+    const char *why = adp_net_credentials_fault(cfg->ssid, cfg->password);
     if (why != NULL) {
         const log_field_t fields[] = {
-            log_u64("ssid_len", ssid_len),
-            log_u64("password_len", pass_len),
+            log_u64("ssid_len", (cfg->ssid != NULL) ? strlen(cfg->ssid) : 0u),
+            log_u64("password_len", (cfg->password != NULL) ? strlen(cfg->password) : 0u),
         };
         log_write(a, LOG_LEVEL_ERROR, why, fields, sizeof(fields) / sizeof(fields[0]));
         return HAL_ERR_INVALID_ARG;

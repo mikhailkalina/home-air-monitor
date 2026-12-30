@@ -17,16 +17,18 @@
 #include "hal_status.h"
 #include "port_clock.h"
 #include "port_log.h"
+#include "port_storage.h"
 
 typedef struct {
-    hal_status_t status;  // adp_net_init()'s answer
+    hal_status_t status;      // adp_net_init()'s answer; HAL_ERR_NOT_FOUND: no network is kept
+    port_storage_t *storage;  // the firmware's own, where the settings are (net_settings.h)
     adp_net_t *net;
     const port_clock_t *clock;
     const port_log_t *log;
 } test_station_t;
 
-// Set up on the first call. Only for an image with credentials
-// (CONFIG_HAC_WIFI_SSID): the caller checks first, and IGNOREs without one.
+// Set up on the first call, for the network that the firmware's console has kept on this board
+// (docs/adr/0065-the-networks-settings-on-the-device.md). Without one the caller IGNOREs its case.
 const test_station_t *test_station(void);
 
 // down() first, and the wait for the station to be quiet; then up(), and the

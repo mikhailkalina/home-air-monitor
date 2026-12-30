@@ -41,7 +41,7 @@ typedef struct {
     adp_input_t *touch;
     const time_zone_t *zone;
     sensor_manager_t *sensors;  // composed as the usual firmware's: step 2
-    port_net_t *net;            // NULL without a network in this image
+    port_net_t *net;            // NULL: none is kept on this board
     adp_net_t *net_adapter;     // ... its adapter, for its phase
     reporter_t *reporter;       // NULL without a broker
 } power_probe_deps_t;

@@ -119,11 +119,9 @@ and the VFS -- is ESP-IDF's own, under its Apache-2.0 (the first row).
 
 ## Notes on the Wi-Fi stack
 
-Phase 4e (`docs/adr/0032-wifi-on-the-board.md`) links ESP-IDF's Wi-Fi into an
-image built with a network -- `sdkconfig.credentials` naming one -- and into
-no other: without a network the composition never sets the station up and the
-linker drops the whole stack, which `idf.py size-components` confirms (no
-`libnet80211`, `liblwip`, `libwpa_supplicant` or `libmbedcrypto` in it).
+Phase 4e (`docs/adr/0032-wifi-on-the-board.md`) links ESP-IDF's Wi-Fi into the
+firmware: into every image of it since 2026-12-30, when the network moved from
+the image to the board (`docs/adr/0065-the-networks-settings-on-the-device.md`).
 Checked in `~/esp/esp-idf/components` (ESP-IDF 5.5), 2026-10-21:
 
 - **Espressif's Wi-Fi and PHY libraries** come as object code only.
@@ -151,7 +149,7 @@ Checked in `~/esp/esp-idf/components` (ESP-IDF 5.5), 2026-10-21:
 No copyleft term is involved. lwIP's and wpa_supplicant's licences ask that
 **redistributions in binary form** reproduce their copyright notices,
 conditions and disclaimers in the documentation or other materials provided
-with them: an image with a network, if ever distributed, carries those
+with them: an image of the firmware, if ever distributed, carries those
 obligations, as ESP-IDF's other third-party components (linenoise,
 argtable3) already ask. Nothing of any of them is vendored here; the rest of
 what Wi-Fi pulls in -- `esp_wifi`'s adapter code, `esp_netif`, `esp_event`,
@@ -161,10 +159,8 @@ row).
 ## Notes on esp-mqtt, the board's MQTT client
 
 Phase 4g (`docs/adr/0033-mqtt-on-the-board.md`) links ESP-IDF's MQTT client
-into an image built with a broker -- `sdkconfig.credentials` naming one beside
-the Wi-Fi network -- and into no other: without a broker the composition never
-starts the client and the linker drops it (no `libmqtt` in such an image's
-`idf.py size-components`). Checked in `~/esp/esp-idf/components` (ESP-IDF 5.5),
+into the firmware: into every image of it since 2026-12-30, as with Wi-Fi
+(`docs/adr/0065-the-networks-settings-on-the-device.md`). Checked in `~/esp/esp-idf/components` (ESP-IDF 5.5),
 2026-10-22:
 
 - **esp-mqtt** (`mqtt/esp-mqtt/LICENSE`): Apache-2.0, Espressif's own, the

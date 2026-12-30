@@ -212,19 +212,20 @@ cd apps/firmware_esp32 && idf.py build
 # update from the card brings no partition table: without `history` there are no graphs (ADR 0062).
 # Or copy build/home_air_monitor.bin to the card's root (the USB disk, ADR 0036) and eject.
 
-# Firmware with Wi-Fi (ADR 0032): the network in the gitignored overlay, layered last over
-# every build's defaults (the test app's too); it reaches only a fresh sdkconfig, and the
-# build refuses to configure while the two disagree. Without it the image has no Wi-Fi.
-# With CONFIG_HAC_MQTT_BROKER_URI (and _USER, _PASSWORD) in the same overlay, MQTT to
-# that broker and the reporter (ADR 0033); without a broker, no MQTT. Console: mqtt.
-cd apps/firmware_esp32 && cp sdkconfig.credentials.example sdkconfig.credentials  # fill in
-rm -f sdkconfig && idf.py reconfigure build && grep CONFIG_HAC_WIFI_SSID sdkconfig
-grep CONFIG_HAC_MQTT_BROKER_URI sdkconfig
+# The network and the broker are kept on the board, in no image (ADR 0065): given once at its console,
+# for the next start, and for the test app too. The password is asked for: from a script $HAC_SECRET
+# stands for it, which board.sh takes from the environment and keeps out of the log. Read it into the
+# variable (read -rs), never write it in a command. The broker: 'send mqtt_set mqtt://<host>:1883 <user>',
+# and MQTT_SET for WIFI_SET. wifi_forget, mqtt_forget; wifi and mqtt say how it goes
+printf '%s\n' 'send wifi_set "<network>"' 'expect --timeout 5 the password of' 'send $HAC_SECRET' \
+    'expect --timeout 20 WIFI_SET kept' 'send restart' 'expect --timeout 40 console ready' |
+    HAC_SECRET="$password" scripts/board.sh monitor --no-reset --log wifi
 
 # Firmware with BSEC2 IAQ, in its own build dir and sdkconfig (ADR 0020); then grep
 # CONFIG_HAC_BSEC out of build-bsec/sdkconfig and bme680_iaq_33v_300s_4d out of the .bin
 cd apps/firmware_esp32 && idf.py -B build-bsec -D SDKCONFIG=build-bsec/sdkconfig \
     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec" build
+# The test app with BSEC takes some 25 minutes, 20 of them BSEC's contract; without, 4, the network's contracts included
 cd apps/firmware_esp32/test_app && idf.py -T hac_platform -B build-bsec \
     -D SDKCONFIG=build-bsec/sdkconfig -D HAC_BSEC=ON build
 
@@ -250,7 +251,8 @@ cd apps/firmware_esp32 && idf.py -B build-calibration -D SDKCONFIG=build-calibra
 
 # What a crash left (ADR 0063): crash/<day>_elf<hash>.bin on the card, by the first nine digits of
 # the ELF's SHA-256, which alone decodes it. A rebuild writes over the ELF: keep that of whatever is
-# flashed to stay. The console's `crash` and `hang` make one
+# flashed to stay. The console's `crash` and `hang` make one:
+# they crash the board on purpose and report nothing of an earlier crash
 ELF=apps/firmware_esp32/build-bsec/home_air_monitor.elf
 mkdir -p out/elf && cp $ELF out/elf/$(sha256sum $ELF | cut -c1-9).elf
 esp-coredump --chip esp32s3 info_corefile -t raw -c <file> out/elf/<hash>.elf   # after export.sh
@@ -281,14 +283,13 @@ the phase landed (the old files kept as `sdkconfig.old`); any other one needs th
 
 ## Never commit
 
-- `sdkconfig` — it holds Wi-Fi SSID, password and broker address after `menuconfig`.
-  Only `sdkconfig.defaults`, without credentials, belongs in the repository.
-- `sdkconfig.credentials` — the Wi-Fi network and its password (ADR 0032), the MQTT broker,
-  its user and password (ADR 0033); the repository has `sdkconfig.credentials.example`. An image built with credentials holds them in plain
-  text: never attach one, nor an sdkconfig, to an issue or a pull request.
+- `sdkconfig`; only `sdkconfig.defaults` belongs in the repository.
+- `sdkconfig.credentials`, an image, an ELF and an `sdkconfig` from before 2026-12-30: they hold the Wi-Fi
+  network, the broker and both passwords in plain text. What is built since holds none (ADR 0065), and no
+  build reads that file. None of them goes into an issue or a pull request, nor a dump of the board's flash,
+  whose NVS partition has the same today.
 - A crash's dump, from the card's `crash/` or the flash, and what was decoded from one: it holds every
-  task's stack, and perhaps the passwords (ADR 0063). Never attach one to an issue or a pull request, nor
-  the ELF of a build with credentials.
+  task's stack, and perhaps the passwords (ADR 0063). Never attach one to an issue or a pull request.
 - Any credentials, tokens, certificates or keys. Provide `credentials.h.example` instead.
 - Anything from Bosch's BSEC/BSEC2 archive: the binary (`libalgobsec.a`) ships under a
   proprietary Bosch agreement, and the headers, configurations (`bsec_iaq.c`/`.config`) and
@@ -415,9 +416,11 @@ menu that the stripes open, for the layout and the units (ADR 0058), three style
 two layouts, a table for each (ADR 0060), ten languages, whose words are drafts until a native
 speaker has read them (ADR 0061), the history of the readings in flash of its own, with a graph of
 each (ADR 0062), whose partition table a board gets over USB alone, a crash's report on the card
-(ADR 0063), and that card's state, room and ejection on the screen (ADR 0064).
+(ADR 0063), that card's state, room and ejection on the screen (ADR 0064), and the network and the broker
+kept on the board and given at its console (ADR 0065).
 
-Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan". Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
+Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan": first a page on the
+device's own access point, for whoever has no cable. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open
 items of `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over
 unattended days, which are the acceptance of requirements 16, "Phase 3", and the sensors'

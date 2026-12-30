@@ -887,10 +887,8 @@ hal_status_t adp_mqtt_init(adp_mqtt_t *m, const adp_mqtt_config_t *cfg)
     adp_mqtt_ring_init(&m->in_ring, (uint16_t)ADP_MQTT_INBOX_SLOTS);
 
     const uint64_t start = now_ms(m);
-    const char *why = adp_mqtt_parse_uri(cfg->broker_uri, &m->broker);
-    if (why == NULL && has_text(cfg->password) && !has_text(cfg->username)) {
-        why = "a password without a user name: MQTT sends none (3.1.2.9)";
-    }
+    const char *why =
+        adp_mqtt_access_fault(cfg->broker_uri, cfg->username, cfg->password, &m->broker);
     if (why != NULL) {
         log_write(m, LOG_LEVEL_ERROR, why, NULL, 0u);
         m->init_status = HAL_ERR_INVALID_ARG;

@@ -303,6 +303,23 @@ add_executable(test_crash_report
 )
 target_include_directories(test_crash_report PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
 
+# The network's settings on their way from the console into the flash, over a storage in
+# memory (docs/adr/0065-the-networks-settings-on-the-device.md).
+add_executable(test_net_settings_writer
+    unit/test_net_settings_writer.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/net_settings_writer.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_mqtt_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_net_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/net_settings.c
+)
+target_include_directories(test_net_settings_writer PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
+target_link_libraries(test_net_settings_writer PRIVATE hac_platform_host)
+
 # How long the SCD41 has been measuring, across the chip's resets.
 add_executable(test_measuring_since
     unit/test_measuring_since.c
@@ -376,7 +393,8 @@ target_include_directories(test_adp_i2c PRIVATE
 
 foreach(test IN ITEMS
         test_adp_i2c test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch
-        test_crash_report test_measuring_since test_fw_update test_net_time test_adp_storage)
+        test_crash_report test_measuring_since test_fw_update test_net_time test_adp_storage
+        test_net_settings_writer)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
     add_test(NAME ${test} COMMAND ${test})
@@ -678,6 +696,28 @@ target_include_directories(test_adp_mqtt_pure PRIVATE
 target_link_libraries(test_adp_mqtt_pure PRIVATE hac_test_support)
 hac_apply_warnings(test_adp_mqtt_pure)
 add_test(NAME test_adp_mqtt_pure COMMAND test_adp_mqtt_pure)
+
+# The network and the broker that are kept on the board, and the password's line at its
+# console (docs/adr/0065-the-networks-settings-on-the-device.md).
+add_executable(test_net_settings
+    unit/test_net_settings.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_mqtt_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_net_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/net_settings.c
+)
+target_include_directories(test_net_settings PRIVATE ${HAC_ROOT}/platform/esp32_t5s3)
+target_link_libraries(test_net_settings PRIVATE hac_test_support hac_platform_host)
+hac_apply_warnings(test_net_settings)
+add_test(NAME test_net_settings COMMAND test_net_settings)
+
+add_executable(test_secret_line
+    unit/test_secret_line.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/secret_line.c
+)
+target_include_directories(test_secret_line PRIVATE ${HAC_ROOT}/apps/firmware_esp32/main)
+target_link_libraries(test_secret_line PRIVATE hac_test_support)
+hac_apply_warnings(test_secret_line)
+add_test(NAME test_secret_line COMMAND test_secret_line)
 
 # The card's USB disk mode: when the card is given back to the recorder, and
 # the button that asks for it -- compiled from where the firmware compiles

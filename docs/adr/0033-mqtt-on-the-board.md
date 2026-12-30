@@ -227,6 +227,9 @@ up to a keepalive and a half. Its client is then stopped like any other.
 
 ### Configuration
 
+**Replaced by ADR 0065, 2026-12-30**, but for the topics' prefix: the broker, the user and the password are kept on the board, given at its
+console, and in no image. What a URI may be is as below. Until then:
+
 Four symbols in `components/hac_platform/Kconfig`, so that the test app sees
 them too, set in the gitignored overlay `sdkconfig.credentials` beside the
 Wi-Fi network (ADR 0032), never in anything committed:

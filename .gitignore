@@ -1,15 +1,13 @@
 # ---- Secrets: never commit -------------------------------------------------
-# After menuconfig, sdkconfig holds the Wi-Fi SSID, password and broker address.
-# Only sdkconfig.defaults, without credentials, belongs in the repository.
+# One made before 2026-12-30 holds the Wi-Fi network, its password and the broker's.
+# Only sdkconfig.defaults belongs in the repository.
 sdkconfig
 sdkconfig.old
 sdkconfig.ci
-# The Wi-Fi network and its password (phase 4e): the overlay every build of
-# the firmware and the test app layers last; sdkconfig.credentials.example is
-# what the repository has. A wildcard, so that a misspelt copy holding a
-# password -- sdkconfig.credential, as happened once -- is ignored too.
+# The overlay with the network and its password that no build reads any more
+# (ADR 0065), wherever one was left. A wildcard, so that a misspelt copy
+# -- sdkconfig.credential, as happened once -- is ignored too.
 sdkconfig.credential*
-!sdkconfig.credentials.example
 **/secrets.h
 **/credentials.h
 .env

@@ -39,6 +39,31 @@ static void up_at(uint64_t now)
     HAC_CHECK_EQ_INT(adp_net_machine_got_address(&g_m, now), ADP_NET_ACT_NONE);
 }
 
+// `n` letters, from a buffer that is written over by the next call.
+static const char *letters(size_t n)
+{
+    static char text[80];
+    memset(text, 'a', n);
+    text[n] = '\0';
+    return text;
+}
+
+static void a_name_and_a_password_are_of_the_lengths_wpa2_takes(void)
+{
+    HAC_CHECK(adp_net_credentials_fault("net", "12345678") == NULL);
+    HAC_CHECK(adp_net_credentials_fault("net", "") == NULL);  // open
+    HAC_CHECK(adp_net_credentials_fault("net", NULL) == NULL);
+    HAC_CHECK(adp_net_credentials_fault("", "12345678") != NULL);
+    HAC_CHECK(adp_net_credentials_fault(NULL, NULL) != NULL);
+    HAC_CHECK(adp_net_credentials_fault(letters(PORT_NET_SSID_MAX), "") == NULL);
+    HAC_CHECK(adp_net_credentials_fault(letters(PORT_NET_SSID_MAX + 1u), "") != NULL);
+    HAC_CHECK(adp_net_credentials_fault("net", letters(1u)) != NULL);
+    HAC_CHECK(adp_net_credentials_fault("net", letters(ADP_NET_PASSWORD_MIN - 1u)) != NULL);
+    HAC_CHECK(adp_net_credentials_fault("net", letters(ADP_NET_PASSWORD_MIN)) == NULL);
+    HAC_CHECK(adp_net_credentials_fault("net", letters(ADP_NET_PASSWORD_MAX)) == NULL);
+    HAC_CHECK(adp_net_credentials_fault("net", letters(ADP_NET_PASSWORD_MAX + 1u)) != NULL);
+}
+
 static void the_defaults_are_the_limits_header(void)
 {
     const adp_net_machine_config_t cfg = adp_net_machine_config_default();
@@ -458,6 +483,7 @@ static void phases_have_names(void)
 
 int main(void)
 {
+    HAC_RUN(a_name_and_a_password_are_of_the_lengths_wpa2_takes);
     HAC_RUN(the_defaults_are_the_limits_header);
     HAC_RUN(it_starts_down_with_nothing_to_do);
     HAC_RUN(up_starts_the_radio_and_then_an_attempt);

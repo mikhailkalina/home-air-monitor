@@ -41,9 +41,8 @@
 //   (ERROR) rtc write failed why=... status=...
 //   (WARN) time refused: before 2026 or from 2100 on, nothing set ...
 //
-// Without a network in the image the composition never calls into it but
-// for net_time_status() and net_time_forget_rtc_mark(), and the linker drops
-// SNTP with the rest of the stack.
+// On a board without a network the composition never calls into it but
+// for net_time_status() and net_time_forget_rtc_mark().
 
 #ifndef HAC_APPS_FIRMWARE_ESP32_NET_TIME_H
 #define HAC_APPS_FIRMWARE_ESP32_NET_TIME_H

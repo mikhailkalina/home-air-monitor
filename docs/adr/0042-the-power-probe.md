@@ -100,7 +100,8 @@ it; switching it off for good is phase 5's, if the figures say so.
 - The adapters carry marker calls that do nothing outside the probe; the MQTT
   adapter keeps two counters for them.
 - The probe image holds the network's and the broker's credentials, as every
-  image built with the overlay does: never attached anywhere.
+  image built with the overlay does: never attached anywhere. (**Since ADR
+  0065** it takes them from the board, and holds none.)
 - Its reports are real sessions under the board's own device id: Home
   Assistant sees the device go offline and online a few times, and the state
   messages of step 8 carry step 2's readings, minutes old.

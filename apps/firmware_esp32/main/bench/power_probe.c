@@ -1082,7 +1082,7 @@ static void step_wifi_idle(probe_t *p, probe_step_t step)
 {
     show(p, step, "joining, then idle");
     if (!radio_up(p)) {
-        skipped(p, step, (p->d.net == NULL) ? "no network in this image" : "no link");
+        skipped(p, step, (p->d.net == NULL) ? "no network is kept on this board" : "no link");
         radio_off(p, false);
         return;
     }
@@ -1102,7 +1102,7 @@ static void step_mqtt_idle(probe_t *p, probe_step_t step)
 {
     show(p, step, "a session, a state a minute");
     if (p->d.reporter == NULL || !radio_up(p)) {
-        skipped(p, step, (p->d.reporter == NULL) ? "no broker in this image" : "no link");
+        skipped(p, step, (p->d.reporter == NULL) ? "no broker is kept on this board" : "no link");
         radio_off(p, false);
         return;
     }
@@ -1245,7 +1245,7 @@ static void step_report(probe_t *p, probe_step_t step)
 {
     show(p, step, "radio on, a session, radio off");
     if (p->d.net == NULL || p->d.reporter == NULL) {
-        skipped(p, step, "no network or no broker in this image");
+        skipped(p, step, "no network or no broker is kept on this board");
         return;
     }
     radio_off(p, false);

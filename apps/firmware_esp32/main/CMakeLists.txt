@@ -19,14 +19,16 @@ idf_component_register(
         i2c_scan.c
         wall_clock.c
         console.c
+        # The network and the broker, from the console into the flash
+        # (docs/adr/0065), and a password's line, which is not echoed.
+        net_settings_writer.c
+        secret_line.c
         # The microSD card's task and the log's tee into it (docs/adr/0024).
         card_writer.c
         log_ring.c
         log_tee.c
         # Time from the network (docs/adr/0023's amendment): SNTP, and the RTC
-        # measured and set from it in the event loop's steps. Linked only into
-        # an image with a network: without one nothing calls net_time_init()
-        # or net_time_step().
+        # measured and set from it in the event loop's steps.
         net_time.c
         rtc_sync.c
         # The battery's sleeps between two steps of the core (docs/adr/0053).
@@ -60,7 +62,8 @@ idf_component_register(
              # main.c's MQTT discovery: the image's version, from its app
              # description (phase 4g).
              esp_app_format
-             # main.c: whether a PC is on the serial port's cable.
+             # main.c: whether a PC is on the serial port's cable; console.c: a
+             # password read from that port.
              esp_driver_usb_serial_jtag
              # fw_update.c: the OTA slots, the image's header, the partitions.
              app_update bootloader_support esp_partition

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Defaults only. sdkconfig itself is gitignored: after menuconfig it holds the
-# Wi-Fi SSID, the password and the broker address.
+# Defaults only. sdkconfig itself is gitignored. No network, no broker and no
+# password belongs in either: those are kept on the board (ADR 0065).
 
 CONFIG_IDF_TARGET="esp32s3"
 

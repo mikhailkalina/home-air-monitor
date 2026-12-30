@@ -710,7 +710,8 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
 - **A week later it is scarcer**: with a session 31,303 bytes were free on 2026-12-30, and 27,831 at the least, of
   275,079 at the start. The history of the readings is none of it: the evening before it was the same.
 - **The dump of a crash costs 4 KB of it** (ADR 0063), since 2026-12-30: 27,483 bytes free with a session, 23,295 at the least.
-  With the card on the screen (ADR 0064) it was 26,687 and 22,755 the same day.
+  With the card on the screen (ADR 0064) it was 26,687 and 22,755 the same day, and with the network's settings kept on the board (ADR 0065)
+  24,923 and 21,427.
 - **"IRAM 100 % used" in `idf.py size` is not a shortage.** IRAM and DRAM are
   two views onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
@@ -854,7 +855,7 @@ its entry.
 - **A connection that the broker's host refuses at once still costs both attempts their 6 s**, 12 s of radio and some
   1.2 C by an ESTIMATE: `port_telemetry` says only that there is no session yet, not that an attempt is over. Whether
   that is worth a word more in the port is the owner's. ("The battery mode on the board")
-- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: 40 of 40 so
+- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: 44 of 44 so
   far, two nights among them; over a day with people about, none later than 15 s after a measurement of it. ("The battery
   mode on the board")
 - **CO2's scatter from shot to shot**, some 30 ppm where the periodic mode has 5 to 14: in a quiet night it asked for most of
@@ -878,6 +879,8 @@ its entry.
 - **Wi-Fi gone for an hour**; and whether an attempt the access point refused
   should reset the backoff, since the point is there. The second is the owner's.
   ("Wi-Fi on the board", "MQTT on the board")
+- **The network and the broker kept on the board** (ADR 0065), given at its console on 2026-12-30: what an update from the card and a wake from
+  deep sleep find of them, and a password typed by hand. ("The network's settings on the board")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
 
@@ -919,12 +922,10 @@ its entry.
   - a stale number at 10, as nothing was stale that day;
   - a choice of layout, style and unit after a restart, an update and a deep sleep: the log does not name what a boot has
     read, so it is the owner's to see.
-- **The history of the readings** (ADR 0062), recorded since 2026-12-30 ("The history of the readings" in the log); still to be seen:
-  - the graphs by eye, on a day of the owner's own readings: a curve of 3 px, the rings, a line across in the grey of 11, and what a
-    partial refresh leaves where the curve before it was;
+- **The history of the readings** (ADR 0062), recorded since 2026-12-30, its graphs accepted by the owner that day ("The history of the
+  readings" in the log); still to be seen:
   - how long the glass takes from a tap: the simulator has 1.8 s for a graph that opens and 0.85 for another period, both by
     the panel alone; a week's, which is 160 KB of flash, once there is a week, a month's, 690 KB, and a stretch far back, up to a megabyte;
-  - the arrows back and forth, a stretch's dates in the header, and the pale angle where there is nothing to go to;
   - the event loop's stack once a graph has been drawn, 3,468 bytes being left without;
   - a finger between two readings, and whether anybody finds without being told that a reading answers;
   - on a battery: a record for each wake that measured, and the ring's end after a sleep;
@@ -949,12 +950,12 @@ its entry.
   - the comma of the large numbers, raised by a twenty-fourth of their size, at a glance and close up;
   - Cyrillic and Lithuanian letters at the sizes of names and words, "ў", "ї" and "ė" above all, whose marks are thin;
   - the choice after a restart, an update and a deep sleep.
-- **The date, the seconds and the card** (ADR 0023, 0057 and 0064), on the board since 2026-12-30 ("The card on the screen" in the log); still to be seen:
+- **The date, the seconds and the card** (ADR 0023, 0057 and 0064), on the board since 2026-12-30, the card's page accepted by the owner that day
+  ("The card on the screen" in the log); still to be seen:
   - by eye: the open arrow, whose lines are 4 px; the grey seconds at 28 px, which change with every redraw, and what they leave when USB goes; the card's
     signs told from one another at a glance, "!" in a card filled with black, and the grey of one that is out;
-  - on the card's page: an ejection and "Connect the card", by a finger; the card pulled out without a question, which the page is to say within some 10 s, and put
-    back, found within a minute or at once by "Check again";
-  - the sign and the page while the card is a USB disk, and after it;
+  - the card pulled out without a question, which its page is to say within some 10 s, and put back, found within a minute or at once by "Check again";
+  - the page while the card is a USB disk, whose sign the owner has seen and accepted, and both after it;
   - on a battery: an ejected card that stays out through the wakes and a boot by the button, and a sign drawn in a wake before the card is looked at;
   - an ejection that fails, a card that is full, one that refuses what is written: on the host alone, and the last two not to be brought about on purpose.
 - **Why a grey is lighter on a white screen than on a chart** (ADR 0013, amended): by how many rows are driven it is not.

@@ -5,6 +5,25 @@
 #include <stddef.h>
 #include <string.h>
 
+const char *adp_net_credentials_fault(const char *ssid, const char *password)
+{
+    const size_t ssid_len = (ssid != NULL) ? strlen(ssid) : 0u;
+    const size_t password_len = (password != NULL) ? strlen(password) : 0u;
+    if (ssid_len == 0u) {
+        return "no SSID: nothing to join";
+    }
+    if (ssid_len > PORT_NET_SSID_MAX) {
+        return "the SSID is longer than 32 octets";
+    }
+    if (password_len > ADP_NET_PASSWORD_MAX) {
+        return "the password is longer than 64 characters";
+    }
+    if (password_len > 0u && password_len < ADP_NET_PASSWORD_MIN) {
+        return "the password is shorter than 8 characters, which WPA2 does not take";
+    }
+    return NULL;
+}
+
 adp_net_machine_config_t adp_net_machine_config_default(void)
 {
     const adp_net_machine_config_t cfg = {

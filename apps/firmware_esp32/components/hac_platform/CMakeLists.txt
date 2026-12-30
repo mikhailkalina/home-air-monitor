@@ -28,10 +28,11 @@ idf_component_register(
         ${HAC_ROOT}/platform/esp32_t5s3/adp_net_pure.c
         # The MQTT client behind port_telemetry, over esp-mqtt, and its
         # decisions, which the host tests from this location (phase 4g,
-        # docs/adr/0033). Linked only into an image with a broker: without
-        # one nothing calls adp_mqtt_init().
+        # docs/adr/0033).
         ${HAC_ROOT}/platform/esp32_t5s3/adp_mqtt.c
         ${HAC_ROOT}/platform/esp32_t5s3/adp_mqtt_pure.c
+        # The network and the broker that are kept on the board (docs/adr/0065).
+        ${HAC_ROOT}/platform/esp32_t5s3/net_settings.c
         ${HAC_ROOT}/platform/esp32_t5s3/board_power.c
         # Deep sleep and its wakes (docs/adr/0053): linked into the firmware alone.
         ${HAC_ROOT}/platform/esp32_t5s3/board_sleep.c

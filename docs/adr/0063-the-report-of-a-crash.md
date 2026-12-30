@@ -70,7 +70,7 @@ reads ESP-IDF's summary and erases the sector. There is no port: nothing on a PC
 **It holds the stacks of all tasks, and with them whatever lay there: the Wi-Fi's password and the broker's can be in one.** The
 seven made on the first day had neither, which says nothing of the next. So neither a dump, nor a file from `crash/`, nor what was
 decoded from either is committed, attached to an issue or a pull request, or sent to anybody. `.gitignore` has `*.bin`, `*.elf` and `out/`; that is a help and no guard. The same holds for the ELF of a build
-with credentials, which has them in plain text. What may be shown is the few lines of a decoded call stack, once somebody has
+with credentials, which has them in plain text (none has since ADR 0065; the dump may, as before). What may be shown is the few lines of a decoded call stack, once somebody has
 read them.
 
 ### Decoding one
@@ -82,7 +82,7 @@ the crash's line in the log; ESP-IDF prints the running image's on the console a
     . $HOME/esp/esp-idf/export.sh
     esp-coredump --chip esp32s3 info_corefile -t raw -c <the file> <that ELF>
 
-**A rebuild writes over the ELF**, and the same source builds another one: the version, the date and the credentials are in it. So
+**A rebuild writes over the ELF**, and the same source builds another one: the version and the date are in it, and until ADR 0065 the credentials. So
 whoever flashes a build that is to run for longer than a session keeps its ELF, in the gitignored
 `out/elf/<first nine digits>.elf`. Without it the log's addresses mean nothing either.
 

@@ -49,6 +49,11 @@ typedef struct {
 // and `out` zeroed.
 const char *adp_mqtt_parse_uri(const char *uri, adp_mqtt_broker_t *out);
 
+// The same for the broker with a user and a password, NULL or "" for none of either: a password
+// alone is refused, since MQTT sends none without a user name (3.1.2.9).
+const char *adp_mqtt_access_fault(const char *uri, const char *username, const char *password,
+                                  adp_mqtt_broker_t *out);
+
 // --- a ring of slots: one producer, one consumer ---------------------------------
 //
 // The caller keeps the slots and the lock; this keeps the indices. The
