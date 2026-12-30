@@ -5161,8 +5161,10 @@ cable. Two reports more, compared and decoded as the five were.
 - *On a battery*: `hang` at 10:47:28 and the cable pulled at once. The watchdog restarted the board 26 s later, on the cell
   (`source=battery`, 3,978 mV). A whole boot: the card mounted, 30,756 bytes copied in 84 ms and cleared in 22, before the first frame.
   One file, `..._elf124009327_4.bin`, `hac_pump` in `hang_watch_hang_if_asked`. Then the first session at the broker.
-- *The deep sleep after it was not seen*: a report over a Wi-Fi that took four attempts, then the owner's finger, which opened a
-  graph and went home, and USB was back 54 s after the restart.
+- *The deep sleep after it.* USB was back 54 s after the restart, before any: a session over a Wi-Fi that took four attempts, then the
+  owner's finger, which opened a graph and went home. So the cable was pulled once more in the same run, at 10:55:52, and the board
+  was in deep sleep 7 s later. Three wakes by the timer, each asleep again, none with a word of a report, and USB woke it at
+  10:59:33 into a whole boot that found nothing to copy.
 - *By the owner*, both times: the picture on the glass is whole.
 
 *Not seen*: a board without the partition. The seven files are still in the card's `crash/`.
