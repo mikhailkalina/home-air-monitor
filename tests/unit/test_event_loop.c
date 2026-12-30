@@ -60,6 +60,20 @@ static void facts(void *ctx, screen_inputs_t *in)
     in->usb = g_usb;
 }
 
+// The composition's work, on the loop's task.
+static struct {
+    uint32_t calls;
+    uint64_t last_ms;
+} g_work;
+
+static uint64_t work(void *ctx, uint64_t now_ms)
+{
+    (void)ctx;
+    g_work.calls++;
+    g_work.last_ms = now_ms;
+    return APP_CORE_NO_DEADLINE;
+}
+
 static void stand_still_for_a_minute(void)
 {
     vTaskDelay(pdMS_TO_TICKS(MINUTE_MS));
@@ -116,6 +130,7 @@ static void start_with(bool a_sensor)
     fake_finger_init(&g_finger);
     memset(&g_life, 0, sizeof(g_life));
     memset(&g_rest, 0, sizeof(g_rest));
+    memset(&g_work, 0, sizeof(g_work));
     g_usb = USB_LINK_NONE;
     g_zone = time_zone_eu(120);
 
@@ -136,7 +151,10 @@ static void start_with(bool a_sensor)
         .glass_pixels_size = sizeof(g_glass_pixels),
         .storage = adp_storage_host_port(&g_storage),
         .sleep_room = &g_sleep_room,
-        .hooks = {.ctx = &g_panel, .facts = facts, .around_redraw = fake_panel_supply},
+        .hooks = {.ctx = &g_panel,
+                  .facts = facts,
+                  .work = work,
+                  .around_redraw = fake_panel_supply},
     };
     app_core_config_t cfg = app_core_config_default();
     HAC_CHECK_EQ_INT(app_core_init(&g_core, &core, &cfg), HAL_OK);
@@ -306,6 +324,23 @@ static void the_card_lent_wakes_the_loop_at_once(void)
     stop();
 }
 
+// The report is on the card: its flash is cleared now, and not in ten seconds' time -- a
+// restart until then would copy it again.
+static void a_crashs_report_on_the_card_wakes_the_loop_at_once(void)
+{
+    start();
+    fake_rtos_run_until(MINUTE_MS);
+    const uint64_t posted_ms = sensor_manager_slot(&g_sensors, 0u)->due_ms - 200u;
+    fake_rtos_run_until(posted_ms);
+    const uint32_t calls = g_work.calls;
+
+    event_loop_post_crash_report();
+    fake_rtos_run_until(posted_ms + 100u);
+    HAC_CHECK_EQ_INT(g_work.calls - calls, 1);
+    HAC_CHECK(g_work.last_ms < posted_ms + TICK_MS);
+    stop();
+}
+
 static void with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone(void)
 {
     start();
@@ -376,6 +411,7 @@ int main(void)
     HAC_RUN(the_clock_set_wakes_the_loop_and_the_sensor_is_read_after_the_redraw);
     HAC_RUN(a_tap_wakes_the_loop_at_once);
     HAC_RUN(the_card_lent_wakes_the_loop_at_once);
+    HAC_RUN(a_crashs_report_on_the_card_wakes_the_loop_at_once);
     HAC_RUN(with_nothing_to_draw_the_loop_wakes_for_the_sensors_alone);
     HAC_RUN(a_failing_panel_does_not_keep_the_loop_awake);
     HAC_RUN(a_wait_slept_through_is_not_waited_again);

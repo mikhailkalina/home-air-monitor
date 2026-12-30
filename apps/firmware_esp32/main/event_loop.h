@@ -90,6 +90,10 @@ void event_loop_post_usb(void);
 // hand -- the composition's work looks now. As event_loop_post_input().
 void event_loop_post_time(void);
 
+// From another task: a crash's report is on the card, and its flash to be cleared -- the
+// composition's work looks now. As event_loop_post_input().
+void event_loop_post_crash_report(void);
+
 #ifdef __cplusplus
 }
 #endif

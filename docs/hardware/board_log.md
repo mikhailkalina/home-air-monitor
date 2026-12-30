@@ -5121,3 +5121,36 @@ way. Flashed over USB with everything that `flash_args` names.
 
 *Not seen yet*, for each takes a finger or a battery: a graph on the glass, how long a week's takes to read, a period's partial refresh, and a
 record after a deep sleep.
+
+## The report of a crash (phase 6, ADR 0063)
+
+**A crash and a hang, provoked**, 2026-12-30, 08:44 to 08:56 UTC. The board ran `a458c11-dirty` on USB, with its card in and nothing
+under way. Three builds of the firmware with BSEC (`b4ec97b-dirty`), flashed over USB, each known by the start of its ELF's SHA-256. The console's
+`crash` writes to address 0, its `hang` stops the event loop. Five reports, each compared with its file on the card by hash and
+decoded with its build's ELF.
+
+| Build | What | File in `crash/` | Bytes | The dump says |
+|---|---|---|---|---|
+| `349913640` | crash | `2026-12-30_elf349913640.bin` | 29,988 | `console_repl` in `cmd_crash`, a store to 0x0 |
+| `bff5957d8` | crash | `2026-12-30_elfbff5957d8.bin` | 29,988 | the same |
+| | hang | `..._elfbff5957d8_2.bin` | 30,756 | the watchdog's words; `hac_pump` in `hang_watch_hang_if_asked` |
+| `124009327` | hang | `2026-12-30_elf124009327.bin` | 30,756 | the same |
+| | crash | `..._elf124009327_2.bin` | 29,988 | the first's |
+
+- **After a hang the "crashed task" is `IDLE1`**, the one that the watchdog's interrupt stopped. The event loop is the seventh of the
+  dump's threads, `hac_pump`, with its calls from `pump_task()` to `hang_watch.c`'s line that waits for ever.
+- *The first build* logged two errors, `mmap: esp_mmu_map(536): paddr block is mapped already`: ESP-IDF's summary maps the partition, and the
+  report had it mapped. The copy was whole all the same. They take turns since.
+- *The second* showed the watchdog's reason over two lines of the log, and beside it `cause=395552 address=0xa5a5a5a5`, registers
+  that no exception had set. A reason is one line since, and has no registers beside it.
+- *Times*: 0.35 to 0.37 s from the command to the bootloader's first line, where a plain restart had 0.12. The card is mounted a
+  second after that, the copy takes 104 to 115 ms with its lines in the log, during the boot's first refresh, which ended without an error each
+  time (`epd_draw_error=0`). The flash is cleared right after it, in 18 to 35 ms.
+- *The hang* restarted the board 28.6 and 29.4 s after the command, by the watchdog's 30 s from the last sign of life.
+- *Memory*: with a session at the broker 27,455 to 27,499 bytes of internal RAM are free and 23,295 at the least, where the
+  build before had 31,303 and 27,831. The card's task has 1,956 bytes of its stack left after a report, 2,676 without one, and
+  the event loop's 3,344.
+- None of the credentials that the image was built with is in any of the five.
+
+*Not seen*: a report that waits for a card, which takes a hand at the slot; a board without the partition; a crash on a battery. The
+five files are still in the card's `crash/`.

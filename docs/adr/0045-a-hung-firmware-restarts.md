@@ -57,7 +57,8 @@ none for 30 s restarts** (`apps/firmware_esp32/main/hang_watch.c`).
   the test app, the slideshow, the calibration image and the power probe's
   program share the defaults and have no event loop to watch.
 - Who stood still is kept in RTC memory and logged at the next boot. The panic's
-  own lines reach only an attached terminal, never the card.
+  own lines reach only an attached terminal, never the card. *Since 2026-12-30 the
+  stacks of all tasks do, by way of the flash: ADR 0063.*
 
 **What is not watched: the card's, the touch, the Wi-Fi and the MQTT tasks.** The
 device measures and shows without any of them. A card that takes seconds over

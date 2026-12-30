@@ -241,6 +241,13 @@ cd apps/photo_frame/esp32 && idf.py build
 cd apps/firmware_esp32 && idf.py -B build-calibration -D SDKCONFIG=build-calibration/sdkconfig \
     -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.calibration" build
 
+# What a crash left (ADR 0063): crash/<day>_elf<hash>.bin on the card, by the first nine digits of
+# the ELF's SHA-256, which alone decodes it. A rebuild writes over the ELF: keep that of whatever is
+# flashed to stay. The console's `crash` and `hang` make one
+ELF=apps/firmware_esp32/build-bsec/home_air_monitor.elf
+mkdir -p out/elf && cp $ELF out/elf/$(sha256sum $ELF | cut -c1-9).elf
+esp-coredump --chip esp32s3 info_corefile -t raw -c <file> out/elf/<hash>.elf   # after export.sh
+
 # Power probe (ADR 0042): the bench image for a Power Profiler recording, installed from
 # the card; a power-on without USB runs the program once, then the usual firmware ever
 # after. CONFIG_HAC_POWER_PROBE_PROGRAM: 4 the wakes (the overlay's; flash its bootloader too,
@@ -272,6 +279,9 @@ the phase landed (the old files kept as `sdkconfig.old`); any other one needs th
 - `sdkconfig.credentials` — the Wi-Fi network and its password (ADR 0032), the MQTT broker,
   its user and password (ADR 0033); the repository has `sdkconfig.credentials.example`. An image built with credentials holds them in plain
   text: never attach one, nor an sdkconfig, to an issue or a pull request.
+- A crash's dump, from the card's `crash/` or the flash, and what was decoded from one: it holds every
+  task's stack, and perhaps the passwords (ADR 0063). Never attach one to an issue or a pull request, nor
+  the ELF of a build with credentials.
 - Any credentials, tokens, certificates or keys. Provide `credentials.h.example` instead.
 - Anything from Bosch's BSEC/BSEC2 archive: the binary (`libalgobsec.a`) ships under a
   proprietary Bosch agreement, and the headers, configurations (`bsec_iaq.c`/`.config`) and
@@ -396,8 +406,9 @@ order". Done of it: all before the languages, the home screen drawn from tables 
 what the layout shows (ADR 0056), its states in icons, with fonts of any characters (ADR 0057), the
 menu that the stripes open, for the layout and the units (ADR 0058), three styles in each of
 two layouts, a table for each (ADR 0060), ten languages, whose words are drafts until a native
-speaker has read them (ADR 0061), and the history of the readings in flash of its own, with a graph of
-each (ADR 0062), whose partition table a board gets over USB alone.
+speaker has read them (ADR 0061), the history of the readings in flash of its own, with a graph of
+each (ADR 0062), whose partition table a board gets over USB alone, and a crash's report on the card
+(ADR 0063).
 
 Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan". Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open

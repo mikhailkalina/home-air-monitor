@@ -112,3 +112,14 @@ CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 # CONFIG_MQTT_TRANSPORT_WEBSOCKET is not set
 CONFIG_MQTT_TASK_CORE_SELECTION_ENABLED=y
 CONFIG_MQTT_USE_CORE_0=y
+
+# What a crash leaves (docs/adr/0063-the-report-of-a-crash.md): the panic handler, the watchdog's
+# too, writes every task's stack to the partition `coredump`, and the next boot copies it to the
+# card. Without that partition it writes nothing and restarts as before.
+# apps/firmware_esp32/main/crash_dump.c refuses to build with an sdkconfig that predates this.
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+# crash_report.c checks it itself, and only at a boot with a card: ESP-IDF's check at every boot
+# would be every wake's on a battery.
+# CONFIG_ESP_COREDUMP_CHECK_BOOT is not set
+# The dump's own lines in the panic's text cost its stack, and so internal RAM, some 5 KB.
+# CONFIG_ESP_COREDUMP_LOGS is not set

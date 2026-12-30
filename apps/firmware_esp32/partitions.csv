@@ -10,9 +10,9 @@
 #   history   the readings' history, a ring over its sectors, without a file
 #             system (core/history/history_log.h). Its subtype is the project's
 #             own, from the range that ESP-IDF leaves to applications.
-#   coredump  for the report of a crash, which nothing writes yet: here because
-#             a table changes only by a flash over USB, never by an update from
-#             the card.
+#   coredump  what a panic leaves, written by ESP-IDF's handler, until the next
+#             boot has copied it to the card (docs/adr/0063). A board that was only
+#             ever updated from the card has none: that brings no table.
 #   storage   the rest, free. The port_flash contract writes over it on the
 #             board (tests/contract/esp32/test_port_flash_contract.c). Its
 #             subtype says nothing: no file system is on it.

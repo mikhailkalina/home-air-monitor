@@ -897,6 +897,21 @@ static int cmd_hang(int argc, char **argv)
     return 0;
 }
 
+// A crash for real, on this task: what the panic leaves in flash, for the next boot to put on the
+// card (docs/adr/0063-the-report-of-a-crash.md).
+static int cmd_crash(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    printf("CRASH writing to address 0 now -- the report is in the card's crash/ after the "
+           "restart\n");
+    fflush(stdout);
+    usleep(RESTART_DRAIN_US);
+    int *volatile nowhere = NULL;  // volatile: the compiler is not to see it coming
+    *nowhere = 1;
+    return 0;  // not reached
+}
+
 // --- the commands --------------------------------------------------------------------
 
 // In the order `help` lists them, and the boot's line names them.
@@ -997,6 +1012,11 @@ static const esp_console_cmd_t COMMANDS[] = {
         .help = "Stop the event loop, for the watchdog to restart the board; hang update: stop "
                 "the next update from the card before its first frame",
         .func = cmd_hang,
+    },
+    {
+        .command = "crash",
+        .help = "Crash this task, for the report that the next boot puts on the card",
+        .func = cmd_crash,
     },
 };
 #define COMMAND_COUNT (sizeof(COMMANDS) / sizeof(COMMANDS[0]))

@@ -709,6 +709,7 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
   then fails far from its cause.
 - **A week later it is scarcer**: with a session 31,303 bytes were free on 2026-12-30, and 27,831 at the least, of
   275,079 at the start. The history of the readings is none of it: the evening before it was the same.
+- **The dump of a crash costs 4 KB of it** (ADR 0063), since 2026-12-30: 27,483 bytes free with a session, 23,295 at the least.
 - **"IRAM 100 % used" in `idf.py size` is not a shortage.** IRAM and DRAM are
   two views onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
@@ -721,7 +722,7 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
 Matter will claim its share of both: measure again when it lands (phase 7).
 
 **The flash**, 16 MB (`apps/firmware_esp32/partitions.csv`): two app slots of 4 MB; then, since 2026-12-30, 1 MB of the readings' history,
-1 MB for a crash's dump, which nothing writes yet, and 5.9 MB unused. A table comes over USB alone, never with an update
+1 MB for a crash's dump, of which one takes 30 KB (ADR 0063), and 5.9 MB unused. A table comes over USB alone, never with an update
 from the card (ADR 0062). This board has the present one.
 
 ## Open items
@@ -884,6 +885,9 @@ its entry.
 - **The USB disk's other endings** -- the PC asleep, a charger, the cable pulled
   on a battery --, its throughput, and a second session in one boot. ("The card
   as a USB disk on the board")
+- **A crash's report** (ADR 0063) as nobody has provoked it: with the card out, which it waits for in the flash; on a battery,
+  where the restart is a whole boot; and on a board whose partition table is older. A real one, above all. ("The report of a
+  crash")
 - **Firmware from the card**: an older image back, and the version in Home
   Assistant after it. ("Firmware from the card on the board")
 

@@ -163,7 +163,8 @@ home-air-monitor/
 │   │   │                           #   partitions.csv
 │   │   ├── main/                   # main.c, the composition; event_loop.c, the task that steps the
 │   │   │   │                       #   core and waits; card_writer.c, the card's task; the console,
-│   │   │   │                       #   the update from the card, the clock from the network
+│   │   │   │                       #   the update from the card, the clock from the network, a
+│   │   │   │                       #   crash's report on its way to the card (ADR 0063)
 │   │   │   └── bench/              # what measures the board, behind Kconfig symbols of its own
 │   │   ├── components/             # hac_core, hac_drivers, hac_platform, hac_contract: thin
 │   │   │                           #   wrappers over the directories above
@@ -196,7 +197,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| What else phase 6 was to have -- the network's settings on the device, firmware over the network, a crash's dump, for which the partition table has room, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
+| What else phase 6 was to have -- the network's settings on the device, firmware over the network, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 
@@ -596,6 +597,12 @@ its content refreshes are paced by update milestones rather than sensors.
 **A firmware that hangs restarts** (ADR 0045). The board's event loop gives ESP-IDF's
 task watchdog a sign of life at every pass (`hang_watch.c`); after 30 s without one the
 board restarts, and an update from the card that has not confirmed itself is rolled back.
+
+**What a crash leaves reaches the card** (ADR 0063). ESP-IDF's panic handler, the watchdog's too,
+writes every task's stack to the partition `coredump`. At the next mount the card's task copies that
+to `crash/` and logs what it says; the event loop's task clears it, between two redraws. Without a
+card it stays. No port: nothing on a PC writes such a dump, and what is decided about one is in
+`crash_report.c`, without ESP-IDF.
 
 ---
 

@@ -1672,3 +1672,20 @@ can be told from outside: which of two equally near readings a finger is on, and
 
 On the board the ring goes on after a restart, and `port_flash`'s contract passes there. What a finger opens is still to be seen, and so is a night on a
 battery (`docs/hardware/board_notes.md`, open items).
+
+## Phase 6, step 8: the report of a crash
+
+Branch `phase-6-crash-report`, 2026-12-30 (ADR 0063; ADR 0045 and 0062, noted there). What requirements 16 asked for as crash
+diagnostics: ESP-IDF writes the stacks of all tasks to the flash at a panic, the watchdog's among them, and the next boot copies them to
+a file in the card's `crash/`, logs what they say and clears them. The console got `crash` for it.
+
+Most of the work was in who does what. A read of the flash by the driver stops both cores, and the card is mounted while the first
+frame is drawn: so the card's task maps the partition and does not read it. An erasure stops them for longer: so the event loop's
+task does that, between two redraws. One sector is erased and not the megabyte.
+
+**Twenty-six faults put in on purpose** in what decides, two in the card's task and one in the event loop's: each is found by the
+test that it belongs to. Two things only the board could say, and both were fixed the same hour with a test each: ESP-IDF's
+summary wants the partition for itself, and its words after a hang are of two lines, with registers beside them that mean nothing.
+
+On the board a crash and a hang left five files, and each decodes to its task and its line. It costs 4 KB of internal RAM, of which
+23 KB are left at the least.
