@@ -36,8 +36,8 @@ extern "C" {
 #define SCREEN_HISTORY_GRAPH_H 255
 // The buttons under it, one beside the other from MENU_MARGIN on, in a line that begins here.
 #define SCREEN_HISTORY_PERIODS_Y 463
-#define SCREEN_HISTORY_PERIOD_W 224
-#define SCREEN_HISTORY_PERIOD_GAP 8
+#define SCREEN_HISTORY_PERIOD_W 176
+#define SCREEN_HISTORY_PERIOD_GAP 10
 
 // What a tap at (x, y) of the history of `quantity` asks for: MENU_HOME, MENU_BACK, MENU_PERIOD, or
 // nothing.

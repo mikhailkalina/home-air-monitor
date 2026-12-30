@@ -8,7 +8,7 @@
 // Up and down the graph has the values that there are and a little more, however few they span:
 // but at least so much that what a sensor makes of still air is no mountains. The lines across are
 // at round numbers of the unit that is shown, GRAPH_LEVELS_MAX of them at the most; those down at
-// whole hours of the local time, or at midnights with their dates.
+// whole hours of the local time, or at midnights with their dates, a month's at round ones.
 //
 // Pure: everything it needs is handed in.
 
@@ -35,6 +35,7 @@ typedef enum {
     GRAPH_8_HOURS,
     GRAPH_DAY,
     GRAPH_WEEK,
+    GRAPH_MONTH,
     GRAPH_PERIOD_COUNT,
 } graph_period_t;
 
@@ -62,6 +63,12 @@ typedef struct {
 } graph_view_t;
 
 uint32_t graph_period_s(graph_period_t period);
+
+// CHOICE, the owner's: what a graph opens with. MEASURED, over 62 days of recordings: in eight
+// hours the air changes by enough to see, 200 ppm or 1 degree, in 65 to 90 of a hundred, and in one
+// hour in 7 to 20; the pressure by 5 hPa in a week always, and in a day every other time
+// (docs/adr/0062-the-history-of-the-readings.md, amended).
+graph_period_t graph_period_first(quantity_t quantity);
 
 // `series` is of `quantity` over `period`, or NULL where there is no history.
 void graph_view_build(graph_view_t *g, const history_series_t *series, quantity_t quantity,

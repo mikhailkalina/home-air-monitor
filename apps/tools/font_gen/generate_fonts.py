@@ -100,7 +100,7 @@ UNIT_WORDS = ("KILOOHM", "MEGAOHM", "MMHG")
 # which is the largest line there and a small one once the update has failed, and their small lines.
 MENU_WORDS = ("MENU", "SCREEN", "LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "FIRMWARE",
               "DIAGNOSTICS", "AIR", "CLIMATE", "SENSORS", "HISTORY", "UNITS", "HOUR", "8_HOURS",
-              "DAY", "WEEK")
+              "DAY", "WEEK", "MONTH")
 TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS", "SENSORS", "PRESSURE", "HISTORY")
 VALUE_WORDS = ("SCREEN_HOLDS", "DIAGNOSTICS_HOLDS", "SENSORS_HOLD", "HISTORY_HOLDS", "MIN", "MEAN",
                "MAX", "NO_DATA")

@@ -10,7 +10,7 @@
 #include "ui/fonts/font.h"
 #include "ui/fonts/font_roboto.h"
 
-static const uint8_t k_bitmap_data[6445] = {
+static const uint8_t k_bitmap_data[6493] = {
     0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0, 0xf0,
     0x00, 0x00, 0x00, 0x70, 0xf8, 0xf8, 0x70, 0x70, 0xf8, 0xf8, 0x70, 0x01, 0x80, 0x07, 0x80, 0x3f,
     0x80, 0xff, 0x80, 0xff, 0x80, 0xe7, 0x80, 0x07, 0x80, 0x07, 0x80, 0x07, 0x80, 0x07, 0x80, 0x07,
@@ -206,7 +206,10 @@ static const uint8_t k_bitmap_data[6445] = {
     0x3c, 0xf0, 0x3c, 0xf0, 0x7c, 0xfc, 0xfc, 0x7f, 0xfc, 0x7f, 0xbc, 0x1f, 0x3c, 0x38, 0x78, 0x3c,
     0x78, 0x38, 0x78, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf0, 0x3c, 0xf0, 0x3c, 0xf0, 0x3c, 0xf0,
     0x3c, 0xf0, 0x3c, 0xf0, 0x3c, 0xf0, 0x3c, 0xf0, 0x3c, 0xf0, 0x3c, 0xf0, 0x3c, 0xf0, 0x3c, 0xf0,
-    0x3c, 0xf0, 0x7c, 0xfc, 0xfc, 0x7f, 0xfc, 0x7f, 0xbc, 0x1f, 0x3c, 0x00, 0xf8, 0x00, 0xf0, 0x01,
+    0x3c, 0xf0, 0x7c, 0xfc, 0xfc, 0x7f, 0xfc, 0x7f, 0xbc, 0x1f, 0x3c, 0x07, 0xe0, 0x1f, 0xf0, 0x3f,
+    0xf8, 0x7c, 0x7c, 0x78, 0x3c, 0x00, 0x3c, 0x00, 0x3c, 0x0f, 0xfc, 0x3f, 0xfc, 0x7f, 0x3c, 0xf8,
+    0x3c, 0xf0, 0x3c, 0xf0, 0x3c, 0xf8, 0xfc, 0x7f, 0xfc, 0x3f, 0xfe, 0x1f, 0x1e, 0x00, 0x3c, 0x00,
+    0x78, 0x00, 0x70, 0x00, 0x70, 0x00, 0x7c, 0x00, 0x7c, 0x00, 0x3c, 0x00, 0xf8, 0x00, 0xf0, 0x01,
     0xe0, 0x03, 0xc0, 0x03, 0x80, 0x00, 0x00, 0x00, 0x00, 0x07, 0xe0, 0x1f, 0xf8, 0x3f, 0xfc, 0x7e,
     0x7c, 0x78, 0x3e, 0xf8, 0x1e, 0xf0, 0x00, 0xf0, 0x00, 0xf0, 0x00, 0xf0, 0x00, 0xf0, 0x00, 0xf8,
     0x1e, 0x78, 0x3e, 0x7e, 0x7c, 0x3f, 0xf8, 0x1f, 0xf0, 0x07, 0xe0, 0x07, 0x80, 0x07, 0x80, 0x07,
@@ -416,7 +419,7 @@ static const uint8_t k_bitmap_data[6445] = {
     0x80, 0x0f, 0x00, 0x1e, 0x00, 0x38, 0x00, 0x78, 0x00, 0xff, 0xc0, 0xff, 0xc0,
 };
 
-static const font_glyph_t k_glyphs[130] = {
+static const font_glyph_t k_glyphs[131] = {
     {.width = 0,
      .height = 0,
      .x_offset = 0,
@@ -817,410 +820,416 @@ static const font_glyph_t k_glyphs[130] = {
      .height = 24,
      .x_offset = 1,
      .x_advance = 17,
+     .y_offset = -17,
+     .bitmap_offset = 3131},  // 0x105
+    {.width = 15,
+     .height = 24,
+     .x_offset = 1,
+     .x_advance = 17,
      .y_offset = -24,
-     .bitmap_offset = 3131},  // 0x107
+     .bitmap_offset = 3179},  // 0x107
     {.width = 15,
      .height = 23,
      .x_offset = 1,
      .x_advance = 17,
      .y_offset = -23,
-     .bitmap_offset = 3179},  // 0x117
+     .bitmap_offset = 3227},  // 0x117
     {.width = 15,
      .height = 24,
      .x_offset = 1,
      .x_advance = 17,
      .y_offset = -17,
-     .bitmap_offset = 3225},  // 0x119
+     .bitmap_offset = 3273},  // 0x119
     {.width = 9,
      .height = 24,
      .x_offset = 0,
      .x_advance = 10,
      .y_offset = -24,
-     .bitmap_offset = 3273},  // 0x142
+     .bitmap_offset = 3321},  // 0x142
     {.width = 14,
      .height = 25,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -25,
-     .bitmap_offset = 3321},  // 0x144
+     .bitmap_offset = 3369},  // 0x144
     {.width = 17,
      .height = 29,
      .x_offset = 1,
      .x_advance = 20,
      .y_offset = -29,
-     .bitmap_offset = 3371},  // 0x15a
+     .bitmap_offset = 3419},  // 0x15a
     {.width = 14,
      .height = 24,
      .x_offset = 1,
      .x_advance = 16,
      .y_offset = -24,
-     .bitmap_offset = 3458},  // 0x15b
+     .bitmap_offset = 3506},  // 0x15b
     {.width = 14,
      .height = 23,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -23,
-     .bitmap_offset = 3506},  // 0x16b
+     .bitmap_offset = 3554},  // 0x16b
     {.width = 14,
      .height = 24,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 3552},  // 0x173
+     .bitmap_offset = 3600},  // 0x173
     {.width = 17,
      .height = 30,
      .x_offset = 1,
      .x_advance = 19,
      .y_offset = -30,
-     .bitmap_offset = 3600},  // 0x179
+     .bitmap_offset = 3648},  // 0x179
     {.width = 4,
      .height = 23,
      .x_offset = 3,
      .x_advance = 9,
      .y_offset = -23,
-     .bitmap_offset = 3690},  // 0x406
+     .bitmap_offset = 3738},  // 0x406
     {.width = 21,
      .height = 23,
      .x_offset = 0,
      .x_advance = 21,
      .y_offset = -23,
-     .bitmap_offset = 3713},  // 0x410
+     .bitmap_offset = 3761},  // 0x410
     {.width = 17,
      .height = 23,
      .x_offset = 2,
      .x_advance = 20,
      .y_offset = -23,
-     .bitmap_offset = 3782},  // 0x411
+     .bitmap_offset = 3830},  // 0x411
     {.width = 17,
      .height = 23,
      .x_offset = 2,
      .x_advance = 20,
      .y_offset = -23,
-     .bitmap_offset = 3851},  // 0x412
+     .bitmap_offset = 3899},  // 0x412
     {.width = 15,
      .height = 23,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -23,
-     .bitmap_offset = 3920},  // 0x413
+     .bitmap_offset = 3968},  // 0x413
     {.width = 23,
      .height = 29,
      .x_offset = 0,
      .x_advance = 24,
      .y_offset = -23,
-     .bitmap_offset = 3966},  // 0x414
+     .bitmap_offset = 4014},  // 0x414
     {.width = 15,
      .height = 23,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -23,
-     .bitmap_offset = 4053},  // 0x415
+     .bitmap_offset = 4101},  // 0x415
     {.width = 18,
      .height = 23,
      .x_offset = 2,
      .x_advance = 22,
      .y_offset = -23,
-     .bitmap_offset = 4099},  // 0x418
+     .bitmap_offset = 4147},  // 0x418
     {.width = 18,
      .height = 23,
      .x_offset = 2,
      .x_advance = 21,
      .y_offset = -23,
-     .bitmap_offset = 4168},  // 0x41a
+     .bitmap_offset = 4216},  // 0x41a
     {.width = 23,
      .height = 23,
      .x_offset = 2,
      .x_advance = 28,
      .y_offset = -23,
-     .bitmap_offset = 4237},  // 0x41c
+     .bitmap_offset = 4285},  // 0x41c
     {.width = 18,
      .height = 23,
      .x_offset = 2,
      .x_advance = 23,
      .y_offset = -23,
-     .bitmap_offset = 4306},  // 0x41d
+     .bitmap_offset = 4354},  // 0x41d
     {.width = 20,
      .height = 23,
      .x_offset = 1,
      .x_advance = 22,
      .y_offset = -23,
-     .bitmap_offset = 4375},  // 0x41e
+     .bitmap_offset = 4423},  // 0x41e
     {.width = 18,
      .height = 23,
      .x_offset = 2,
      .x_advance = 23,
      .y_offset = -23,
-     .bitmap_offset = 4444},  // 0x41f
+     .bitmap_offset = 4492},  // 0x41f
     {.width = 17,
      .height = 23,
      .x_offset = 2,
      .x_advance = 21,
      .y_offset = -23,
-     .bitmap_offset = 4513},  // 0x420
+     .bitmap_offset = 4561},  // 0x420
     {.width = 19,
      .height = 23,
      .x_offset = 1,
      .x_advance = 21,
      .y_offset = -23,
-     .bitmap_offset = 4582},  // 0x421
+     .bitmap_offset = 4630},  // 0x421
     {.width = 18,
      .height = 23,
      .x_offset = 1,
      .x_advance = 20,
      .y_offset = -23,
-     .bitmap_offset = 4651},  // 0x422
+     .bitmap_offset = 4699},  // 0x422
     {.width = 18,
      .height = 23,
      .x_offset = 1,
      .x_advance = 20,
      .y_offset = -23,
-     .bitmap_offset = 4720},  // 0x423
+     .bitmap_offset = 4768},  // 0x423
     {.width = 19,
      .height = 23,
      .x_offset = 1,
      .x_advance = 20,
      .y_offset = -23,
-     .bitmap_offset = 4789},  // 0x425
+     .bitmap_offset = 4837},  // 0x425
     {.width = 21,
      .height = 28,
      .x_offset = 2,
      .x_advance = 24,
      .y_offset = -23,
-     .bitmap_offset = 4858},  // 0x426
+     .bitmap_offset = 4906},  // 0x426
     {.width = 19,
      .height = 23,
      .x_offset = 1,
      .x_advance = 21,
      .y_offset = -23,
-     .bitmap_offset = 4942},  // 0x42d
+     .bitmap_offset = 4990},  // 0x42d
     {.width = 17,
      .height = 23,
      .x_offset = 0,
      .x_advance = 19,
      .y_offset = -23,
-     .bitmap_offset = 5011},  // 0x42f
+     .bitmap_offset = 5059},  // 0x42f
     {.width = 15,
      .height = 17,
      .x_offset = 1,
      .x_advance = 17,
      .y_offset = -17,
-     .bitmap_offset = 5080},  // 0x430
+     .bitmap_offset = 5128},  // 0x430
     {.width = 16,
      .height = 24,
      .x_offset = 1,
      .x_advance = 18,
      .y_offset = -24,
-     .bitmap_offset = 5114},  // 0x431
+     .bitmap_offset = 5162},  // 0x431
     {.width = 15,
      .height = 17,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5162},  // 0x432
+     .bitmap_offset = 5210},  // 0x432
     {.width = 11,
      .height = 17,
      .x_offset = 2,
      .x_advance = 13,
      .y_offset = -17,
-     .bitmap_offset = 5196},  // 0x433
+     .bitmap_offset = 5244},  // 0x433
     {.width = 18,
      .height = 22,
      .x_offset = 1,
      .x_advance = 20,
      .y_offset = -17,
-     .bitmap_offset = 5230},  // 0x434
+     .bitmap_offset = 5278},  // 0x434
     {.width = 15,
      .height = 17,
      .x_offset = 1,
      .x_advance = 17,
      .y_offset = -17,
-     .bitmap_offset = 5296},  // 0x435
+     .bitmap_offset = 5344},  // 0x435
     {.width = 25,
      .height = 17,
      .x_offset = 1,
      .x_advance = 27,
      .y_offset = -17,
-     .bitmap_offset = 5330},  // 0x436
+     .bitmap_offset = 5378},  // 0x436
     {.width = 14,
      .height = 17,
      .x_offset = 1,
      .x_advance = 16,
      .y_offset = -17,
-     .bitmap_offset = 5398},  // 0x437
+     .bitmap_offset = 5446},  // 0x437
     {.width = 14,
      .height = 17,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5432},  // 0x438
+     .bitmap_offset = 5480},  // 0x438
     {.width = 14,
      .height = 24,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -24,
-     .bitmap_offset = 5466},  // 0x439
+     .bitmap_offset = 5514},  // 0x439
     {.width = 16,
      .height = 17,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5514},  // 0x43a
+     .bitmap_offset = 5562},  // 0x43a
     {.width = 16,
      .height = 17,
      .x_offset = 0,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5548},  // 0x43b
+     .bitmap_offset = 5596},  // 0x43b
     {.width = 20,
      .height = 17,
      .x_offset = 2,
      .x_advance = 24,
      .y_offset = -17,
-     .bitmap_offset = 5582},  // 0x43c
+     .bitmap_offset = 5630},  // 0x43c
     {.width = 14,
      .height = 17,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5633},  // 0x43d
+     .bitmap_offset = 5681},  // 0x43d
     {.width = 16,
      .height = 17,
      .x_offset = 1,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5667},  // 0x43e
+     .bitmap_offset = 5715},  // 0x43e
     {.width = 14,
      .height = 17,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5701},  // 0x43f
+     .bitmap_offset = 5749},  // 0x43f
     {.width = 15,
      .height = 24,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5735},  // 0x440
+     .bitmap_offset = 5783},  // 0x440
     {.width = 15,
      .height = 17,
      .x_offset = 1,
      .x_advance = 17,
      .y_offset = -17,
-     .bitmap_offset = 5783},  // 0x441
+     .bitmap_offset = 5831},  // 0x441
     {.width = 15,
      .height = 17,
      .x_offset = 1,
      .x_advance = 16,
      .y_offset = -17,
-     .bitmap_offset = 5817},  // 0x442
+     .bitmap_offset = 5865},  // 0x442
     {.width = 16,
      .height = 24,
      .x_offset = 0,
      .x_advance = 16,
      .y_offset = -17,
-     .bitmap_offset = 5851},  // 0x443
+     .bitmap_offset = 5899},  // 0x443
     {.width = 15,
      .height = 17,
      .x_offset = 1,
      .x_advance = 16,
      .y_offset = -17,
-     .bitmap_offset = 5899},  // 0x445
+     .bitmap_offset = 5947},  // 0x445
     {.width = 17,
      .height = 22,
      .x_offset = 2,
      .x_advance = 19,
      .y_offset = -17,
-     .bitmap_offset = 5933},  // 0x446
+     .bitmap_offset = 5981},  // 0x446
     {.width = 14,
      .height = 17,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 5999},  // 0x447
+     .bitmap_offset = 6047},  // 0x447
     {.width = 22,
      .height = 17,
      .x_offset = 2,
      .x_advance = 26,
      .y_offset = -17,
-     .bitmap_offset = 6033},  // 0x448
+     .bitmap_offset = 6081},  // 0x448
     {.width = 22,
      .height = 17,
      .x_offset = 2,
      .x_advance = 26,
      .y_offset = -17,
-     .bitmap_offset = 6084},  // 0x44b
+     .bitmap_offset = 6132},  // 0x44b
     {.width = 15,
      .height = 17,
      .x_offset = 2,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 6135},  // 0x44c
+     .bitmap_offset = 6183},  // 0x44c
     {.width = 15,
      .height = 17,
      .x_offset = 1,
      .x_advance = 17,
      .y_offset = -17,
-     .bitmap_offset = 6169},  // 0x44d
+     .bitmap_offset = 6217},  // 0x44d
     {.width = 23,
      .height = 17,
      .x_offset = 2,
      .x_advance = 26,
      .y_offset = -17,
-     .bitmap_offset = 6203},  // 0x44e
+     .bitmap_offset = 6251},  // 0x44e
     {.width = 15,
      .height = 17,
      .x_offset = 1,
      .x_advance = 18,
      .y_offset = -17,
-     .bitmap_offset = 6254},  // 0x44f
+     .bitmap_offset = 6302},  // 0x44f
     {.width = 4,
      .height = 23,
      .x_offset = 2,
      .x_advance = 8,
      .y_offset = -23,
-     .bitmap_offset = 6288},  // 0x456
+     .bitmap_offset = 6336},  // 0x456
     {.width = 11,
      .height = 23,
      .x_offset = -1,
      .x_advance = 9,
      .y_offset = -23,
-     .bitmap_offset = 6311},  // 0x457
+     .bitmap_offset = 6359},  // 0x457
     {.width = 16,
      .height = 31,
      .x_offset = 0,
      .x_advance = 16,
      .y_offset = -24,
-     .bitmap_offset = 6357},  // 0x45e
+     .bitmap_offset = 6405},  // 0x45e
     {.width = 10,
      .height = 13,
      .x_offset = 1,
      .x_advance = 12,
      .y_offset = -7,
-     .bitmap_offset = 6419},  // 0x2082
+     .bitmap_offset = 6467},  // 0x2082
 };
 
-static const font_range_t k_ranges[41] = {
-    {.first = 0x20, .count = 2},  {.first = 0x2e, .count = 1},   {.first = 0x31, .count = 1},
-    {.first = 0x38, .count = 1},  {.first = 0x41, .count = 13},  {.first = 0x4f, .count = 9},
-    {.first = 0x61, .count = 26}, {.first = 0xa1, .count = 1},   {.first = 0xb0, .count = 1},
-    {.first = 0xc9, .count = 1},  {.first = 0xdf, .count = 2},   {.first = 0xe4, .count = 1},
-    {.first = 0xe7, .count = 1},  {.first = 0xe9, .count = 1},   {.first = 0xed, .count = 1},
-    {.first = 0xf1, .count = 1},  {.first = 0xf3, .count = 1},   {.first = 0xfa, .count = 1},
-    {.first = 0xfc, .count = 1},  {.first = 0x107, .count = 1},  {.first = 0x117, .count = 1},
-    {.first = 0x119, .count = 1}, {.first = 0x142, .count = 1},  {.first = 0x144, .count = 1},
-    {.first = 0x15a, .count = 2}, {.first = 0x16b, .count = 1},  {.first = 0x173, .count = 1},
-    {.first = 0x179, .count = 1}, {.first = 0x406, .count = 1},  {.first = 0x410, .count = 6},
-    {.first = 0x418, .count = 1}, {.first = 0x41a, .count = 1},  {.first = 0x41c, .count = 8},
-    {.first = 0x425, .count = 2}, {.first = 0x42d, .count = 1},  {.first = 0x42f, .count = 21},
-    {.first = 0x445, .count = 4}, {.first = 0x44b, .count = 5},  {.first = 0x456, .count = 2},
-    {.first = 0x45e, .count = 1}, {.first = 0x2082, .count = 1},
+static const font_range_t k_ranges[42] = {
+    {.first = 0x20, .count = 2},   {.first = 0x2e, .count = 1},  {.first = 0x31, .count = 1},
+    {.first = 0x38, .count = 1},   {.first = 0x41, .count = 13}, {.first = 0x4f, .count = 9},
+    {.first = 0x61, .count = 26},  {.first = 0xa1, .count = 1},  {.first = 0xb0, .count = 1},
+    {.first = 0xc9, .count = 1},   {.first = 0xdf, .count = 2},  {.first = 0xe4, .count = 1},
+    {.first = 0xe7, .count = 1},   {.first = 0xe9, .count = 1},  {.first = 0xed, .count = 1},
+    {.first = 0xf1, .count = 1},   {.first = 0xf3, .count = 1},  {.first = 0xfa, .count = 1},
+    {.first = 0xfc, .count = 1},   {.first = 0x105, .count = 1}, {.first = 0x107, .count = 1},
+    {.first = 0x117, .count = 1},  {.first = 0x119, .count = 1}, {.first = 0x142, .count = 1},
+    {.first = 0x144, .count = 1},  {.first = 0x15a, .count = 2}, {.first = 0x16b, .count = 1},
+    {.first = 0x173, .count = 1},  {.first = 0x179, .count = 1}, {.first = 0x406, .count = 1},
+    {.first = 0x410, .count = 6},  {.first = 0x418, .count = 1}, {.first = 0x41a, .count = 1},
+    {.first = 0x41c, .count = 8},  {.first = 0x425, .count = 2}, {.first = 0x42d, .count = 1},
+    {.first = 0x42f, .count = 21}, {.first = 0x445, .count = 4}, {.first = 0x44b, .count = 5},
+    {.first = 0x456, .count = 2},  {.first = 0x45e, .count = 1}, {.first = 0x2082, .count = 1},
 };
 
 const font_t font_roboto_text_32 = {
     .name = "Roboto 32px, weight 610",
     .line_height = 38,
     .cap_height = 23,
-    .range_count = 41,
+    .range_count = 42,
     .ranges = k_ranges,
     .glyphs = k_glyphs,
     .bitmap_data = k_bitmap_data,

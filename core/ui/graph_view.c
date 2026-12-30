@@ -12,19 +12,22 @@
 
 #define MS_PER_S 1000u
 #define MINUTES_PER_HOUR 60u
+#define MINUTES_PER_DAY 1440u
 
 // --- the periods -----------------------------------------------------------------------
 
 typedef struct {
     uint32_t length_s;
     uint32_t mark_min;  // a line down at each multiple of this of the local day
+    bool round_days;    // ... but only on the days of round_day()
 } period_t;
 
 static const period_t k_periods[GRAPH_PERIOD_COUNT] = {
-    [GRAPH_HOUR] = {3600u, 15u},
-    [GRAPH_8_HOURS] = {8u * 3600u, 120u},
-    [GRAPH_DAY] = {24u * 3600u, 240u},
-    [GRAPH_WEEK] = {7u * 24u * 3600u, 1440u},
+    [GRAPH_HOUR] = {3600u, 15u, false},
+    [GRAPH_8_HOURS] = {8u * 3600u, 120u, false},
+    [GRAPH_DAY] = {24u * 3600u, 240u, false},
+    [GRAPH_WEEK] = {7u * 24u * 3600u, MINUTES_PER_DAY, false},
+    [GRAPH_MONTH] = {30u * 24u * 3600u, MINUTES_PER_DAY, true},
 };
 // Every mark is on one of these of UTC too: no zone is off it by less.
 #define TIME_STEP_S (15u * 60u)
@@ -32,6 +35,18 @@ static const period_t k_periods[GRAPH_PERIOD_COUNT] = {
 uint32_t graph_period_s(graph_period_t period)
 {
     return k_periods[period].length_s;
+}
+
+graph_period_t graph_period_first(quantity_t quantity)
+{
+    return (quantity == QUANTITY_PRESSURE) ? GRAPH_WEEK : GRAPH_8_HOURS;
+}
+
+// The first, the 5th, the 10th and so on to the 25th: no two of them are nearer than four days, the
+// end of February included.
+static bool round_day(uint32_t day)
+{
+    return day == 1u || (day % 5u == 0u && day < 30u);
 }
 
 // --- up and down -----------------------------------------------------------------------
@@ -155,12 +170,13 @@ static void build_times(graph_view_t *g, const history_series_t *series, graph_p
     for (uint64_t at_s = first_s * TIME_STEP_S;
          at_s <= series->to_s && g->time_count < GRAPH_TIMES_MAX; at_s += TIME_STEP_S) {
         const civil_time_t t = civil_time_local(at_s * MS_PER_S, zone);
-        if ((t.hour * MINUTES_PER_HOUR + t.minute) % every_min != 0u) {
+        if ((t.hour * MINUTES_PER_HOUR + t.minute) % every_min != 0u ||
+            (k_periods[period].round_days && !round_day(t.day))) {
             continue;
         }
         graph_mark_t *mark = &g->times[g->time_count++];
         mark->at = (float)(at_s - series->from_s) / (float)(series->to_s - series->from_s);
-        if (period == GRAPH_WEEK) {
+        if (every_min == MINUTES_PER_DAY) {
             view_model_date_text(mark->text, sizeof(mark->text), &t, language);
         } else {
             view_model_time_text(mark->text, sizeof(mark->text), &t);

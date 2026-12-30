@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The history's screen (core/ui/screen_history.h) at the panel's real 960x540, byte-compared
-// against tests/golden/screen_history*.bin: an hour as the device opens it, a day with the device
-// off for some of it, a week with a peak each evening, and one with nothing in it.
+// against tests/golden/screen_history*.bin: an hour, a day with the device off for some of it, a
+// week with a peak each evening, a month of weather, and one with nothing in it.
 // The readings are made up.
 
 #include <stdint.h>
@@ -95,6 +95,18 @@ static void a_week_with_its_evenings(void)
     render(&look, QUANTITY_IAQ, GRAPH_WEEK, "screen_history_week_russian");
 }
 
+static void a_month_of_weather(void)
+{
+    look_t look = look_default();
+    look.chosen[LOOK_LANGUAGE] = LANGUAGE_LITHUANIAN;
+    begin(GRAPH_MONTH);
+    for (uint32_t at = NOW_S - 30u * DAY_S; at <= NOW_S; at += BATTERY_S) {
+        const int32_t tenths = 9820 + wave(at, 9u * DAY_S, 260) + wave(at, 25u * HOUR_S, 45);
+        history_series_add(&g_series, at, (int16_t)tenths);
+    }
+    render(&look, QUANTITY_PRESSURE, GRAPH_MONTH, "screen_history_month_lithuanian");
+}
+
 static void nothing_yet(void)
 {
     const look_t look = look_default();
@@ -107,6 +119,7 @@ int main(void)
     HAC_RUN(an_hour_of_co2);
     HAC_RUN(a_day_with_a_gap_in_another_unit_and_language);
     HAC_RUN(a_week_with_its_evenings);
+    HAC_RUN(a_month_of_weather);
     HAC_RUN(nothing_yet);
     return hac_test_summary();
 }

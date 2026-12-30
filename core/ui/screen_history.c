@@ -216,7 +216,8 @@ static void draw_periods(framebuffer_t *fb, graph_period_t chosen, const languag
     static const word_t k_words[GRAPH_PERIOD_COUNT] = {[GRAPH_HOUR] = WORD_HOUR,
                                                        [GRAPH_8_HOURS] = WORD_8_HOURS,
                                                        [GRAPH_DAY] = WORD_DAY,
-                                                       [GRAPH_WEEK] = WORD_WEEK};
+                                                       [GRAPH_WEEK] = WORD_WEEK,
+                                                       [GRAPH_MONTH] = WORD_MONTH};
     int32_t x = MENU_MARGIN;
     for (int32_t i = 0; i < GRAPH_PERIOD_COUNT; ++i) {
         const button_inks_t inks = menu_draw_button(fb, x, SCREEN_HISTORY_PERIODS_Y,

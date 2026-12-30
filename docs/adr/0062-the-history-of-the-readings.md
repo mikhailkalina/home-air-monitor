@@ -7,7 +7,7 @@ Date: 2026-12-30
 Accepted, phase 6, its seventh step (`docs/phase-6-ui.md`). Verified on the host, and on the board that day but for what a
 finger opens and what a sleep does there (`docs/hardware/board_log.md`, "The history of the readings"). It adds a port,
 `port_flash`, and changes the partition table. It changes what ADR 0058 says of the menu's lines, of where the units are
-chosen and of a tap on a reading, noted there.
+chosen and of a tap on a reading, noted there. Amended the same day: a month, and what a graph opens with.
 
 ## Context
 
@@ -50,7 +50,7 @@ twelve minutes apart there is no line: the device was off, or the sensor failed.
 recorded: the three numbers in a row, the graph over the whole width, and the four periods as buttons under it, in words.
 With the numbers in a column at the right the week was squeezed to 590 columns; with the periods in the header the graph was a
 third taller and the page had no name. Two rings mark the lowest and the highest, dashes the mean. **It opens on the last hour
-every time**, whatever was looked at before, by the owner's word.
+every time**, whatever was looked at before, by the owner's word (*not any more: the amendment*).
 
 **Redraws within it are partial and go out at once**, as in the rest of the menu: another period, and each new record while
 somebody looks. Coming and leaving are full refreshes. It goes home after two minutes untouched, where the menu does after one,
@@ -98,3 +98,33 @@ each start, and a graph says "No data".
   a sector's header; `test_history_series`, `test_history`, `test_graph_view` and `test_screen_history` for the rest, in every language and
   unit; `test_app_core` for who records and when, and `test_deep_sleep`, whose day of sleeps leaves the same history as one awake,
   byte for byte. Four golden frames are of graphs, over readings made up for them.
+
+## Amendment, 2026-12-30: a month, and what a graph opens with
+
+The owner asked whether an hour, eight hours, a day and a week are the right four. 62 days of the board's recordings
+(2026-10-16 to 12-29) were cut into windows of each length, and in each it was asked whether anything had happened:
+
+| In how many of a hundred windows | 1 hour | 8 hours | 1 day | A week |
+|---|---|---|---|---|
+| CO2 changes by 200 ppm or more | 20 | 90 | 100 | 100 |
+| IAQ by 50 | 16 | 83 | 100 | 100 |
+| Temperature by 1 degree | 7 | 65 | 95 | 100 |
+| Humidity by 5 % | 12 | 71 | 99 | 100 |
+| Pressure by 5 hPa | 0 | 9 | 57 | 100 |
+
+**The four stay.** An hour is what an airing is looked at in: its median is 17 minutes, 238 columns of the hour, 30 of the eight
+hours, 10 of the day and one or two of the week. Six hours for eight would have been better by a hundredth, and twelve worse,
+too near to the day. The day has the night in it, whose highest CO2 the eight hours have lost by eight in the morning, 47 times in 57.
+
+**A month is the fifth**: weather and season. The pressure moves by 24 hPa in a week and by 60 in a month, by the median. Of CO2 it is
+only an overview, a day being 28 columns of it. The ring has had room for it from the start, 45 days on USB. Its lines down are at the
+first and at every fifth day. Reading it takes 170 sectors, 690 KB, where a week takes 40. The five buttons are 176 px wide, which the
+widest of their words in ten languages, 153 px, leaves 11 px on either side of.
+
+**A graph opens on eight hours, and the pressure's on a week.** The hour it opened on was empty of anything to see four times in five.
+It is still the same every time, whatever was looked at before (`graph_period_first()`).
+
+Not taken: a grey band about the curve for how sure the sensor is. Nearly all of what its maker says of a sensor's accuracy moves the
+whole curve at once, so that such a band would call a rise of 60 ppm doubtful which the sensor sees well; what is left, the scatter from one
+reading to the next, is 2.8 ppm on USB, less than the curve is thick. On a battery it is 30. And a band of what is usual at that hour,
+over the last two weeks, was put off by the owner.

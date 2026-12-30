@@ -176,7 +176,7 @@ static void go_to_quantity(screen_controller_t *sc, const menu_answer_t *answer)
         sc->quantity = answer->quantity;
     }
     if (answer->action == MENU_HISTORY) {
-        sc->period = GRAPH_HOUR;  // CHOICE, the owner's: whatever it was the last time
+        sc->period = graph_period_first(answer->quantity);  // whatever it was the last time
     }
 }
 

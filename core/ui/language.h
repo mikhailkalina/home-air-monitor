@@ -68,6 +68,7 @@ typedef enum {
     WORD_8_HOURS,
     WORD_DAY,
     WORD_WEEK,
+    WORD_MONTH,
     WORD_MIN,
     WORD_MEAN,
     WORD_MAX,

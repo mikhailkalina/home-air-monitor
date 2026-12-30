@@ -878,7 +878,7 @@ static void check_a_history(quantity_t quantity)
 {
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_HISTORY);
     HAC_CHECK_EQ_INT(g_sc.quantity, quantity);
-    HAC_CHECK_EQ_INT(g_sc.period, GRAPH_HOUR);
+    HAC_CHECK_EQ_INT(g_sc.period, graph_period_first(quantity));
 }
 
 // On the home screen a finger on a reading opens the history of that one, wherever the layout and
@@ -984,8 +984,8 @@ static void another_period_is_a_partial_refresh_at_once(void)
 {
     open_a_history();
     screen_redraw_note_t note;
-    HAC_CHECK_EQ_INT(tap(on_period(GRAPH_HOUR)).kind, SCREEN_TAP_NOTHING);
-    for (unsigned i = 1u; i <= 30u; ++i) {
+    HAC_CHECK_EQ_INT(tap(on_period(GRAPH_8_HOURS)).kind, SCREEN_TAP_NOTHING);
+    for (unsigned i = (unsigned)GRAPH_8_HOURS + 1u; i <= 30u; ++i) {
         const graph_period_t period = (graph_period_t)(i % GRAPH_PERIOD_COUNT);
         HAC_CHECK_EQ_INT(tap(on_period(period)).kind, SCREEN_TAP_CHANGES);
         HAC_CHECK_EQ_INT(g_sc.period, period);
@@ -995,7 +995,7 @@ static void another_period_is_a_partial_refresh_at_once(void)
         HAC_CHECK_EQ_INT(note.screen, SCREEN_HISTORY);
         HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
     }
-    // Whatever was looked at the last time, a history begins with an hour.
+    // Whatever was looked at the last time, a history begins with the same.
     (void)tap(on_period(GRAPH_WEEK));
     (void)pass(500u, &note);
     one_tap_leads_to(on_back(), SCREEN_SENSOR);

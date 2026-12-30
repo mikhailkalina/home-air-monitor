@@ -123,11 +123,11 @@ static void the_pages_are_described_in_a_few_words(void)
     in_every_language(check_what_the_pages_hold);
 }
 
-// Four buttons side by side, and three numbers.
+// Five buttons side by side, and three numbers.
 static void check_the_historys_words(const language_t *language)
 {
-    static const word_t k_words[] = {WORD_HOUR, WORD_8_HOURS, WORD_DAY, WORD_WEEK,
-                                     WORD_MIN,  WORD_MEAN,    WORD_MAX};
+    static const word_t k_words[] = {WORD_HOUR,  WORD_8_HOURS, WORD_DAY,  WORD_WEEK,
+                                     WORD_MONTH, WORD_MIN,     WORD_MEAN, WORD_MAX};
     for (size_t i = 0u; i < sizeof(k_words) / sizeof(k_words[0]); ++i) {
         for (size_t j = 0u; j < i; ++j) {
             check(strcmp(language->words[k_words[i]], language->words[k_words[j]]) != 0,

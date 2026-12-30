@@ -27,7 +27,7 @@ extern "C" {
 #endif
 
 // CHOICE: the least time between two records. A column of the shortest graph, an hour, is four
-// seconds wide, and one of the day's nearly two minutes; a week of records is 40 sectors.
+// seconds wide, and one of the day's nearly two minutes; a month of records is 170 sectors of 256.
 #define HISTORY_PACE_MS 60000u
 
 // What came of a step.
