@@ -173,19 +173,25 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
 
 # Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
 # stripes, which open the menu, its line Sensors, Pressure, mmHg, its History, 8 hours, and the house,
-# home from any page. The menu's Screen is at 600,111, Languages at 600,265, the card at 600,342, Diagnostics
-# at 600,419, and a line answers on its button; the way back is at 200,36, and a reading at home opens its history.
+# home from any page. The menu's Screen is at 600,106, Languages at 600,238, the card at 600,304, Network at 600,370,
+# Diagnostics at 600,436, and a line answers on its button; the way back is at 200,36, and a reading at home opens its history.
 # The window's clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --taps "30:60,30;35:600,188;40:600,419;45:523,188;50:600,111;60:360,490;70:60,30"
+    --taps "30:60,30;35:600,172;40:600,419;45:523,188;50:600,111;60:360,490;70:60,30"
 
 # The card on the screens (ADR 0064): --record gives the simulator one, whose size is made up, and the script does
 # to it what a person would: in, out, low, full, unreadable, lent; each change a [card] line. The taps: the menu,
 # its card, "Eject the card", "Eject"
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 --record out/card \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --card-script "20:low;30:in" --taps "60:60,30;65:600,342;70:480,480;75:720,480"
+    --card-script "20:low;30:in" --taps "60:60,30;65:600,304;70:480,480;75:720,480"
+
+# The network's page and its setup from a phone (ADR 0066): with --telemetry there is a network; no phone joins the
+# simulator's, each change is a [setup] line. The taps: the menu, its Network, "Set up from a phone", "Cancel"
+./build/host-debug/apps/simulator/simulator --headless --duration 200 --telemetry loopback \
+    --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
+    --taps "60:60,30;65:600,370;70:480,480;100:480,480"
 
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump
@@ -212,8 +218,8 @@ cd apps/firmware_esp32 && idf.py build
 # update from the card brings no partition table: without `history` there are no graphs (ADR 0062).
 # Or copy build/home_air_monitor.bin to the card's root (the USB disk, ADR 0036) and eject.
 
-# The network and the broker are kept on the board, in no image (ADR 0065): given once at its console,
-# for the next start, and for the test app too. The password is asked for: from a script $HAC_SECRET
+# The network and the broker are kept on the board, in no image (ADR 0065): given once at its console, or
+# from a phone (the menu's Network, ADR 0066), for the next start, and for the test app too. The password is asked for: from a script $HAC_SECRET
 # stands for it, which board.sh takes from the environment and keeps out of the log. Read it into the
 # variable (read -rs), never write it in a command. The broker: 'send mqtt_set mqtt://<host>:1883 <user>',
 # and MQTT_SET for WIFI_SET. wifi_forget, mqtt_forget; wifi and mqtt say how it goes
@@ -418,11 +424,12 @@ menu that the stripes open, for the layout and the units (ADR 0058), three style
 two layouts, a table for each (ADR 0060), ten languages, whose words are drafts until a native
 speaker has read them (ADR 0061), the history of the readings in flash of its own, with a graph of
 each (ADR 0062), whose partition table a board gets over USB alone, a crash's report on the card
-(ADR 0063), that card's state, room and ejection on the screen (ADR 0064), and the network and the broker
-kept on the board and given at its console (ADR 0065).
+(ADR 0063), that card's state, room and ejection on the screen (ADR 0064), the network and the broker
+kept on the board and given at its console (ADR 0065), or from a phone, on a page of the board's own access
+point (ADR 0066).
 
-Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan": first a page on the
-device's own access point, for whoever has no cable. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
+Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan": first firmware
+over the network. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open
 items of `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over
 unattended days, which are the acceptance of requirements 16, "Phase 3", and the sensors'

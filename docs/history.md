@@ -1739,3 +1739,27 @@ On the board the same day: given at the console, kept through a restart, two oth
 contracts of the network and the broker passed over them. That update was `v0.6.0`, the repository's first tag.
 
 The image is 5 KB larger with BSEC, 1.63 MB, and takes 1.6 KB more of the internal RAM.
+
+## Phase 6, step 11: the network set up from a phone
+
+Branch `phase-6-access-point`, 2026-12-30 to 31 (ADR 0066; ADR 0032, 0058 and 0065, noted there). The menu has a line "Network", behind it a page that says what is kept and how it goes, and
+from there the set-up: the board is an access point for as long, with a code for the phone's camera, and serves one page with a form.
+
+**What is new in the core**: a QR encoder of the one or two sizes that are needed, held to codes from another encoder; the page in HTML, in the language of the screens; what is said of a
+network that is not joined, for which the adapter's reasons became four states. 38 words in ten languages, drafts as the others are. The menu's lines are 66 px high for the seventh.
+
+**What is new on the board** is five modules beside `main.c`, of which three have nothing of ESP-IDF, and a second thing that `adp_net` can be. No task was added but the web server's own.
+
+**The memory was measured before anything was built, without a phone, and the answer was wrong.** The first phone found 1.3 KB left, and the second time 0.3: a white page, and a
+recording that stopped. Espressif's table for this chip had the remedy, a Wi-Fi driver with a third of the buffers, and it gave every other state 11.8 KB as well, more than five steps of this
+phase had taken. What a peer brings with it has to be there when it is measured.
+
+**Fifty-three faults put in on purpose** in what decides on the board's side: fifty-one were found. Two showed cases that no test had, a name in a DNS question that is one octet too long and a
+percent sign at the very end of a form, and both have one now. The address sanitizer's build refused a conversion that no other had looked at.
+
+The test app has a new case, the access point opened and closed four times under a link, which has to be back each time. It was, eight times. Of the 18 tests one failed in the second
+run, the SCD41's contract right after the firmware, an open item since the history of the readings.
+
+The image is 122 KB larger with BSEC, 1.75 MB.
+
+*Not seen*: an iPhone, a phone without WPA3, two at once, and the set-up on a battery.

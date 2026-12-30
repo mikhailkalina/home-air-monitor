@@ -57,7 +57,8 @@ void screen_sensor_render(framebuffer_t *fb, const look_t *look, quantity_t quan
                                  .value = language->words[WORD_HISTORY_HOLDS],
                                  .leads_on = true};
     menu_draw_page(fb, &header);
-    menu_draw_lines(fb, &history, 1, MENU_VALUE_X);  // in line with the options under it
+    menu_draw_lines(fb, &history, 1, MENU_LINE_H,
+                    MENU_VALUE_X);  // in line with the options under it
     if (of.chosen_by != LOOK_ITEM_COUNT) {
         draw_units(fb, look, quantity, of.chosen_by);
     }

@@ -90,9 +90,11 @@ CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 # VDD3V3 (phase 3f), and a transmit burst is where the radio draws most. The
 # ADR has the reasoning and the budget it leaves.
 # CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP is not set
-# A station only: no access point of its own, which saves its code and its
-# buffers. Provisioning, if it ever chooses SoftAP, turns this back on.
-# CONFIG_ESP_WIFI_SOFTAP_SUPPORT is not set
+# An access point of its own too, for the network's setup from a phone
+# (docs/adr/0066-the-network-set-up-from-a-phone.md): 0.8 KB of internal RAM. On by
+# ESP-IDF's default, and off here until 2026-12-30: platform/esp32_t5s3/adp_net.c refuses
+# to build with an sdkconfig from before.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
 # The Wi-Fi driver's code in flash, not IRAM: 17,564 bytes of static internal
 # RAM back, by idf.py size (2026-10-21) -- with them on the board had 56.7 KB
 # free with the link up, 42.7 KB at the least -- at a throughput a message a
@@ -101,6 +103,16 @@ CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
 # either on.
 # CONFIG_ESP_WIFI_IRAM_OPT is not set
 # CONFIG_ESP_WIFI_RX_IRAM_OPT is not set
+# The driver's buffers, 1.6 KB each: the rank "Minimum" of Espressif's own table for this chip
+# (ESP-IDF 5.5, "Wi-Fi Driver", "How to Configure Parameters"), and the TCP buffers as they are. The
+# static ones are there whenever the driver is, 10 by default, and the dynamic ones may be 32 each way
+# at once: a phone on the board's own access point took all but 1,327 bytes of the internal RAM with
+# them, 267 the next time, and the card could not be written (2026-12-30, docs/adr/0066).
+# platform/esp32_t5s3/adp_net.c refuses to build with an sdkconfig from before.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=3
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_RX_BA_WIN=6
 
 # MQTT (phase 4g, docs/adr/0033-mqtt-on-the-board.md): plain MQTT 3.1.1 on the
 # LAN. esp-mqtt's TLS and websocket transports are not linked -- the broker's

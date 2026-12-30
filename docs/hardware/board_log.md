@@ -5231,3 +5231,69 @@ The two reports of those wakes went out with the kept network and broker, each a
 within 35 s of the disk's ejection, confirmed at its first frame, and at the broker 10 s after the restart, at the first attempt of both, with nothing asked.
 
 *Not seen yet*: a password typed by hand.
+
+## What an access point of the board's own takes (phase 6, ADR 0066)
+
+**Measured before anything was built on it**, 2026-12-30, 18:49 UTC, by a throwaway command in `v0.6.0`, with `CONFIG_ESP_WIFI_SOFTAP_SUPPORT` on: the station
+stopped in the running firmware, the same driver started as an access point, WPA2, for two stations, and `esp_http_server` with three sockets on it. Internal RAM
+free, in bytes:
+
+| After | Free |
+|---|---|
+| an MQTT session, before it | 23,807 |
+| the station and the session gone, the radio off | 36,367 |
+| the access point up | 29,639 |
+| the web server, its stack of 4 KB in internal RAM | 22,515 |
+| ... in PSRAM, the second time | 26,559 |
+
+- So the access point in the place of the station leaves more than a session does, and the 20,263 at the least of that boot were not touched. The largest
+  block stayed 15,872 bytes, 11,776 with the stack inside.
+- Taken down again, it gave everything back but 150 bytes, and a second start went as the first.
+- The access point's support alone costs a session 0.8 KB, 24,139 bytes free against 24,923, and with the web server 91 KB of the image.
+- *Not measured*: with a phone on it, whose addresses, connections and buffers come on top.
+
+**The access point in the station's place, by the test app**, 2026-12-30, 22:12 to 22:18 UTC, without BSEC: **18 tests, no failures**, among them the
+network's and the broker's contracts over the changed adapter, 100 s and 69 s, and a new one (`tests/contract/esp32/test_net_point.c`). It opens the point under a
+link that is up and closes it, four times: each time the link was back by itself 6.8-7.0 s after the opening, with the name and the password that the driver
+was given at the start, so they stay in it through the change. Internal RAM: 211,539 bytes free with the point up, 221,899 with the link back after the first
+time and 221,891 after the fourth. Closed with no link asked for, the radio stays off. The task's stack has 2,592 bytes left of 6,144.
+
+**The first image that can be set up from a phone**, 2026-12-30, 22:20 UTC, the build `d9a36255c` (`v0.6.0-2-g8c5fd70-dirty`, with BSEC), over USB with everything that
+`flash_args` names. At the broker 18 s after the start, with nothing asked. 23,451 bytes of internal RAM free with a session, 19,467 at the least,
+against 24,923 and 21,427 of the build before. The first try, two minutes earlier, had 1 KB less: the buffers for the names that a phone asks for were there
+from the start. They are in PSRAM now, and only while the point is up.
+
+## The network set up from a phone (phase 6, ADR 0066)
+
+The owner's phone, an Android, with the build before the one that follows: `d9a36255c`, 2026-12-30, 22:29 to 22:35 UTC.
+
+- **The first time** the phone joined by the code in 15 s and the page opened by itself. After "Cancel" the link was back 6.8 s after the radio's start.
+- **The second time the page stayed white**, "Sign in to HomeAir-6774" over it. Internal RAM: 13,567 bytes free with the phone joined, and **267 at the least**; the first time had
+  left 1,327. 73 s later the card could not be written, `sdmmc_write_sectors: not enough mem`, and the recording stopped; the SCD41's went on in a new
+  file 63 s after that.
+- So the measurement without a phone had missed half of it. The access point itself takes 5 KB more under WPA3 than it did under WPA2 (an ESTIMATE, from two builds), a phone some 6 KB
+  while it is there, and a page on its way up to 12 KB.
+
+**With the Wi-Fi driver's buffers at Espressif's minimum**, the build `9ed20fe71`, 22:37 UTC. With a session 35,227 bytes of internal RAM free and 31,135 at the least, against
+23,451 and 19,467. The link came in 4.5 to 7 s, and in 10 where the first attempt had been refused, as happened before too.
+
+- *The owner, 22:52 to 22:58 UTC*: opened six times, and five times a phone joined. **The page came every time**, 13 times in all, 2 to 11 s after the phone had joined. Three ended by
+  "Cancel", one of them before a phone was there, and three with the form.
+- *Memory*: 25,063 to 25,883 bytes free with the phone joined, 11,827 at the least. The recording went on, no resets but the three asked for. The station's task has
+  2,308 bytes of its stack left.
+- *Saved with nothing changed*: both passwords kept as they were, the restart 6 s after the form, the session 10 s after it.
+- *Saved with a wrong password*: the first refusal 6 s after the restart, the second, which is what the page "Network" waits for, after 16. The access point was then opened without a
+  session under it, and the right password given: a session 15 s after the form.
+- *What a phone does that the plan had not*: it asks for the page two or three times by itself, and once more after the form, which it gets the last page for.
+
+**The test app with the fewer buffers**, 22:59 to 23:04 UTC: 17 of 18 passed, `port_net`'s contract, `port_telemetry`'s and the access point's among them, the link back in 6.8-7.0 s four
+times. `port_sensor`'s failed for the SCD41's periodic mode, `found_measuring=true goes_on=true`: a sensor that the firmware had left measuring, for which the suite does not
+wait long enough ("The history of the readings"). The run of an hour before, with the old buffers, had found it idle and passed.
+
+**The build that stays**, 23:04 UTC: `59967568a` (1,748,336 bytes), which differs in the web server's stack, 6 KB in PSRAM, and in saying at each page what is left of it. With a session 35,263 bytes free and 31,279 at the least.
+
+- *The owner's phone, 23:08:49 UTC*: joined after 11 s, the page asked for twice and sent. The web server's task has 3,176 bytes of its 6,144 left once the page is sent; internal RAM 13,167 at the least.
+- **The ten minutes to their end**: nobody touched it, and it closed by itself at 23:18:49, 600 s after it was opened, the phone still there. The link was back 7 s later and a session with
+  it. No error in the log but esp-mqtt's three.
+
+*Not seen yet*: an iPhone, a phone without WPA3, a second phone beside the first, the set-up on a battery, and a board that has no network at all.

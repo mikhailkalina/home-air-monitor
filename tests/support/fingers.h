@@ -3,7 +3,8 @@
 // Where a finger goes on the screens, for the tests that tap their way through them. That a
 // tap there means what the screen draws there is the test's of each: unit/test_menu_header.c,
 // unit/test_screen_menu.c, unit/test_screen_look.c, unit/test_screen_sensors.c,
-// unit/test_screen_history.c, unit/test_screen_languages.c and unit/test_screen_card.c.
+// unit/test_screen_history.c, unit/test_screen_languages.c, unit/test_screen_card.c and
+// unit/test_screen_network.c.
 
 #ifndef HAC_TESTS_FINGERS_H
 #define HAC_TESTS_FINGERS_H
@@ -54,37 +55,48 @@ static inline finger_at_t on_the_title(void)
     return (finger_at_t){400u, 36u};
 }
 
-// In the middle of a line of the menu or of one of its pages.
+// In the middle of a line of one of the menu's pages, and of the menu itself.
 static inline finger_at_t in_menu_line(unsigned line, uint16_t x)
 {
     const unsigned middle = line * MENU_LINE_H + MENU_LINE_H / 2u;
     return (finger_at_t){x, (uint16_t)(MENU_FIRST_LINE_Y + middle)};
 }
 
-// The menu's lines answer at the right of their names.
+static inline finger_at_t in_line_of_the_menu(screen_menu_line_t line, uint16_t x)
+{
+    const unsigned middle = (unsigned)line * SCREEN_MENU_LINE_H + SCREEN_MENU_LINE_H / 2u;
+    return (finger_at_t){x, (uint16_t)(MENU_FIRST_LINE_Y + middle)};
+}
+
+// Its lines answer at the right of their names.
 static inline finger_at_t on_the_look(void)
 {
-    return in_menu_line(SCREEN_MENU_LOOK, 600u);
+    return in_line_of_the_menu(SCREEN_MENU_LOOK, 600u);
 }
 
 static inline finger_at_t on_the_sensors(void)
 {
-    return in_menu_line(SCREEN_MENU_SENSORS, 600u);
+    return in_line_of_the_menu(SCREEN_MENU_SENSORS, 600u);
 }
 
 static inline finger_at_t on_the_languages(void)
 {
-    return in_menu_line(SCREEN_MENU_LANGUAGES, 600u);
+    return in_line_of_the_menu(SCREEN_MENU_LANGUAGES, 600u);
 }
 
 static inline finger_at_t on_the_card(void)
 {
-    return in_menu_line(SCREEN_MENU_CARD, 600u);
+    return in_line_of_the_menu(SCREEN_MENU_CARD, 600u);
+}
+
+static inline finger_at_t on_the_network(void)
+{
+    return in_line_of_the_menu(SCREEN_MENU_NETWORK, 600u);
 }
 
 static inline finger_at_t on_diagnostics(void)
 {
-    return in_menu_line(SCREEN_MENU_DIAGNOSTICS, 600u);
+    return in_line_of_the_menu(SCREEN_MENU_DIAGNOSTICS, 600u);
 }
 
 // The options of a choice by their numbers: on the look's page a line for each of its two, in
@@ -131,21 +143,21 @@ static inline finger_at_t on_the_step_forth(void)
     return (finger_at_t){SCREEN_HISTORY_LATER_X + 32u, 36u};
 }
 
-// On the card's page, its button; and on the one that asks, the way back out of it and the one that
-// means it.
-static inline finger_at_t on_the_cards_button(void)
+// The one button at the foot of the card's page, of the network's and of its setup; and on the page
+// that asks before the card is given up, the way back out of it and the one that means it.
+static inline finger_at_t on_the_foot(void)
 {
-    return (finger_at_t){480u, SCREEN_CARD_BUTTON_Y + SCREEN_CARD_BUTTON_H / 2u};
+    return (finger_at_t){480u, MENU_FOOT_Y + MENU_FOOT_H / 2u};
 }
 
 static inline finger_at_t on_cancel(void)
 {
-    return (finger_at_t){245u, SCREEN_CARD_BUTTON_Y + SCREEN_CARD_BUTTON_H / 2u};
+    return (finger_at_t){245u, MENU_FOOT_Y + MENU_FOOT_H / 2u};
 }
 
 static inline finger_at_t on_eject(void)
 {
-    return (finger_at_t){715u, SCREEN_CARD_BUTTON_Y + SCREEN_CARD_BUTTON_H / 2u};
+    return (finger_at_t){715u, MENU_FOOT_Y + MENU_FOOT_H / 2u};
 }
 
 // The languages' buttons are found by what they answer.

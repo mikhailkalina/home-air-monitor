@@ -15,8 +15,10 @@ static void start_association(adp_net_sim_t *n, uint64_t at_ms)
     n->associated_at_ms = at_ms + n->connect_ms;
 }
 
-static void apply_link(adp_net_sim_t *n, bool present, uint64_t at_ms)
+// The access point or the radio has changed.
+static void apply_link(adp_net_sim_t *n, uint64_t at_ms)
 {
+    const bool present = n->there && !n->own;
     if (present == n->link) {
         return;
     }
@@ -39,7 +41,8 @@ static void catch_up(adp_net_sim_t *n)
     const uint64_t now = n->clock->now_ms(n->clock);
     while (n->next < n->count && n->events[n->next].at_ms <= now) {
         const host_script_event_t *ev = &n->events[n->next++];
-        apply_link(n, ev->word == SCRIPT_UP, ev->at_ms);
+        n->there = ev->word == SCRIPT_UP;
+        apply_link(n, ev->at_ms);
     }
     if (n->associating && now >= n->associated_at_ms) {
         n->associating = false;
@@ -110,6 +113,7 @@ void adp_net_sim_init(adp_net_sim_t *n, const port_clock_t *clock)
     n->clock = clock;
     n->rssi_dbm = (int8_t)ADP_NET_SIM_DEFAULT_RSSI_DBM;
     n->connect_ms = ADP_NET_SIM_CONNECT_MS;
+    n->there = true;
     n->link = true;
     n->port.up = sim_up;
     n->port.down = sim_down;
@@ -133,7 +137,15 @@ void adp_net_sim_set_listener(adp_net_sim_t *n, adp_net_sim_listener_fn fn, void
 void adp_net_sim_set_link(adp_net_sim_t *n, bool present)
 {
     catch_up(n);
-    apply_link(n, present, n->clock->now_ms(n->clock));
+    n->there = present;
+    apply_link(n, n->clock->now_ms(n->clock));
+}
+
+void adp_net_sim_set_own(adp_net_sim_t *n, bool own)
+{
+    catch_up(n);
+    n->own = own;
+    apply_link(n, n->clock->now_ms(n->clock));
 }
 
 uint64_t adp_net_sim_next_ms(const adp_net_sim_t *n)

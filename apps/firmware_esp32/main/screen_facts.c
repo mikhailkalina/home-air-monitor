@@ -63,6 +63,48 @@ diag_rtc_t screen_facts_rtc(const wall_clock_rtc_health_t *h, const net_time_sta
     return r;
 }
 
+static network_wifi_t while_connecting(const adp_net_machine_stats_t *stats)
+{
+    if (stats->failures_in_a_row == 0u) {
+        return NETWORK_WIFI_CONNECTING;
+    }
+    if (adp_net_machine_refused(stats)) {
+        return NETWORK_WIFI_REFUSED;
+    }
+    switch (stats->last_reason) {
+        case ADP_NET_REASON_NO_AP_FOUND:
+        case ADP_NET_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
+            return NETWORK_WIFI_NOT_FOUND;
+        // It is there: protected, and there is no password, or older than WPA2.
+        case ADP_NET_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+        case ADP_NET_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+            return NETWORK_WIFI_REFUSED;
+        default:
+            return NETWORK_WIFI_CONNECTING;
+    }
+}
+
+network_wifi_t screen_facts_wifi(const adp_net_status_t *net)
+{
+    if (net->ssid[0] == '\0') {
+        return NETWORK_WIFI_NOT_SET_UP;
+    }
+    if (net->init_status != HAL_OK) {
+        return NETWORK_WIFI_FAILED;
+    }
+    switch (net->state) {
+        case NET_UP:
+            return NETWORK_WIFI_CONNECTED;
+        case NET_CONNECTING:
+            return while_connecting(&net->stats);
+        case NET_FAILED:
+            return NETWORK_WIFI_FAILED;
+        case NET_DOWN:
+        default:
+            return NETWORK_WIFI_OFF;
+    }
+}
+
 usb_link_t screen_facts_usb(bool disk, bool host)
 {
     if (disk) {

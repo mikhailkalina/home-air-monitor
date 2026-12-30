@@ -43,6 +43,7 @@ typedef struct {
     icon_t sensors;
     icon_t history;
     icon_t card_line;
+    icon_t network;
     icon_t back;  // on the button that leads from a page to the one before it
     icon_t on;    // at the end of a line that leads to one
     // In the bar's corner: three stripes that open the menu, and there the way home.

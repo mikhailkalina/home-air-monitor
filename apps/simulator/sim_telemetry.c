@@ -209,6 +209,7 @@ bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps
     memset(t, 0, sizeof(*t));
     atomic_init(&t->woken, false);
     t->mode = args->telemetry;
+    t->broker_host = args->broker_url.host;
     t->caps = caps;
     t->has_power = args->power != NULL;
     if (mqtt_topics_init(&t->topics, SIM_MQTT_PREFIX, args->device_id,
@@ -282,6 +283,11 @@ void sim_telemetry_before_step(sim_telemetry_t *t, uint64_t now_ms)
 {
     show_network(t, now_ms);
     atomic_store(&t->woken, false);
+}
+
+const char *sim_telemetry_broker(const sim_telemetry_t *t)
+{
+    return has_loopback(t) ? "a model in memory" : t->broker_host;
 }
 
 static void print_reporter(const reporter_t *r)

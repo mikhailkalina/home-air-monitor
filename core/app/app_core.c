@@ -620,7 +620,7 @@ static uint64_t step_outputs_on_battery(app_core_t *c, uint64_t sensors_due_ms, 
     const bool wait = waits_for_a_reading(c, sensors_due_ms, now_ms);
     const bool sign = c->policy.kept.have_last_rendered && c->reading.touch != TOUCH_OFF &&
                       c->reading.touch != touch_on_the_glass(c);
-    const bool network = !wait || reporter_busy(c->deps.reporter);
+    const bool network = reporter_busy(c->deps.reporter) || (!wait && !c->setup_open);
     if (c->deps.reporter != NULL) {
         reporter_wait_until(c->deps.reporter, duty_cycle_co2_awaited_ms(&c->duty, now_ms));
     }
@@ -666,6 +666,21 @@ static uint64_t person_gone_at(const app_core_t *c, uint64_t now_ms)
                                                           : APP_CORE_NO_DEADLINE;
 }
 
+// The network's setup opens once its page is on the glass, and is over with it, whatever took it
+// away.
+static void step_network_setup(app_core_t *c)
+{
+    const bool open = screen_controller_setup_shown(&c->screens);
+    if (open == c->setup_open) {
+        return;
+    }
+    c->setup_open = open;
+    const app_hooks_t *hooks = &c->deps.hooks;
+    if (hooks->network_setup != NULL) {
+        hooks->network_setup(hooks->ctx, open);
+    }
+}
+
 uint64_t app_core_step(app_core_t *c)
 {
     (void)app_core_take_input(c);
@@ -688,6 +703,7 @@ uint64_t app_core_step(app_core_t *c)
     }
     step_history(c, sensors_due, now_ms);  // before a redraw, which may be of it
     due = earlier(due, step_outputs(c, sensors_due, now_ms));
+    step_network_setup(c);
     c->others_due_ms = earlier(due, person_gone_at(c, now_ms));
     return earlier(earlier(sensors_due, c->others_due_ms), c->report_due_ms);
 }

@@ -44,8 +44,9 @@ typedef struct {
 
 typedef struct {
     sim_telemetry_mode_t mode;
-    sensor_caps_t caps;  // what the sources can measure
-    bool has_power;      // --power: there is a supply to tell of
+    const char *broker_host;  // of a real one
+    sensor_caps_t caps;       // what the sources can measure
+    bool has_power;           // --power: there is a supply to tell of
     loopback_broker_t broker;
     adp_telemetry_loopback_t client;
 #ifdef HAC_SIM_MQTT
@@ -87,6 +88,9 @@ bool sim_telemetry_wakes(sim_telemetry_t *t, uint64_t now_ms);
 
 // Before each step of the reporter: a [net] line if the network changed.
 void sim_telemetry_before_step(sim_telemetry_t *t, uint64_t now_ms);
+
+// What the broker is called: a real one's host, or that it is the model.
+const char *sim_telemetry_broker(const sim_telemetry_t *t);
 
 // `slept`: the reporter's counts are its last boot's, and are left out.
 void sim_telemetry_summary(const sim_telemetry_t *t, bool slept);

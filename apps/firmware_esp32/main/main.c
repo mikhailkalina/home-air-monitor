@@ -32,6 +32,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "sdkconfig.h"  // CONFIG_HAC_*: which display and which BME68x source
 
@@ -40,6 +41,7 @@
 #include "esp_attr.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -72,6 +74,7 @@
 #include "app/power_status.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
+#include "domain/network.h"
 #include "frame/framebuffer.h"
 #include "history/history.h"
 #include "recording/log_file.h"
@@ -80,6 +83,7 @@
 #include "reporting/reporter.h"
 #include "reporting/topics.h"
 #include "sensing/sensor_manager.h"
+#include "ui/language.h"
 #if CONFIG_HAC_BSEC
 #include "bme68x_bsec_source.h"
 #else
@@ -112,11 +116,15 @@
 #include "net_settings_writer.h"
 #include "net_time.h"
 #include "screen_facts.h"
+#include "setup_names.h"
+#include "setup_request.h"
+#include "setup_server.h"
+#include "setup_session.h"
 #include "wall_clock.h"
 
 // The stacks below are choices, and each task logs its own low-water mark at
 // every new low: the figures here are the least the board has left unused, from
-// the card's logs to 2026-12-23. Revisit a stack from that line.
+// its logs to 2026-12-31. Revisit a stack from that line.
 
 // The event loop's: the core's step, with Bosch's and Sensirion's drivers, the
 // I2C adapter, the rendering and log lines with floats on it. 3,260 bytes left.
@@ -189,17 +197,17 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 #define TOUCH_TASK_CORE 0
 
 // The Wi-Fi station's task (adp_net.c): it starts the radio, connects, backs
-// off and logs, with ESP-IDF's driver calls under its log lines. 2,376 bytes
-// left. On the protocol core, beside ESP-IDF's own Wi-Fi task (priority 23) and
-// lwIP's (18, sdkconfig.defaults), below both: it only tells the driver what
-// to do. Above the card, below touch.
+// off and logs, with ESP-IDF's driver calls under its log lines, and starts the page
+// of the network's setup. 2,308 bytes left. On the protocol core, beside ESP-IDF's own Wi-Fi task
+// (priority 23) and lwIP's (18, sdkconfig.defaults), below both: it only tells the driver what to
+// do. Above the card, below touch.
 #define NET_TASK_STACK_BYTES 6144u
 #define NET_TASK_PRIORITY 4
 #define NET_TASK_CORE 0
 
 // The MQTT client's task (adp_mqtt.c), the only caller of esp-mqtt: it makes,
 // starts, stops and destroys a client per session and hands it what the
-// reporter published, with its log lines and esp-mqtt's under them. 2,984 bytes
+// reporter published, with its log lines and esp-mqtt's under them. 2,952 bytes
 // left. On the protocol core beside esp-mqtt's own task (5, its default,
 // adp_mqtt_limits.h), below it and level with the station's: it waits for
 // esp-mqtt, never the other way round.
@@ -295,13 +303,19 @@ typedef struct {
     const port_log_t *log;
     const port_clock_t *clock;
     port_display_t *display;  // NULL: it did not start
-    port_net_t *net;          // NULL: no network is kept on this board
+    port_net_t *net;          // NULL: no network to join
     adp_mqtt_t *mqtt;         // NULL without a broker
     port_storage_t *storage;
 
     // As this boot found them, and borrowed by the two adapters (docs/adr/0065).
     net_settings_wifi_t wifi;
     net_settings_mqtt_t broker;
+
+    // The network set up from a phone (docs/adr/0066): how far it is, and what its page begins
+    // with, written before the access point is asked for and read on the station's task.
+    setup_session_t setup;
+    setup_settings_t setup_kept;
+    const language_t *setup_language;
 
     scd4x_source_t scd4x;
     bme68x_composed_t bme68x;
@@ -608,14 +622,17 @@ static bool settings_kept(const board_t *b, hal_status_t loaded, const char *wit
 }
 
 // The Wi-Fi station for the network kept on this board, its driver set up and its radio off:
-// the radio's start is first_redraw_over()'s. NULL without one -- the rest runs all the same --
-// and the port, answering NET_FAILED at up(), when the station could not be set up: the console
-// says why.
+// the radio's start is first_redraw_over()'s. NULL without one -- the rest runs all the same, and
+// the adapter is there for an access point (docs/adr/0066) -- and the port, answering NET_FAILED at
+// up(), when the station could not be set up: the console says why.
 static port_net_t *start_network(board_t *b)
 {
-    if (!settings_kept(b, net_settings_load_wifi(b->storage, &b->wifi),
-                       "Wi-Fi off: no network to join (wifi_set at the console)")) {
-        return NULL;
+    const bool kept =
+        settings_kept(b, net_settings_load_wifi(b->storage, &b->wifi),
+                      "Wi-Fi off: no network to join (the menu's Network, or wifi_set at the "
+                      "console)");
+    if (!kept && b->lean) {
+        return NULL;  // nobody opens a menu in it
     }
     const adp_net_config_t cfg = {
         .ssid = b->wifi.ssid,
@@ -633,7 +650,7 @@ static port_net_t *start_network(board_t *b)
         log_status(b->log, "Wi-Fi not set up: no network", (int64_t)st);
     }
     adp_net_set_waker(&b->net_adapter, wake_event_loop_network, NULL);
-    return adp_net_port(&b->net_adapter);
+    return kept ? adp_net_port(&b->net_adapter) : NULL;
 }
 
 // Time from the network, for a board with one: the RTC's alarm taken
@@ -912,6 +929,20 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
     loop_log_reading(&b->loop_log, reading, now_ms);
 }
 
+// The network and the broker as this boot found them, and how it goes with both.
+static network_facts_t given_facts(board_t *b)
+{
+    adp_net_status_t net;
+    adp_net_status(&b->net_adapter, &net);
+    return (network_facts_t){
+        .ssid = (b->wifi.ssid[0] != '\0') ? b->wifi.ssid : NULL,
+        .wifi = screen_facts_wifi(&net),
+        .rssi_dbm = net.rssi_dbm,
+        .broker = (b->broker.uri[0] != '\0') ? net_settings_broker_address(&b->broker) : NULL,
+        .setup = setup_session_facts(&b->setup),
+    };
+}
+
 // Read on the loop's task, at every step; the card's task and the console write these, a word
 // each, net_time_step() on this task, and the touch task the controller's, read
 // without waiting for its lock.
@@ -936,6 +967,7 @@ static void facts(void *ctx, screen_inputs_t *in)
         net_time_status(&net_time);
     }
     in->rtc = screen_facts_rtc(&b->rtc_health, measured ? &net_time : NULL);
+    in->given = given_facts(b);
     in->version = esp_app_get_description()->version;
 }
 
@@ -944,6 +976,18 @@ static void ask_of_the_card(void *ctx, card_work_t work)
 {
     (void)ctx;
     (void)card_writer_ask(work);
+}
+
+// The page begins with what is kept now, which the console may have changed since the boot.
+static void set_the_network_up(void *ctx, bool open)
+{
+    board_t *b = ctx;
+    if (open) {
+        (void)net_settings_load_wifi(b->storage, &b->setup_kept.wifi);
+        (void)net_settings_load_mqtt(b->storage, &b->setup_kept.mqtt);
+        b->setup_language = language_of(&b->core.look);
+    }
+    setup_session_ask(&b->setup, open);
 }
 
 #if !CONFIG_HAC_DISPLAY_NULL
@@ -971,13 +1015,15 @@ static void rail_rising(void *ctx, bool rising)
 #endif
 
 // What is due on this task beside the core: a crash's report cleared from the flash, now that it
-// is on the card, the network's settings written there, and the RTC's time.
+// is on the card, the network's settings written there, their setup's end and the RTC's time.
 static uint64_t loop_work(void *ctx, uint64_t now_ms)
 {
-    const board_t *b = ctx;
+    board_t *b = ctx;
     crash_report_step();
     net_settings_writer_step();
-    return b->net_time ? net_time_step(ctx, now_ms) : APP_CORE_NO_DEADLINE;
+    const uint64_t setup = setup_session_step(&b->setup, now_ms);
+    const uint64_t time = b->net_time ? net_time_step(ctx, now_ms) : APP_CORE_NO_DEADLINE;
+    return (setup < time) ? setup : time;
 }
 
 // An image that got this far after an update from the card is confirmed, so
@@ -1022,6 +1068,98 @@ static void loop_alive(void *ctx)
     hang_watch_feed();
 }
 
+// --- the network set up from a phone (docs/adr/0066), `ctx` the board ----------------
+
+static void settings_came(void *ctx)
+{
+    board_t *b = ctx;
+    setup_session_kept(&b->setup);
+    event_loop_post_settings();
+}
+
+// adp_net_point_config_t's: the page and the names behind the access point, on the station's task.
+// Without the names the page is found by its address.
+static bool serve_setup(void *ctx, const uint8_t *address)
+{
+    board_t *b = ctx;
+    if (address == NULL) {
+        setup_names_stop();
+        setup_server_stop();
+        return true;
+    }
+    const setup_server_config_t cfg = {
+        .log = b->log,
+        .language = b->setup_language,
+        .device = b->setup.name,
+        .address = address,
+        .kept = &b->setup_kept,
+        .on_kept = settings_came,
+        .ctx = b,
+    };
+    const hal_status_t page = setup_server_start(&cfg);
+    if (page != HAL_OK) {
+        log_status(b->log, "no page for the network's setup", (int64_t)page);
+        return false;
+    }
+    const hal_status_t names = setup_names_start(address);
+    if (names != HAL_OK) {
+        log_status(b->log, "the setup's page does not open by itself", (int64_t)names);
+    }
+    return true;
+}
+
+static hal_status_t open_point(void *ctx, const char *name, const char *password)
+{
+    board_t *b = ctx;
+    const adp_net_point_config_t cfg = {
+        .name = name,
+        .password = password,
+        .serve = serve_setup,
+        .ctx = b,
+    };
+    return adp_net_point_open(&b->net_adapter, &cfg);
+}
+
+static void close_point(void *ctx)
+{
+    board_t *b = ctx;
+    adp_net_point_close(&b->net_adapter);
+}
+
+static adp_net_point_t point(void *ctx, uint8_t address[PORT_NET_IPV4_LEN])
+{
+    board_t *b = ctx;
+    adp_net_status_t net;
+    adp_net_status(&b->net_adapter, &net);
+    memcpy(address, net.point_ipv4, PORT_NET_IPV4_LEN);
+    return net.point;
+}
+
+// The card's files closed first, the lines about all this among them, unless a PC has it.
+static void restart(void *ctx)
+{
+    (void)ctx;
+    if (!card_writer_busy()) {
+        (void)card_writer_put_away();
+    }
+    esp_restart();
+}
+
+static void set_up_setup(board_t *b)
+{
+    const setup_session_deps_t deps = {
+        .log = b->log,
+        .device_id = b->device_id,
+        .ctx = b,
+        .open_point = open_point,
+        .close_point = close_point,
+        .point = point,
+        .random = esp_random,
+        .restart = restart,
+    };
+    setup_session_init(&b->setup, &deps);
+}
+
 // --- the battery's sleeps (battery_rest.h), `ctx` the board --------------------------
 
 static app_sleep_t prepare_core(void *ctx, uint64_t *wake_ms)
@@ -1041,7 +1179,7 @@ static bool kept_awake(void *ctx)
     const bool first_frame_due = b->unconfirmed && !app_core_panel_given_up(&b->core);
     const bool rtc_busy = b->net_time && net_time_busy();
     return !b->boot_over || first_frame_due || rtc_busy || card_writer_busy() ||
-           crash_report_busy();
+           crash_report_busy() || setup_session_busy(&b->setup);
 }
 
 static void wait_for_the_radio(board_t *b)
@@ -1058,8 +1196,8 @@ static void lay_down(void *ctx)
     board_t *b = ctx;
     if (b->net != NULL) {
         (void)b->net->down(b->net);
-        wait_for_the_radio(b);
     }
+    wait_for_the_radio(b);
     if (!b->lean) {
         (void)adp_input_sleep(&b->touch);
     }
@@ -1085,8 +1223,7 @@ static void deep_sleep(void *ctx, uint64_t ms, bool button_wakes)
 static bool light_sleep(void *ctx, uint32_t ms)
 {
     board_t *b = ctx;
-    const bool radio_off = b->net == NULL || adp_net_radio_off(&b->net_adapter);
-    return b->boot_over && radio_off && board_sleep_lightly(ms) == HAL_OK;
+    return b->boot_over && adp_net_radio_off(&b->net_adapter) && board_sleep_lightly(ms) == HAL_OK;
 }
 
 // A lean wake cannot become the board that USB wants, so it starts again as one, and the
@@ -1194,6 +1331,7 @@ static app_core_deps_t core_deps(board_t *b)
                 .on_reading = on_reading,
                 .facts = facts,
                 .card = ask_of_the_card,
+                .network_setup = set_the_network_up,
                 .work = loop_work,
 #if !CONFIG_HAC_DISPLAY_NULL
                 .around_redraw = around_redraw,
@@ -1205,8 +1343,8 @@ static app_core_deps_t core_deps(board_t *b)
     return deps;
 }
 
-// What the console is given of the network's settings goes into the flash on the loop's task.
-// Not in a lean wake, which has no console.
+// What the console and the setup's page are given of the network's settings goes into the flash on
+// the loop's task. Not in a lean wake, which has neither.
 static void start_settings_writer(const board_t *b)
 {
     const net_settings_writer_deps_t deps = {
@@ -1223,6 +1361,7 @@ static bool start_loop(board_t *b)
     loop_log_init(&b->loop_log, b->log, &b->sensors, &b->power,
                   adp_power_last_burst(&b->power_adapter), b->clock->now_ms(b->clock));
     b->history = open_history(b);
+    set_up_setup(b);  // the core asks for its facts from the first
     const app_core_deps_t deps = core_deps(b);
     const app_core_config_t cfg = app_core_config_default();
     const hal_status_t st = app_core_init(&b->core, &deps, &cfg);

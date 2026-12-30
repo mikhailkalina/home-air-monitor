@@ -782,6 +782,13 @@ def card_line(p):  # the same before its line in the menu, in that size's own pi
         p.box(x, 3, x + 2, 11, 0.5)
 
 
+def signal_line(p):  # the bar's dot and arcs, before the network's line
+    x, y = LINE_SIDE / 2, 27.5
+    p.disc(x, y, 3)
+    for r in (8, 15, 22):
+        bend(p, x, y, r, 225, 315, LINE_PX)
+
+
 # --- the table -------------------------------------------------------------------
 
 def by_status(side):
@@ -816,6 +823,7 @@ ICONS = {
     "sensors": drawn(LINE_SIDE, LINE_SIDE, sliders),
     "history": drawn(LINE_SIDE, LINE_SIDE, graph),
     "card_line": drawn(LINE_SIDE, LINE_SIDE, card_line),
+    "network": drawn(LINE_SIDE, LINE_SIDE, signal_line),
     "back": angle_back(),
     "on": angle_back().transpose(Image.Transpose.FLIP_LEFT_RIGHT),
     "menu": drawn(40, 33, menu),

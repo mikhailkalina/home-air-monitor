@@ -2,10 +2,11 @@
 //
 // What the menu (ui/screen_menu.h) and the pages under it (ui/screen_look.h, ui/screen_sensors.h,
 // ui/screen_sensor.h, ui/screen_history.h, ui/screen_languages.h, ui/screen_card.h,
-// ui/screen_diagnostics.h) have in common (docs/adr/0058-the-menu-and-the-look.md): the header,
-// which says in its middle where one is, with a house in the corner that leads home from every one
-// of them and beside it, on a page, the button that leads one level up; lines of one height, a
-// button that turns over when it is chosen, one that leads on, and what a tap may ask for.
+// ui/screen_network.h, ui/screen_diagnostics.h) have in common
+// (docs/adr/0058-the-menu-and-the-look.md): the header, which says in its middle where one is, with
+// a house in the corner that leads home from every one of them and beside it, on a page, the button
+// that leads one level up; lines of one height, a button that turns over when it is chosen, one
+// that leads on, a row of them at a page's foot, and what a tap may ask for.
 //
 // What is under a finger is asked of the header that the page was drawn with: the way back is as
 // wide as the name on it.
@@ -14,6 +15,7 @@
 #define HAC_CORE_UI_MENU_PARTS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "config/look.h"
@@ -45,9 +47,11 @@ typedef enum {
     MENU_PERIOD,   // the graph is to be of `period`
     MENU_EARLIER,  // ... of as long a time before the one it is of
     MENU_LATER,
-    MENU_CARD,        // the page of the recordings' card
-    MENU_CARD_EJECT,  // ... that asks before it is given up
-    MENU_CARD_ASK,    // `work` is to be done on it
+    MENU_CARD,           // the page of the recordings' card
+    MENU_CARD_EJECT,     // ... that asks before it is given up
+    MENU_CARD_ASK,       // `work` is to be done on it
+    MENU_NETWORK,        // the page of the network
+    MENU_NETWORK_SETUP,  // ... and of its setup from a phone, which is open while that is up
 } menu_action_t;
 
 typedef struct {
@@ -71,7 +75,8 @@ typedef struct {
 #define MENU_TITLE_BASELINE 50
 #define MENU_BACK_X 120  // the button's; the corner's is ui/button.h's
 #define MENU_MARGIN 20
-// The lines under it are as high as a finger and more; each answers over its whole height.
+// The lines under it are as high as a finger and more; each answers over its whole height. The
+// numbers of what is in a line are for this height, and less by half of what a lower one lacks.
 #define MENU_FIRST_LINE_Y MENU_HEADER_H
 #define MENU_LINE_H 77
 #define MENU_NO_LINE (-1)
@@ -97,8 +102,10 @@ menu_header_t menu_header_of(const language_t *language, word_t page);
 // above all on the title.
 menu_answer_t menu_header_answer(const menu_header_t *header, uint16_t x, uint16_t y);
 
-// Which line a finger at the height `y` is on, from 0; MENU_NO_LINE on the header.
+// Which line a finger at the height `y` is on, from 0; MENU_NO_LINE on the header. The second for
+// lines `line_h` high instead of MENU_LINE_H.
 int32_t menu_line_at(uint16_t y);
+int32_t menu_low_line_at(uint16_t y, int32_t line_h);
 
 // An empty page under the header. The title is in the middle of the panel, or further right beside
 // a way back that is long.
@@ -135,9 +142,35 @@ typedef struct {
     bool leads_on;      // it has a button
 } menu_line_t;
 
-// The `count` first lines of a page, their buttons one under the other from `x` on, or further
-// right where one of the names would touch them.
-void menu_draw_lines(framebuffer_t *fb, const menu_line_t *lines, int32_t count, int32_t x);
+// The `count` first lines of a page, `line_h` high, their buttons one under the other from `x` on,
+// or further right where one of the names would touch them.
+void menu_draw_lines(framebuffer_t *fb, const menu_line_t *lines, int32_t count, int32_t line_h,
+                     int32_t x);
+
+// Where the ink of a text is.
+typedef enum { MENU_FROM_X, MENU_UP_TO_X, MENU_ABOUT_X } menu_hold_t;
+
+// Returns where it ends.
+int32_t menu_write(framebuffer_t *fb, menu_hold_t hold, int32_t x, int32_t baseline,
+                   const font_t *font, const char *text, uint8_t gray);
+
+// The buttons at a page's foot: one from margin to margin, or some as wide as each other with a
+// gap between them. Each answers a little past its outline.
+#define MENU_FOOT_Y 448
+#define MENU_FOOT_H 70
+#define MENU_FOOT_GAP 20
+#define MENU_FOOT_REACH 10
+
+typedef struct {
+    word_t name;
+    menu_answer_t asks;
+} menu_foot_button_t;
+
+// MENU_NOTHING beside them.
+menu_answer_t menu_foot_answer(const menu_foot_button_t *buttons, size_t count, uint16_t x,
+                               uint16_t y);
+void menu_draw_foot(framebuffer_t *fb, const menu_foot_button_t *buttons, size_t count,
+                    const language_t *language);
 
 #ifdef __cplusplus
 }

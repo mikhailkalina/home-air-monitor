@@ -8,15 +8,15 @@
 // The ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h), its
 // pages -- the look (core/ui/screen_look.h), the sensors (core/ui/screen_sensors.h), the languages
 // (core/ui/screen_languages.h), the recordings' card (core/ui/screen_card.h), which has one more
-// that asks before the card is given up, and the diagnostics (core/ui/screen_diagnostics.h) -- and
-// under the sensors' page one of them (core/ui/screen_sensor.h) and its history
-// (core/ui/screen_history.h). A tap (core/app/tap.h) on the stripes in the home screen's corner
-// opens the menu, whose lines open the pages, and one on a reading there its history. A page's
-// header has a button one level up, the same however it was come to, and the house in the corner
-// leads home from each. A tap on nothing does nothing. All of them go home on their own once
-// nothing has touched the panel for a while -- a screen left up would otherwise hide the readings
-// the device exists to show (docs/adr/0058-the-menu-and-the-look.md,
-// docs/adr/0062-the-history-of-the-readings.md).
+// that asks before the card is given up, the network (core/ui/screen_network.h), which has one
+// more too, and the diagnostics (core/ui/screen_diagnostics.h) -- and under the sensors' page one
+// of them (core/ui/screen_sensor.h) and its history (core/ui/screen_history.h). A tap
+// (core/app/tap.h) on the stripes in the home screen's corner opens the menu, whose lines open the
+// pages, and one on a reading there its history. A page's header has a button one level up, the
+// same however it was come to, and the house in the corner leads home from each. A tap on nothing
+// does nothing. All of them go home on their own once nothing has touched the panel for a while --
+// a screen left up would otherwise hide the readings the device exists to show
+// (docs/adr/0058-the-menu-and-the-look.md, docs/adr/0062-the-history-of-the-readings.md).
 //
 // A choice on a page is the caller's to carry out:
 // screen_controller_input() says which, and the look that is then in force comes back with
@@ -39,7 +39,8 @@
 // the home screen's is update_policy_evaluate() over the reading; the
 // diagnostics screen compares the view it would draw with the one it drew
 // (diag_view_equal()), the menu and the card's page what they say of the card too
-// (card_view_equal()), all but the diagnostics the look, and a history
+// (card_view_equal()), and the menu and the network's pages how it goes with that; all but the
+// diagnostics the look, and a history
 // its stretch of time too, and how many records there are if that one ends now; and each asks
 // update_policy_evaluate_partial_content().
 //
@@ -65,6 +66,7 @@
 #include "domain/card.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
+#include "domain/network.h"
 #include "frame/framebuffer.h"
 #include "history/history.h"
 #include "port_input.h"
@@ -97,7 +99,13 @@ extern "C" {
 // battery the device stays awake for as long.
 #define SCREEN_CONTROLLER_DEFAULT_HISTORY_TIMEOUT_MS 120000u
 
-// CHOICE: while the diagnostics screen is up, or one that says how the card is, the loop looks at
+// CHOICE: the network's setup from a phone goes home after this long untouched, and is over with
+// that: time to find the phone, to join, and to look a password up. It is the only end that nobody
+// asks for, and until then the device is off its network, and awake.
+#define SCREEN_CONTROLLER_DEFAULT_SETUP_TIMEOUT_MS 600000u
+
+// CHOICE: while the diagnostics screen is up, or one that says how the card or the network is, the
+// loop looks at
 // what it would say at least this often, so a change no event announces -- the signal the
 // network adapter reads on its own task, the card's state, the RTC written at
 // the console -- is on the glass within a second and a partial refresh,
@@ -120,6 +128,8 @@ typedef enum {
     SCREEN_LANGUAGES,
     SCREEN_CARD,
     SCREEN_CARD_EJECT,
+    SCREEN_NETWORK,
+    SCREEN_NETWORK_SETUP,
     SCREEN_DIAGNOSTICS,
     SCREEN_FIRMWARE_UPDATE,
     SCREEN_BATTERY_EMPTY,
@@ -139,6 +149,7 @@ typedef struct {
     uint32_t diagnostics_timeout_ms;
     uint32_t menu_timeout_ms;
     uint32_t history_timeout_ms;
+    uint32_t setup_timeout_ms;
 } screen_controller_config_t;
 
 // What an event from port_input came to.
@@ -178,6 +189,7 @@ typedef struct {
     // The reporter and its network (reporter_status()), or NULL without
     // telemetry; the held link the bar shows is the reading's.
     const reporter_status_t *network;
+    network_facts_t given;  // the network and the broker that somebody gave, and their setup
     // The devices beside the sensors (diagnostics_view.h); zero: none.
     diag_touch_t touch;
     diag_rtc_t rtc;
@@ -203,6 +215,14 @@ typedef struct {
     graph_stretch_t stretch;  // of one that was drawn
 } screen_graph_t;
 
+// What changes of the network while one of its screens is up: its names do not.
+typedef struct {
+    network_wifi_t wifi;
+    int8_t rssi_dbm;
+    link_status_t link;
+    network_setup_state_t setup;
+} screen_network_state_t;
+
 typedef struct {
     screen_controller_config_t cfg;
     tap_t tap;
@@ -226,6 +246,10 @@ typedef struct {
     card_view_t shown_card;
     card_view_t pending_card;
     uint32_t card_mounts;
+
+    // How it goes with the network, on the glass and in the frame being drawn now.
+    screen_network_state_t shown_network;
+    screen_network_state_t pending_network;
 
     // The look that the screen on the glass is drawn in, and that of the one being drawn now.
     look_t shown_look;
@@ -299,13 +323,16 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
 
 screen_id_t screen_controller_screen(const screen_controller_t *sc);
 
+// Whether the page of the network's setup is the one to show, and stands on the glass: from then
+// on, and until it is not, the device is to be a network of its own.
+bool screen_controller_setup_shown(const screen_controller_t *sc);
+
 // The home screen is up, or on an empty cell its stand-in, and nobody has asked for
 // another: nothing of the screens is lost if they start from it again.
 bool screen_controller_at_rest(const screen_controller_t *sc);
 
 // "home", "menu", "look", "sensors", "sensor", "history", "languages", "card", "card_eject",
-// "diagnostics",
-// "firmware_update", "battery_empty"; never NULL.
+// "network", "network_setup", "diagnostics", "firmware_update", "battery_empty"; never NULL.
 const char *screen_controller_screen_name(screen_id_t screen);
 
 // "tap", "timeout", "firmware", "supply", "card"; never NULL.

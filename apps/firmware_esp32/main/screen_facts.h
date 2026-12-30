@@ -12,7 +12,9 @@
 #include <stdbool.h>
 
 #include "adp_input.h"
+#include "adp_net.h"
 #include "domain/measurement.h"
+#include "domain/network.h"
 #include "net_time.h"
 #include "ui/diagnostics_view.h"
 #include "wall_clock.h"
@@ -37,6 +39,10 @@ diag_rtc_t screen_facts_rtc(const wall_clock_rtc_health_t *h, const net_time_sta
 // is on the serial port's end of the cable. The one USB PHY serves the disk or the port, so a
 // host still seen on the port says nothing while the disk has it.
 usb_link_t screen_facts_usb(bool disk, bool host);
+
+// How the station is with its network (adp_net_status()). While it tries again, what came of the
+// tries before: the network is not there, or there and without use for the password that is kept.
+network_wifi_t screen_facts_wifi(const adp_net_status_t *net);
 
 #ifdef __cplusplus
 }

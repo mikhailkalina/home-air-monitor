@@ -395,6 +395,126 @@ static void a_lost_address_is_sought_again(void)
     HAC_CHECK_EQ_U64(g_m.stats.losses, 2u);
 }
 
+// --- the access point, which takes the radio (docs/adr/0066) ----------------------------
+
+static void open_point_at(uint64_t now)
+{
+    HAC_CHECK_EQ_INT(adp_net_machine_point_open(&g_m, now), ADP_NET_ACT_POINT_START);
+    HAC_CHECK_EQ_INT(g_m.point, ADP_NET_POINT_STARTING);
+    HAC_CHECK_EQ_INT(adp_net_machine_point_started(&g_m, true, now + 1u), ADP_NET_ACT_NONE);
+    HAC_CHECK_EQ_INT(g_m.point, ADP_NET_POINT_UP);
+}
+
+static void the_point_takes_the_radio_from_a_station_that_is_up(void)
+{
+    up_at(T0);
+    open_point_at(T0 + 10u);
+    HAC_CHECK_EQ_INT(g_m.phase, ADP_NET_PHASE_IDLE);
+    HAC_CHECK_EQ_INT(adp_net_machine_state(&g_m), NET_CONNECTING);  // still asked for
+    HAC_CHECK_EQ_U64(adp_net_machine_next_ms(&g_m), ADP_NET_NO_DEADLINE);
+
+    // The station's end, as the driver tells it, begins no attempt.
+    HAC_CHECK_EQ_INT(adp_net_machine_disconnected(&g_m, ADP_NET_REASON_ASSOC_LEAVE, T0 + 11u),
+                     ADP_NET_ACT_NONE);
+    HAC_CHECK_EQ_INT(adp_net_machine_started(&g_m, true, T0 + 12u), ADP_NET_ACT_NONE);
+    HAC_CHECK_EQ_INT(adp_net_machine_tick(&g_m, T0 + 3600000u), ADP_NET_ACT_NONE);
+    HAC_CHECK_EQ_INT(g_m.point, ADP_NET_POINT_UP);
+    HAC_CHECK_EQ_INT(g_m.stats.losses, 0);  // nobody lost it
+}
+
+static void the_station_comes_back_when_the_point_has_gone(void)
+{
+    up_at(T0);
+    open_point_at(T0 + 10u);
+    HAC_CHECK_EQ_INT(adp_net_machine_point_close(&g_m, T0 + 20u), ADP_NET_ACT_POINT_STOP);
+    HAC_CHECK_EQ_INT(adp_net_machine_point_stopped(&g_m, T0 + 21u), ADP_NET_ACT_START);
+    HAC_CHECK_EQ_INT(g_m.point, ADP_NET_POINT_OFF);
+    HAC_CHECK_EQ_INT(g_m.phase, ADP_NET_PHASE_STARTING);
+    HAC_CHECK_EQ_INT(adp_net_machine_started(&g_m, true, T0 + 22u), ADP_NET_ACT_CONNECT);
+    HAC_CHECK_EQ_INT(adp_net_machine_point_close(&g_m, T0 + 23u), ADP_NET_ACT_NONE);  // again
+    HAC_CHECK_EQ_INT(g_m.phase, ADP_NET_PHASE_JOINING);
+}
+
+static void what_is_asked_of_the_station_meanwhile_is_served_afterwards(void)
+{
+    // Down: as between a battery's reports, and a report that begins and is given up.
+    fresh();
+    open_point_at(T0);
+    HAC_CHECK_EQ_INT(adp_net_machine_state(&g_m), NET_DOWN);
+    HAC_CHECK_EQ_INT(adp_net_machine_up(&g_m, T0 + 10u), ADP_NET_ACT_NONE);
+    HAC_CHECK_EQ_INT(adp_net_machine_state(&g_m), NET_CONNECTING);
+    HAC_CHECK_EQ_INT(g_m.phase, ADP_NET_PHASE_IDLE);
+    HAC_CHECK_EQ_INT(adp_net_machine_down(&g_m, T0 + 11u), ADP_NET_ACT_NONE);
+    HAC_CHECK_EQ_INT(adp_net_machine_state(&g_m), NET_DOWN);
+    (void)adp_net_machine_point_close(&g_m, T0 + 20u);
+    HAC_CHECK_EQ_INT(adp_net_machine_point_stopped(&g_m, T0 + 21u), ADP_NET_ACT_NONE);
+    HAC_CHECK_EQ_INT(g_m.phase, ADP_NET_PHASE_IDLE);
+
+    // Up, asked for while there is a point.
+    open_point_at(T0 + 100u);
+    HAC_CHECK_EQ_INT(adp_net_machine_up(&g_m, T0 + 110u), ADP_NET_ACT_NONE);
+    (void)adp_net_machine_point_close(&g_m, T0 + 120u);
+    HAC_CHECK_EQ_INT(adp_net_machine_point_stopped(&g_m, T0 + 121u), ADP_NET_ACT_START);
+}
+
+static void a_point_that_does_not_start_has_failed_until_it_is_closed(void)
+{
+    // By an error, and by an event that never comes.
+    for (unsigned by_time = 0u; by_time < 2u; ++by_time) {
+        up_at(T0);
+        (void)adp_net_machine_point_open(&g_m, T0 + 10u);
+        if (by_time == 0u) {
+            HAC_CHECK_EQ_INT(adp_net_machine_point_started(&g_m, false, T0 + 11u),
+                             ADP_NET_ACT_STOP);
+        } else {
+            const uint64_t deadline = adp_net_machine_next_ms(&g_m);
+            HAC_CHECK_EQ_U64(deadline, T0 + 10u + ADP_NET_ATTEMPT_TIMEOUT_MS);
+            HAC_CHECK_EQ_INT(adp_net_machine_tick(&g_m, deadline - 1u), ADP_NET_ACT_NONE);
+            HAC_CHECK_EQ_INT(g_m.point, ADP_NET_POINT_STARTING);
+            HAC_CHECK_EQ_INT(adp_net_machine_tick(&g_m, deadline), ADP_NET_ACT_STOP);
+        }
+        HAC_CHECK_EQ_INT(g_m.point, ADP_NET_POINT_FAILED);
+        HAC_CHECK_EQ_U64(adp_net_machine_next_ms(&g_m), ADP_NET_NO_DEADLINE);
+        HAC_CHECK_EQ_INT(adp_net_machine_tick(&g_m, T0 + 3600000u), ADP_NET_ACT_NONE);
+
+        // An event that comes after all is late.
+        HAC_CHECK_EQ_INT(adp_net_machine_point_started(&g_m, true, T0 + 3600001u),
+                         ADP_NET_ACT_NONE);
+        HAC_CHECK_EQ_INT(g_m.point, ADP_NET_POINT_FAILED);
+        HAC_CHECK_EQ_INT(adp_net_machine_point_close(&g_m, T0 + 3600002u), ADP_NET_ACT_POINT_STOP);
+        HAC_CHECK_EQ_INT(adp_net_machine_point_stopped(&g_m, T0 + 3600003u), ADP_NET_ACT_START);
+    }
+}
+
+static void a_point_opened_again_starts_again(void)
+{
+    // Its name and its password are others'.
+    fresh();
+    open_point_at(T0);
+    open_point_at(T0 + 100u);
+    (void)adp_net_machine_point_started(&g_m, false, T0 + 200u);
+    HAC_CHECK_EQ_INT(g_m.point, ADP_NET_POINT_UP);  // an answer that nothing asked for
+}
+
+static void points_have_names(void)
+{
+    HAC_CHECK(strcmp(adp_net_point_name(ADP_NET_POINT_OFF), "off") == 0);
+    HAC_CHECK(strcmp(adp_net_point_name(ADP_NET_POINT_STARTING), "starting") == 0);
+    HAC_CHECK(strcmp(adp_net_point_name(ADP_NET_POINT_UP), "up") == 0);
+    HAC_CHECK(strcmp(adp_net_point_name(ADP_NET_POINT_FAILED), "failed") == 0);
+    HAC_CHECK(strcmp(adp_net_point_name((adp_net_point_t)99), "?") == 0);
+}
+
+static void the_password_is_wrong_once_it_was_refused_twice(void)
+{
+    adp_net_machine_stats_t stats = {.failures_in_a_row = 5u};
+    HAC_CHECK(!adp_net_machine_refused(&stats));
+    stats.refusals_in_a_row = 1u;
+    HAC_CHECK(!adp_net_machine_refused(&stats));
+    stats.refusals_in_a_row = 2u;
+    HAC_CHECK(adp_net_machine_refused(&stats));
+}
+
 static void events_outside_their_phase_change_nothing(void)
 {
     fresh();
@@ -501,6 +621,13 @@ int main(void)
     HAC_RUN(down_from_failed_or_idle_has_no_radio_to_stop);
     HAC_RUN(up_again_after_down_begins_one_attempt);
     HAC_RUN(a_lost_address_is_sought_again);
+    HAC_RUN(the_point_takes_the_radio_from_a_station_that_is_up);
+    HAC_RUN(the_station_comes_back_when_the_point_has_gone);
+    HAC_RUN(what_is_asked_of_the_station_meanwhile_is_served_afterwards);
+    HAC_RUN(a_point_that_does_not_start_has_failed_until_it_is_closed);
+    HAC_RUN(a_point_opened_again_starts_again);
+    HAC_RUN(points_have_names);
+    HAC_RUN(the_password_is_wrong_once_it_was_refused_twice);
     HAC_RUN(events_outside_their_phase_change_nothing);
     HAC_RUN(reasons_have_names_and_refusals_are_the_credentials);
     HAC_RUN(phases_have_names);

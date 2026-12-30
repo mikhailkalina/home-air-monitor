@@ -5,7 +5,7 @@
 // languages (core/ui/screen_languages.h) at the panel's real 960x540, byte-compared against
 // tests/golden/screen_menu*.bin, screen_look*.bin, screen_sensor*.bin and screen_languages*.bin:
 // with the default look, with another option chosen on each line, and in another language. The
-// card's page is test_golden_screen_card.c's.
+// card's page is test_golden_screen_card.c's, the network's test_golden_screen_network.c's.
 
 #include <stdint.h>
 
@@ -15,6 +15,7 @@
 #include "hac_test.h"
 #include "ui/card_view.h"
 #include "ui/language.h"
+#include "ui/network_view.h"
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
@@ -35,7 +36,10 @@ static void draw_menu(framebuffer_t *fb, const look_t *look)
     const card_view_time_t time = {.now_ms = 0u, .wall_ms = 0u, .zone = NULL};
     card_view_t card;
     card_view_build(&card, CARD_RECORDING, &facts, &time, language_of(look));
-    screen_menu_render(fb, look, card.summary, "f47154f-dirty");
+    const network_facts_t given = {.ssid = "Home", .wifi = NETWORK_WIFI_CONNECTED, .rssi_dbm = -60};
+    network_view_t network;
+    network_view_build(&network, &given, LINK_ONLINE, language_of(look));
+    screen_menu_render(fb, look, card.summary, network.summary, "f47154f-dirty");
 }
 
 static void draw_look(framebuffer_t *fb, const look_t *look)

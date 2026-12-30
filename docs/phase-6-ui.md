@@ -377,7 +377,7 @@ left the rest out. Held against the code on 2026-12-29:
 |---|---|
 | A touch menu | Done: ADR 0058 and 0060 |
 | Error screens | Done otherwise: a failed sensor shows in its own place, and the diagnostics screen says which and how often; an update that fails and an empty cell have screens of their own (ADR 0039, 0054). No other is needed |
-| Settings in NVS | Done: the look, what BSEC has learnt, and since 2026-12-30 the network, the broker and their passwords (ADR 0065) |
+| Settings in NVS | Done: the look, what BSEC has learnt, and since 2026-12-30 the network, the broker and their passwords (ADR 0065, 0066) |
 | Firmware updates | In part: from the card, rolled back if the new one does not start (ADR 0037). Not over the network |
 | The watchdog | Done: ADR 0045 |
 | Contract tests on the device | Done for every port but `port_display`, which has no suite on the host either |
@@ -387,7 +387,7 @@ So these are left as well, a branch for each, after the languages and the graphs
 
 1. **The network and the broker kept on the device**, and changed without a new build. Agreed with the owner, 2026-12-30: the storage and
    the console first, *built that day, ADR 0065*; then a page on the device's own access point, opened from a line "Network" in the
-   menu, for whoever has no cable. No BLE.
+   menu, for whoever has no cable, *built 2026-12-31, ADR 0066*. No BLE.
 2. **Firmware over the network**, after the storage of the first: until then an image had the passwords in plain text, and
    one offered on the network would have given them to whoever asked. An image with BSEC comes from the owner's own network in
    any case, never from a public release: the library is Bosch's (`THIRD_PARTY_NOTICES.md`).

@@ -74,6 +74,56 @@ static void its_drift_is_the_networks_to_know(void)
     HAC_CHECK_EQ_F32(r.drift_ppm, -20.8f, 0.001f);
 }
 
+static void check_wifi(net_state_t state, uint32_t failures, uint32_t refusals, uint16_t reason,
+                       network_wifi_t expected)
+{
+    const adp_net_status_t net = {
+        .init_status = HAL_OK,
+        .state = state,
+        .ssid = "Home",
+        .stats = {.failures_in_a_row = failures,
+                  .refusals_in_a_row = refusals,
+                  .last_reason = reason},
+    };
+    HAC_CHECK_EQ_INT(screen_facts_wifi(&net), expected);
+}
+
+static void the_network(void)
+{
+    const adp_net_status_t none = {.init_status = HAL_OK, .state = NET_DOWN};
+    HAC_CHECK_EQ_INT(screen_facts_wifi(&none), NETWORK_WIFI_NOT_SET_UP);
+    const adp_net_status_t broken = {.init_status = HAL_ERR_NO_MEM, .ssid = "Home"};
+    HAC_CHECK_EQ_INT(screen_facts_wifi(&broken), NETWORK_WIFI_FAILED);
+    check_wifi(NET_FAILED, 0u, 0u, ADP_NET_REASON_NONE, NETWORK_WIFI_FAILED);
+    check_wifi(NET_DOWN, 0u, 0u, ADP_NET_REASON_NONE, NETWORK_WIFI_OFF);
+    check_wifi(NET_UP, 0u, 0u, ADP_NET_REASON_NONE, NETWORK_WIFI_CONNECTED);
+    check_wifi(NET_CONNECTING, 0u, 0u, ADP_NET_REASON_NONE, NETWORK_WIFI_CONNECTING);
+}
+
+static void what_the_tries_before_came_to(void)
+{
+    static const struct {
+        uint16_t reason;
+        network_wifi_t wifi;
+    } k_after_one[] = {
+        {ADP_NET_REASON_NO_AP_FOUND, NETWORK_WIFI_NOT_FOUND},
+        {ADP_NET_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD, NETWORK_WIFI_NOT_FOUND},
+        {ADP_NET_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY, NETWORK_WIFI_REFUSED},
+        {ADP_NET_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD, NETWORK_WIFI_REFUSED},
+        {ADP_NET_REASON_ATTEMPT_TIMEOUT, NETWORK_WIFI_CONNECTING},
+        {ADP_NET_REASON_AUTH_FAIL, NETWORK_WIFI_CONNECTING},  // once may be chance
+    };
+    for (size_t i = 0u; i < sizeof(k_after_one) / sizeof(k_after_one[0]); ++i) {
+        const uint16_t reason = k_after_one[i].reason;
+        const uint32_t refusals = adp_net_reason_is_refusal(reason) ? 1u : 0u;
+        check_wifi(NET_CONNECTING, 1u, refusals, reason, k_after_one[i].wifi);
+        // A link that was lost, or one asked for anew, has not failed yet.
+        check_wifi(NET_CONNECTING, 0u, 0u, reason, NETWORK_WIFI_CONNECTING);
+    }
+    check_wifi(NET_CONNECTING, 2u, 2u, ADP_NET_REASON_AUTH_FAIL, NETWORK_WIFI_REFUSED);
+    check_wifi(NET_CONNECTING, 3u, 2u, ADP_NET_REASON_ATTEMPT_TIMEOUT, NETWORK_WIFI_REFUSED);
+}
+
 static void the_other_end_of_the_usb_cable(void)
 {
     HAC_CHECK_EQ_INT(screen_facts_usb(false, false), USB_LINK_NONE);
@@ -88,6 +138,8 @@ int main(void)
     HAC_RUN(the_touch_controller);
     HAC_RUN(the_rtc);
     HAC_RUN(its_drift_is_the_networks_to_know);
+    HAC_RUN(the_network);
+    HAC_RUN(what_the_tries_before_came_to);
     HAC_RUN(the_other_end_of_the_usb_cable);
     return hac_test_summary();
 }

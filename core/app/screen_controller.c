@@ -8,6 +8,7 @@
 #include "ui/home_layout.h"
 #include "ui/language.h"
 #include "ui/menu_parts.h"
+#include "ui/network_view.h"
 #include "ui/screen_battery_empty.h"
 #include "ui/screen_card.h"
 #include "ui/screen_diagnostics.h"
@@ -16,6 +17,7 @@
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
+#include "ui/screen_network.h"
 #include "ui/screen_sensor.h"
 #include "ui/screen_sensors.h"
 #include "ui/view_model.h"
@@ -29,6 +31,7 @@ screen_controller_config_t screen_controller_config_default(void)
     cfg.diagnostics_timeout_ms = SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS;
     cfg.menu_timeout_ms = SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
     cfg.history_timeout_ms = SCREEN_CONTROLLER_DEFAULT_HISTORY_TIMEOUT_MS;
+    cfg.setup_timeout_ms = SCREEN_CONTROLLER_DEFAULT_SETUP_TIMEOUT_MS;
     return cfg;
 }
 
@@ -128,6 +131,10 @@ static menu_answer_t answer_to(const screen_controller_t *sc, const tap_event_t 
             return screen_card_answer(glass, sc->shown_card.button, tap->x, tap->y);
         case SCREEN_CARD_EJECT:
             return screen_card_eject_answer(glass, tap->x, tap->y);
+        case SCREEN_NETWORK:
+            return screen_network_answer(glass, tap->x, tap->y);
+        case SCREEN_NETWORK_SETUP:
+            return screen_network_setup_answer(glass, sc->shown_network.setup, tap->x, tap->y);
         case SCREEN_DIAGNOSTICS:
             return screen_diagnostics_answer(language_of(glass), tap->x, tap->y);
         case SCREEN_FIRMWARE_UPDATE:  // its error, and anywhere on it
@@ -148,6 +155,8 @@ static screen_id_t one_level_up(screen_id_t screen)
             return SCREEN_SENSORS;
         case SCREEN_CARD_EJECT:
             return SCREEN_CARD;
+        case SCREEN_NETWORK_SETUP:
+            return SCREEN_NETWORK;
         default:
             return SCREEN_MENU;
     }
@@ -180,6 +189,10 @@ static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t acti
             return SCREEN_CARD;
         case MENU_CARD_EJECT:
             return SCREEN_CARD_EJECT;
+        case MENU_NETWORK:
+            return SCREEN_NETWORK;
+        case MENU_NETWORK_SETUP:
+            return SCREEN_NETWORK_SETUP;
         case MENU_CHOICE:
         case MENU_PERIOD:
         case MENU_EARLIER:
@@ -280,7 +293,10 @@ static uint64_t home_at(const screen_controller_t *sc)
         case SCREEN_LANGUAGES:
         case SCREEN_CARD:
         case SCREEN_CARD_EJECT:
+        case SCREEN_NETWORK:
             return untouched_for(sc, sc->cfg.menu_timeout_ms);
+        case SCREEN_NETWORK_SETUP:
+            return untouched_for(sc, sc->cfg.setup_timeout_ms);
         case SCREEN_HISTORY:
             return untouched_for(sc, sc->cfg.history_timeout_ms);
         case SCREEN_DIAGNOSTICS:
@@ -300,7 +316,8 @@ static uint64_t home_at(const screen_controller_t *sc)
 static bool looks_by_itself(screen_id_t screen)
 {
     return screen == SCREEN_DIAGNOSTICS || screen == SCREEN_MENU || screen == SCREEN_CARD ||
-           screen == SCREEN_CARD_EJECT;
+           screen == SCREEN_CARD_EJECT || screen == SCREEN_NETWORK ||
+           screen == SCREEN_NETWORK_SETUP;
 }
 
 uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy, uint64_t now_ms)
@@ -351,6 +368,38 @@ static void build_card(screen_controller_t *sc, const screen_inputs_t *in)
     card_view_build(&sc->pending_card, in->reading->card, &in->card, &time, language_of(in->look));
 }
 
+// How it goes with the network now, into sc->pending_network.
+static void look_at_the_network(screen_controller_t *sc, const screen_inputs_t *in)
+{
+    const network_setup_state_t setup = in->given.setup.state;
+    sc->pending_network = (screen_network_state_t){
+        .wifi = in->given.wifi,
+        .rssi_dbm = in->given.rssi_dbm,
+        .link = (in->network != NULL) ? in->network->link : LINK_OFF,
+        // Its page is up before it is asked for, and says the same then.
+        .setup = (setup == NETWORK_SETUP_CLOSED) ? NETWORK_SETUP_OPENING : setup,
+    };
+}
+
+// Whether the screen that is up would say something else of it.
+static bool network_changed(screen_controller_t *sc, const screen_inputs_t *in)
+{
+    look_at_the_network(sc, in);
+    const screen_network_state_t *now = &sc->pending_network;
+    const screen_network_state_t *shown = &sc->shown_network;
+    switch (sc->screen) {
+        case SCREEN_MENU:
+            return now->wifi != shown->wifi;
+        case SCREEN_NETWORK:
+            return now->wifi != shown->wifi || now->rssi_dbm != shown->rssi_dbm ||
+                   now->link != shown->link;
+        case SCREEN_NETWORK_SETUP:
+            return now->setup != shown->setup;
+        default:
+            return false;
+    }
+}
+
 // Whether the graph that is asked for is another than the one on the glass. One that is past gets
 // nothing new.
 static bool graph_changed(const screen_controller_t *sc, const screen_inputs_t *in)
@@ -373,7 +422,7 @@ static bool content_changed(screen_controller_t *sc, const screen_inputs_t *in)
         build_diagnostics(sc, in);
         return !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
     }
-    if (sc->screen == SCREEN_HISTORY && graph_changed(sc, in)) {
+    if ((sc->screen == SCREEN_HISTORY && graph_changed(sc, in)) || network_changed(sc, in)) {
         return true;
     }
     if (sc->screen == SCREEN_MENU || sc->screen == SCREEN_CARD) {
@@ -434,13 +483,34 @@ static void render_history(screen_controller_t *sc, framebuffer_t *fb, const scr
     screen_history_render(fb, in->look, sc->quantity, s, series, in->zone);
 }
 
+static network_view_t network_now(const screen_controller_t *sc, const screen_inputs_t *in)
+{
+    network_view_t v;
+    network_view_build(&v, &in->given, sc->pending_network.link, language_of(in->look));
+    return v;
+}
+
+static void render_the_menu(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
+{
+    build_card(sc, in);
+    const network_view_t network = network_now(sc, in);
+    screen_menu_render(fb, in->look, sc->pending_card.summary, network.summary, in->version);
+}
+
+static void render_network(const screen_controller_t *sc, framebuffer_t *fb,
+                           const screen_inputs_t *in)
+{
+    const network_view_t network = network_now(sc, in);
+    screen_network_render(fb, in->look, &network);
+}
+
 // The menu, or the page of it that is up.
 static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
 {
+    look_at_the_network(sc, in);
     switch (sc->screen) {
         case SCREEN_MENU:
-            build_card(sc, in);
-            screen_menu_render(fb, in->look, sc->pending_card.summary, in->version);
+            render_the_menu(sc, fb, in);
             return;
         case SCREEN_LOOK:
             screen_look_render(fb, in->look);
@@ -464,6 +534,12 @@ static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen
             return;
         case SCREEN_CARD_EJECT:
             screen_card_eject_render(fb, in->look);
+            return;
+        case SCREEN_NETWORK:
+            render_network(sc, fb, in);
+            return;
+        case SCREEN_NETWORK_SETUP:
+            screen_network_setup_render(fb, in->look, &in->given.setup);
             return;
         case SCREEN_DIAGNOSTICS:
             build_diagnostics(sc, in);
@@ -512,6 +588,7 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
     sc->shown_look = sc->pending_look;
     sc->shown_graph = sc->pending_graph;
     sc->shown_card = sc->pending_card;
+    sc->shown_network = sc->pending_network;
     if (!sc->change_pending) {
         return;
     }
@@ -525,6 +602,11 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
 screen_id_t screen_controller_screen(const screen_controller_t *sc)
 {
     return sc->screen;
+}
+
+bool screen_controller_setup_shown(const screen_controller_t *sc)
+{
+    return sc->screen == SCREEN_NETWORK_SETUP && !sc->change_pending;
 }
 
 bool screen_controller_at_rest(const screen_controller_t *sc)
@@ -553,6 +635,10 @@ const char *screen_controller_screen_name(screen_id_t screen)
             return "card";
         case SCREEN_CARD_EJECT:
             return "card_eject";
+        case SCREEN_NETWORK:
+            return "network";
+        case SCREEN_NETWORK_SETUP:
+            return "network_setup";
         case SCREEN_DIAGNOSTICS:
             return "diagnostics";
         case SCREEN_FIRMWARE_UPDATE:

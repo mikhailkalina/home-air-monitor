@@ -31,6 +31,11 @@
 // (core/reporting/report_limits.h).
 #define ADP_NET_RSSI_REFRESH_MS 10000u
 
+// CHOICES: the access point's. A channel that every country allows; and a phone, with room for
+// one more, since a phone that has gone out of reach is only missed after minutes.
+#define ADP_NET_POINT_CHANNEL 1u
+#define ADP_NET_POINT_PHONES_MAX 2u
+
 // CHOICE: what the driver's events and the callers' requests wait in for
 // the adapter's task. A connection is a handful of events; one that does not
 // fit is dropped and counted, and the attempt's timeout covers it.

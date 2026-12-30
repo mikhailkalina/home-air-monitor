@@ -128,14 +128,20 @@ typedef struct {
 
     // What the screens show that only the composition knows: the touch controller,
     // the USB cable's other end, and the recorder's state and its card, which are signs on the
-    // home screen; the firmware's version for the menu; and for the diagnostics where the wall
-    // clock came from and the RTC. Fills those fields of `in`; the rest are set already. Every
-    // step, and at every redraw.
+    // home screen; the firmware's version for the menu; the network and the broker that somebody
+    // gave, for theirs; and for the diagnostics where the wall clock came from and the RTC. Fills
+    // those fields of `in`; the rest are set already. Every step, and at every redraw.
     void (*facts)(void *ctx, screen_inputs_t *in);
 
     // Somebody asks for `work` on the card. How far it is and what came of it is said by `facts`,
     // from its next call on: until it is over nothing else is asked for on the screen.
     void (*card)(void *ctx, card_work_t work);
+
+    // Somebody has opened the network's setup from a phone, with `open`, or it is over: until the
+    // other is said the device is to be a network of its own, or not. How far it is with that is
+    // said by `facts`. It comes once the page is on the glass, and the panel idle. On a battery no
+    // report begins while it is open, and the device does not sleep.
+    void (*network_setup)(void *ctx, bool open);
 
     // Work of the composition's that has to be done on this thread, in short
     // steps, with a deadline of its own, which it returns; APP_CORE_NO_DEADLINE
@@ -252,6 +258,7 @@ typedef struct {
     bool about_to_sleep;       // the touch sign is to go: APP_SLEEP_TOUCH_SHOWN was said, or
                                // nobody closed the last screen
     uint64_t person_until_ms;  // somebody has just closed one, and may want it back
+    bool setup_open;           // hooks.network_setup said so
     bool pc_gone;              // the glass still says that there is one
     uint64_t pc_gone_since_ms;
 

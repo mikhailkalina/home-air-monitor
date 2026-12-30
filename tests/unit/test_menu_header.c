@@ -30,6 +30,7 @@
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
+#include "ui/screen_network.h"
 #include "ui/screen_sensor.h"
 #include "ui/screen_sensors.h"
 #include "ui/view_model.h"
@@ -56,7 +57,7 @@ static quantity_t g_quantity;  // whose page or history it is
 
 static void draw_menu(const look_t *look)
 {
-    screen_menu_render(&g_fb, look, "", "f47154f");
+    screen_menu_render(&g_fb, look, "", "", "f47154f");
 }
 
 static void draw_look(const look_t *look)
@@ -82,6 +83,12 @@ static void draw_diagnostics(const look_t *look)
 static menu_answer_t diagnostics_answer(const look_t *look, uint16_t x, uint16_t y)
 {
     return screen_diagnostics_answer(language_of(look), x, y);
+}
+
+static void draw_network(const look_t *look)
+{
+    const network_view_t view = {.summary = ""};
+    screen_network_render(&g_fb, look, &view);
 }
 
 static void draw_sensors(const look_t *look)
@@ -124,6 +131,7 @@ static const page_t k_pages[] = {
     {draw_look, screen_look_answer, WORD_SCREEN},
     {draw_sensors, screen_sensors_answer, WORD_SENSORS},
     {draw_languages, screen_languages_answer, WORD_LANGUAGE},
+    {draw_network, screen_network_answer, WORD_NETWORK},
     {draw_diagnostics, diagnostics_answer, WORD_DIAGNOSTICS},
 };
 static const page_t k_pages_of_a_sensor[] = {

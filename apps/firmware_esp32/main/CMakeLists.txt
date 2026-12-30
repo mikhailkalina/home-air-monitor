@@ -23,6 +23,14 @@ idf_component_register(
         # (docs/adr/0065), and a password's line, which is not echoed.
         net_settings_writer.c
         secret_line.c
+        # ... and from a phone (docs/adr/0066): the board's own network, the page on it
+        # and what it brings back, and every name's address there. setup_names.c is
+        # lwIP's, and the one of them that no test on the host compiles.
+        setup_dns.c
+        setup_names.c
+        setup_request.c
+        setup_server.c
+        setup_session.c
         # The microSD card's task and the log's tee into it (docs/adr/0024).
         card_writer.c
         log_ring.c
@@ -59,6 +67,8 @@ idf_component_register(
     REQUIRES hac_core hac_drivers hac_platform hac_contract esp_timer console heap log
              # net_time.c: esp_netif's SNTP, lwIP's esp_sntp.h, the IP event.
              esp_netif lwip esp_event
+             # setup_server.c.
+             esp_http_server
              # main.c's MQTT discovery: the image's version, from its app
              # description (phase 4g).
              esp_app_format

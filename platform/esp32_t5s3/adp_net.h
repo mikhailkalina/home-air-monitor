@@ -30,7 +30,11 @@
 //     bytes: state(), rssi_dbm() and info() never wait. Until the task has
 //     acted on an up() or a down(), the port shows what was asked --
 //     NET_CONNECTING, NET_DOWN -- so that neither is ever contradicted by a
-//     state from before it.
+//     state from before it;
+//   * an access point of the board's own instead of the station, for as long as it is asked for
+//     (docs/adr/0066-the-network-set-up-from-a-phone.md): the same driver and the same task. To
+//     the port's users there is no network then, and the station comes back by itself after it.
+//     Without a network to join (no cfg.ssid) this is all there is.
 //
 // One station: ESP-IDF's driver is a single instance, and so is this.
 
@@ -58,11 +62,27 @@ extern "C" {
 // Called from the adapter's task when the state the port shows changed.
 typedef void (*adp_net_waker_fn)(void *ctx);
 
+// The longest password of an access point: a hexadecimal key of 64 is a station's alone.
+#define ADP_NET_POINT_PASSWORD_MAX 63u
+
+// An access point of the board's own, and who serves what joins it.
 typedef struct {
-    const char *ssid;      // both as adp_net_credentials_fault() takes them
+    const char *name;      // 1 to PORT_NET_SSID_MAX octets
+    const char *password;  // ADP_NET_PASSWORD_MIN to ADP_NET_POINT_PASSWORD_MAX; never logged
+    // On the adapter's task: once a phone can join, with the point's `address`, and false if it
+    // cannot be served, which is a point that failed; and, with NULL, before the point goes, but
+    // for one that this has refused.
+    bool (*serve)(void *ctx, const uint8_t *address);
+    void *ctx;
+} adp_net_point_config_t;
+
+typedef struct {
+    const char *ssid;      // both as adp_net_credentials_fault() takes them; NULL or "": none
     const char *password;  // never logged
     const char *hostname;  // what DHCP tells the router; NULL keeps ESP-IDF's
-    bool for_one_report;   // a battery's wake; `password` and `hostname` are then borrowed
+    bool for_one_report;   // a battery's wake
+    // The driver is set up by the first use for one report, or without a network: `password` and
+    // `hostname` are borrowed until then.
     const port_clock_t *clock;
     const port_log_t *log;
     uint32_t task_stack_bytes;
@@ -84,6 +104,8 @@ typedef struct {
     uint8_t bssid[ADP_NET_MAC_LEN];      // the last association's
     adp_net_machine_stats_t stats;
     uint64_t next_attempt_ms;  // WAITING: when, on port_clock; else ADP_NET_NO_DEADLINE
+    adp_net_point_t point;
+    uint8_t point_ipv4[PORT_NET_IPV4_LEN];  // while it is up
     uint32_t events_dropped;
     uint32_t stack_free_min_bytes;
 } adp_net_status_t;
@@ -98,6 +120,7 @@ typedef struct {
     void *queue;         // QueueHandle_t of the task's messages
     void *task;          // TaskHandle_t
     void *netif;         // esp_netif_t *
+    void *point_netif;   // ... of the access point, from the first on
     void *wifi_handler;  // esp_event_handler_instance_t
     void *ip_handler;
 
@@ -106,25 +129,34 @@ typedef struct {
 
     // The task's alone.
     adp_net_machine_t machine;
-    bool set_up;     // ESP-IDF's station, tried: once
+    bool set_up;     // ESP-IDF's driver, tried: once
     int set_up_err;  // ... and its esp_err_t
     bool aimed;      // the driver's configuration names one access point
     uint64_t rssi_due_ms;
     uint16_t logged_reason;  // the last failure reason logged at INFO
     net_state_t woken_for;   // the state the waker was last called for
+    adp_net_point_t woken_for_point;
+    bool point_served;  // cfg.serve() has begun
 
     // Between the callers, the event task and the adapter's task, under the
     // adapter's spinlock.
     bool wanted;        // up() in force
     uint32_t requests;  // up() and down() calls so far
     uint32_t served;    // ... the task has acted on
+    bool point_wanted;  // the same for the access point
+    uint32_t point_requests;
+    uint32_t point_requests_served;
+    char point_name[PORT_NET_SSID_MAX + 1u];
+    char point_password[ADP_NET_POINT_PASSWORD_MAX + 1u];
+    bool (*point_serve)(void *ctx, const uint8_t *address);
+    void *point_ctx;
     adp_net_status_t shown;
 } adp_net_t;
 
 // Sets up ESP-IDF's station for `cfg->ssid` and starts the adapter's task;
 // the radio stays off until up(). Returns at once. Anything that fails is
 // logged and leaves the port answering -- down, and NET_FAILED with
-// HAL_ERR_NOT_READY at up() -- with its status here: HAL_ERR_INVALID_ARG for
+// HAL_ERR_NOT_READY at up(), as without a network -- with its status here: HAL_ERR_INVALID_ARG for
 // a name or a password the station cannot take, HAL_ERR_NO_MEM or HAL_ERR_IO
 // for ESP-IDF's own refusals. Call once.
 hal_status_t adp_net_init(adp_net_t *a, const adp_net_config_t *cfg);
@@ -139,10 +171,17 @@ void adp_net_set_waker(adp_net_t *a, adp_net_waker_fn fn, void *ctx);
 // the composition can name the device before the adapter exists.
 hal_status_t adp_net_station_mac(uint8_t out[ADP_NET_MAC_LEN]);
 
+// The access point instead of the station, anew if there is one, until adp_net_point_close().
+// `cfg` is copied. Neither waits: how far it is stands in adp_net_status(), and the waker is
+// called when that changes. HAL_ERR_INVALID_ARG for a name or a password that no point can have,
+// HAL_ERR_NOT_READY without the driver.
+hal_status_t adp_net_point_open(adp_net_t *a, const adp_net_point_config_t *cfg);
+void adp_net_point_close(adp_net_t *a);
+
 void adp_net_status(adp_net_t *a, adp_net_status_t *out);
 
 // Whether the radio is off and stays so: down() acted on, not only asked, or up() never
-// called. What a deep sleep has to wait for.
+// called, and no access point. What a deep sleep has to wait for.
 bool adp_net_radio_off(adp_net_t *a);
 
 #ifdef __cplusplus

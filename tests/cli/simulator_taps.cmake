@@ -43,7 +43,7 @@ execute_process(
     COMMAND ${SIMULATOR} --headless --duration 420 --wall-time 2026-10-16T12:00:00Z
             --scenario-co2 ${SCENARIOS}/co2_spike_meeting.csv
             --scenario-env ${SCENARIOS}/normal_day.csv
-            --taps "20:480,30;22:150,36;30:60,30;32:60,111;34:600,496;36:600,111;40:531,111;43:200,36;46:600,265;50:712,179;55:200,36;60:60,30;80:60,30;85:600,419;90:480,270;92:480,30;95:60,30;98:60,30;102:600,419"
+            --taps "20:480,30;22:150,36;30:60,30;32:60,111;34:600,496;36:600,106;40:531,111;43:200,36;46:600,238;50:712,179;55:200,36;60:60,30;80:60,30;85:600,436;90:480,270;92:480,30;95:60,30;98:60,30;102:600,436"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run with taps failed (${result}):\n${out}")
@@ -54,7 +54,7 @@ set(expected
     "\\[screen\\] tap at 60,30: menu next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] menu \\(tap\\) latency_ms=[0-9]+"
-    "\\[screen\\] tap at 600,111: look next"
+    "\\[screen\\] tap at 600,106: look next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] look \\(tap\\) latency_ms=[0-9]+"
     "\\[look\\] layout: climate, stored: ok"
@@ -62,7 +62,7 @@ set(expected
     "\\[screen\\] tap at 200,36: menu next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] menu \\(tap\\) latency_ms=[0-9]+"
-    "\\[screen\\] tap at 600,265: languages next"
+    "\\[screen\\] tap at 600,238: languages next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] languages \\(tap\\) latency_ms=[0-9]+"
     "\\[look\\] language: polish, stored: ok"
@@ -75,7 +75,7 @@ set(expected
     "\\[screen\\] home \\(tap\\) latency_ms=[0-9]+"
     "\\[screen\\] tap at 60,30: menu next"
     "\\[policy\\] full     reason=request"
-    "\\[screen\\] tap at 600,419: diagnostics next"
+    "\\[screen\\] tap at 600,436: diagnostics next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] diagnostics \\(tap\\) latency_ms=[0-9]+"
     "\\[screen\\] tap at 60,30: home next"
@@ -84,7 +84,7 @@ set(expected
     "\\[screen\\] tap at 60,30: menu next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] menu \\(tap\\) latency_ms=[0-9]+"
-    "\\[screen\\] tap at 600,419: diagnostics next"
+    "\\[screen\\] tap at 600,436: diagnostics next"
     "\\[policy\\] full     reason=request"
     "\\[screen\\] diagnostics \\(tap\\) latency_ms=[0-9]+"
     "\\[policy\\] full     reason=request"

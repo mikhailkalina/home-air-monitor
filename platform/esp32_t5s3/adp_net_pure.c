@@ -72,6 +72,10 @@ static void attempt_failed(adp_net_machine_t *m, uint16_t reason, uint64_t now_m
 
 adp_net_action_t adp_net_machine_up(adp_net_machine_t *m, uint64_t now_ms)
 {
+    m->wanted = true;
+    if (m->point != ADP_NET_POINT_OFF) {
+        return ADP_NET_ACT_NONE;  // served when it has gone
+    }
     if (m->phase != ADP_NET_PHASE_IDLE && m->phase != ADP_NET_PHASE_FAILED) {
         return ADP_NET_ACT_NONE;  // already asked for
     }
@@ -85,16 +89,51 @@ adp_net_action_t adp_net_machine_up(adp_net_machine_t *m, uint64_t now_ms)
     return ADP_NET_ACT_START;
 }
 
+// The station as it is before up(); whether its radio was on.
+static bool station_ends(adp_net_machine_t *m)
+{
+    const bool was_on = m->radio_on;
+    m->phase = ADP_NET_PHASE_IDLE;
+    m->associated = false;
+    m->radio_on = false;
+    return was_on;
+}
+
 adp_net_action_t adp_net_machine_down(adp_net_machine_t *m, uint64_t now_ms)
 {
     (void)now_ms;
-    m->phase = ADP_NET_PHASE_IDLE;
-    m->associated = false;
-    if (!m->radio_on) {
+    m->wanted = false;
+    return station_ends(m) ? ADP_NET_ACT_STOP : ADP_NET_ACT_NONE;
+}
+
+adp_net_action_t adp_net_machine_point_open(adp_net_machine_t *m, uint64_t now_ms)
+{
+    (void)station_ends(m);
+    m->point = ADP_NET_POINT_STARTING;
+    m->deadline_ms = now_ms + m->cfg.attempt_timeout_ms;
+    return ADP_NET_ACT_POINT_START;
+}
+
+adp_net_action_t adp_net_machine_point_close(adp_net_machine_t *m, uint64_t now_ms)
+{
+    (void)now_ms;
+    return (m->point == ADP_NET_POINT_OFF) ? ADP_NET_ACT_NONE : ADP_NET_ACT_POINT_STOP;
+}
+
+adp_net_action_t adp_net_machine_point_started(adp_net_machine_t *m, bool ok, uint64_t now_ms)
+{
+    (void)now_ms;
+    if (m->point != ADP_NET_POINT_STARTING) {
         return ADP_NET_ACT_NONE;
     }
-    m->radio_on = false;
-    return ADP_NET_ACT_STOP;
+    m->point = ok ? ADP_NET_POINT_UP : ADP_NET_POINT_FAILED;
+    return ok ? ADP_NET_ACT_NONE : ADP_NET_ACT_STOP;
+}
+
+adp_net_action_t adp_net_machine_point_stopped(adp_net_machine_t *m, uint64_t now_ms)
+{
+    m->point = ADP_NET_POINT_OFF;
+    return m->wanted ? adp_net_machine_up(m, now_ms) : ADP_NET_ACT_NONE;
 }
 
 adp_net_action_t adp_net_machine_started(adp_net_machine_t *m, bool ok, uint64_t now_ms)
@@ -177,6 +216,10 @@ adp_net_action_t adp_net_machine_tick(adp_net_machine_t *m, uint64_t now_ms)
     if (now_ms < m->deadline_ms) {
         return ADP_NET_ACT_NONE;
     }
+    if (m->point != ADP_NET_POINT_OFF) {
+        // Its start event never came.
+        return adp_net_machine_point_started(m, false, now_ms);
+    }
     switch (m->phase) {
         case ADP_NET_PHASE_WAITING:
             return begin_attempt(m, now_ms);
@@ -206,6 +249,9 @@ bool adp_net_machine_first_attempt(const adp_net_machine_t *m)
 
 uint64_t adp_net_machine_next_ms(const adp_net_machine_t *m)
 {
+    if (m->point != ADP_NET_POINT_OFF) {
+        return (m->point == ADP_NET_POINT_STARTING) ? m->deadline_ms : ADP_NET_NO_DEADLINE;
+    }
     switch (m->phase) {
         case ADP_NET_PHASE_STARTING:
         case ADP_NET_PHASE_JOINING:
@@ -221,6 +267,9 @@ uint64_t adp_net_machine_next_ms(const adp_net_machine_t *m)
 
 net_state_t adp_net_machine_state(const adp_net_machine_t *m)
 {
+    if (m->point != ADP_NET_POINT_OFF) {
+        return m->wanted ? NET_CONNECTING : NET_DOWN;
+    }
     switch (m->phase) {
         case ADP_NET_PHASE_IDLE:
             return NET_DOWN;
@@ -253,6 +302,29 @@ const char *adp_net_phase_name(adp_net_phase_t phase)
             return "failed";
     }
     return "?";
+}
+
+const char *adp_net_point_name(adp_net_point_t point)
+{
+    switch (point) {
+        case ADP_NET_POINT_OFF:
+            return "off";
+        case ADP_NET_POINT_STARTING:
+            return "starting";
+        case ADP_NET_POINT_UP:
+            return "up";
+        case ADP_NET_POINT_FAILED:
+            return "failed";
+    }
+    return "?";
+}
+
+// How many refusals in a row are not taken for a chance any more.
+#define REFUSALS_THAT_TELL 2u
+
+bool adp_net_machine_refused(const adp_net_machine_stats_t *stats)
+{
+    return stats->refusals_in_a_row >= REFUSALS_THAT_TELL;
 }
 
 typedef struct {

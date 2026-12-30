@@ -5,10 +5,11 @@
 // the screen and its redraw goes out at once, as a full refresh, and one on an option is the
 // caller's to carry out and a partial one; the diagnostics screen redraws only
 // when what it says changes, and then at once, is looked at every second
-// while it is up, and so is what is said of the card, whose page asks for one or gives it up; a
-// history redraws for another period and for a new record; all of them go home
-// after their timeouts -- kept up by any touch -- and a redraw that carried a tap reports the
-// latency from the finger's lift to the end of the flush.
+// while it is up, and so is what is said of the card, whose page asks for one or gives it up, and
+// of the network, whose setup is up for as long as its page is on the glass; a history redraws for
+// another period and for a new record; all of them go home after their timeouts -- kept up by any
+// touch -- and a redraw that carried a tap reports the latency from the finger's lift to the end of
+// the flush.
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -40,6 +41,8 @@ static look_t g_look;
 static sensor_manager_t g_mgr;
 static sensor_source_t g_src = {.name = "scd4x", .id = 1u};
 static card_facts_t g_card;
+static network_facts_t g_given;
+static reporter_status_t g_reporter;
 static time_zone_t g_zone;
 static uint8_t g_pixels[PANEL_W / 2u * PANEL_H];
 static framebuffer_t g_fb;
@@ -61,6 +64,8 @@ static screen_inputs_t inputs(void)
     in.sensors = &g_mgr;
     in.history = &g_history;
     in.card = g_card;
+    in.given = g_given;
+    in.network = &g_reporter;
     return in;
 }
 
@@ -78,6 +83,8 @@ static void setup(void)
     g_look = look_default();
     g_reading.air.co2_ppm = measurement_ok(700.0f, g_clock.now_ms, 1u);
     memset(&g_card, 0, sizeof(g_card));
+    memset(&g_given, 0, sizeof(g_given));
+    memset(&g_reporter, 0, sizeof(g_reporter));
     memset(&g_mgr, 0, sizeof(g_mgr));
     g_mgr.count = 1u;
     g_mgr.slots[0].source = &g_src;
@@ -563,7 +570,8 @@ static bool the_menu_is_drawn_in_the_look(void)
 {
     static uint8_t menu[PANEL_W / 2u * PANEL_H];
     memcpy(menu, g_pixels, sizeof(menu));
-    screen_menu_render(&g_fb, &g_look, language_of(&g_look)->words[WORD_CARD_SEARCHING],
+    const char *const *words = language_of(&g_look)->words;
+    screen_menu_render(&g_fb, &g_look, words[WORD_CARD_SEARCHING], words[WORD_NOT_SET_UP],
                        inputs().version);
     return memcmp(menu, g_pixels, sizeof(menu)) == 0;
 }
@@ -617,7 +625,7 @@ static void the_home_screen_is_drawn_in_the_look_it_is_given(void)
     }
 }
 
-// The menu and its pages say nothing of the network, the supply or the air: whatever changes there
+// These pages say nothing of the link, the supply or the air: whatever changes there
 // while they are up is drawn on the home screen, when that is back -- by the house in their corner,
 // from each of them.
 static void nothing_but_the_page_itself_redraws_it_and_the_house_leads_home(void)
@@ -765,6 +773,7 @@ static void the_pages_of_the_menu_go_home_by_themselves(void)
                  {on_the_sensors(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_the_languages(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_the_card(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
+                 {on_the_network(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_diagnostics(), SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS}};
     for (size_t i = 0u; i < sizeof(pages) / sizeof(pages[0]); ++i) {
         open_the_menu();
@@ -829,6 +838,8 @@ static void the_screens_speak_the_language_that_is_chosen(void)
     HAC_CHECK(speaks(SCREEN_SENSOR));
     HAC_CHECK(speaks(SCREEN_HISTORY));
     HAC_CHECK(speaks(SCREEN_LANGUAGES));
+    HAC_CHECK(speaks(SCREEN_NETWORK));
+    HAC_CHECK(speaks(SCREEN_NETWORK_SETUP));
     HAC_CHECK(speaks(SCREEN_FIRMWARE_UPDATE));
     HAC_CHECK(speaks(SCREEN_BATTERY_EMPTY));
     HAC_CHECK(speaks(SCREEN_DIAGNOSTICS));
@@ -1173,7 +1184,7 @@ static void open_the_card(void)
 static void open_the_question(void)
 {
     open_the_card();
-    one_tap_leads_to(on_the_cards_button(), SCREEN_CARD_EJECT);
+    one_tap_leads_to(on_the_foot(), SCREEN_CARD_EJECT);
 }
 
 // In place and at once, and once.
@@ -1236,7 +1247,7 @@ static void a_card_is_looked_for_again_when_somebody_asks(void)
     setup();
     there_is_no_card();
     open_the_card();
-    const screen_tap_t asks = tap(on_the_cards_button());
+    const screen_tap_t asks = tap(on_the_foot());
     HAC_CHECK_EQ_INT(asks.kind, SCREEN_TAP_ASKS_CARD);
     HAC_CHECK_EQ_INT(asks.work, CARD_WORK_MOUNT);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_CARD);
@@ -1244,7 +1255,7 @@ static void a_card_is_looked_for_again_when_somebody_asks(void)
     g_card.work = CARD_WORK_MOUNT;
     g_reading.card = CARD_SEARCHING;
     check_drawn_in_place();
-    HAC_CHECK_EQ_INT(tap(on_the_cards_button()).kind, SCREEN_TAP_NOTHING);
+    HAC_CHECK_EQ_INT(tap(on_the_foot()).kind, SCREEN_TAP_NOTHING);
 }
 
 static void a_card_is_given_up_only_when_somebody_says_so_twice(void)
@@ -1253,9 +1264,9 @@ static void a_card_is_given_up_only_when_somebody_says_so_twice(void)
     a_card_is_recorded_to();
     open_the_question();
     one_tap_leads_to(on_cancel(), SCREEN_CARD);
-    one_tap_leads_to(on_the_cards_button(), SCREEN_CARD_EJECT);
+    one_tap_leads_to(on_the_foot(), SCREEN_CARD_EJECT);
     one_tap_leads_to(on_back(), SCREEN_CARD);
-    one_tap_leads_to(on_the_cards_button(), SCREEN_CARD_EJECT);
+    one_tap_leads_to(on_the_foot(), SCREEN_CARD_EJECT);
     const screen_tap_t asks = tap(on_eject());
     HAC_CHECK_EQ_INT(asks.kind, SCREEN_TAP_ASKS_CARD);
     HAC_CHECK_EQ_INT(asks.work, CARD_WORK_EJECT);
@@ -1264,11 +1275,11 @@ static void a_card_is_given_up_only_when_somebody_says_so_twice(void)
     g_card.work = CARD_WORK_EJECT;
     screen_redraw_note_t note;
     HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
-    HAC_CHECK_EQ_INT(tap(on_the_cards_button()).kind, SCREEN_TAP_NOTHING);
+    HAC_CHECK_EQ_INT(tap(on_the_foot()).kind, SCREEN_TAP_NOTHING);
     g_card = (card_facts_t){.medium = CARD_MEDIUM_EJECTED};
     g_reading.card = CARD_EJECTED;
     check_drawn_in_place();
-    HAC_CHECK_EQ_INT(tap(on_the_cards_button()).work, CARD_WORK_MOUNT);
+    HAC_CHECK_EQ_INT(tap(on_the_foot()).work, CARD_WORK_MOUNT);
 }
 
 // A question about a card that is gone, given up already or another one has nobody to ask.
@@ -1308,10 +1319,140 @@ static void the_cards_button_is_the_one_that_was_drawn(void)
     update_decision_t due;
     screen_controller_evaluate(&g_sc, &g_policy, &in, &due);
     HAC_CHECK(due.action != UPDATE_NONE);
-    HAC_CHECK_EQ_INT(tap(on_the_cards_button()).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(tap(on_the_foot()).kind, SCREEN_TAP_CHANGES);
     screen_redraw_note_t note;
     (void)pass(FULL_MS, &note);
     HAC_CHECK_EQ_INT(note.screen, SCREEN_CARD);  // ... and the question finds no card
+}
+
+// --- the network ---------------------------------------------------------------------------
+
+static void a_network_is_joined(void)
+{
+    g_given = (network_facts_t){
+        .ssid = "Home", .wifi = NETWORK_WIFI_CONNECTED, .rssi_dbm = -60, .broker = "192.168.1.10"};
+    g_reporter.link = LINK_ONLINE;
+}
+
+static void open_the_network(void)
+{
+    screen_redraw_note_t note;
+    setup();
+    a_network_is_joined();
+    (void)pass(FULL_MS, &note);
+    one_tap_leads_to(on_the_corner(), SCREEN_MENU);
+    one_tap_leads_to(on_the_network(), SCREEN_NETWORK);
+}
+
+static void open_its_setup(void)
+{
+    open_the_network();
+    one_tap_leads_to(on_the_foot(), SCREEN_NETWORK_SETUP);
+}
+
+static void the_network_is_a_page_of_the_menu(void)
+{
+    open_the_network();
+    HAC_CHECK_EQ_INT(tap((finger_at_t){480u, 150u}).kind, SCREEN_TAP_NOTHING);
+    one_tap_leads_to(on_back(), SCREEN_MENU);
+    one_tap_leads_to(on_the_network(), SCREEN_NETWORK);
+    one_tap_leads_to(on_the_corner(), SCREEN_HOME);
+}
+
+// Within a second, each on the page that says it: the menu's line has neither the signal nor the
+// broker.
+static void what_is_said_of_the_network_follows_it(void)
+{
+    open_the_network();
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
+                     g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS);
+    check_nothing_to_draw();
+    g_given.rssi_dbm = -61;
+    check_drawn_in_place();
+    g_reporter.link = LINK_NO_BROKER;
+    check_drawn_in_place();
+    g_given.wifi = NETWORK_WIFI_REFUSED;
+    check_drawn_in_place();
+
+    one_tap_leads_to(on_back(), SCREEN_MENU);
+    g_given.wifi = NETWORK_WIFI_CONNECTED;
+    check_drawn_in_place();
+    g_given.rssi_dbm = -50;
+    g_reporter.link = LINK_ONLINE;
+    check_nothing_to_draw();
+}
+
+// Asked for and not drawn yet is not up, and neither is one that somebody has just left: the radio
+// is not to change what it is while the panel is driven.
+static void the_setup_is_up_from_its_page_on_the_glass_to_whatever_ends_it(void)
+{
+    const struct {
+        finger_at_t at;
+        screen_id_t leads_to;
+    } ends[] = {{on_the_foot(), SCREEN_NETWORK},
+                {on_back(), SCREEN_NETWORK},
+                {on_the_corner(), SCREEN_HOME}};
+    screen_redraw_note_t note;
+    for (size_t i = 0u; i < sizeof(ends) / sizeof(ends[0]); ++i) {
+        open_the_network();
+        HAC_CHECK(!screen_controller_setup_shown(&g_sc));
+        HAC_CHECK_EQ_INT(tap(on_the_foot()).kind, SCREEN_TAP_CHANGES);
+        HAC_CHECK(!screen_controller_setup_shown(&g_sc));
+        (void)pass(FULL_MS, &note);
+        HAC_CHECK(screen_controller_setup_shown(&g_sc));
+        HAC_CHECK_EQ_INT(tap(ends[i].at).kind, SCREEN_TAP_CHANGES);
+        HAC_CHECK(!screen_controller_setup_shown(&g_sc));
+        (void)pass(FULL_MS, &note);
+        HAC_CHECK_EQ_INT(note.screen, ends[i].leads_to);
+        HAC_CHECK(!screen_controller_setup_shown(&g_sc));
+    }
+    // ... an update of the firmware and an empty cell too, which nobody taps.
+    open_its_setup();
+    const firmware_update_progress_t progress = {.stage = FIRMWARE_UPDATE_CHECKING};
+    screen_controller_firmware_update(&g_sc, &g_policy, &progress, g_clock.now_ms);
+    HAC_CHECK(!screen_controller_setup_shown(&g_sc));
+    open_its_setup();
+    screen_controller_cell_empty(&g_sc, &g_policy, true, g_clock.now_ms);
+    HAC_CHECK(!screen_controller_setup_shown(&g_sc));
+}
+
+static void the_setups_page_says_how_far_it_is(void)
+{
+    open_its_setup();
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
+                     g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS);
+    g_given.setup.state = NETWORK_SETUP_OPENING;
+    check_nothing_to_draw();  // as it said before anybody had begun with it
+    g_given.wifi = NETWORK_WIFI_CONNECTING;
+    check_nothing_to_draw();
+    g_given.setup = (network_setup_t){.state = NETWORK_SETUP_OPEN,
+                                      .name = "HomeAir-5CF8",
+                                      .password = "48271935",
+                                      .address = "192.168.4.1"};
+    check_drawn_in_place();
+    // What is kept is kept: there is nothing to cancel any more, but home leads home.
+    g_given.setup = (network_setup_t){.state = NETWORK_SETUP_KEPT};
+    check_drawn_in_place();
+    HAC_CHECK_EQ_INT(tap(on_the_foot()).kind, SCREEN_TAP_NOTHING);
+    one_tap_leads_to(on_the_corner(), SCREEN_HOME);
+}
+
+static void the_setup_goes_home_ten_minutes_after_the_last_touch(void)
+{
+    open_its_setup();
+    screen_redraw_note_t note;
+    fake_clock_advance(&g_clock, 500000u);
+    (void)tap((finger_at_t){480u, 250u});
+    const uint64_t due = g_clock.now_ms + SCREEN_CONTROLLER_DEFAULT_SETUP_TIMEOUT_MS;
+    g_clock.now_ms = due - 1u;
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), due);
+    HAC_CHECK(screen_controller_setup_shown(&g_sc));
+    fake_clock_advance(&g_clock, 1u);
+    (void)screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms);
+    HAC_CHECK(!screen_controller_setup_shown(&g_sc));
+    (void)pass(FULL_MS, &note);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
+    HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TIMEOUT);
 }
 
 static void every_screen_has_a_name(void)
@@ -1327,6 +1468,8 @@ static void every_screen_has_a_name(void)
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_LANGUAGES), "languages") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_CARD), "card") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_CARD_EJECT), "card_eject") == 0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_NETWORK), "network") == 0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_NETWORK_SETUP), "network_setup") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_DIAGNOSTICS), "diagnostics") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_BATTERY_EMPTY), "battery_empty") == 0);
 }
@@ -1374,6 +1517,11 @@ int main(void)
     HAC_RUN(a_card_is_given_up_only_when_somebody_says_so_twice);
     HAC_RUN(the_question_goes_with_its_card);
     HAC_RUN(the_cards_button_is_the_one_that_was_drawn);
+    HAC_RUN(the_network_is_a_page_of_the_menu);
+    HAC_RUN(what_is_said_of_the_network_follows_it);
+    HAC_RUN(the_setup_is_up_from_its_page_on_the_glass_to_whatever_ends_it);
+    HAC_RUN(the_setups_page_says_how_far_it_is);
+    HAC_RUN(the_setup_goes_home_ten_minutes_after_the_last_touch);
     HAC_RUN(every_screen_has_a_name);
     return hac_test_summary();
 }

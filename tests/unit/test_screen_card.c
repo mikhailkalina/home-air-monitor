@@ -122,7 +122,7 @@ static void the_page_has_one_button_for_the_one_thing_to_ask(void)
         g_button = draw(&look, k_cases[i].status, &f).button;
         HAC_CHECK_EQ_INT(g_button, k_cases[i].button);
         check_a_button(of_the_page, 20, 940, k_cases[i].action, k_cases[i].work);
-        const finger_at_t at = on_the_cards_button();
+        const finger_at_t at = on_the_foot();
         HAC_CHECK_EQ_INT(of_the_page(at.x, at.y).action, k_cases[i].action);
     }
 }
