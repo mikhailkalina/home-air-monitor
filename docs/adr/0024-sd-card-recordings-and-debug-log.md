@@ -133,7 +133,9 @@ card that does not answer is unmounted -- `HAL_ERR_NOT_READY` from then on,
 and the retry timer looks for it again. **`sd_eject`**, not in the brief,
 flushes and closes every file and unmounts, so a card can be taken to a PC
 without pulling it from under a write; it holds off the automatic mount until
-`sd_mount`.
+`sd_mount`. *Since 2026-12-30 the card's page has a button for each (ADR 0064); an
+ejection outlives a deep sleep, and says when closing the files or unmounting
+failed; and a card that was there and is not found is "lost", not "no card".*
 
 ### The format grows, and every new column is optional
 
@@ -301,7 +303,7 @@ button, an update's restart -- and `tests/unit/test_log_tee.c`, the hook.
 ### The simulator
 
 `--record <dir>` runs the same recorder over `adp_files_dir`, so `<dir>/data/`
-looks like a card's. `--recording <file>` (repeatable) replays a recording as
+looks like a card's (and since ADR 0064 is one to the screens: `--card-script`). `--recording <file>` (repeatable) replays a recording as
 the source its file name's tag says, claiming what its header shows, under
 that source's id and priority -- so a day recorded on the board plays through
 the same merge -- and starts the wall clock at the earliest first row unless

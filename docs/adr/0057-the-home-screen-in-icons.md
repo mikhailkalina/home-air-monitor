@@ -25,6 +25,16 @@ beside them opens nothing (ADR 0058, amended). And a letter's uprights are of on
 ends within it; and what was done for the units' percent is done for every percent, for the points and for two large zeros. What
 an icon says, its place and its size are as they were.
 
+**Amended 2026-12-30**, by the owner's plan for the bar, whose pictures are in `docs/status-bar/`:
+
+- **"Pavetra" is off the home screen.** Whoever stands before it knows what it is, and the room goes to the date, which is there always now, and
+  on USB to the seconds (ADR 0023, amended).
+- **The arrow before the time is open**: an arc of 4 px, its head two strokes at a right angle, exactly as high as the digits. It was filled, as
+  high as the icons and heavier than the time that it speaks of.
+- **The card of the recordings has a sign**, between USB's and touch's, and the bar six in all (ADR 0064). It is always there, by the same rules: grey what
+  is not there, black what is, a line across for a fault. One state is filled with black: the card is full, and somebody has to do something.
+- **They stand 73 px apart**, from 488 on, each in 58 px but for the battery's 75.
+
 **Amended by ADR 0060**, 2026-12-28, in what the states look like and not in what they say. The bar is 72 px high, its
 icons are drawn heavier, all from one line to another in its middle, and three stripes before "Home Air" say that it
 opens the menu; they and the touch icon are grey while touch does not work. The battery is an outline with its charge
@@ -51,7 +61,7 @@ how good the air is.
 | `VAL_WARMUP`, `VAL_ERROR`, `VAL_UNAVAILABLE` | an hourglass, a cross, a dash, as high as the number | nothing |
 
 **The bar has the time and five icons, each in its own place**, so that a change of one drives its own pixels: from
-the right the battery, Wi-Fi, the broker, touch, USB. The first four are always there. Touch that does not work is
+the right the battery, Wi-Fi, the broker, touch, USB. *Six since 2026-12-30: the card, between touch and USB (ADR 0064).* The first four are always there. Touch that does not work is
 grey, where ADR 0025 left a gap.
 
 **Black is what is there.** Of touch, the broker and Wi-Fi the whole icon is always drawn, in a light grey

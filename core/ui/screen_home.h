@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The home screen of docs/requirements.md 14.4: CO2, temperature, humidity, pressure and
-// IAQ, each with its state, under a bar with the way to the menu, the local time of the last
-// update, what the device is to a PC, whether touch works, the way to Home Assistant and the
-// battery. The bar is the same in every style and layout, and its states are icons, each in its
-// own place (docs/adr/0057-the-home-screen-in-icons.md).
+// IAQ, each with its state, under a bar with the way to the menu, the local date and time of the
+// last update, what the device is to a PC, what it does with the card, whether touch works, the way
+// to Home Assistant and the battery. The bar is the same in every style and layout, and its states
+// are icons, each in its own place (docs/adr/0057-the-home-screen-in-icons.md).
 //
 // It draws a view_model_t as the table of the chosen style and layout says
 // (ui/home_layout.h), and nothing else (docs/adr/0060-styles-and-layouts.md). Any question of
@@ -33,15 +33,12 @@ extern "C" {
 #define SCREEN_HOME_BAR_H 72  // what ends it comes next: the line, or the cards' ground
 #define SCREEN_HOME_RULE_PX 2
 
-#define SCREEN_HOME_TITLE "Pavetra"
-#define SCREEN_HOME_TITLE_X 97  // after the button of the menu (ui/button.h)
-// The arrow before the time, and the time: room after them for the longest one.
-#define SCREEN_HOME_UPDATED_X 272
-#define SCREEN_HOME_TIME_X 330
+// The arrow before the time, and the time: room after them for the longest one, with its seconds.
+#define SCREEN_HOME_UPDATED_X 136
+#define SCREEN_HOME_TIME_X 178
 
 // What a tap at (x, y) asks for: MENU_OPEN on the three stripes in the corner; MENU_HISTORY of the
-// reading under the finger, anywhere under the bar; or nothing, above all on the title, which is
-// only the device's name, and on the bar's signs.
+// reading under the finger, anywhere under the bar; or nothing, on the time and on the bar's signs.
 menu_answer_t screen_home_answer(const look_t *look, uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb` as `look` has chosen. Every primitive clips, so a buffer smaller

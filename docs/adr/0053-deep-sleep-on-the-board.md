@@ -18,6 +18,11 @@ good. The first two seen on the board on 2026-12-26, the third on the host alone
 button's minute, a tap that closes it leaves ten seconds more, and one that nobody closed goes home without
 the sign that touch works, so that it takes no redraw to take it off.
 
+**Amended 2026-12-30 by ADR 0064**: a card that somebody ejected is not mounted by a wake, nor by a boot that the
+button or USB brings; and what is known of the card goes through the sleep in RTC memory, so that a wake can draw its sign
+before anybody has looked at it. While the card is being ejected or mounted for somebody at the screen, the board
+stays awake.
+
 ## Context
 
 ADR 0051 has what outlives a deep sleep, ADR 0052 what a battery's device does between two of

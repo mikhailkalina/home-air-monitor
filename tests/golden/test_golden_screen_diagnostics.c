@@ -43,6 +43,7 @@
 #include "frame/framebuffer.h"
 #include "golden_check.h"
 #include "hac_test.h"
+#include "ui/card_view.h"
 #include "ui/diagnostics_view.h"
 #include "ui/language.h"
 #include "ui/screen_diagnostics.h"
@@ -63,8 +64,12 @@ static const diag_source_t k_scd4x = {.name = "scd4x", .id = 1u, .state = DIAG_S
 static const diag_source_t k_bme68x = {
     .name = "bme68x_bsec", .id = 2u, .state = DIAG_SOURCE_RUNNING};
 
-static const diag_card_t k_card = {
-    .type = "SDHC", .capacity_mb = 14772u, .free_known = true, .free_mb = 14543u};
+static const card_facts_t k_card = {.medium = CARD_MEDIUM_THERE,
+                                    .type = "SDHC",
+                                    .capacity_mb = 14772u,
+                                    .space = CARD_SPACE_KNOWN,
+                                    .total_bytes = 14772ull * CARD_VIEW_BYTES_PER_MB,
+                                    .free_bytes = 14543ull * CARD_VIEW_BYTES_PER_MB};
 
 static void render_and_check(const diag_facts_t *facts, language_id_t language, const char *name)
 {

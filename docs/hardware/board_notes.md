@@ -710,6 +710,7 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
 - **A week later it is scarcer**: with a session 31,303 bytes were free on 2026-12-30, and 27,831 at the least, of
   275,079 at the start. The history of the readings is none of it: the evening before it was the same.
 - **The dump of a crash costs 4 KB of it** (ADR 0063), since 2026-12-30: 27,483 bytes free with a session, 23,295 at the least.
+  With the card on the screen (ADR 0064) it was 26,687 and 22,755 the same day.
 - **"IRAM 100 % used" in `idf.py size` is not a shortage.** IRAM and DRAM are
   two views onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
@@ -922,7 +923,8 @@ its entry.
   - the graphs by eye, on a day of the owner's own readings: a curve of 3 px, the rings, a line across in the grey of 11, and what a
     partial refresh leaves where the curve before it was;
   - how long the glass takes from a tap: the simulator has 1.8 s for a graph that opens and 0.85 for another period, both by
-    the panel alone; a week's, which is 160 KB of flash, once there is a week;
+    the panel alone; a week's, which is 160 KB of flash, once there is a week, a month's, 690 KB, and a stretch far back, up to a megabyte;
+  - the arrows back and forth, a stretch's dates in the header, and the pale angle where there is nothing to go to;
   - the event loop's stack once a graph has been drawn, 3,468 bytes being left without;
   - a finger between two readings, and whether anybody finds without being told that a reading answers;
   - on a battery: a record for each wake that measured, and the ring's end after a sleep;
@@ -936,7 +938,7 @@ its entry.
   - the diagnostics as one table (ADR 0041, amended): its columns, the lines of the card and of the power, the clock at the end
     of the power's, "ejected" and "lent to a PC" in the card's;
   - what leads somewhere in a frame (ADR 0058, amended): whether the house is told from the way back at a glance; whether
-    anybody still taps "Pavetra" or a page's name, which open nothing; the frame's 2 px in the grey of a line, whole and as
+    anybody taps a page's name, which opens nothing; the frame's 2 px in the grey of a line, whole and as
     dark at the corners; the stripes grey in a dark frame while touch is asleep;
   - letters with uprights of one thickness, and the small rings of the percent and the degree (ADR 0057), by whoever saw them uneven;
   - the icons drawn for each of their sizes and the service screens in Roboto (ADR 0057 and 0060, amended 2026-12-29), on the board
@@ -946,8 +948,15 @@ its entry.
     percentage above all, whose digits change in place;
   - the comma of the large numbers, raised by a twenty-fourth of their size, at a glance and close up;
   - Cyrillic and Lithuanian letters at the sizes of names and words, "ў", "ї" and "ė" above all, whose marks are thin;
-  - a date before the time with a PC on the cable, which comes to 5 px from the trident in German, 12 with "28/12";
   - the choice after a restart, an update and a deep sleep.
+- **The date, the seconds and the card** (ADR 0023, 0057 and 0064), on the board since 2026-12-30 ("The card on the screen" in the log); still to be seen:
+  - by eye: the open arrow, whose lines are 4 px; the grey seconds at 28 px, which change with every redraw, and what they leave when USB goes; the card's
+    signs told from one another at a glance, "!" in a card filled with black, and the grey of one that is out;
+  - on the card's page: an ejection and "Connect the card", by a finger; the card pulled out without a question, which the page is to say within some 10 s, and put
+    back, found within a minute or at once by "Check again";
+  - the sign and the page while the card is a USB disk, and after it;
+  - on a battery: an ejected card that stays out through the wakes and a boot by the button, and a sign drawn in a wake before the card is looked at;
+  - an ejection that fails, a card that is full, one that refuses what is written: on the host alone, and the last two not to be brought about on purpose.
 - **Why a grey is lighter on a white screen than on a chart** (ADR 0013, amended): by how many rows are driven it is not.
   It matters when greys are chosen, or a photograph is prepared, by the table alone. ("How light each grey level really
   is")

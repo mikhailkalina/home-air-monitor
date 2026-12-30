@@ -6,7 +6,7 @@
 //
 // A word stands alone, or with one number in it: no sentence is put together from pieces, for
 // languages differ in how the pieces bend each other. What is written the same everywhere
-// is no word: "CO₂", "IAQ", "hPa", the title.
+// is no word: "CO₂", "IAQ", "hPa".
 //
 // English alone, whatever is chosen: the log, the console, what goes to Home Assistant, and
 // the diagnostics screen under its title.
@@ -68,10 +68,73 @@ typedef enum {
     WORD_8_HOURS,
     WORD_DAY,
     WORD_WEEK,
+    WORD_MONTH,
     WORD_MIN,
     WORD_MEAN,
     WORD_MAX,
     WORD_NO_DATA,
+    // The recordings' card: its line in the menu and its page (ui/screen_card.h). What it is about
+    // (domain/measurement.h's card_status_t), but for CARD_UNAVAILABLE, which is CARD_FAILED's.
+    WORD_CARD,
+    WORD_CARD_SEARCHING,
+    WORD_CARD_LENT,
+    WORD_USB_DISK,  // ... in the menu's line, which has no room for more
+    WORD_CARD_EJECTED,
+    WORD_CARD_LOST,
+    WORD_CARD_UNREADABLE,
+    WORD_CARD_ABSENT,
+    WORD_CARD_FULL,
+    WORD_CARD_FAILED,
+    WORD_CARD_LOW,
+    WORD_CARD_RECORDING,
+    WORD_CARD_READY,
+    WORD_CARD_EJECTING,
+    // ... and what that means.
+    WORD_RECORDING_UNAVAILABLE,
+    WORD_RECORDING_STOPPED,
+    WORD_RECORDING_PAUSED,
+    WORD_WAITING_FOR_DATA,
+    WORD_NOT_KNOWN_YET,
+    WORD_CARD_DISCONNECTED,
+    WORD_MAY_BE_REMOVED,
+    WORD_DO_NOT_REMOVE,
+    // Its room; a filled word's {} is a number with one of the two units.
+    WORD_FREE,
+    WORD_FREE_SPACE,
+    WORD_USED_SPACE,
+    WORD_TOTAL_SPACE,
+    WORD_COUNTING_SPACE,
+    WORD_SPACE_UNKNOWN,
+    WORD_GB,
+    WORD_MB,
+    // {}: a time, and a date with one.
+    WORD_CHECKED_AT,
+    WORD_CHECKED_ON,
+    // What there is to do about it, or what follows, for each of the above.
+    WORD_ADVICE_SEARCHING,
+    WORD_ADVICE_UNAVAILABLE,
+    WORD_ADVICE_LENT,
+    WORD_ADVICE_EJECTED,
+    WORD_ADVICE_LOST,
+    WORD_ADVICE_UNREADABLE,
+    WORD_ADVICE_ABSENT,
+    WORD_ADVICE_FULL,
+    WORD_ADVICE_FAILED,
+    WORD_ADVICE_LOW,
+    WORD_ADVICE_RECORDING,
+    WORD_ADVICE_READY,
+    WORD_EJECT_FAILED,
+    WORD_GRAPHS_IN_MEMORY,
+    // Its buttons, and the page that asks before the card is given up.
+    WORD_CHECK_AGAIN,
+    WORD_EJECT_CARD,
+    WORD_USE_CARD,
+    WORD_CANCEL,
+    WORD_EJECT,
+    WORD_EJECTION,
+    WORD_EJECT_QUESTION,
+    WORD_RECORDING_WILL_STOP,
+    WORD_GRAPHS_STAY,
     // An update from the card (ui/screen_firmware_update.h).
     WORD_FIRMWARE_UPDATE,
     WORD_CHECKING_IMAGE,
@@ -104,7 +167,7 @@ extern const language_t languages[LANGUAGE_COUNT];
 const language_t *language_of(const look_t *look);
 
 // Long enough for any word with what stands in it, a Cyrillic letter being two bytes.
-#define LANGUAGE_TEXT_MAX 96
+#define LANGUAGE_TEXT_MAX 128
 
 // `word` with `what` in the place of its "{}", into `dst`, terminated, cut short if `cap` is
 // too small.

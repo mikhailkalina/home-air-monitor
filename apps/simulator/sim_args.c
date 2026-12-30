@@ -48,12 +48,14 @@ void sim_usage(const char *argv0)
         "  --no-wall-time         no wall clock: the board before its RTC is set\n"
         "  --record <dir>         write each source's rows into <dir>/data/, as the board\n"
         "                         writes them to its card\n"
+        "  --card-script <list>   what becomes of that card, \"<seconds>:<word>;...\": in, low\n"
+        "                         (on room), full, unreadable, out, lent (to a PC)\n"
         "  --recording <file>     replay a recording (the board's or --record's) as the\n"
         "                         source its name says: <day>_scd4x.csv, <day>_bme68x.csv;\n"
         "                         repeatable, one per source. The wall clock starts at\n"
         "                         the earliest first row unless --wall-time says otherwise\n"
         "  --taps <list>          scripted taps, \"<seconds>:<x>,<y>;...\" in panel pixels: a\n"
-        "                         tap on the title, 60,30, opens the menu and closes it\n"
+        "                         tap on the stripes, 60,30, opens the menu\n"
         "                         (headless or windowed; the window's clicks do the same)\n"
         "  --telemetry <mode>     publish over MQTT to a broker model in memory, over a\n"
         "                         simulated network: stdout prints every message the\n"
@@ -201,6 +203,7 @@ static const option_t k_options[] = {
     TEXT_OPTION("--scenario-env", scenario_env),
     TEXT_OPTION("--frames", frames_dir),
     TEXT_OPTION("--record", record_dir),
+    TEXT_OPTION("--card-script", card_script),
     TEXT_OPTION("--taps", taps),
     TEXT_OPTION("--device-id", device_id),
     TEXT_OPTION("--net-script", net_script),
@@ -314,6 +317,10 @@ static bool check(sim_args_t *out)
         return false;
     }
     if (!check_telemetry(out)) {
+        return false;
+    }
+    if (out->card_script != NULL && out->record_dir == NULL) {
+        fprintf(stderr, "--card-script needs --record: without it there is no card\n");
         return false;
     }
     if (out->recording_count > 0u && out->sensors == SIM_SENSORS_FAKE_I2C) {

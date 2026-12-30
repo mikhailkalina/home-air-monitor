@@ -2,12 +2,12 @@
 
 #include "adp_net_sim.h"
 
-#include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-#define MS_PER_S 1000.0
+// What a script may say of the access point.
+enum { SCRIPT_DOWN = 0, SCRIPT_UP };
+static const char *const k_words[] = {[SCRIPT_DOWN] = "down", [SCRIPT_UP] = "up"};
 
 static void start_association(adp_net_sim_t *n, uint64_t at_ms)
 {
@@ -38,8 +38,8 @@ static void catch_up(adp_net_sim_t *n)
 {
     const uint64_t now = n->clock->now_ms(n->clock);
     while (n->next < n->count && n->events[n->next].at_ms <= now) {
-        const adp_net_sim_event_t *ev = &n->events[n->next++];
-        apply_link(n, ev->present, ev->at_ms);
+        const host_script_event_t *ev = &n->events[n->next++];
+        apply_link(n, ev->word == SCRIPT_UP, ev->at_ms);
     }
     if (n->associating && now >= n->associated_at_ms) {
         n->associating = false;
@@ -145,73 +145,9 @@ uint64_t adp_net_sim_next_ms(const adp_net_sim_t *n)
     return next;
 }
 
-// One "<t_s>:down" or "<t_s>:up" from `p` up to `end`.
-static bool parse_item(const char *p, const char *end, adp_net_sim_event_t *out, char *err,
-                       size_t err_cap)
-{
-    char item[48];
-    const size_t len = (size_t)(end - p);
-    if (len == 0u || len >= sizeof(item)) {
-        snprintf(err, err_cap, "a change is <seconds>:down or <seconds>:up, not \"%.*s\"", (int)len,
-                 p);
-        return false;
-    }
-    memcpy(item, p, len);
-    item[len] = '\0';
-
-    char *rest = NULL;
-    const double t_s = strtod(item, &rest);
-    if (rest == item || *rest != ':' || !isfinite(t_s) || t_s < 0.0) {
-        snprintf(err, err_cap, "a change is <seconds>:down or <seconds>:up, not \"%s\"", item);
-        return false;
-    }
-    const char *word = rest + 1;
-    if (strcmp(word, "down") == 0) {
-        out->present = false;
-    } else if (strcmp(word, "up") == 0) {
-        out->present = true;
-    } else {
-        snprintf(err, err_cap, "a change is <seconds>:down or <seconds>:up, not \"%s\"", item);
-        return false;
-    }
-    out->at_ms = (uint64_t)llround(t_s * MS_PER_S);
-    return true;
-}
-
 hal_status_t adp_net_sim_add_script(adp_net_sim_t *n, const char *text, char *err, size_t err_cap)
 {
-    // Parsed straight into the free tail of the table, and counted in only
-    // once the whole text is good: a malformed script adds nothing.
-    adp_net_sim_event_t *items = &n->events[n->count];
-    const size_t room = ADP_NET_SIM_MAX_EVENTS - n->count;
-    size_t count = 0u;
-    uint64_t last = (n->count > 0u) ? n->events[n->count - 1u].at_ms : 0u;
-
-    const char *p = text;
-    while (*p != '\0') {
-        const char *end = strchr(p, ';');
-        if (end == NULL) {
-            end = p + strlen(p);
-        }
-        if (count >= room) {
-            snprintf(err, err_cap, "at most %u changes", (unsigned)ADP_NET_SIM_MAX_EVENTS);
-            return HAL_ERR_INVALID_ARG;
-        }
-        if (!parse_item(p, end, &items[count], err, err_cap)) {
-            return HAL_ERR_INVALID_ARG;
-        }
-        if ((count > 0u || n->count > 0u) && items[count].at_ms < last) {
-            snprintf(err, err_cap, "the changes must come in time order");
-            return HAL_ERR_INVALID_ARG;
-        }
-        last = items[count].at_ms;
-        ++count;
-        p = (*end == ';') ? end + 1 : end;
-    }
-    if (count == 0u) {
-        snprintf(err, err_cap, "no changes in \"%s\"", text);
-        return HAL_ERR_INVALID_ARG;
-    }
-    n->count += count;
-    return HAL_OK;
+    const host_script_words_t words = {k_words, sizeof(k_words) / sizeof(k_words[0])};
+    return host_script_parse(text, &words, n->events, ADP_NET_SIM_MAX_EVENTS, &n->count, err,
+                             err_cap);
 }

@@ -77,6 +77,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "domain/card.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "port_net.h"
@@ -148,22 +149,6 @@ typedef enum {
     DIAG_RECORDER_FULL,
     DIAG_RECORDER_FAILED,
 } diag_recorder_state_t;
-
-// Why a card that is there cannot be recorded to, where the composition knows it.
-typedef enum {
-    DIAG_CARD_AS_RECORDED = 0,  // it does not, or it can: the recorder's state says all
-    DIAG_CARD_NO_FAT,           // no filesystem on it that can be mounted
-    DIAG_CARD_EJECTED,          // given up on purpose, until it is asked for again
-    DIAG_CARD_LENT,  // an external disk to a PC (docs/adr/0036-the-card-as-a-usb-disk.md)
-} diag_card_state_t;
-
-typedef struct {
-    diag_card_state_t state;
-    const char *type;  // "SDSC", "SDHC", "SDXC"; NULL: none is mounted, or it is not known
-    uint32_t capacity_mb;
-    bool free_known;
-    uint32_t free_mb;
-} diag_card_t;
 
 typedef struct {
     bool present;                // telemetry configured; without it nothing below is read
@@ -283,7 +268,7 @@ typedef struct {
     uint8_t source_count;
     measurement_follow_t follows[QUANTITY_COUNT];  // how each of reading->air goes on
     diag_recorder_state_t recorder;
-    diag_card_t card;
+    card_facts_t card;  // left zero: the recorder's state says all
     // Where the wall clock came from, in the composition's word -- "rtc",
     // "sntp", "--wall-time" -- or NULL. Shown only while it is set.
     const char *clock_source;

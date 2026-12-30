@@ -53,6 +53,9 @@ void log_file_init(log_file_t *lf, port_files_t *files, const time_zone_t *zone)
 // Which undated boot this is, as for recorder_set_undated_seq().
 void log_file_set_undated_seq(log_file_t *lf, uint32_t seq);
 
+// As recorder_new_medium().
+void log_file_new_medium(log_file_t *lf);
+
 // One line, `text` of `len` bytes ending in '\n', logged at `line_wall_ms`
 // (0: no wall clock). `now_ms` is the monotonic clock, for the flush and the
 // retry.
@@ -66,7 +69,8 @@ void log_file_note_lost(log_file_t *lf, uint64_t now_ms, uint64_t wall_ms, uint3
 
 void log_file_tick(log_file_t *lf, uint64_t now_ms);
 void log_file_flush(log_file_t *lf, uint64_t now_ms);
-void log_file_close(log_file_t *lf, uint64_t now_ms);
+// Returns what recorder_close() does.
+hal_status_t log_file_close(log_file_t *lf, uint64_t now_ms);
 
 #ifdef __cplusplus
 }

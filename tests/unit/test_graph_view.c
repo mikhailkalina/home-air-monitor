@@ -268,6 +268,43 @@ static void a_week_has_its_midnights_with_their_dates(void)
     HAC_CHECK_EQ_U64(g_view.time_count, 8u);
 }
 
+// The first and every fifth day, but not the 30th: the next month's first is beside it.
+static void a_month_has_its_round_days(void)
+{
+    setup();
+    look_at("2026-12-29T14:20:00Z", GRAPH_MONTH);
+    HAC_CHECK(
+        times_are((const char *const[]){"01.12", "05.12", "10.12", "15.12", "20.12", "25.12"}, 6u));
+    HAC_CHECK_EQ_F32(g_view.times[5].at, 1.0f - (4.0f + 16.3333f / 24.0f) / 30.0f, 0.0001f);
+    look_at("2027-03-05T10:00:00Z", GRAPH_MONTH);  // a short one in it, and today
+    HAC_CHECK(times_are(
+        (const char *const[]){"05.02", "10.02", "15.02", "20.02", "25.02", "01.03", "05.03"}, 7u));
+    look_at("2026-10-31T10:00:00Z", GRAPH_MONTH);  // the clocks go back in it
+    HAC_CHECK(times_are((const char *const[]){"05.10", "10.10", "15.10", "20.10", "25.10"}, 5u));
+}
+
+static bool when_is(const char *end, graph_period_t period, const char *text)
+{
+    const graph_stretch_t past = {.period = period, .to_s = utc_s(end)};
+    char when[LANGUAGE_TEXT_MAX];
+    graph_view_when(when, sizeof(when), &past, &g_zone, language_of(&g_look));
+    return strcmp(when, text) == 0;
+}
+
+// In the local time, up to a day with its day once: whoever reads "22:20 – 06:20" knows the rest.
+static void a_past_stretch_says_when_it_was(void)
+{
+    setup();
+    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_HOUR, "29.12 15:20 – 16:20"));
+    HAC_CHECK(when_is("2026-12-29T04:20:00Z", GRAPH_8_HOURS, "28.12 22:20 – 06:20"));
+    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_DAY, "28.12 – 29.12"));
+    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_WEEK, "22.12 – 29.12"));
+    HAC_CHECK(when_is("2027-01-05T14:20:00Z", GRAPH_MONTH, "06.12 – 05.01"));
+    HAC_CHECK(when_is("2026-10-25T01:30:00Z", GRAPH_HOUR, "25.10 03:30 – 03:30"));  // an hour twice
+    g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_GERMAN;
+    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_HOUR, "29.12. 15:20 – 16:20"));
+}
+
 // The night that has an hour more, and one with an hour less; and a zone that is off UTC by a
 // quarter of an hour.
 static void a_change_of_the_clocks_moves_the_lines_with_it(void)
@@ -301,6 +338,8 @@ int main(void)
     HAC_RUN(a_graph_ends_at_nought);
     HAC_RUN(the_lines_down_are_at_round_times_of_the_day);
     HAC_RUN(a_week_has_its_midnights_with_their_dates);
+    HAC_RUN(a_month_has_its_round_days);
+    HAC_RUN(a_past_stretch_says_when_it_was);
     HAC_RUN(a_change_of_the_clocks_moves_the_lines_with_it);
     return hac_test_summary();
 }

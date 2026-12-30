@@ -42,6 +42,7 @@ typedef struct {
     icon_t diagnostics;
     icon_t sensors;
     icon_t history;
+    icon_t card_line;
     icon_t back;  // on the button that leads from a page to the one before it
     icon_t on;    // at the end of a line that leads to one
     // In the bar's corner: three stripes that open the menu, and there the way home.
@@ -50,8 +51,11 @@ typedef struct {
     // The bar's.
     icon_t updated;              // before the time: of the last reading, not of now
     icon_t usb[USB_LINK_COUNT];  // none for USB_LINK_NONE
-    // Of touch, the broker and Wi-Fi, what is drawn over all of it in a grey: a line across it
-    // where it does not work, and nothing where that is not known or touch is only asleep.
+    // Of the card, touch, the broker and Wi-Fi, what is drawn over all of it in a grey: a line
+    // across it where it does not work, and nothing where that is not known, there is no card, or
+    // touch is only asleep.
+    icon_t card;  // all of it, with nothing on it
+    icon_t card_now[CARD_STATUS_COUNT];
     icon_t touch[TOUCH_STATUS_COUNT];  // all of it for TOUCH_WORKS
     icon_t cloud;                      // all of the broker's
     icon_t broker[VM_BROKER_COUNT];

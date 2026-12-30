@@ -2,9 +2,9 @@
 //
 // The bar of the home screen, the same in every style and layout, and the lines and margins
 // that all it draws keeps clear of, by pixels, on the 960x540 panel: with the widest numbers,
-// marks and stand-ins, and with the widest time its font draws, with a date before it in every
-// language. That each reading keeps to its place is test_home_layouts.c's, and what the screen
-// looks like the golden tests' (tests/golden/).
+// marks and stand-ins, and with the widest time its fonts draw in every language. That each reading
+// keeps to its place is test_home_layouts.c's, and what the screen looks like the golden tests'
+// (tests/golden/).
 //
 // The bar's icons (docs/adr/0057-the-home-screen-in-icons.md) each have their place: a
 // change of one drives its own pixels and nothing else.
@@ -43,15 +43,11 @@
 // What keeps clear of what: a text or a plate of a line above or below it, and of one beside it.
 #define RULE_CLEARANCE_DOWN 3
 #define RULE_CLEARANCE_ACROSS 13
-// ... and in the bar: the menu's button of the title, that of the arrow, the arrow of the time, the
-// time and the icons of the icons after them, and all of them of the bar's end.
-#define TITLE_CLEARANCE 14
-#define TIME_CLEARANCE 14
+// ... and in the bar: the arrow of the time, each icon of the next, and the time of the first of
+// them.
+#define TIME_CLEARANCE 12
 #define ICONS_CLEARANCE 14
-// A date before the time takes up to eleven pixels more in other languages than in English, and
-// comes closest to the USB's icon. It is there for a moment after midnight, or when nothing has
-// been read since the day before.
-#define DATE_CLEARANCE 5
+#define USB_CLEARANCE 40
 #define BAR_TOP 9
 #define BAR_CONTENT_END 64
 #define MENU_ICON_X 32  // in its button (core/ui/button.h)
@@ -70,7 +66,7 @@ static time_zone_t g_zone;  // Vilnius, set in main()
 // The time to draw in place of the one the reading gives, or NULL:
 // how the widest time strings are put on the screen.
 static const char *g_updated_text;
-static bool g_dated;  // it has a date, in a language that need not be English
+static const char *g_updated_seconds;
 
 static void build(view_model_t *vm, const air_reading_t *r)
 {
@@ -78,6 +74,7 @@ static void build(view_model_t *vm, const air_reading_t *r)
     if (g_updated_text != NULL) {
         strncpy(vm->updated_text, g_updated_text, sizeof(vm->updated_text) - 1u);
         vm->updated_text[sizeof(vm->updated_text) - 1u] = '\0';
+        memcpy(vm->updated_seconds, g_updated_seconds, sizeof(vm->updated_seconds));
     }
 }
 
@@ -130,6 +127,7 @@ static bool clear(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 
 typedef enum {
     SIGN_USB,  // the one that need not be there
+    SIGN_CARD,
     SIGN_TOUCH,
     SIGN_BROKER,
     SIGN_WIFI,
@@ -148,6 +146,8 @@ static span_t place_of(sign_t sign)
     switch (sign) {
         case SIGN_USB:
             return (span_t){BAR_SIGNS_USB_X, BAR_SIGNS_USB_X + icon->usb[USB_LINK_SERIAL].width};
+        case SIGN_CARD:
+            return (span_t){BAR_SIGNS_CARD_X, BAR_SIGNS_CARD_X + icon->card.width};
         case SIGN_TOUCH:
             return (span_t){BAR_SIGNS_TOUCH_X, BAR_SIGNS_TOUCH_X + icon->touch[TOUCH_WORKS].width};
         case SIGN_BROKER:
@@ -166,18 +166,15 @@ static void check_bar(const char *what)
     const int32_t bottom = BAR_CONTENT_END;
     const int32_t button_end = BUTTON_CORNER_X + BUTTON_CORNER_W;
     hac_test_check(!clear(button_end - 1, 0, button_end - 1, bottom) &&
-                       clear(button_end, 0, button_end + TITLE_CLEARANCE - 1, bottom),
-                   "the menu's button stays clear of the title", what, __LINE__);
-    hac_test_check(
-        clear(SCREEN_HOME_UPDATED_X - TITLE_CLEARANCE, 0, SCREEN_HOME_UPDATED_X - 1, bottom),
-        "the title stays clear of the arrow", what, __LINE__);
+                       clear(button_end, 0, SCREEN_HOME_UPDATED_X - 1, bottom),
+                   "nothing between the menu's button and the arrow", what, __LINE__);
     hac_test_check(clear(SCREEN_HOME_TIME_X - TIME_CLEARANCE, 0, SCREEN_HOME_TIME_X - 1, bottom),
                    "the arrow stays clear of the time", what, __LINE__);
     for (unsigned i = 0u; i < (unsigned)SIGN_COUNT; ++i) {
         const span_t at = place_of((sign_t)i);
         hac_test_check(i == SIGN_USB || !clear(at.x, 0, at.end - 1, bottom), "every icon is there",
                        what, __LINE__);
-        const int32_t apart = (i == SIGN_USB && g_dated) ? DATE_CLEARANCE : ICONS_CLEARANCE;
+        const int32_t apart = (i == SIGN_USB) ? USB_CLEARANCE : ICONS_CLEARANCE;
         hac_test_check(clear(at.x - apart, 0, at.x - 1, bottom), "the icons stay apart", what,
                        __LINE__);
     }
@@ -292,7 +289,7 @@ static void the_widest_numbers_fit(void)
     in_every_look(check_the_widest_numbers);
 }
 
-// Since the evening before: the clock marks beside the names, and a date before the time.
+// Since the evening before: the clock marks beside the names.
 static void check_the_widest_numbers_gone_stale(void)
 {
     air_reading_t r = widest_numbers();
@@ -331,45 +328,60 @@ static void what_stands_for_a_number_fits(void)
 
 // The widest text the time can be, measured over every string it can say: every minute of a
 // day, and before the widest of them every date of a leap year as the language in force writes
-// it. Digits differ in their side bearings even where they share an advance, so the ink
-// decides, and what stands before a time takes the same room before each.
+// it, and every second after it. Digits differ in their side bearings even where they share an
+// advance, so the ink decides, and what stands before a time takes the same room before each.
+#define SECOND_MS 1000u
 #define MINUTE_MS 60000u
 #define DAY_MS 86400000u
 #define YEAR_2028_MS 1830297600000u  // 2028-01-01T00:00:00Z
 #define TIME_CHARS 5u                // "HH:MM"
 
-static void keep_the_wider(char widest[VM_UPDATED_TEXT_MAX], const char *text)
+typedef struct {
+    char text[VM_UPDATED_TEXT_MAX];
+    char seconds[VM_SECONDS_TEXT_MAX];
+} updated_t;
+
+// What the bar says of a value measured at `at_ms`, UTC.
+static updated_t updated_at(uint64_t at_ms)
 {
-    const font_t *font = &font_roboto_time_40;
+    const time_zone_t utc = time_zone_fixed(0);
+    air_reading_t r = widest_numbers();
+    r.power_source = POWER_SOURCE_USB;
+    r.wall_time_ms = at_ms;
+    view_model_t vm;
+    view_model_build(&vm, &r, RENDER_TS_MS, &utc, &g_look);
+    updated_t updated;
+    memcpy(updated.text, vm.updated_text, sizeof(updated.text));
+    memcpy(updated.seconds, vm.updated_seconds, sizeof(updated.seconds));
+    return updated;
+}
+
+static void keep_the_wider(char *widest, const char *text, const font_t *font)
+{
     if (gfx_measure_text_ink(font, text) > gfx_measure_text_ink(font, widest)) {
         memcpy(widest, text, strlen(text) + 1u);
     }
 }
 
-static void widest_time(char widest[VM_UPDATED_TEXT_MAX])
+static updated_t the_widest_update(void)
 {
-    const time_zone_t utc = time_zone_fixed(0);
-    widest[0] = '\0';
+    char time[VM_UPDATED_TEXT_MAX] = "";
     for (uint64_t at = YEAR_2028_MS; at < YEAR_2028_MS + DAY_MS; at += MINUTE_MS) {
-        char text[VM_UPDATED_TEXT_MAX];
-        view_model_local_time_text(text, sizeof(text), at, at, &utc, language_of(&g_look));
-        keep_the_wider(widest, text);
+        const updated_t updated = updated_at(at);
+        keep_the_wider(time, updated.text + strlen(updated.text) - TIME_CHARS,
+                       &font_roboto_time_40);
     }
-}
-
-static void widest_date_and_time(char widest[VM_UPDATED_TEXT_MAX], const char *time)
-{
-    const time_zone_t utc = time_zone_fixed(0);
-    widest[0] = '\0';
+    updated_t widest = {.text = "", .seconds = ""};
     for (uint64_t day = 0u; day < 366u; ++day) {
-        char text[VM_UPDATED_TEXT_MAX];
-        view_model_local_date_time_text(text, sizeof(text), YEAR_2028_MS + day * DAY_MS, &utc,
-                                        language_of(&g_look));
-        const size_t len = strlen(text);
-        HAC_CHECK(len > TIME_CHARS && strcmp(text + len - TIME_CHARS, "00:00") == 0);
-        memcpy(text + len - TIME_CHARS, time, TIME_CHARS);
-        keep_the_wider(widest, text);
+        updated_t updated = updated_at(YEAR_2028_MS + day * DAY_MS);
+        memcpy(updated.text + strlen(updated.text) - TIME_CHARS, time, TIME_CHARS);
+        keep_the_wider(widest.text, updated.text, &font_roboto_time_40);
     }
+    for (uint64_t second = 0u; second < 60u; ++second) {
+        keep_the_wider(widest.seconds, updated_at(YEAR_2028_MS + second * SECOND_MS).seconds,
+                       &font_roboto_seconds_28);
+    }
+    return widest;
 }
 
 static void the_widest_times_fit_in_every_language(void)
@@ -377,32 +389,69 @@ static void the_widest_times_fit_in_every_language(void)
     const air_reading_t r = widest_numbers();
     for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
         g_look.chosen[LOOK_LANGUAGE] = language;
-        char time[VM_UPDATED_TEXT_MAX];
-        char dated[VM_UPDATED_TEXT_MAX];
-        widest_time(time);
-        widest_date_and_time(dated, time);
-        const char *texts[] = {time, dated, "--:--"};
-        for (size_t i = 0u; i < COUNT_OF(texts); ++i) {
-            g_updated_text = texts[i];
-            g_dated = texts[i] == dated && language != LANGUAGE_ENGLISH;
-            render(&r);
-            check_layout(texts[i]);
-            g_updated_text = NULL;
+        const updated_t widest = the_widest_update();
+        g_updated_text = widest.text;
+        g_updated_seconds = widest.seconds;
+        render(&r);
+        check_layout(widest.text);
+        g_updated_text = NULL;
+    }
+    g_look = look_default();
+}
+
+// The rows of the bar between which there is ink from `x0` to `x1`.
+static span_t rows_of(int32_t x0, int32_t x1)
+{
+    span_t rows = {SCREEN_HOME_BAR_H, 0};
+    for (int32_t y = 0; y < SCREEN_HOME_BAR_H; ++y) {
+        if (!clear(x0, y, x1 - 1, y)) {
+            rows.x = (y < rows.x) ? y : rows.x;
+            rows.end = y + 1;
         }
     }
-    g_dated = false;
-    g_look = look_default();
+    return rows;
+}
+
+// They are one: the arrow says of the time what it is the time of.
+static void the_arrow_is_as_high_as_the_time(void)
+{
+    const air_reading_t r = widest_numbers();
+    render(&r);
+    const int32_t end = SCREEN_HOME_UPDATED_X + home_icons.updated.width;
+    const span_t arrow = rows_of(SCREEN_HOME_UPDATED_X, end);
+    const span_t time = rows_of(end, BAR_SIGNS_USB_X);
+    HAC_CHECK_EQ_INT(arrow.x, time.x);
+    HAC_CHECK_EQ_INT(arrow.end, time.end);
 }
 
 static uint8_t g_before[PANEL_W / 2 * PANEL_H];
 
+// Where else a sign's change is seen: whether touch works, on the menu's icon as well; whether it
+// is on USB, in the seconds after the time.
+static span_t also_place_of(sign_t sign)
+{
+    const int32_t minutes =
+        gfx_measure_text(&font_roboto_time_40, "16.10 14:07") + SCREEN_HOME_TIME_X;
+    switch (sign) {
+        case SIGN_TOUCH:
+            return (span_t){MENU_ICON_X, MENU_ICON_X + home_icons.menu.width};
+        case SIGN_BATTERY:
+            return (span_t){minutes, minutes + gfx_measure_text(&font_roboto_seconds_28, ":42")};
+        case SIGN_USB:
+        case SIGN_CARD:
+        case SIGN_BROKER:
+        case SIGN_WIFI:
+        case SIGN_COUNT:
+        default:
+            return (span_t){0, 0};
+    }
+}
+
 static bool in_place_of(sign_t sign, int32_t x, int32_t y)
 {
     const span_t at = place_of(sign);
-    // Whether touch works, the menu's icon says as well.
-    const span_t menu = {MENU_ICON_X, MENU_ICON_X + home_icons.menu.width};
-    return y < BAR_CONTENT_END &&
-           ((x >= at.x && x < at.end) || (sign == SIGN_TOUCH && x >= menu.x && x < menu.end));
+    const span_t also = also_place_of(sign);
+    return y < BAR_CONTENT_END && ((x >= at.x && x < at.end) || (x >= also.x && x < also.end));
 }
 
 // What `to` changes on a screen that shows `from` lies in the place of `sign`, and is
@@ -468,6 +517,18 @@ static void each_icon_changes_its_own_place_alone(void)
     to.usb = USB_LINK_NONE;
     check_only_the_sign(&from, &to, SIGN_USB, "no PC");
 
+    to.usb = USB_LINK_SERIAL;
+    air_reading_t charger = to;
+    charger.power_source = to.power_source = POWER_SOURCE_USB;
+    charger.usb = USB_LINK_NONE;
+    check_only_the_sign(&charger, &to, SIGN_USB, "a PC for a charger");
+
+    for (unsigned card = CARD_SEARCHING + 1u; card < CARD_STATUS_COUNT; ++card) {
+        to = from;
+        to.card = (card_status_t)card;
+        check_only_the_sign(&from, &to, SIGN_CARD, "the card");
+    }
+
     to = from;
     to.wifi_rssi_dbm = -80;
     check_only_the_sign(&from, &to, SIGN_WIFI, "a weaker Wi-Fi");
@@ -529,14 +590,15 @@ static void check_the_disk_is_in_the_middle(const icon_t *disk, int32_t height)
 }
 
 // Every icon begins and ends where the others do, in each of its states, but for the memory stick,
-// and the bar has as much above them as below.
+// and the bar has as much above them as below. The arrow goes with the time.
 static void the_bars_icons_stand_in_one_line(void)
 {
     const home_icons_t *icon = &home_icons;
-    const int32_t height = icon->updated.height;
-    check_stands_in_line(&icon->updated, height, "the arrow");
+    const int32_t height = icon->battery.height;
     check_stands_in_line(&icon->usb[USB_LINK_SERIAL], height, "USB");
     check_the_disk_is_in_the_middle(&icon->usb[USB_LINK_DISK], height);
+    check_stands_in_line(&icon->card, height, "the card");
+    check_stands_in_line(&icon->card_now[CARD_FAILED], height, "a card's failure");
     check_stands_in_line(&icon->touch[TOUCH_WORKS], height, "touch");
     check_stands_in_line(&icon->cloud, height, "the cloud");
     for (size_t i = VM_BROKER_UNKNOWN + 1u; i < COUNT_OF(icon->broker); ++i) {
@@ -553,7 +615,7 @@ static void the_bars_icons_stand_in_one_line(void)
 static void the_bars_signs_are_of_one_width_and_evenly_apart(void)
 {
     const span_t first = place_of(SIGN_USB);
-    const int32_t step = place_of(SIGN_TOUCH).x - first.x;
+    const int32_t step = place_of(SIGN_CARD).x - first.x;
     for (unsigned i = SIGN_USB; i < SIGN_BATTERY; ++i) {
         const span_t at = place_of((sign_t)i);
         HAC_CHECK_EQ_INT(at.end - at.x, first.end - first.x);
@@ -879,6 +941,7 @@ int main(void)
     HAC_RUN(the_widest_numbers_gone_stale_fit);
     HAC_RUN(what_stands_for_a_number_fits);
     HAC_RUN(the_widest_times_fit_in_every_language);
+    HAC_RUN(the_arrow_is_as_high_as_the_time);
     HAC_RUN(each_icon_changes_its_own_place_alone);
     HAC_RUN(the_way_to_the_menu_is_black_while_touch_works);
     HAC_RUN(the_bars_icons_stand_in_one_line);

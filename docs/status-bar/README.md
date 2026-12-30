@@ -1,33 +1,38 @@
 # The home screen's status bar
 
-The owner's design of 2026-12-29, as it is drawn. The pictures here are what it was drawn to; why a state looks as it does is
-in [ADR 0057](../adr/0057-the-home-screen-in-icons.md). The numbers are kept in the code and only read out here: the places
-in `core/ui/screen_home.h`, every point and radius in `apps/tools/icon_gen/generate_icons.py`.
+The owner's design of 2026-12-29, with the date, the seconds, the open arrow and the card of 2026-12-30, as it is drawn. Why a state
+looks as it does is in [ADR 0057](../adr/0057-the-home-screen-in-icons.md) and, of the card, in
+[ADR 0064](../adr/0064-the-card-on-the-screen.md). The numbers are kept in the code and only read out here: the places
+in `core/ui/screen_home.h` and `core/ui/bar_signs.h`, every point and radius in `apps/tools/icon_gen/generate_icons.py`.
 
-![The bar with touch working, asleep and not answering, a computer on USB, the card as a disk beside the longest time, and no Wi-Fi](status-bar.png)
+![The bar on a battery, on a computer with the seconds, with the card lent as a disk, with touch working and the card ejected, without Wi-Fi, and with the card full](status-bar.png)
 
 ## What each icon is
 
 | Icon | How it is drawn | Pixels |
 |---|---|---|
 | The way to the menu | Three stripes of 5 px, 8 px of white between them, as high as the text, in the middle of a frame of 65 × 55 (`core/ui/button.h`) | 39 × 31 |
+| The arrow | Three quarters of a circle against the clock, its head open: two strokes at a right angle, all of 4 px with round ends. As high as the digits, 28 px | 30 × 28 |
 | USB | The trident lying down, its arms curved, one line with round ends | 58 × 44 |
 | The memory stick | An outline, two windows in its plug, no slot in its body | 58 × 40, in the middle |
+| The card | An outline with one corner cut and three contacts, and on it what the device does with it | 42 × 44, in the middle of 58 |
 | Touch | One hand and four strokes about its fingertip | 58 × 44 |
 | The broker | A cloud in outline, its line bending where two of its puffs meet, and in it what it says | 58 × 44 |
 | Wi-Fi | A dot and three arcs of 6 px, 6 px of white between them | 58 × 44 |
 | The battery | A line of 5 px that grows inwards, 2 px of white, and the charge; the digits are 20 px high | 75 × 44, the contact among them |
 
-- **No icon is higher than 44 px**, and all but the battery are of one width. They stand 15 px apart, about the middle of a
+- **No icon is higher than 44 px**, and all but the battery have a place 58 px wide, which only the card does not fill. They stand 15 px apart, about the middle of a
   bar 72 px high.
-- **Each has its place whatever the others show.** USB's is empty without a PC. The longest time, `15.10 23:58`, leaves the
-  memory stick its room.
-- **Every line is 5 px but Wi-Fi's**, drawn at eight times the size, scaled down and cut to one bit at half. An icon is one
+- **Each has its place whatever the others show.** USB's is empty without a PC. The longest time, German's `15.10. 23:58` with its
+  seconds, ends 44 px before it.
+- **The date and the time are 40 px, the seconds 28 and grey**, all on one line, right after the minutes. Without a time, dashes stand
+  where the digits would.
+- **Every line is 5 px but Wi-Fi's and the arrow's**, drawn at eight times the size, scaled down and cut to one bit at half. An icon is one
   mask; the grey is the screen's, not the picture's.
 
 ## Black, grey, and a line across
 
-Touch, the broker and Wi-Fi are always drawn whole in a light grey, and over it in black what there is: all of it, or a
+The card, touch, the broker and Wi-Fi are always drawn whole in a light grey, and over it in black what there is: all of it, or a
 line from corner to corner where it does not work. Touch has all three:
 
 | Touch | The hand | The menu's stripes |
@@ -37,7 +42,14 @@ line from corner to corner where it does not work. Touch has all three:
 | does not answer | grey, with the black line across | grey |
 
 On a battery it is asleep nearly always, by design, so that has no line: a line is for a fault. The stripes' frame stays as
-it is in all three. The pictures here are from before it had one.
+it is in all three.
+
+## The card
+
+![The card's twelve states: is looked for, cannot be used, lent to a PC, ejected, lost, unreadable, none, full, refuses, little room, recording, ready](card.png)
+
+The first of the twelve that holds is drawn, in this order. Black is a card that the device has, and one that it has lent; grey, one that it has not. A full one alone is
+filled: the recording has stopped, and only somebody with another card can help. The tick is there once a row has been written.
 
 ## The battery
 

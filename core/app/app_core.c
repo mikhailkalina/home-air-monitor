@@ -4,6 +4,8 @@
 
 #include <string.h>
 
+#include "recording/card_status.h"
+
 // CHOICE: the wait after a redraw that failed. Without one a failing panel is
 // driven again at every step: the redraw stays due, since nothing reached the
 // glass. That is what the board's first flash with EPDiy did, several hundred
@@ -63,6 +65,7 @@ static void go_on_after_a_sleep(app_core_t *c)
     c->reading.link = was->link_shown;
     c->reading.unreported = was->policy.last_rendered.unreported;
     c->reading.wifi_rssi_dbm = was->reporter.last_rssi_dbm;
+    c->reading.card = was->policy.last_rendered.card;
     c->look = was->look;
     c->policy.kept = was->policy;
     c->watch = was->watch;
@@ -158,12 +161,15 @@ bool app_core_take_input(app_core_t *c)
     input_event_t ev;
     while (c->deps.input->poll(c->deps.input, &ev)) {
         const screen_tap_t tap = screen_controller_input(&c->screens, &c->policy, &ev);
-        if (tap.kind == SCREEN_TAP_CHANGES) {
+        if (tap.kind == SCREEN_TAP_CHOOSES) {
+            due = choose(c, tap.item, tap.option) || due;
+        } else if (tap.kind != SCREEN_TAP_NOTHING) {
             tell_tapped(c, &ev);
             c->about_to_sleep = false;  // there is somebody again
             due = true;
-        } else if (tap.kind == SCREEN_TAP_CHOOSES) {
-            due = choose(c, tap.item, tap.option) || due;
+        }
+        if (tap.kind == SCREEN_TAP_ASKS_CARD && c->deps.hooks.card != NULL) {
+            c->deps.hooks.card(c->deps.hooks.ctx, tap.work);
         }
     }
     return due;
@@ -541,12 +547,20 @@ static uint64_t show_usb(app_core_t *c, usb_link_t now, uint64_t now_ms)
     return APP_CORE_NO_DEADLINE;
 }
 
+// What the device does with the card, to the bar's sign.
+static void show_card(app_core_t *c, const screen_inputs_t *in)
+{
+    const recorder_state_t recorder = in->recorder.present ? in->recorder.state : RECORDER_WAITING;
+    c->reading.card = card_status(c->reading.card, &in->card, recorder);
+}
+
 // The rest of the reading after the poll, and the composition's look at it. Returns when
 // something of it changes with time alone.
 static uint64_t complete_reading(app_core_t *c, uint64_t now_ms)
 {
     const screen_inputs_t in = screen_inputs(c, now_ms);
     const uint64_t due = show_usb(c, in.usb, now_ms);
+    show_card(c, &in);
     const touch_status_t touch_was = c->reading.touch;
     c->reading.touch = touch_to_show(c, in.touch.state);
     if (on_battery(c) && c->reading.touch == TOUCH_WORKS && touch_was != TOUCH_WORKS) {

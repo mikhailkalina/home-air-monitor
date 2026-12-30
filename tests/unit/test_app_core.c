@@ -61,7 +61,9 @@ static uint8_t g_glass_pixels[FAKE_PANEL_BYTES];
 static time_zone_t g_zone;
 static uint32_t g_steps;
 static diag_device_state_t g_touch;  // what the composition says of the controller
-static usb_link_t g_usb;             // ... and of the USB cable's other end
+static usb_link_t g_usb;             // ... of the USB cable's other end
+static card_facts_t g_card;          // ... of the card
+static recorder_state_t g_recorder;  // ... and of the recording onto it
 
 // Only a device that sleeps has these.
 static adp_power_sim_t g_power_port;
@@ -115,6 +117,8 @@ static struct {
     uint64_t paced_at_ms;
     uint64_t work_due_ms;
     uint32_t works;
+    uint32_t card_asks;  // on the card's page, and what the last one asked
+    card_work_t card_work;
 } g_told;
 
 static void note_hook(hook_t *h)
@@ -257,6 +261,16 @@ static void facts(void *ctx, screen_inputs_t *in)
     (void)ctx;
     in->touch.state = g_touch;
     in->usb = g_usb;
+    in->card = g_card;
+    in->recorder = (screen_recorder_t){.present = true, .state = g_recorder};
+}
+
+static void ask_of_the_card(void *ctx, card_work_t work)
+{
+    HAC_CHECK(ctx == &g_panel);
+    g_told.card_asks++;
+    g_told.card_work = work;
+    g_card.work = work;
 }
 
 static uint64_t work(void *ctx, uint64_t now_ms)
@@ -278,6 +292,8 @@ static void make_device_with(bool a_sensor)
     g_steps = 0u;
     g_touch = DIAG_DEVICE_NONE;
     g_usb = USB_LINK_NONE;
+    g_card = (card_facts_t){0};
+    g_recorder = RECORDER_WAITING;
     fake_clock_init(&g_clock);
     fake_panel_init(&g_panel, &g_clock);
     fake_room_init(&g_room, &g_clock);
@@ -311,6 +327,7 @@ static app_core_deps_t usual_deps(void)
                 .ctx = &g_panel,
                 .on_reading = on_reading,
                 .facts = facts,
+                .card = ask_of_the_card,
                 .around_redraw = fake_panel_supply,
                 .first_frame_shown = first_frame_shown,
                 .first_redraw_over = first_redraw_over,
@@ -665,7 +682,7 @@ static void the_diagnostics_screen_is_looked_at_and_goes_home_by_itself(void)
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_DIAGNOSTICS);
     HAC_CHECK(g_steps - steps >=
               (SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS - FAKE_PANEL_FULL_MS) /
-                  SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS);
+                  SCREEN_CONTROLLER_LOOK_MS);
     run_until(tapped_ms + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS + SECOND_MS);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_core.screens), SCREEN_HOME);
     HAC_CHECK(g_told.last.screen.screen_changed);
@@ -2099,12 +2116,124 @@ static void without_a_sleep_the_sign_stays(void)
     check_home(true);
 }
 
-// --- a panel that keeps failing, on a battery (docs/adr/0044, amendment) ----------------
-
 static screen_id_t screen(void)
 {
     return screen_controller_screen(&g_core.screens);
 }
+
+// --- the card (docs/adr/0064) ------------------------------------------------------------
+
+static card_status_t card_on_the_glass(void)
+{
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    return g_core.policy.kept.last_rendered.card;
+}
+
+#define A_MB (1024ull * 1024u)
+
+static void put_in_a_card(uint64_t free_mb)
+{
+    g_card = (card_facts_t){.medium = CARD_MEDIUM_THERE,
+                            .mounts = 1u,
+                            .type = "SDHC",
+                            .space = CARD_SPACE_KNOWN,
+                            .total_bytes = 14740u * A_MB,
+                            .free_bytes = free_mb * A_MB};
+    g_recorder = RECORDER_ON;
+}
+
+// One partial refresh for each other sign, none for what is written under the same one.
+static void the_glass_says_what_the_device_does_with_its_card(void)
+{
+    start();
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(card_on_the_glass(), CARD_SEARCHING);
+    put_in_a_card(9830u);
+    (void)step_with(USB_LINK_NONE, CYCLE_MS);
+    HAC_CHECK_EQ_INT(card_on_the_glass(), CARD_RECORDING);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    for (unsigned i = 0u; i < 10u; ++i) {
+        g_card.free_bytes -= 100u * A_MB;
+        g_card.checked_ms = g_clock.now_ms;
+        (void)step_with(USB_LINK_NONE, CYCLE_MS);
+    }
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    g_recorder = RECORDER_FULL;
+    (void)step_with(USB_LINK_NONE, CYCLE_MS);
+    HAC_CHECK_EQ_INT(card_on_the_glass(), CARD_FULL);
+    HAC_CHECK_EQ_INT(g_panel.partials, 2);
+}
+
+// Low from one bound on and until the other: what it was is part of what it is, a sleep between.
+static void a_warning_of_little_room_outlives_a_sleep(void)
+{
+    start_on_battery();
+    uint64_t wake_ms = 0u;
+    put_in_a_card(100u);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(card_on_the_glass(), CARD_LOW);
+    boot_at(wake_ms);
+    put_in_a_card(140u);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(g_core.reading.card, CARD_LOW);
+    HAC_CHECK_EQ_INT(g_panel.partials, 0);
+    boot_at(wake_ms);
+    put_in_a_card(200u);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(card_on_the_glass(), CARD_RECORDING);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+}
+
+// Asked of the composition once, at the second tap, and what comes of it is on the page a second
+// after it has.
+static void a_card_is_given_up_from_its_page(void)
+{
+    start();
+    put_in_a_card(9830u);
+    run_until(SECOND_MS);
+    tap_and_look(on_the_corner());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_the_card());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_CARD);
+    tap_and_look(on_the_cards_button());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_CARD_EJECT);
+    HAC_CHECK_EQ_INT(g_told.card_asks, 0);
+    tap_and_look(on_eject());
+    HAC_CHECK_EQ_INT(screen(), SCREEN_CARD);
+    HAC_CHECK_EQ_INT(g_told.card_asks, 1);
+    HAC_CHECK_EQ_INT(g_told.card_work, CARD_WORK_EJECT);
+
+    const uint32_t partials = g_panel.partials;
+    g_card = (card_facts_t){.medium = CARD_MEDIUM_EJECTED, .mounts = 1u};
+    run_until(g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS + 1u);
+    HAC_CHECK_EQ_INT(g_panel.partials, partials + 1u);
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    tap_and_look(on_the_cards_button());
+    HAC_CHECK_EQ_INT(g_told.card_asks, 2);
+    HAC_CHECK_EQ_INT(g_told.card_work, CARD_WORK_MOUNT);
+}
+
+// A composition without a card of its own has nobody to ask.
+static void without_a_hook_nothing_is_asked_of_the_card(void)
+{
+    make_device();
+    app_core_deps_t deps = usual_deps();
+    deps.hooks.card = NULL;
+    init_core(&deps);
+    g_card.medium = CARD_MEDIUM_NONE;
+    run_until(SECOND_MS);
+    tap_and_look(on_the_corner());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_the_card());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_the_cards_button());
+    HAC_CHECK_EQ_INT(screen(), SCREEN_CARD);
+    HAC_CHECK_EQ_INT(g_told.card_asks, 0);
+}
+
+// --- a panel that keeps failing, on a battery (docs/adr/0044, amendment) ----------------
 
 // Wake after wake, up to the boot of the first one from `end_ms` on.
 static void live_on_battery_until(uint64_t end_ms)
@@ -2366,7 +2495,9 @@ static void start_with_a_history(void)
 static uint32_t recorded(void)
 {
     const uint64_t now_ms = fake_clock_port(&g_clock)->wall_ms(fake_clock_port(&g_clock));
-    return history_read(&g_history, QUANTITY_CO2, now_ms, 3600u, 60u)->count;
+    const uint32_t now_s = (uint32_t)(now_ms / 1000u);
+    return history_read(&g_history, QUANTITY_CO2, (history_until_t){now_s, now_s}, 3600u, 60u)
+        ->count;
 }
 
 // Of the readings that come every five seconds, one a minute; and where they are kept is told
@@ -2804,6 +2935,10 @@ int main(void)
     HAC_RUN(closed_by_a_tap_it_stays_for_another);
     HAC_RUN(a_tap_before_the_sleep_keeps_the_sign);
     HAC_RUN(without_a_sleep_the_sign_stays);
+    HAC_RUN(the_glass_says_what_the_device_does_with_its_card);
+    HAC_RUN(a_warning_of_little_room_outlives_a_sleep);
+    HAC_RUN(a_card_is_given_up_from_its_page);
+    HAC_RUN(without_a_hook_nothing_is_asked_of_the_card);
     HAC_RUN(a_dead_panel_is_tried_once_an_hour);
     HAC_RUN(the_first_frame_may_come_after_sleeps);
     HAC_RUN(a_supply_or_a_person_that_comes_has_it_tried_at_once);

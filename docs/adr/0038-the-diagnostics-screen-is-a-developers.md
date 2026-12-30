@@ -123,7 +123,7 @@ What still saved refreshes after the decision above:
   the millivolts included -- and nothing it does not (the readings' numbers,
   the held link: ADR 0034's empty diff stays avoided).
 - While the screen is up, `screen_controller_tick()` asks to be called again
-  within `SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS`, a second (a CHOICE): both
+  within `SCREEN_CONTROLLER_LOOK_MS`, a second (a CHOICE): both
   loops then look at what the screen would say every second. A look that
   finds nothing changed draws nothing; the timeout's deadline is kept.
 - The slot states still fold IDLE and MEASURING into "running", and "joining"

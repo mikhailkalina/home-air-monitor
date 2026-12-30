@@ -54,6 +54,22 @@ static bool is_utf8(const char *text)
     return true;
 }
 
+// Whether a number or a time goes into it.
+static bool is_filled(word_t word)
+{
+    static const word_t k_filled[] = {
+        WORD_WRITTEN,    WORD_NO_MEASUREMENTS_SINCE, WORD_FREE_SPACE,
+        WORD_USED_SPACE, WORD_TOTAL_SPACE,           WORD_CHECKED_AT,
+        WORD_CHECKED_ON,
+    };
+    for (size_t i = 0u; i < sizeof(k_filled) / sizeof(k_filled[0]); ++i) {
+        if (k_filled[i] == word) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void check_every_word(const language_t *language)
 {
     check(language->name != NULL && language->name[0] != '\0', "its own name", __LINE__);
@@ -65,7 +81,7 @@ static void check_every_word(const language_t *language)
         }
         check(is_utf8(word), word, __LINE__);
         check(word[0] != ' ' && word[strlen(word) - 1u] != ' ', word, __LINE__);
-        const bool filled = i == WORD_WRITTEN || i == WORD_NO_MEASUREMENTS_SINCE;
+        const bool filled = is_filled((word_t)i);
         check(count_of(word, "{}") == (filled ? 1u : 0u), word, __LINE__);
         const size_t more = filled ? VM_UPDATED_TEXT_MAX : STEP_BYTES;
         check(strlen(word) + more < LANGUAGE_TEXT_MAX, word, __LINE__);
@@ -123,11 +139,11 @@ static void the_pages_are_described_in_a_few_words(void)
     in_every_language(check_what_the_pages_hold);
 }
 
-// Four buttons side by side, and three numbers.
+// Five buttons side by side, and three numbers.
 static void check_the_historys_words(const language_t *language)
 {
-    static const word_t k_words[] = {WORD_HOUR, WORD_8_HOURS, WORD_DAY, WORD_WEEK,
-                                     WORD_MIN,  WORD_MEAN,    WORD_MAX};
+    static const word_t k_words[] = {WORD_HOUR,  WORD_8_HOURS, WORD_DAY,  WORD_WEEK,
+                                     WORD_MONTH, WORD_MIN,     WORD_MEAN, WORD_MAX};
     for (size_t i = 0u; i < sizeof(k_words) / sizeof(k_words[0]); ++i) {
         for (size_t j = 0u; j < i; ++j) {
             check(strcmp(language->words[k_words[i]], language->words[k_words[j]]) != 0,

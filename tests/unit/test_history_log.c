@@ -152,6 +152,31 @@ static void a_full_ring_loses_its_oldest_sector(void)
     HAC_CHECK_EQ_U64(g_flash.overwrites, 0u);
 }
 
+static uint32_t oldest(void)
+{
+    uint32_t utc_s = 77u;
+    HAC_CHECK_EQ_INT(history_log_oldest(&g_log, &utc_s), HAL_OK);
+    return utc_s;
+}
+
+// The first that is still there and whole, through a restart, round the ring and past damage.
+static void the_oldest_record_is_found(void)
+{
+    start_with(0x00u);
+    HAC_CHECK_EQ_U64(oldest(), 0u);
+    append(1000u, 1u);
+    HAC_CHECK_EQ_U64(oldest(), 1000u);
+    append(1001u, 3u * PER_SECTOR);
+    restart();
+    HAC_CHECK_EQ_U64(oldest(), 1000u);
+    g_bytes[HISTORY_LOG_SLOT_BYTES] ^= 1u;  // the first record
+    HAC_CHECK_EQ_U64(oldest(), 1001u);
+    memset(&g_bytes[HISTORY_LOG_SLOT_BYTES], 0, PER_SECTOR * HISTORY_LOG_SLOT_BYTES);
+    HAC_CHECK_EQ_U64(oldest(), 1000u + PER_SECTOR);
+    append(1001u + 3u * PER_SECTOR, PER_SECTOR);  // and the ring has come round
+    HAC_CHECK_EQ_U64(oldest(), 1000u + PER_SECTOR);
+}
+
 // Only as much is read as may hold them: an hour's graph is not to read a month.
 static void a_visit_reads_few_more_than_it_is_asked_for(void)
 {
@@ -317,6 +342,7 @@ int main(void)
     HAC_RUN(records_come_back_in_order_through_a_restart);
     HAC_RUN(a_restart_at_any_place_finds_the_end);
     HAC_RUN(a_full_ring_loses_its_oldest_sector);
+    HAC_RUN(the_oldest_record_is_found);
     HAC_RUN(a_visit_reads_few_more_than_it_is_asked_for);
     HAC_RUN(a_deep_sleep_goes_on_without_looking);
     HAC_RUN(an_end_older_than_the_flash_is_found_again);

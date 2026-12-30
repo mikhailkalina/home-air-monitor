@@ -43,6 +43,10 @@ uint32_t fake_rtos_waits(void);
 // Whether the task has called esp_restart(): it runs no further then.
 bool fake_rtos_restarted(void);
 
+// What the code under test has in RTC memory (esp_attr.h's RTC_DATA_ATTR) is as after any start but
+// a deep sleep's: zeroes.
+void fake_rtos_lose_power(void);
+
 // From now on heap_caps_*() find no memory and no task is made, for want of its stack; or do
 // and is again.
 void fake_rtos_set_memory(bool there_is);

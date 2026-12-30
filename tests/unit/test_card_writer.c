@@ -60,6 +60,10 @@ static struct {
     uint32_t count_free_ms;  // how long its free space takes to count
     uint32_t mount_ms;       // ... and a mount
     uint32_t counts;         // of its free space
+    bool room_unknown;       // FATFS does not say
+    bool full;
+    bool flush_fails;    // the next one, the card still there
+    bool unmount_fails;  // ... and so
     adp_sd_card_info_t info;
     card_file_t files[CARD_FILES_MAX];
     size_t file_count;
@@ -127,6 +131,9 @@ static hal_status_t card_append(port_files_t *self, port_file_t *f, const void *
     if (st != HAL_OK) {
         return st;
     }
+    if (g_card.full) {
+        return HAL_ERR_NO_MEM;
+    }
     card_file_t *file = &g_card.files[f->fd];
     HAC_CHECK(file->len + len <= CARD_FILE_BYTES);
     memcpy(file->data + file->len, data, len);
@@ -138,13 +145,17 @@ static hal_status_t card_append(port_files_t *self, port_file_t *f, const void *
 static hal_status_t card_flush(port_files_t *self, port_file_t *f)
 {
     (void)self;
-    return handle_answers(f);
+    const hal_status_t st = handle_answers(f);
+    if (st == HAL_OK && g_card.flush_fails) {
+        g_card.flush_fails = false;
+        return HAL_ERR_IO;
+    }
+    return st;
 }
 
 static hal_status_t card_close(port_files_t *self, port_file_t *f)
 {
-    (void)self;
-    const hal_status_t st = handle_answers(f);
+    const hal_status_t st = card_flush(self, f);  // which closing does first
     f->used = false;
     return st;
 }
@@ -214,9 +225,11 @@ hal_status_t adp_sd_mount(adp_sd_t *sd, bool quiet)
     return HAL_OK;
 }
 
-void adp_sd_unmount(adp_sd_t *sd, adp_sd_state_t why)
+hal_status_t adp_sd_unmount(adp_sd_t *sd, adp_sd_state_t why)
 {
-    sd->state = why;
+    const bool fails = g_card.unmount_fails && sd->state == ADP_SD_MOUNTED;
+    sd->state = fails ? ADP_SD_LOST : why;
+    return fails ? HAL_ERR_IO : HAL_OK;
 }
 
 bool adp_sd_mounted(const adp_sd_t *sd)
@@ -231,12 +244,15 @@ hal_status_t adp_sd_card_info(adp_sd_t *sd, bool with_free, adp_sd_card_info_t *
         return HAL_ERR_NOT_READY;
     }
     *out = g_card.info;
-    out->free_known = with_free;
-    if (with_free) {
-        g_card.counts++;
-        vTaskDelay(pdMS_TO_TICKS(g_card.count_free_ms));
+    if (!with_free) {
+        out->free_bytes = 0u;
+        out->total_bytes = 0u;
+        return HAL_OK;
     }
-    return HAL_OK;
+    g_card.counts++;
+    out->free_known = !g_card.room_unknown;
+    vTaskDelay(pdMS_TO_TICKS(g_card.count_free_ms));
+    return card_answers();
 }
 
 hal_status_t adp_sd_lend(adp_sd_t *sd)
@@ -465,9 +481,10 @@ static void begin(void)
     log_file_init(&g_log_file, &g_sd.port, &g_zone);
 }
 
-// A boot, the wall clock set or not, a card in the slot or not.
+// The first boot since the power came, the wall clock set or not, a card in the slot or not.
 static void boot(bool wall_clock, bool card)
 {
+    fake_rtos_lose_power();
     memset(&g_card, 0, sizeof(g_card));
     g_card.in_slot = card;
     fake_clock_init(&g_clock);
@@ -530,6 +547,13 @@ static void post_reading(float co2)
     card_writer_post(&ev, 1u);
 }
 
+static card_writer_facts_t facts_now(void)
+{
+    card_writer_facts_t f;
+    card_writer_facts(&f);
+    return f;
+}
+
 static hal_status_t ask(card_writer_cmd_t cmd)
 {
     return card_writer_request(cmd, &g_status, 30u * SECOND_MS);
@@ -554,8 +578,7 @@ static void readings_and_the_log_reach_the_card(void)
     HAC_CHECK(
         strcmp(on_card("log/2026-12-22.log"), "2026-12-22T12:00:00.000Z I (0) main: hello\n") == 0);
 
-    recorder_state_t state = RECORDER_WAITING;
-    HAC_CHECK(card_writer_recorder_state(&state) && state == RECORDER_ON);
+    HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_ON);
     HAC_CHECK_EQ_INT(ask(CARD_WRITER_STATUS), HAL_OK);
     HAC_CHECK(g_status.have_card && g_status.sd_state == ADP_SD_MOUNTED);
     HAC_CHECK_EQ_U64(g_status.events_posted, 2u);
@@ -599,41 +622,49 @@ static void lines_from_before_the_clock_was_set_carry_their_time(void)
 
 #define MB (1024ull * 1024ull)
 
-static card_writer_card_t the_card(void)
+static card_facts_t the_card(void)
 {
-    card_writer_card_t c;
-    HAC_CHECK(card_writer_card(&c));
-    return c;
+    return facts_now().card;
 }
 
-// The free space is counted once the boot's own work on the card is over, and then every minute.
+static void put_in_a_card_of(uint64_t total_mb, uint64_t free_mb)
+{
+    g_card.info = (adp_sd_card_info_t){.sdhc = true,
+                                       .capacity_bytes = (total_mb + 32u) * MB,
+                                       .total_bytes = total_mb * MB,
+                                       .free_bytes = free_mb * MB};
+}
+
+// Its room is counted once the boot's own work on the card is over, and then every minute.
 static void the_card_and_what_is_free_of_it(void)
 {
     boot(true, true);
-    g_card.info = (adp_sd_card_info_t){
-        .sdhc = true, .capacity_bytes = 14772u * MB, .free_bytes = 14543u * MB};
+    put_in_a_card_of(14740u, 14543u);
     g_card.count_free_ms = 5u * SECOND_MS;  // a card that does not hold the number
-    card_writer_card_t c;
     start();
-    HAC_CHECK(!card_writer_card(&c));  // the task has not run yet
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_UNKNOWN);  // the task has not run yet
     after(SECOND_MS);
-    c = the_card();
-    HAC_CHECK_EQ_INT(c.state, ADP_SD_MOUNTED);
+    card_facts_t c = the_card();
+    HAC_CHECK_EQ_INT(c.medium, CARD_MEDIUM_THERE);
+    HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_WAITING);
     HAC_CHECK(strcmp(c.type, "SDHC") == 0);
     HAC_CHECK_EQ_U64(c.capacity_mb, 14772u);
-    HAC_CHECK(!c.free_known);
+    HAC_CHECK_EQ_INT(c.space, CARD_SPACE_COUNTING);
+    HAC_CHECK(c.checked && c.checked_ms < SECOND_MS);
     after(CARD_WRITER_COUNT_FREE_AFTER_MS - 2u * SECOND_MS);
     HAC_CHECK_EQ_U64(g_card.counts, 0u);
     after(8u * SECOND_MS);
     c = the_card();
-    HAC_CHECK(c.free_known);
-    HAC_CHECK_EQ_U64(c.free_mb, 14543u);
+    HAC_CHECK_EQ_INT(c.space, CARD_SPACE_KNOWN);
+    HAC_CHECK_EQ_U64(c.free_bytes, 14543u * MB);
+    HAC_CHECK_EQ_U64(c.total_bytes, 14740u * MB);
+    HAC_CHECK(c.checked_ms >= CARD_WRITER_COUNT_FREE_AFTER_MS);
     HAC_CHECK_EQ_INT((int)said("the card's free space"), 1);
 
     g_card.count_free_ms = 0u;
     g_card.info.free_bytes = 14500u * MB;
     after(CARD_WRITER_COUNT_FREE_INTERVAL_MS + SECOND_MS);
-    HAC_CHECK_EQ_U64(the_card().free_mb, 14500u);
+    HAC_CHECK_EQ_U64(the_card().free_bytes, 14500u * MB);
     HAC_CHECK_EQ_U64(g_card.counts, 2u);
     HAC_CHECK_EQ_INT((int)said("the card's free space"), 1);
     HAC_CHECK_EQ_INT(ask(CARD_WRITER_STATUS), HAL_OK);
@@ -643,13 +674,30 @@ static void the_card_and_what_is_free_of_it(void)
     HAC_CHECK_EQ_INT(ask(CARD_WRITER_EJECT), HAL_OK);
     after(SECOND_MS);
     c = the_card();
-    HAC_CHECK_EQ_INT(c.state, ADP_SD_EJECTED);
-    HAC_CHECK(c.type == NULL && !c.free_known);
+    HAC_CHECK_EQ_INT(c.medium, CARD_MEDIUM_EJECTED);
+    HAC_CHECK(c.type == NULL && c.space == CARD_SPACE_COUNTING && c.free_bytes == 0u);
     HAC_CHECK_EQ_INT(ask(CARD_WRITER_MOUNT), HAL_OK);
     after(SECOND_MS);
-    HAC_CHECK(the_card().type != NULL && !the_card().free_known);
+    HAC_CHECK(the_card().type != NULL && the_card().space == CARD_SPACE_COUNTING);
+    HAC_CHECK_EQ_U64(the_card().mounts, c.mounts + 1u);
     after(CARD_WRITER_COUNT_FREE_AFTER_MS);
-    HAC_CHECK(the_card().free_known);
+    HAC_CHECK_EQ_INT(the_card().space, CARD_SPACE_KNOWN);
+    fake_rtos_stop();
+}
+
+// It is asked again a minute later all the same.
+static void a_room_that_is_not_to_be_had_is_not_counted_for_ever(void)
+{
+    boot(true, true);
+    put_in_a_card_of(14740u, 14543u);
+    g_card.room_unknown = true;
+    start();
+    after(CARD_WRITER_COUNT_FREE_AFTER_MS + SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().space, CARD_SPACE_UNKNOWN);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    g_card.room_unknown = false;
+    after(CARD_WRITER_COUNT_FREE_INTERVAL_MS);
+    HAC_CHECK_EQ_INT(the_card().space, CARD_SPACE_KNOWN);
     fake_rtos_stop();
 }
 
@@ -674,18 +722,6 @@ static void the_cards_type_is_by_its_size(void)
     }
 }
 
-// Nobody looks at a battery's lean wake, and its card is left alone.
-static void a_batterys_wake_says_nothing_of_the_card(void)
-{
-    boot(true, true);
-    start_as(true);
-    after(MINUTE_MS);
-    card_writer_card_t c;
-    HAC_CHECK(!card_writer_card(&c));
-    HAC_CHECK_EQ_U64(g_card.counts, 0u);
-    fake_rtos_stop();
-}
-
 // --- the card coming and going -------------------------------------------------------
 
 static void a_card_put_in_later_is_found_within_a_minute(void)
@@ -699,8 +735,8 @@ static void a_card_put_in_later_is_found_within_a_minute(void)
     HAC_CHECK_EQ_INT((int)said("no card"), 1);
     HAC_CHECK_EQ_U64(g_sd.mount_attempts, 11u);
     HAC_CHECK_EQ_U64(g_card.loud_mounts, 0u);
-    recorder_state_t state = RECORDER_WAITING;
-    HAC_CHECK(card_writer_recorder_state(&state) && state == RECORDER_NO_MEDIUM);
+    HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_NO_MEDIUM);
+    HAC_CHECK_EQ_INT(facts_now().card.medium, CARD_MEDIUM_NONE);
 
     g_card.in_slot = true;
     after(MINUTE_MS);
@@ -725,6 +761,7 @@ static void a_card_pulled_out_is_noticed_and_used_again(void)
     post_reading(701.0f);
     after(RECORD_FLUSH_INTERVAL_MS + SECOND_MS);
     HAC_CHECK_EQ_INT((int)said("the card stopped answering"), 1);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_LOST);
     HAC_CHECK_EQ_U64(open_files(), 0u);
 
     g_card.in_slot = true;
@@ -763,6 +800,200 @@ static void an_ejected_card_stays_out_until_asked_for(void)
     g_card.in_slot = true;
     after(MINUTE_MS + SECOND_MS);
     HAC_CHECK_EQ_INT(g_sd.state, ADP_SD_MOUNTED);
+    fake_rtos_stop();
+}
+
+// With nothing to write, the minute's count is what finds out.
+static void a_card_pulled_out_of_a_quiet_device_is_noticed_too(void)
+{
+    boot(true, true);
+    start();
+    after(CARD_WRITER_COUNT_FREE_AFTER_MS + SECOND_MS);
+    g_card.in_slot = false;
+    after(CARD_WRITER_COUNT_FREE_INTERVAL_MS + SECOND_MS);
+    HAC_CHECK_EQ_INT((int)said("the card stopped answering"), 1);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_LOST);
+    HAC_CHECK(the_card().type == NULL);
+    fake_rtos_stop();
+}
+
+// The device's own looks do not make a loss less of one; somebody's says what it found.
+static void a_lost_card_is_lost_until_somebody_looks(void)
+{
+    boot(true, true);
+    start();
+    after(5u * MINUTE_MS);
+    post_reading(700.0f);
+    after(SECOND_MS);
+    g_card.in_slot = false;
+    after(5u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_LOST);
+    HAC_CHECK_EQ_INT((int)said("the card stopped answering"), 1);
+    HAC_CHECK_EQ_U64(open_files(), 0u);  // long since the last mount, and closed all the same
+    HAC_CHECK(g_sd.mount_attempts >= 5u);
+    HAC_CHECK(card_writer_ask(CARD_WORK_MOUNT));
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_NONE);
+    after(5u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_NONE);
+    g_card.in_slot = true;
+    after(MINUTE_MS + SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    fake_rtos_stop();
+}
+
+// A full card's state is not the next one's, and the new one is not left alone for it.
+static void what_a_full_card_did_is_not_said_of_the_next(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    g_card.full = true;
+    post_reading(700.0f);
+    after(RECORD_FLUSH_INTERVAL_MS + SECOND_MS);
+    HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_FULL);
+
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_EJECT), HAL_OK);
+    HAC_CHECK_EQ_INT(g_status.result, HAL_OK);
+    g_card.full = false;
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_MOUNT), HAL_OK);
+    HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_WAITING);
+    post_reading(701.0f);
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_ON);
+    fake_rtos_stop();
+}
+
+// --- what somebody asks at the screen (docs/adr/0064) -----------------------------------
+
+static void a_card_is_ejected_at_the_screen(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    post_reading(700.0f);
+    log_line("I (0) main: the last line\n");
+    const uint64_t asked_ms = g_clock.now_ms;
+    HAC_CHECK(card_writer_ask(CARD_WORK_EJECT));
+    HAC_CHECK_EQ_U64(g_clock.now_ms, asked_ms);
+    HAC_CHECK_EQ_INT(the_card().work, CARD_WORK_EJECT);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    HAC_CHECK(card_writer_busy());
+    HAC_CHECK(!card_writer_ask(CARD_WORK_EJECT) && !card_writer_ask(CARD_WORK_MOUNT));
+
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_EJECTED);
+    HAC_CHECK_EQ_INT(the_card().work, CARD_WORK_NONE);
+    HAC_CHECK(!the_card().eject_failed && !card_writer_busy());
+    HAC_CHECK_EQ_U64(open_files(), 0u);
+    HAC_CHECK(strstr(on_card("data/2026-12-22_scd4x.csv"), ",700,") != NULL);
+    HAC_CHECK(strstr(on_card("log/2026-12-22.log"), "the last line") != NULL);
+    HAC_CHECK_EQ_INT((int)said("asked at the screen"), 1);
+    after(10u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_sd.state, ADP_SD_EJECTED);
+
+    // The console's answer after it is the console's own.
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_STATUS), HAL_OK);
+
+    HAC_CHECK(card_writer_ask(CARD_WORK_MOUNT));
+    HAC_CHECK_EQ_INT(the_card().work, CARD_WORK_MOUNT);
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    HAC_CHECK_EQ_INT(the_card().work, CARD_WORK_NONE);
+    HAC_CHECK_EQ_U64(g_card.loud_mounts, 0u);
+    HAC_CHECK(!card_writer_ask(CARD_WORK_NONE));
+    fake_rtos_stop();
+}
+
+// Asked while the card's task is in the middle of something else: it says so until it is done.
+static void what_is_asked_during_a_count_is_said_until_it_is_done(void)
+{
+    boot(true, true);
+    g_card.count_free_ms = 5u * SECOND_MS;
+    start();
+    after(CARD_WRITER_COUNT_FREE_AFTER_MS + 2u * SECOND_MS);
+    HAC_CHECK_EQ_U64(g_card.counts, 1u);
+    HAC_CHECK_EQ_INT(the_card().space, CARD_SPACE_COUNTING);
+    HAC_CHECK(card_writer_ask(CARD_WORK_EJECT));
+    unsigned passes = 0u;
+    for (; passes < 100u && the_card().medium != CARD_MEDIUM_EJECTED; ++passes) {
+        HAC_CHECK_EQ_INT(the_card().work, CARD_WORK_EJECT);
+        after(100u);
+    }
+    HAC_CHECK(passes > 10u && passes < 100u);
+    HAC_CHECK_EQ_INT(the_card().work, CARD_WORK_NONE);
+    fake_rtos_stop();
+}
+
+// Rows that did not reach the card: it is still there, is used on, and may be asked again.
+static void an_ejection_that_fails_leaves_the_card_in_use(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    post_reading(700.0f);
+    after(SECOND_MS);
+    g_card.flush_fails = true;
+    HAC_CHECK(card_writer_ask(CARD_WORK_EJECT));
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    HAC_CHECK(the_card().eject_failed);
+    HAC_CHECK_EQ_INT(the_card().work, CARD_WORK_NONE);
+    HAC_CHECK(adp_sd_mounted(&g_sd));
+
+    HAC_CHECK(card_writer_ask(CARD_WORK_EJECT));
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_EJECTED);
+    HAC_CHECK(!the_card().eject_failed);
+    fake_rtos_stop();
+}
+
+// Nothing says that it may be removed, and it is looked for again as one that was lost.
+static void a_card_that_cannot_be_unmounted_is_not_said_to_be(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    g_card.unmount_fails = true;
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_EJECT), HAL_OK);
+    HAC_CHECK_EQ_INT(g_status.result, HAL_ERR_IO);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_LOST);
+    HAC_CHECK(the_card().eject_failed);
+    g_card.unmount_fails = false;
+    after(MINUTE_MS + SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    HAC_CHECK(!the_card().eject_failed);
+    fake_rtos_stop();
+}
+
+// Its last rows are lost whether it stays or goes.
+static void a_card_that_fills_up_at_the_last_row_is_ejected(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    post_reading(700.0f);
+    after(SECOND_MS);
+    g_card.full = true;
+    HAC_CHECK(card_writer_ask(CARD_WORK_EJECT));
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_EJECTED);
+    fake_rtos_stop();
+}
+
+static void a_lent_card_is_nobodys_to_ask_for(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_LEND), HAL_OK);
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_LENT);
+    HAC_CHECK(card_writer_ask(CARD_WORK_EJECT));
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_LENT);
+    HAC_CHECK_EQ_INT(the_card().work, CARD_WORK_NONE);
+    HAC_CHECK(g_usb.active);
     fake_rtos_stop();
 }
 
@@ -1032,6 +1263,125 @@ static void after_a_reset_the_next_file_starts(void)
     fake_rtos_stop();
 }
 
+// The last look's word stands until the next, through the sleep and before the task has begun: a
+// wake has it to draw, and the unmount before a sleep is nobody's ejection.
+static void what_is_known_of_the_card_outlives_a_sleep(void)
+{
+    boot(true, true);
+    put_in_a_card_of(14740u, 9830u);
+    start();
+    after(CARD_WRITER_COUNT_FREE_AFTER_MS + SECOND_MS);
+    post_reading(700.0f);
+    HAC_CHECK(card_writer_put_away());
+    const uint32_t mounts = the_card().mounts;
+    for (unsigned i = 1u; i <= 3u; ++i) {
+        const uint64_t was_ms = the_card().checked_ms;
+        fake_rtos_stop();
+        g_clock.now_ms += 5u * MINUTE_MS;
+        begin();
+        HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+        start_as(true);
+        after(SECOND_MS);
+        HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_ON);
+        HAC_CHECK_EQ_U64(the_card().free_bytes, (9830u - (i - 1u)) * MB);
+        HAC_CHECK(strcmp(the_card().type, "SDHC") == 0);
+        g_card.info.free_bytes = (9830u - i) * MB;
+        post_reading(700.0f + (float)i);
+        HAC_CHECK(card_writer_put_away());
+        HAC_CHECK_EQ_U64(the_card().free_bytes, (9830u - i) * MB);
+        HAC_CHECK(the_card().checked_ms > was_ms);
+    }
+    // Somebody's boot looks at once, and has no moment without the number.
+    sleep_and_wake(false);
+    g_card.info.free_bytes = 5000u * MB;
+    after(SECOND_MS);
+    HAC_CHECK_EQ_U64(the_card().free_bytes, 5000u * MB);
+    HAC_CHECK_EQ_U64(the_card().mounts, mounts);
+    HAC_CHECK_EQ_INT((int)said("the card's free space"), 0);
+    fake_rtos_stop();
+
+    // After any other reset nothing is known.
+    fake_rtos_lose_power();
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_UNKNOWN);
+}
+
+// The first count of a card may take seconds, which a wake does not have.
+static void a_wake_does_not_begin_to_count(void)
+{
+    boot(true, true);
+    g_card.count_free_ms = 5u * SECOND_MS;
+    start();
+    after(SECOND_MS);
+    HAC_CHECK(card_writer_put_away());
+    sleep_and_wake(true);
+    post_reading(700.0f);
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK_EQ_U64(g_card.counts, 0u);
+    HAC_CHECK_EQ_INT(the_card().space, CARD_SPACE_COUNTING);
+    fake_rtos_stop();
+}
+
+// A sleep is nobody's leave to use it again: not a wake, nor a boot that the button or USB makes.
+static void an_ejected_card_stays_out_through_a_sleep(void)
+{
+    boot(true, true);
+    start();
+    after(SECOND_MS);
+    HAC_CHECK(card_writer_ask(CARD_WORK_EJECT));
+    after(SECOND_MS);
+    HAC_CHECK(card_writer_put_away());
+    for (unsigned i = 0u; i < 30u; ++i) {
+        sleep_and_wake(true);
+        post_reading(700.0f);
+        HAC_CHECK(card_writer_put_away());
+        HAC_CHECK_EQ_INT(g_sd.mount_attempts, 0);
+        HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_EJECTED);
+    }
+    sleep_and_wake(false);
+    after(5u * MINUTE_MS);
+    HAC_CHECK_EQ_INT(g_sd.mount_attempts, 0);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_EJECTED);
+
+    HAC_CHECK(card_writer_ask(CARD_WORK_MOUNT));
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    HAC_CHECK(card_writer_put_away());
+    sleep_and_wake(true);
+    post_reading(701.0f);
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK(strstr(on_card(TODAYS_ROWS), ",701,") != NULL);
+    fake_rtos_stop();
+}
+
+// A card that comes, or goes, between two wakes is said to by the one that finds it so.
+static void a_wake_finds_a_card_come_or_gone(void)
+{
+    boot(true, false);
+    start();
+    after(SECOND_MS);
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_NONE);
+    g_card.in_slot = true;
+    put_in_a_card_of(14740u, 9830u);
+    for (unsigned i = 0u; i < 13u; ++i) {
+        sleep_and_wake(true);
+        post_reading(700.0f);
+        HAC_CHECK(card_writer_put_away());
+    }
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    HAC_CHECK(strcmp(the_card().type, "SDHC") == 0);
+    HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_ON);
+
+    g_card.in_slot = false;
+    sleep_and_wake(true);
+    post_reading(701.0f);
+    HAC_CHECK(card_writer_put_away());
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_LOST);
+    HAC_CHECK(the_card().type == NULL);
+    HAC_CHECK_EQ_INT(facts_now().recorder, RECORDER_NO_MEDIUM);
+    fake_rtos_stop();
+}
+
 // An update being installed is the first mount's; its restart is not to be cut short.
 static void the_first_look_at_the_card_and_a_lent_one_keep_the_board_awake(void)
 {
@@ -1113,6 +1463,8 @@ static void a_task_that_cannot_be_made_is_in_nobodys_way(void)
     fake_rtos_set_memory(false);
     HAC_CHECK(!try_start(false));
     HAC_CHECK(!card_writer_busy());
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_NO_OWNER);
+    HAC_CHECK(!card_writer_ask(CARD_WORK_MOUNT));
     const uint64_t asked_ms = g_clock.now_ms;
     post_reading(700.0f);
     HAC_CHECK(!card_writer_put_away());
@@ -1120,9 +1472,15 @@ static void a_task_that_cannot_be_made_is_in_nobodys_way(void)
     HAC_CHECK_EQ_U64(g_clock.now_ms, asked_ms);
     fake_rtos_set_memory(true);
     fake_rtos_stop();
+
+    begin();  // ... and the next boot that has the memory looks for a card as any other
+    start();
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_UNKNOWN);
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(the_card().medium, CARD_MEDIUM_THERE);
+    fake_rtos_stop();
 }
 
-// The last: what it leaves in RTC memory holds the next wakes off the slot for an hour.
 static void without_a_card_a_wake_looks_for_one_once_an_hour(void)
 {
     // A whole boot looks every minute as it is, and not once more before it sleeps.
@@ -1157,9 +1515,18 @@ int main(void)
     HAC_RUN(lines_from_before_the_clock_was_set_carry_their_time);
     HAC_RUN(the_card_and_what_is_free_of_it);
     HAC_RUN(the_cards_type_is_by_its_size);
-    HAC_RUN(a_batterys_wake_says_nothing_of_the_card);
+    HAC_RUN(a_room_that_is_not_to_be_had_is_not_counted_for_ever);
     HAC_RUN(a_card_put_in_later_is_found_within_a_minute);
     HAC_RUN(a_card_pulled_out_is_noticed_and_used_again);
+    HAC_RUN(a_card_pulled_out_of_a_quiet_device_is_noticed_too);
+    HAC_RUN(a_lost_card_is_lost_until_somebody_looks);
+    HAC_RUN(what_a_full_card_did_is_not_said_of_the_next);
+    HAC_RUN(a_card_is_ejected_at_the_screen);
+    HAC_RUN(what_is_asked_during_a_count_is_said_until_it_is_done);
+    HAC_RUN(an_ejection_that_fails_leaves_the_card_in_use);
+    HAC_RUN(a_card_that_cannot_be_unmounted_is_not_said_to_be);
+    HAC_RUN(a_card_that_fills_up_at_the_last_row_is_ejected);
+    HAC_RUN(a_lent_card_is_nobodys_to_ask_for);
     HAC_RUN(an_ejected_card_stays_out_until_asked_for);
     HAC_RUN(a_late_answer_is_not_taken_for_the_next_requests);
     HAC_RUN(a_card_lent_to_usb_comes_back);
@@ -1170,6 +1537,10 @@ int main(void)
     HAC_RUN(a_batterys_wake_leaves_a_crashs_report_where_it_is);
     HAC_RUN(before_a_deep_sleep_the_card_has_everything_and_is_let_go);
     HAC_RUN(a_wake_touches_the_card_once_and_goes_on_in_its_files);
+    HAC_RUN(what_is_known_of_the_card_outlives_a_sleep);
+    HAC_RUN(a_wake_does_not_begin_to_count);
+    HAC_RUN(an_ejected_card_stays_out_through_a_sleep);
+    HAC_RUN(a_wake_finds_a_card_come_or_gone);
     HAC_RUN(after_a_reset_the_next_file_starts);
     HAC_RUN(the_first_look_at_the_card_and_a_lent_one_keep_the_board_awake);
     HAC_RUN(without_the_clock_a_wake_goes_on_in_the_undated_files);

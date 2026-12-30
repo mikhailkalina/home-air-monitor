@@ -115,6 +115,25 @@ typedef enum {
     TOUCH_STATUS_COUNT,
 } touch_status_t;
 
+// What the device does with the card of its recordings
+// (docs/adr/0064-the-card-on-the-screen.md), as the first of these that holds.
+// SEARCHING is the zero value: nobody has looked yet, or somebody is looking.
+typedef enum {
+    CARD_SEARCHING = 0,
+    CARD_UNAVAILABLE,  // nothing here could record to one
+    CARD_LENT,         // an external disk to a PC
+    CARD_EJECTED,      // given up on purpose: it may be taken out
+    CARD_LOST,         // it was there and does not answer any more
+    CARD_UNREADABLE,   // no filesystem on it that the device reads
+    CARD_ABSENT,
+    CARD_FULL,    // there, and nothing more goes onto it
+    CARD_FAILED,  // ... and it refused what was written
+    CARD_LOW,     // recorded to, with little room left
+    CARD_RECORDING,
+    CARD_READY,  // there, before the first reading to record
+    CARD_STATUS_COUNT,
+} card_status_t;
+
 typedef struct {
     float value;
     value_status_t status;
@@ -178,6 +197,8 @@ typedef struct {
     touch_status_t touch;  // drawn
 
     usb_link_t usb;  // drawn; a PC gone for a moment is still there (core/app/app_core.h)
+
+    card_status_t card;  // drawn
 
     // Drawn: on a battery, a number on the screen reads otherwise than in the last report
     // (docs/adr/0057-the-home-screen-in-icons.md). Decided at each redraw.

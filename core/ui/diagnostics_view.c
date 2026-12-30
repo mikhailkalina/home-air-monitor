@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "text/text_append.h"
+#include "ui/card_view.h"
 #include "ui/language.h"
 #include "ui/view_model.h"
 
@@ -188,55 +189,49 @@ static const char *recorder_word(diag_recorder_state_t state)
     return "off";
 }
 
-static const char *card_word(diag_card_state_t state, diag_recorder_state_t recorder)
+// Why a card cannot be recorded to, where its owner knows it; NULL where the recorder's state
+// says all.
+static const char *medium_word(card_medium_t medium)
 {
-    switch (state) {
-        case DIAG_CARD_NO_FAT:
+    switch (medium) {
+        case CARD_MEDIUM_UNREADABLE:
             return "no FAT";
-        case DIAG_CARD_EJECTED:
+        case CARD_MEDIUM_EJECTED:
             return "ejected";
-        case DIAG_CARD_LENT:
+        case CARD_MEDIUM_LENT:
             return "USB disk";
-        case DIAG_CARD_AS_RECORDED:
+        case CARD_MEDIUM_UNKNOWN:
+        case CARD_MEDIUM_THERE:
+        case CARD_MEDIUM_NONE:
+        case CARD_MEDIUM_LOST:
+        case CARD_MEDIUM_NO_OWNER:
             break;
     }
-    return recorder_word(recorder);
+    return NULL;
 }
 
-#define MB_PER_GB 1024u
-#define GB_IN_TENTHS_MAX_MB (100u * MB_PER_GB)
-
-// "980 MB", "14.4 GB", "119 GB", as a PC counts them.
-static size_t append_size(char *dst, size_t cap, size_t len, uint32_t mb)
+static size_t append_size(char *dst, size_t cap, size_t len, uint64_t bytes)
 {
-    if (mb < MB_PER_GB) {
-        len = text_append_u64(dst, cap, len, mb, 1u);
-        return text_append_str(dst, cap, len, " MB");
-    }
-    if (mb < GB_IN_TENTHS_MAX_MB) {
-        const uint64_t tenths = ((uint64_t)mb * 10u + MB_PER_GB / 2u) / MB_PER_GB;
-        len = text_append_u64(dst, cap, len, tenths / 10u, 1u);
-        len = text_append_char(dst, cap, len, '.');
-        len = text_append_u64(dst, cap, len, tenths % 10u, 1u);
-    } else {
-        len = text_append_u64(dst, cap, len, ((uint64_t)mb + MB_PER_GB / 2u) / MB_PER_GB, 1u);
-    }
-    return text_append_str(dst, cap, len, " GB");
+    char size[CARD_VIEW_SIZE_MAX];
+    card_view_size_text(size, sizeof(size), bytes, &languages[LANGUAGE_ENGLISH]);
+    return text_append_str(dst, cap, len, size);
 }
 
-static void build_card(diag_view_t *v, diag_recorder_state_t recorder, const diag_card_t *card)
+static void build_card(diag_view_t *v, diag_recorder_state_t recorder, const card_facts_t *card)
 {
-    v->card_state = card_word(card->state, recorder);
-    v->card_trouble = card->state != DIAG_CARD_AS_RECORDED || recorder == DIAG_RECORDER_NO_MEDIUM ||
+    const char *why = medium_word(card->medium);
+    v->card_state = (why != NULL) ? why : recorder_word(recorder);
+    v->card_trouble = why != NULL || recorder == DIAG_RECORDER_NO_MEDIUM ||
                       recorder == DIAG_RECORDER_FULL || recorder == DIAG_RECORDER_FAILED;
     if (card->type == NULL) {
         return;
     }
     size_t len = text_append_str(v->card_size, sizeof(v->card_size), 0u, card->type);
     len = text_append_char(v->card_size, sizeof(v->card_size), len, ' ');
-    (void)append_size(v->card_size, sizeof(v->card_size), len, card->capacity_mb);
-    if (card->free_known) {
-        len = append_size(v->card_free, sizeof(v->card_free), 0u, card->free_mb);
+    (void)append_size(v->card_size, sizeof(v->card_size), len,
+                      (uint64_t)card->capacity_mb * CARD_VIEW_BYTES_PER_MB);
+    if (card_room_known(card)) {
+        len = append_size(v->card_free, sizeof(v->card_free), 0u, card->free_bytes);
         (void)text_append_str(v->card_free, sizeof(v->card_free), len, " free");
     }
 }

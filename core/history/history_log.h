@@ -73,6 +73,10 @@ typedef void (*history_log_visit_fn)(void *ctx, const history_record_t *r);
 hal_status_t history_log_visit(history_log_t *l, uint32_t newest, history_log_visit_fn visit,
                                void *ctx);
 
+// When the oldest record that is still whole was made, 0 if there is none. Opens the log if it is
+// not open, and reads as a rule one record.
+hal_status_t history_log_oldest(history_log_t *l, uint32_t *utc_s);
+
 #ifdef __cplusplus
 }
 #endif

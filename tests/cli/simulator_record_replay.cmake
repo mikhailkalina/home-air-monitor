@@ -7,6 +7,7 @@
 # recording's last row, where its playback loops). This holds the command
 # line, the file names and the wall clock taken from the first row; the
 # readings themselves are compared in tests/unit/test_recording_round_trip.c.
+# The replay records as well: a card is a sign in the bar, and so a reason to redraw.
 #
 #   cmake -DSIMULATOR=<path> -DSCENARIOS=<dir> -DWORK=<dir> -P simulator_record_replay.cmake
 
@@ -44,6 +45,7 @@ execute_process(
     COMMAND ${SIMULATOR} --headless --duration ${replay_s}
             --recording ${WORK}/card/data/2026-10-16_scd4x.csv
             --recording ${WORK}/card/data/2026-10-16_bme68x.csv
+            --record ${WORK}/another_card
     RESULT_VARIABLE result OUTPUT_VARIABLE replayed ERROR_VARIABLE replayed)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the replay run failed (${result}):\n${replayed}")

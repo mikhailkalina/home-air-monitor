@@ -123,17 +123,24 @@ static void take(void *ctx, const history_record_t *r)
     }
 }
 
-const history_series_t *history_read(history_t *h, quantity_t quantity, uint64_t to_wall_ms,
+uint32_t history_oldest_s(history_t *h)
+{
+    uint32_t utc_s = 0u;
+    h->status = history_log_oldest(&h->log, &utc_s);
+    return (h->status == HAL_OK) ? utc_s : 0u;
+}
+
+const history_series_t *history_read(history_t *h, quantity_t quantity, history_until_t until,
                                      uint32_t period_s, uint32_t columns)
 {
-    const uint32_t to_s = (uint32_t)(to_wall_ms / MS_PER_S);
+    const uint32_t to_s = until.to_s;
     const uint32_t from_s = (to_s > period_s) ? to_s - period_s : 0u;
     history_series_begin(&h->series, from_s, to_s, columns);
-    if (to_s <= from_s || !history_has(quantity)) {
+    if (to_s <= from_s || until.now_s < to_s || !history_has(quantity)) {
         return &h->series;
     }
     reading_t reading = {.series = &h->series, .place = place_of(quantity)};
-    const uint32_t newest = (period_s + BEFORE_S) / (HISTORY_PACE_MS / MS_PER_S);
+    const uint32_t newest = (until.now_s - from_s + BEFORE_S) / (HISTORY_PACE_MS / MS_PER_S);
     h->status = history_log_visit(&h->log, newest, take, &reading);
     return &h->series;
 }

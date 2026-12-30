@@ -17,24 +17,28 @@
 // (docs/adr/0057-the-home-screen-in-icons.md has what each icon says):
 //
 //   warmup   a cold start: no garbage numbers before the SCD41 and the BME68x have settled,
-//            and nothing known yet of the clock, the battery and the link
+//            and nothing known yet of the clock, the battery, the card and the link
 //   no_bsec  no BSEC linked, requirements 17.2: raw gas resistance in IAQ's place, under its
 //            own name
-//   updated_yesterday  every quantity stale since late the evening before, and the time with
-//            its date, "15.10 23:58" (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md)
+//   updated_yesterday  every quantity stale since late the evening before, "15.10 23:58"
+//            (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md)
 //   no_broker  the Wi-Fi up and no MQTT session for a minute
 //            (docs/adr/0031-the-network-on-the-screen.md)
 //   no_wifi  ... and with no Wi-Fi either
 //   usb      on a PC's USB: a bolt in the battery, no percentage the charger's voltage would
 //            fake (docs/adr/0043-usb-sensed-and-the-rail-down-when-idle.md), a serial port to
-//            the PC, touch answered
+//            the PC, touch answered, and the seconds after the time
 //   usb_disk ... the card lent to it as a disk (docs/adr/0036-the-card-as-a-usb-disk.md),
-//            and the longest time: the bar at its fullest
+//            and paused for it: the bar at its fullest
 //   touch    on a battery after a press of the button: a touch is answered
 //            (docs/adr/0025-touch-input-gt911.md), and the last report is with the broker,
 //            its session over (docs/adr/0052-the-battery-policy.md)
 //   behind   on a battery: the numbers are newer than the last report's
 //   fahrenheit_inhg  the units that take the most room
+//
+// What the card is at (docs/adr/0064-the-card-on-the-screen.md) is in the same frames: searched for
+// in warmup, absent in no_broker, a failure in no_wifi, lent in usb_disk, ejected in touch, with
+// little room in behind, full in ..._trouble, and recorded to in the rest.
 //
 // And in some of the languages (docs/adr/0061-ten-languages.md), each in another style:
 //
@@ -124,6 +128,7 @@ static air_reading_t base_reading(void)
     r.air.iaq = measurement_ok(84.0f, SAMPLE_TS_MS, 2u);
     r.battery_percent = measurement_ok(87.0f, SAMPLE_TS_MS, 3u);
     r.battery_bars = 3u;
+    r.card = CARD_RECORDING;
     r.link = LINK_ONLINE;
     r.wifi_rssi_dbm = -61;
     r.wall_time_ms = RENDER_WALL_MS;
@@ -186,6 +191,7 @@ static void trouble(void)
     r.link = LINK_SENT;
     r.unreported = true;
     r.wifi_rssi_dbm = -80;
+    r.card = CARD_FULL;
     render_in(STYLE_LINES, LAYOUT_AIR, &r, "screen_home_lines_trouble");
     render_in(STYLE_CARDS, LAYOUT_CLIMATE, &r, "screen_home_cards_trouble");
     render_in(STYLE_LIST, LAYOUT_AIR, &r, "screen_home_list_trouble");
@@ -218,6 +224,7 @@ static void no_broker(void)
     air_reading_t r = base_reading();
     r.link = LINK_NO_BROKER;  // held a minute: the broker gone, the Wi-Fi still there
     r.wifi_rssi_dbm = -85;
+    r.card = CARD_ABSENT;
     render_and_check(&r, "screen_home_no_broker");
 }
 
@@ -225,6 +232,7 @@ static void no_wifi(void)
 {
     air_reading_t r = base_reading();
     r.link = LINK_NO_WIFI;
+    r.card = CARD_FAILED;
     render_and_check(&r, "screen_home_no_wifi");
 }
 
@@ -249,6 +257,7 @@ static void the_card_is_a_usb_disk(void)
 {
     air_reading_t r = usb_reading();
     r.usb = USB_LINK_DISK;
+    r.card = CARD_LENT;
     r.battery_bars = BATTERY_BARS;
     render_at_and_check(&r, SAMPLE_TS_MS + EVENING_BEFORE_MS, "screen_home_usb_disk");
 }
@@ -258,6 +267,7 @@ static void touch_works(void)
     air_reading_t r = base_reading();
     r.touch = TOUCH_WORKS;
     r.link = LINK_SENT;
+    r.card = CARD_EJECTED;
     render_and_check(&r, "screen_home_touch");
 }
 
@@ -266,6 +276,7 @@ static void behind_the_numbers(void)
     air_reading_t r = base_reading();
     r.link = LINK_SENT;
     r.unreported = true;
+    r.card = CARD_LOW;
     render_and_check(&r, "screen_home_behind");
 }
 

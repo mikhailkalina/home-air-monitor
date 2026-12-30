@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-// Names, words and the title; the menu's names and buttons in 32; in 40 its pages' titles, an
+// Names and words; the menu's names and buttons in 32; in 40 its pages' titles, an
 // update's and an empty cell's, and why an update has stopped.
 extern const font_t font_roboto_text_30;
 extern const font_t font_roboto_text_32;
@@ -32,6 +32,10 @@ extern const font_t font_roboto_diag_30;
 // How much of an update is written: that line, its digits and "%".
 extern const font_t font_roboto_written_56;
 
+// The card's page (ui/screen_card.h): what stands in the place of its number, that number's unit,
+// and what is asked before the card is given up.
+extern const font_t font_roboto_text_48;
+
 // Units, lighter and a little smaller than the name they stand beside.
 extern const font_t font_roboto_unit_28;
 extern const font_t font_roboto_unit_30;
@@ -49,9 +53,10 @@ extern const font_t font_roboto_digits_162;
 extern const font_t font_roboto_digits_172;
 extern const font_t font_roboto_narrow_82;
 
-// The bar's: the time, and the percentage, each digit in the middle of 18 px so that the
-// battery's full part ends between two of them.
+// The bar's: the time, its seconds, and the percentage, each digit in the middle of 18 px so that
+// the battery's full part ends between two of them.
 extern const font_t font_roboto_time_40;
+extern const font_t font_roboto_seconds_28;
 extern const font_t font_roboto_percent_28;
 
 #ifdef __cplusplus

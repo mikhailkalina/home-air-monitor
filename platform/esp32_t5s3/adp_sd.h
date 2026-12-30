@@ -69,9 +69,10 @@ typedef struct {
     char name[8];  // the card's product name, from its CID
     bool sdhc;     // SDHC/SDXC (block-addressed), else SDSC
     uint64_t capacity_bytes;
-    bool free_known;      // the free space was asked for, and FATFS answered
-    uint64_t free_bytes;  // meaningful when free_known
-    uint32_t freq_khz;    // the SPI clock the card runs at
+    bool free_known;       // its room was asked for, and FATFS answered
+    uint64_t total_bytes;  // the filesystem's: this and the next when free_known, from one answer
+    uint64_t free_bytes;
+    uint32_t freq_khz;  // the SPI clock the card runs at
 } adp_sd_card_info_t;
 
 typedef struct {
@@ -109,16 +110,18 @@ port_files_t *adp_sd_port(adp_sd_t *sd);
 hal_status_t adp_sd_mount(adp_sd_t *sd, bool quiet);
 
 // Unmounts: every open file's handle stays, answering HAL_ERR_NOT_READY
-// until it is closed. The state becomes `why` (ADP_SD_EJECTED or
-// ADP_SD_LOST).
-void adp_sd_unmount(adp_sd_t *sd, adp_sd_state_t why);
+// until it is closed. HAL_OK and the state `why` (ADP_SD_EJECTED or
+// ADP_SD_LOST); with nothing mounted too. HAL_ERR_IO and ADP_SD_LOST when ESP-IDF refuses: the
+// card is no longer to be used, and nothing says that it was left in order.
+hal_status_t adp_sd_unmount(adp_sd_t *sd, adp_sd_state_t why);
 
 bool adp_sd_mounted(const adp_sd_t *sd);
 
 // The mounted card; with `with_free`, its free space too. That costs nothing
 // once FATFS knows the count, and the first time after a mount on a card
 // whose FSINFO sector does not hold it, a scan of the whole FAT: about 5 s on
-// a 16 GB card at 20 MHz (seen 2026-10-16). HAL_ERR_NOT_READY without a card.
+// a 16 GB card at 20 MHz (seen 2026-10-16). HAL_ERR_NOT_READY without a card,
+// which this is one of the ways to find out: the state is ADP_SD_LOST then.
 hal_status_t adp_sd_card_info(adp_sd_t *sd, bool with_free, adp_sd_card_info_t *out);
 
 // Lends the card: every file's handle kept as adp_sd_unmount() keeps them,

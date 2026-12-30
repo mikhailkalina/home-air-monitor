@@ -18,6 +18,8 @@ they will need.
 
 **Amended 2026-12-27 by ADR 0057**: the home screen says it. While the card is lent its
 bar has a memory stick's icon, and the USB trident while a PC is on the serial port.
+**And 2026-12-30 by ADR 0064**: beside it the card's sign has a pause, and the card's page
+says that the PC has it. A session's end connects a card that had been ejected before it.
 
 ## Context
 

@@ -94,31 +94,49 @@ LANGUAGES = read_languages()
 HOME_WORDS = ("EXCELLENT", "GOOD", "FAIR", "POOR", "VERY_POOR", "TEMPERATURE_SHORT",
               "HUMIDITY_SHORT", "PRESSURE_SHORT", "GAS", "TEMPERATURE", "HUMIDITY")
 UNIT_WORDS = ("KILOOHM", "MEGAOHM", "MMHG")
+# What there may be to say of the recordings' card (core/ui/card_view.c): what goes on with it, what
+# that means, and the units of its room.
+CARD_WORDS = ("CARD_SEARCHING", "CARD_LENT", "CARD_EJECTED", "CARD_LOST", "CARD_UNREADABLE",
+              "CARD_ABSENT", "CARD_FULL", "CARD_FAILED", "CARD_LOW", "CARD_RECORDING", "CARD_READY")
+OUTCOME_WORDS = ("RECORDING_UNAVAILABLE", "RECORDING_STOPPED", "RECORDING_PAUSED", "WAITING_FOR_DATA",
+                 "CARD_DISCONNECTED", "COUNTING_SPACE")
+SIZE_WORDS = ("GB", "MB")
 # The menu's and its pages': names and buttons, which have HOME_WORDS and UNIT_WORDS too, and
 # those of them that are a title, in a larger font as well; and what is said of a page beside its
 # name. The update's and the empty cell's screens: what is as large as a title, how much is written,
 # which is the largest line there and a small one once the update has failed, and their small lines.
+# The card's page: the largest of its lines, and when the card was looked at.
 MENU_WORDS = ("MENU", "SCREEN", "LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "FIRMWARE",
               "DIAGNOSTICS", "AIR", "CLIMATE", "SENSORS", "HISTORY", "UNITS", "HOUR", "8_HOURS",
-              "DAY", "WEEK")
-TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS", "SENSORS", "PRESSURE", "HISTORY")
+              "DAY", "WEEK", "MONTH", "CARD", "USED_SPACE", "TOTAL_SPACE", "CHECK_AGAIN", "EJECT_CARD",
+              "USE_CARD", "CANCEL", "EJECT", "RECORDING_WILL_STOP", "GRAPHS_STAY")
+TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS", "SENSORS", "PRESSURE", "HISTORY", "CARD",
+               *CARD_WORDS)
 VALUE_WORDS = ("SCREEN_HOLDS", "DIAGNOSTICS_HOLDS", "SENSORS_HOLD", "HISTORY_HOLDS", "MIN", "MEAN",
-               "MAX", "NO_DATA")
-NOTICE_WORDS = ("FIRMWARE_UPDATE", "UPDATE_FAILED", "IMAGE_REJECTED", "BATTERY_EMPTY")
+               "MAX", "NO_DATA", *CARD_WORDS, *OUTCOME_WORDS, *SIZE_WORDS, "USB_DISK",
+               "MAY_BE_REMOVED", "FREE", "FREE_SPACE", "ADVICE_SEARCHING", "ADVICE_UNAVAILABLE", "ADVICE_LENT",
+               "ADVICE_EJECTED", "ADVICE_LOST", "ADVICE_UNREADABLE", "ADVICE_ABSENT", "ADVICE_FULL",
+               "ADVICE_FAILED", "ADVICE_LOW", "ADVICE_RECORDING", "ADVICE_READY", "EJECT_FAILED",
+               "GRAPHS_IN_MEMORY")
+NOTICE_WORDS = ("FIRMWARE_UPDATE", "UPDATE_FAILED", "IMAGE_REJECTED", "BATTERY_EMPTY",
+                "CARD_EJECTING", "EJECTION")
+HEADLINE_WORDS = ("NOT_KNOWN_YET", "DO_NOT_REMOVE", "SPACE_UNKNOWN", "EJECT_QUESTION")
+CHECKED_WORDS = ("CHECKED_AT", "CHECKED_ON")
 WRITTEN_WORDS = ("WRITTEN",)
 SMALL_WORDS = ("CHECKING_IMAGE", "WRITING_FIRMWARE", "VERIFYING_IMAGE", "PREPARING_RESTART",
                "KEEP_POWER_ON", "RESTARTING", "TAP_TO_RETURN", "CONNECT_USB",
                "NO_MEASUREMENTS_SINCE")
-assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + VALUE_WORDS + NOTICE_WORDS + WRITTEN_WORDS
-               + SMALL_WORDS)
+assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + VALUE_WORDS + NOTICE_WORDS + HEADLINE_WORDS
+               + CHECKED_WORDS + WRITTEN_WORDS + SMALL_WORDS)
         == sorted(LANGUAGES[0].words)), "each word is in one of the groups, and only one"
 
 # What is the same in every language (core/ui/view_model.c, core/ui/screen_look.c).
-TITLE = "Pavetra"
 SIGNS = ("CO₂", "IAQ")
 STYLES = ("A", "B", "C")
 MENU_UNIT_SIGNS = ("°C", "°F", "hPa", "inHg", "kPa")
 UNIT_SIGNS = (*MENU_UNIT_SIGNS, "%", "ppm")
+CARD_TYPES = ("SDSC", "SDHC", "SDXC")
+BETWEEN = " \u00b7 "  # two things said in one line of the card
 
 
 def said(words):
@@ -139,25 +157,28 @@ SCREENS = ASCII + ["\u00b0", "\u2082", "\u03a9"]
 # out of all range.
 NUMBERS = list("0123456789-.+?")
 HOME_NUMBERS = characters_of(*NUMBERS, *(language.decimal_sign for language in LANGUAGES))
-HOME_TEXTS = characters_of(TITLE, *SIGNS, *said(HOME_WORDS))
+HOME_TEXTS = characters_of(*SIGNS, *said(HOME_WORDS))
 HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
 LANGUAGE_NAMES = [language.name for language in LANGUAGES]
-MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG"]), *STYLES, *MENU_UNIT_SIGNS,
-                           *LANGUAGE_NAMES)
 # A history's title has its unit after it.
 TITLES = characters_of(*said(TITLE_WORDS + NOTICE_WORDS), ", ", *UNIT_SIGNS, *said(["MMHG"]))
 # All of ASCII for the firmware's version, which is whatever git makes of a tag, for the names of the
 # diagnostics' lines, and for the dates and numbers of the update's and the empty cell's screens.
-VALUES = characters_of(*ASCII, *said(VALUE_WORDS + WRITTEN_WORDS + SMALL_WORDS), *LANGUAGE_NAMES)
+VALUES = characters_of(*ASCII, *said(VALUE_WORDS + WRITTEN_WORDS + SMALL_WORDS), *LANGUAGE_NAMES,
+                       BETWEEN)
 # A date's letters stand for its digits.
 DATES = characters_of("0123456789", *(re.sub("[DM]", "", language.date) for language in LANGUAGES))
 TIMES = characters_of(*DATES, ":- ")
+# With when a graph was, in its page's title, from a time to another (core/ui/graph_view.c).
+MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG", *SIZE_WORDS]), *STYLES, *MENU_UNIT_SIGNS,
+                           *LANGUAGE_NAMES, *TIMES, "\u2013", *CARD_TYPES, BETWEEN, *HOME_NUMBERS, "<")
 # With its percentage in the place of "{}"; and the three numbers over a graph
 # (core/ui/screen_history.c), a dash for each that there is none of.
 WRITTEN = characters_of(*HOME_NUMBERS, "\u2013",
                         *(text.replace("{}", "") for text in said(WRITTEN_WORDS)))
-# What stands at a graph's axes.
-AXES = characters_of(*HOME_NUMBERS, *DATES, ":")
+# What stands at a graph's axes; and when the card was looked at.
+AXES = characters_of(*HOME_NUMBERS, *DATES, ":", *said(CHECKED_WORDS))
+HEADLINES = characters_of(*said(HEADLINE_WORDS + OUTCOME_WORDS + SIZE_WORDS))
 
 
 def text(size, also=()):  # names and words
@@ -175,9 +196,9 @@ def raised_comma(size):  # a card's largest number stands 28 px above its edge, 
     return {",": round(size / 24)}
 
 
-def digits(size, tracking, even={}):
-    return Font(f"font_roboto_digits_{size}", ROBOTO, size, HOME_NUMBERS, weight=550,
-                tracking=tracking, raised=raised_comma(size), even=even)
+def digits(size, tracking, even={}, also=()):
+    return Font(f"font_roboto_digits_{size}", ROBOTO, size, characters_of(*HOME_NUMBERS, *also),
+                weight=550, tracking=tracking, raised=raised_comma(size), even=even)
 
 
 FONTS = (
@@ -197,11 +218,14 @@ FONTS = (
     Font("font_roboto_value_30", ROBOTO, 30, VALUES, weight=520),
     Font("font_roboto_diag_30", ROBOTO, 30, ASCII, weight=440),
     Font("font_roboto_written_56", ROBOTO, 56, WRITTEN, weight=610),
-    # In 28 a graph's axes too.
+    # The card's page: what stands in the place of its number, that number's unit, and what is asked.
+    Font("font_roboto_text_48", ROBOTO, 48, HEADLINES, weight=610),
+    # In 28 a graph's axes too, and when the card was looked at.
     *(unit(size, {28: AXES}.get(size, ())) for size in (28, 30, 33, 35, 37, 39)),
     # In these two the walls of the nought were a pixel apart in thickness: they are over THICK, and seen
     # all the same, two straight strokes side by side.
-    digits(108, -2, even={"0": min}),
+    # The first is the card's room too, of which there may be less than one: "< 1".
+    digits(108, -2, even={"0": min}, also="< "),
     digits(112, -2, even={"0": max}),
     digits(118, -2),
     digits(150, -2),
@@ -210,10 +234,11 @@ FONTS = (
     # Condensed, for the list.
     Font("font_roboto_narrow_82", ROBOTO, 82, HOME_NUMBERS, weight=535, width=90, tracking=-1,
          raised=raised_comma(82)),
-    # Its bar's: the time, and the percentage in the battery, whose digits stand in cells as
-    # wide as a quarter of its charge and leave two pixels free at either side: the end of the
+    # Its bar's: the time, its seconds, and the percentage in the battery, whose digits stand in cells
+    # as wide as a quarter of its charge and leave two pixels free at either side: the end of the
     # charge passes between them.
     Font("font_roboto_time_40", ROBOTO, 40, TIMES, weight=530),
+    Font("font_roboto_seconds_28", ROBOTO, 28, characters_of("0123456789:-"), weight=560),
     Font("font_roboto_percent_28", ROBOTO, 28, characters_of("0123456789"), weight=740,
          width=80, pitch=18),
 )

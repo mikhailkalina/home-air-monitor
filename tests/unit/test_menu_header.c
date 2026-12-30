@@ -56,7 +56,7 @@ static quantity_t g_quantity;  // whose page or history it is
 
 static void draw_menu(const look_t *look)
 {
-    screen_menu_render(&g_fb, look, "f47154f");
+    screen_menu_render(&g_fb, look, "", "f47154f");
 }
 
 static void draw_look(const look_t *look)
@@ -99,15 +99,18 @@ static menu_answer_t sensor_answer(const look_t *look, uint16_t x, uint16_t y)
     return screen_sensor_answer(look, g_quantity, x, y);
 }
 
+// Up to now, with nothing recorded: neither of its two steps leads anywhere.
+static const graph_stretch_t k_no_time = {.period = GRAPH_HOUR};
+
 static void draw_history(const look_t *look)
 {
     const time_zone_t utc = time_zone_fixed(0);
-    screen_history_render(&g_fb, look, g_quantity, GRAPH_HOUR, NULL, &utc);
+    screen_history_render(&g_fb, look, g_quantity, &k_no_time, NULL, &utc);
 }
 
 static menu_answer_t history_answer(const look_t *look, uint16_t x, uint16_t y)
 {
-    return screen_history_answer(look, g_quantity, x, y);
+    return screen_history_answer(look, g_quantity, &k_no_time, x, y);
 }
 
 typedef struct {
@@ -226,13 +229,14 @@ static void check_what_it_has(const page_t *page, const look_t *look)
         after = back_end(back);
     }
     // The name, in the middle of the panel to half a pixel or as near to it as the way back lets
-    // it, and nothing after it.
-    const int32_t left = ink_edge(after, PANEL_W, false);
-    const int32_t right = ink_edge(after, PANEL_W, true) + 1;
+    // it, and nothing after it but a history's two steps.
+    const int32_t until = (page->title == WORD_HISTORY) ? SCREEN_HISTORY_STEP_REACH_X : PANEL_W;
+    const int32_t left = ink_edge(after, until, false);
+    const int32_t right = ink_edge(after, until, true) + 1;
     HAC_CHECK_EQ_INT(right - left, gfx_text_ink(&font_roboto_text_40, title_of(page, look)).width);
     HAC_CHECK(left >= after + TITLE_AFTER_BACK);
     HAC_CHECK(abs(left + right - PANEL_W) <= 1 || left == after + TITLE_AFTER_BACK);
-    HAC_CHECK(right <= PANEL_W - MENU_MARGIN);
+    HAC_CHECK(right <= until - ((until == PANEL_W) ? MENU_MARGIN : 0));
     HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_40, INK_PRIMARY, INK_BACKGROUND));
     HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
 

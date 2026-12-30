@@ -9,29 +9,34 @@
 #include "text/text_append.h"
 
 #define NO_NUMBER "–"
+#define TO " – "
 
 #define MS_PER_S 1000u
 #define MINUTES_PER_HOUR 60u
+#define MINUTES_PER_DAY 1440u
 
 // --- the periods -----------------------------------------------------------------------
 
 typedef struct {
-    uint32_t length_s;
     uint32_t mark_min;  // a line down at each multiple of this of the local day
-} period_t;
+    bool round_days;    // ... but only on the days of round_day()
+} marks_t;
 
-static const period_t k_periods[GRAPH_PERIOD_COUNT] = {
-    [GRAPH_HOUR] = {3600u, 15u},
-    [GRAPH_8_HOURS] = {8u * 3600u, 120u},
-    [GRAPH_DAY] = {24u * 3600u, 240u},
-    [GRAPH_WEEK] = {7u * 24u * 3600u, 1440u},
+static const marks_t k_marks[GRAPH_PERIOD_COUNT] = {
+    [GRAPH_HOUR] = {15u, false},
+    [GRAPH_8_HOURS] = {120u, false},
+    [GRAPH_DAY] = {240u, false},
+    [GRAPH_WEEK] = {MINUTES_PER_DAY, false},
+    [GRAPH_MONTH] = {MINUTES_PER_DAY, true},
 };
 // Every mark is on one of these of UTC too: no zone is off it by less.
 #define TIME_STEP_S (15u * 60u)
 
-uint32_t graph_period_s(graph_period_t period)
+// The first, the 5th, the 10th and so on to the 25th: no two of them are nearer than four days, the
+// end of February included.
+static bool round_day(uint32_t day)
 {
-    return k_periods[period].length_s;
+    return day == 1u || (day % 5u == 0u && day < 30u);
 }
 
 // --- up and down -----------------------------------------------------------------------
@@ -150,17 +155,18 @@ static void build_levels(graph_view_t *g, const range_t *r, const scale_t *scale
 static void build_times(graph_view_t *g, const history_series_t *series, graph_period_t period,
                         const time_zone_t *zone, const language_t *language)
 {
-    const uint32_t every_min = k_periods[period].mark_min;
+    const uint32_t every_min = k_marks[period].mark_min;
     const uint64_t first_s = ((uint64_t)series->from_s + TIME_STEP_S - 1u) / TIME_STEP_S;
     for (uint64_t at_s = first_s * TIME_STEP_S;
          at_s <= series->to_s && g->time_count < GRAPH_TIMES_MAX; at_s += TIME_STEP_S) {
         const civil_time_t t = civil_time_local(at_s * MS_PER_S, zone);
-        if ((t.hour * MINUTES_PER_HOUR + t.minute) % every_min != 0u) {
+        if ((t.hour * MINUTES_PER_HOUR + t.minute) % every_min != 0u ||
+            (k_marks[period].round_days && !round_day(t.day))) {
             continue;
         }
         graph_mark_t *mark = &g->times[g->time_count++];
         mark->at = (float)(at_s - series->from_s) / (float)(series->to_s - series->from_s);
-        if (period == GRAPH_WEEK) {
+        if (every_min == MINUTES_PER_DAY) {
             view_model_date_text(mark->text, sizeof(mark->text), &t, language);
         } else {
             view_model_time_text(mark->text, sizeof(mark->text), &t);
@@ -201,6 +207,25 @@ void graph_view_build(graph_view_t *g, const history_series_t *series, quantity_
     g->at_nought = (shown.offset - r.bottom) / (r.top - r.bottom);
     build_levels(g, &r, scale, language_of(look));
     build_times(g, series, period, zone, language_of(look));
+}
+
+void graph_view_when(char *dst, size_t cap, const graph_stretch_t *stretch, const time_zone_t *zone,
+                     const language_t *language)
+{
+    const uint64_t to_ms = (uint64_t)stretch->to_s * MS_PER_S;
+    const uint64_t from_ms = to_ms - (uint64_t)graph_period_s(stretch->period) * MS_PER_S;
+    const civil_time_t from = civil_time_local(from_ms, zone);
+    const civil_time_t to = civil_time_local(to_ms, zone);
+    char end[VM_TEXT_MAX];
+    if (stretch->period < GRAPH_DAY) {
+        view_model_local_date_time_text(dst, cap, from_ms, zone, language);
+        view_model_time_text(end, sizeof(end), &to);
+    } else {
+        view_model_date_text(dst, cap, &from, language);
+        view_model_date_text(end, sizeof(end), &to, language);
+    }
+    const size_t len = text_append_str(dst, cap, strlen(dst), TO);
+    (void)text_append_str(dst, cap, len, end);
 }
 
 float graph_view_height(const graph_view_t *g, float in_series)

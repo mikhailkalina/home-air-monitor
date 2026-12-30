@@ -19,6 +19,7 @@ static const line_t k_lines[SCREEN_MENU_LINE_COUNT] = {
     [SCREEN_MENU_LOOK] = {&home_icons.screen, WORD_SCREEN, MENU_LOOK},
     [SCREEN_MENU_SENSORS] = {&home_icons.sensors, WORD_SENSORS, MENU_SENSORS},
     [SCREEN_MENU_LANGUAGES] = {&home_icons.language, WORD_LANGUAGE, MENU_LANGUAGES},
+    [SCREEN_MENU_CARD] = {&home_icons.card_line, WORD_CARD, MENU_CARD},
     [SCREEN_MENU_DIAGNOSTICS] = {&home_icons.diagnostics, WORD_DIAGNOSTICS, MENU_DIAGNOSTICS},
     [SCREEN_MENU_FIRMWARE] = {&home_icons.firmware, WORD_FIRMWARE, MENU_NOTHING},
 };
@@ -37,7 +38,7 @@ menu_answer_t screen_menu_answer(const look_t *look, uint16_t x, uint16_t y)
 }
 
 // What stands beside the name of `line`.
-static const char *value_of(screen_menu_line_t line, const language_t *language,
+static const char *value_of(screen_menu_line_t line, const language_t *language, const char *card,
                             const char *version)
 {
     switch (line) {
@@ -47,6 +48,8 @@ static const char *value_of(screen_menu_line_t line, const language_t *language,
             return language->words[WORD_SENSORS_HOLD];
         case SCREEN_MENU_LANGUAGES:  // as its own speakers call it
             return language->name;
+        case SCREEN_MENU_CARD:
+            return card;
         case SCREEN_MENU_DIAGNOSTICS:
             return language->words[WORD_DIAGNOSTICS_HOLDS];
         case SCREEN_MENU_FIRMWARE:
@@ -57,7 +60,8 @@ static const char *value_of(screen_menu_line_t line, const language_t *language,
     }
 }
 
-void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *version)
+void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *card,
+                        const char *version)
 {
     const language_t *language = language_of(look);
     const menu_header_t header = menu_header_of(language, WORD_MENU);
@@ -65,7 +69,7 @@ void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *versi
     for (int32_t i = 0; i < SCREEN_MENU_LINE_COUNT; ++i) {
         lines[i] = (menu_line_t){.icon = k_lines[i].icon,
                                  .name = language->words[k_lines[i].name],
-                                 .value = value_of((screen_menu_line_t)i, language, version),
+                                 .value = value_of((screen_menu_line_t)i, language, card, version),
                                  .leads_on = k_lines[i].opens != MENU_NOTHING};
     }
     menu_draw_page(fb, &header);

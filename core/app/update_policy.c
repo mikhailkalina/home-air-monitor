@@ -113,7 +113,7 @@ static bool compares(shown_t shown, quantity_t q)
 }
 
 // The bar's signs (core/ui/bar_signs.h): the link, a charging battery's bars, whether touch
-// works, what the device is to a PC.
+// works, what the device does with its card, what it is to a PC.
 //
 // The link is the held one (core/app/link_hold.h): by the time it changes
 // here it has stayed so for a minute, and a link that flaps never does
@@ -136,7 +136,7 @@ static bool signs_differ(const air_reading_t *now, const air_reading_t *drawn)
     }
     return now->power_source != drawn->power_source || drawn_link(now) != drawn_link(drawn) ||
            (drawn->unreported && !now->unreported) || now->touch != drawn->touch ||
-           now->usb != drawn->usb;
+           now->card != drawn->card || now->usb != drawn->usb;
 }
 
 // Which quantities the home screen shows, the status of each with its accuracy mark, the

@@ -28,19 +28,20 @@ The owner's, 2026-12-26 and 27:
   bend them: no "ERR", "warm", "online", "USB" or "all sensors OK".
 - **The unit stands beside the quantity's name**, the name short enough for both, and the numbers
   grow. The footer goes, its room to the readings and what it said to the bar.
-- **The bar**: three stripes in a frame and "Pavetra", the working name since 2026-12-29, and four icons, from the right edge: the battery; Wi-Fi with its
+- **The bar**: three stripes in a frame, the date and the time of the last reading, and four icons, from the right edge: the battery; Wi-Fi with its
   last level; how the last exchange with the broker ended; touch, grey with the stripes while it is asleep and crossed
   out if it fails. What is off, not known or out of the signal's reach is grey, and black is what is there (2026-12-29,
   ADR 0057; its pictures are in `docs/status-bar/`).
   **An icon is always there, in its place, and says how things are.** A fifth joined them once the
   screen was built, left of touch, and only while a PC is at the end of the cable: USB for the serial
-  port, a memory stick for the card lent as a disk.
+  port, a memory stick for the card lent as a disk. A sixth on 2026-12-30, between touch and USB: the card of the recordings and what the
+  device does with it (ADR 0064). "Pavetra", the working name, went from the bar that day, for the date's sake.
 - **The battery has its charge inside twice**, as a percentage and as how much of it is black, the
   digits white over the black. On USB a bolt takes the digits' place, and the black says about how
   full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
 - **The menu**: the stripes open it, and each of its lines opens a page, but for the firmware's, which only says the
   version. "Screen" has the layout, the style and the units, a tap for each choice; then the languages, and the diagnostics
-  screen, which opens from nowhere else. Every page has one header: a house, which leads home, the way back to the menu,
+  screen, which opens from nowhere else; between those two, since 2026-12-30, the card. Every page has one header: a house, which leads home, the way back to the menu,
   and its name in the middle. What leads somewhere has a frame, and nothing else answers (2026-12-29, ADR 0058, amended). What is to come gets a line of its own with what it does: the network,
   the sensors.
 - **The languages have a page of their own** (2026-12-29): ten buttons in two columns,
@@ -49,14 +50,19 @@ The owner's, 2026-12-26 and 27:
 - **The sensors have a line in the menu and pages under it** (2026-12-30): "Датчики", with what is found there beside it;
   behind it a list of the five readings; and for each a page with its settings, which are the units of temperature and
   pressure so far, and the way to its graph, the same one that a tap on the reading opens. Which part measures it is not said there. In Russian not "Сенсоры": in that language's words "Сенсор" is the touch panel already.
-- **The graph's screen has the last hour, 8 hours, day or week**, chosen by buttons on it, and the lowest, the mean and
-  the highest of that time in a row of their own (2026-12-30). It is the first of three that were drawn, it opens on the last
-  hour every time, and what changes on it is redrawn at once and in part, as in the menu.
+- **The graph's screen has the last hour, 8 hours, day, week or month**, chosen by buttons on it, and the lowest, the mean and
+  the highest of that time in a row of their own (2026-12-30). It is the first of three that were drawn, and what changes on it is redrawn at
+  once and in part, as in the menu. It opens on eight hours, the pressure's on a week, by what the board's own recordings have to show (ADR 0062,
+  amended). Two arrows in its header lead back by as much as it shows, and forth again.
+- **The card has a page**, by the owner's plan of 2026-12-30: how the recording goes, what is free and used, and one button, which
+  ejects the card after a second question, connects it again, or looks for one (ADR 0064).
+- **Not now, though weighed that day**: a grey band about the curve for how sure it is, the limits of CO2 as lines across its graph, and
+  yesterday's curve in grey behind today's.
 - **The history is in the internal flash** (2026-12-30): it outlives a sleep and a loss of power, and needs no card. The
   partition table is changed once, over USB, for it and for a crash's dump together.
 - **The units are the user's choice**: Celsius or Fahrenheit; hPa, mmHg, inHg or kPa. Celsius and hPa
   until another is chosen, whatever the language, and English until another language is.
-- **The time stays in the bar**, an arrow before it, with the date when it is of another day.
+- **The time stays in the bar**, an arrow before it, and since 2026-12-30 the date always; on USB the seconds too, small and grey.
 - **Four words for the air, the same for CO2 and IAQ**, and the worst with "!"; white on black from
   "Poor" on, and beside the reading that it is about; in Climate, but for style C, a face in the word's
   place (2026-12-28), or its numbers would be smaller. No space before the "!" in any language. None for
@@ -82,14 +88,14 @@ this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 ## The home screen, as drawn
 
 Both pictures are of the firmware of 2026-12-30, put together from the golden frames, `tests/golden/screen_home_*.png`,
-`screen_menu.png`, `screen_look.png`, `screen_languages.png`, `screen_sensor*.png` and `screen_history_*.png`, which are what holds when the two differ. Until that day the
+`screen_menu.png`, `screen_look.png`, `screen_languages.png`, `screen_sensor*.png`, `screen_card*.png` and `screen_history_*.png`, which are what holds when the two differ. Until that day the
 first mocks stood here, agreed on with the owner on 2026-12-27, whose looks ADR 0060 had replaced a day later.
 
 ![Each style in each of its two layouts on an ordinary day, and one of them with its readings in other states](phase-6-home-screen.png)
 
 **What a place can show** is the same in every style and layout:
 
-![The places of the bar and of a reading, what each can show, the menu, its pages and a reading's history](phase-6-home-map.png)
+![The places of the bar and of a reading, what each can show, the menu, its pages, the card's among them, and a reading's history](phase-6-home-map.png)
 
 | Place | What it shows |
 |---|---|
@@ -351,7 +357,9 @@ In this order:
    come after the languages, as "a second theme, by a designer", and be the test of whether the seam is in
    the right place. The seam was not, and ADR 0060 moved it. *Built 2026-12-28.*
 6. The languages, ten of them, and their page. *Built 2026-12-29, ADR 0061; on the board since that day, and the words are drafts.*
-7. History, and a graph for a tap on a reading. *Built 2026-12-30, ADR 0062; on the board since that day.*
+7. History, and a graph for a tap on a reading. *Built 2026-12-30, ADR 0062; on the board since that day.* The month, and the
+   steps back, the same day.
+8. The date and the card in the bar, and the card's page. *Built 2026-12-30, ADR 0064; on the board since that day.*
 
 What came after these is under "What the phase was to have before this plan".
 

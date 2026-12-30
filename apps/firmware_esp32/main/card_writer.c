@@ -32,8 +32,6 @@
 // The SD Association's own bound: what is block-addressed is SDHC up to it and SDXC past it.
 #define SDHC_MAX_MB (32u * 1024u)
 
-#define FREE_NOT_COUNTED UINT32_MAX
-
 // The most log lines written per wake, so a backlog -- the boot's, once a
 // card is there -- does not keep the posted events and the console waiting.
 #define LOG_LINES_PER_WAKE 64u
@@ -48,10 +46,12 @@
 // sleep, each LOG_LINES_PER_WAKE lines: the whole ring, 1024 lines, and then some.
 #define WHOLE_LOG_DRAIN_PASSES 32u
 
+#define NOBODYS_TICKET 0u
+
 typedef struct {
     card_writer_cmd_t cmd;
-    card_writer_status_t *out;
-    uint32_t ticket;
+    card_writer_status_t *out;  // may be NULL
+    uint32_t ticket;            // NOBODYS_TICKET: asked at the screen, and nobody waits
 } request_t;
 
 // What the task goes on with after a deep sleep, in RTC memory: at every other boot ESP-IDF
@@ -64,6 +64,12 @@ typedef struct {
 
 static RTC_DATA_ATTR kept_t s_kept;
 
+// card_writer_facts()'s, in RTC memory too: a wake has it to show before anybody has looked at the
+// card, and one that was ejected stays so. This task's alone to write, but for `card.work`, which
+// card_writer_ask() sets; the lock is for whoever reads it whole.
+static RTC_DATA_ATTR card_writer_facts_t s_facts;
+static portMUX_TYPE s_facts_lock = portMUX_INITIALIZER_UNLOCKED;
+
 typedef struct {
     card_writer_deps_t deps;
     QueueHandle_t events;
@@ -75,7 +81,6 @@ typedef struct {
     adp_sd_state_t logged_state;  // what note_state() last said
     bool logged_once;
     uint32_t mounted_generation;  // the mount on_mounted() last saw
-    bool auto_mount;              // false from an eject until a mount is asked for
     uint64_t next_mount_ms;
     uint64_t next_stats_ms;
     uint32_t stack_free_min;
@@ -90,16 +95,11 @@ typedef struct {
     volatile uint32_t events_dropped;
     volatile uint32_t post_max_us;
 
-    // Written here only, read by the event loop's task for the diagnostics
-    // screen (card_writer_recorder_state()): one aligned word each.
-    volatile uint32_t published_rec_state;
-    volatile uint32_t published_sd_state;  // card_writer_card()'s, as are the next three
-    const char *volatile card_type;
-    volatile uint32_t card_mb;
-    volatile uint32_t card_free_mb;  // FREE_NOT_COUNTED until it is
-    uint64_t next_count_ms;
-    volatile uint32_t running;
-    volatile uint32_t updating;  // card_writer_busy()'s, as is the next
+    uint64_t next_count_ms;  // of the card's room
+
+    // Written here only, read by the event loop's task: one aligned word each.
+    volatile uint32_t running;  // card_writer_busy()'s, as are the next two
+    volatile uint32_t updating;
     volatile uint32_t lent;
     volatile uint32_t usb_disk;  // card_writer_usb_disk()'s
 
@@ -119,8 +119,88 @@ static port_files_t *files(void)
     return adp_sd_port(s_w.deps.sd);
 }
 
+// --- what there is to say of the card (card_writer_facts()) -------------------------
+
+static void publish(const card_facts_t *card)
+{
+    const recorder_t *rec = s_w.deps.recorder;
+    const recorder_state_t recorder = (rec != NULL) ? rec->medium.state : RECORDER_WAITING;
+    portENTER_CRITICAL(&s_facts_lock);
+    const card_work_t work = s_facts.card.work;
+    s_facts.recorder = recorder;
+    s_facts.card = *card;
+    s_facts.card.work = work;
+    portEXIT_CRITICAL(&s_facts_lock);
+}
+
+static void publish_work(card_work_t work)
+{
+    portENTER_CRITICAL(&s_facts_lock);
+    s_facts.card.work = work;
+    portEXIT_CRITICAL(&s_facts_lock);
+}
+
+// A card that was there and is not found: lost, for as long as only the device looks. Recording has
+// stopped, which "no card" would not say; whoever asks for a look is told what that one found.
+static bool missed(void)
+{
+    return s_facts.card.medium == CARD_MEDIUM_THERE || s_facts.card.medium == CARD_MEDIUM_LOST;
+}
+
+static card_medium_t medium_now(void)
+{
+    switch (s_w.deps.sd->state) {
+        case ADP_SD_MOUNTED:
+            return CARD_MEDIUM_THERE;
+        case ADP_SD_NO_CARD:
+            return missed() ? CARD_MEDIUM_LOST : CARD_MEDIUM_NONE;
+        case ADP_SD_UNREADABLE:
+            return CARD_MEDIUM_UNREADABLE;
+        case ADP_SD_LOST:
+            return CARD_MEDIUM_LOST;
+        case ADP_SD_EJECTED:
+            return CARD_MEDIUM_EJECTED;
+        case ADP_SD_LENT:
+            return CARD_MEDIUM_LENT;
+        case ADP_SD_NOT_TRIED:
+        default:
+            break;
+    }
+    return s_facts.card.medium;  // this boot has not looked: what the last one left
+}
+
+// The state as it is now. Nothing of a card's own is kept once it is not there.
+static void publish_state(void)
+{
+    card_facts_t card = s_facts.card;
+    card.medium = medium_now();
+    if (card.medium != CARD_MEDIUM_THERE) {
+        card.type = NULL;
+        card.capacity_mb = 0u;
+        card.space = CARD_SPACE_COUNTING;
+        card.total_bytes = 0u;
+        card.free_bytes = 0u;
+    }
+    publish(&card);
+}
+
+static void publish_looked(uint64_t now)
+{
+    card_facts_t card = s_facts.card;
+    card.checked = true;
+    card.checked_ms = now;
+    publish(&card);
+}
+
+// Given up by somebody, and so not to be mounted until somebody asks for it.
+static bool ejected(void)
+{
+    return s_facts.card.medium == CARD_MEDIUM_EJECTED;
+}
+
 // --- the card --------------------------------------------------------------------
 
+static void note_state(uint64_t now);
 static void drain_log(uint64_t now, bool all);
 static void restart_into_update(void);
 
@@ -145,19 +225,38 @@ static const char *card_type(const adp_sd_card_info_t *info)
     return (info->capacity_bytes / BYTES_PER_MB <= SDHC_MAX_MB) ? "SDHC" : "SDXC";
 }
 
+// Another card than the last one, or the same after it was away.
+static void begin_with_card(const adp_sd_card_info_t *info)
+{
+    recorder_new_medium(s_w.deps.recorder);
+    log_file_new_medium(s_w.deps.log_file);
+    card_facts_t card = s_facts.card;
+    card.medium = CARD_MEDIUM_THERE;
+    card.mounts++;
+    card.eject_failed = false;
+    card.type = card_type(info);
+    card.capacity_mb = (uint32_t)(info->capacity_bytes / BYTES_PER_MB);
+    card.space = CARD_SPACE_COUNTING;
+    publish(&card);
+}
+
 static void on_mounted(void)
 {
+    // Its room not yet (CARD_WRITER_COUNT_FREE_AFTER_MS).
+    adp_sd_card_info_t info;
+    (void)adp_sd_card_info(s_w.deps.sd, false, &info);
+    const bool slept_through = s_w.resumed && s_facts.card.medium == CARD_MEDIUM_THERE;
+    if (!slept_through) {
+        begin_with_card(&info);
+    }
+    s_w.next_count_ms = now_ms();
+    if (s_facts.card.space != CARD_SPACE_KNOWN) {
+        s_w.next_count_ms += CARD_WRITER_COUNT_FREE_AFTER_MS;
+    }
     if (!s_w.resumed) {  // its number of undated files goes on too, for the first mount
         choose_undated_seq();
     }
     s_w.resumed = false;
-    // Not its free space yet (CARD_WRITER_COUNT_FREE_AFTER_MS).
-    adp_sd_card_info_t info;
-    (void)adp_sd_card_info(s_w.deps.sd, false, &info);
-    s_w.card_free_mb = FREE_NOT_COUNTED;
-    s_w.card_mb = (uint32_t)(info.capacity_bytes / BYTES_PER_MB);
-    s_w.card_type = card_type(&info);
-    s_w.next_count_ms = now_ms() + CARD_WRITER_COUNT_FREE_AFTER_MS;
     // What the card costs, measured where it is paid: the bus, FATFS and the
     // card's structures sit in internal RAM, the files' buffers in PSRAM.
     const log_field_t fields[] = {
@@ -189,7 +288,9 @@ static void on_mounted(void)
 
 static hal_status_t try_mount(bool quiet, uint64_t now)
 {
+    note_state(now);  // a loss, while the state still says so
     const hal_status_t status = adp_sd_mount(s_w.deps.sd, quiet);
+    publish_looked(now_ms());
     // A new mount, even one that followed a loss within the same wake.
     if (status == HAL_OK && s_w.deps.sd->generation != s_w.mounted_generation) {
         on_mounted();
@@ -198,28 +299,39 @@ static hal_status_t try_mount(bool quiet, uint64_t now)
     return status;
 }
 
-// The card's free space, when it is due.
-static void count_free(uint64_t now)
+// The card's room. A card that turns out to be gone has none, which its state says.
+static void count_room(void)
 {
-    if (!adp_sd_mounted(s_w.deps.sd) || now < s_w.next_count_ms) {
-        return;
-    }
-    s_w.next_count_ms = now + CARD_WRITER_COUNT_FREE_INTERVAL_MS;
     const uint64_t began = now_ms();
     adp_sd_card_info_t info;
-    if (adp_sd_card_info(s_w.deps.sd, true, &info) != HAL_OK || !info.free_known) {
+    if (adp_sd_card_info(s_w.deps.sd, true, &info) != HAL_OK) {
         return;
     }
-    const uint32_t free_mb = (uint32_t)(info.free_bytes / BYTES_PER_MB);
-    if (s_w.card_free_mb == FREE_NOT_COUNTED) {
+    card_facts_t card = s_facts.card;
+    if (card.space == CARD_SPACE_COUNTING) {
         const log_field_t fields[] = {
-            log_u64("free_mb", free_mb),
+            log_bool("known", info.free_known),
+            log_u64("free_mb", info.free_bytes / BYTES_PER_MB),
+            log_u64("total_mb", info.total_bytes / BYTES_PER_MB),
             log_u64("took_ms", now_ms() - began),
         };
         port_log_write(s_w.deps.log, LOG_LEVEL_INFO, TAG, "the card's free space counted", fields,
                        sizeof(fields) / sizeof(fields[0]));
     }
-    s_w.card_free_mb = free_mb;
+    card.space = info.free_known ? CARD_SPACE_KNOWN : CARD_SPACE_UNKNOWN;
+    card.total_bytes = info.total_bytes;
+    card.free_bytes = info.free_bytes;
+    card.checked = true;
+    card.checked_ms = now_ms();
+    publish(&card);
+}
+
+static void count_room_when_due(uint64_t now)
+{
+    if (adp_sd_mounted(s_w.deps.sd) && now >= s_w.next_count_ms) {
+        s_w.next_count_ms = now + CARD_WRITER_COUNT_FREE_INTERVAL_MS;
+        count_room();
+    }
 }
 
 // Each change of the card's state, once. A card found gone closes the files
@@ -231,8 +343,8 @@ static void note_state(uint64_t now)
         return;
     }
     if (sd->state == ADP_SD_LOST) {
-        recorder_close(s_w.deps.recorder, now);
-        log_file_close(s_w.deps.log_file, now);
+        (void)recorder_close(s_w.deps.recorder, now);
+        (void)log_file_close(s_w.deps.log_file, now);
     }
     const log_field_t fields[] = {
         log_str("state", adp_sd_state_name(sd->state)),
@@ -314,6 +426,24 @@ static void drain_whole_log(uint64_t now)
     }
 }
 
+// Everything that waits onto the card, its files closed, the card unmounted and safe to remove.
+// The first failure, with the card used on if it is still there -- but a full card's is none: its
+// last rows are lost whether it goes or stays.
+static hal_status_t let_go(uint64_t now)
+{
+    drain_whole_log(now);
+    const hal_status_t closed[] = {
+        recorder_close(s_w.deps.recorder, now),
+        log_file_close(s_w.deps.log_file, now),
+    };
+    for (size_t i = 0u; i < sizeof(closed) / sizeof(closed[0]); ++i) {
+        if (closed[i] != HAL_OK && closed[i] != HAL_ERR_NO_MEM) {
+            return closed[i];
+        }
+    }
+    return adp_sd_unmount(s_w.deps.sd, ADP_SD_EJECTED);
+}
+
 // --- the card as a USB disk (docs/adr/0036) -------------------------------------------
 
 static bool lent_or_pending(void)
@@ -340,8 +470,8 @@ static hal_status_t prepare_lend(uint64_t now, const char *by)
     }
     s_w.lent = 1u;
     drain_log(now, false);
-    recorder_close(s_w.deps.recorder, now);
-    log_file_close(s_w.deps.log_file, now);
+    (void)recorder_close(s_w.deps.recorder, now);
+    (void)log_file_close(s_w.deps.log_file, now);
     const hal_status_t status = adp_sd_lend(s_w.deps.sd);
     if (status != HAL_OK) {
         const log_field_t fields[] = {
@@ -377,7 +507,6 @@ static hal_status_t prepare_lend(uint64_t now, const char *by)
 static void take_back(uint64_t now, const char *why)
 {
     adp_sd_end_lend(s_w.deps.sd);
-    s_w.auto_mount = true;
     usb_disk_stats_t st;
     usb_disk_stats(&st);
     const log_field_t fields[] = {
@@ -458,30 +587,33 @@ static void usb_step(uint64_t now)
 // unmounted cleanly, then the restart into the new image.
 static void restart_into_update(void)
 {
-    const uint64_t now = now_ms();
-    drain_whole_log(now);
-    recorder_close(s_w.deps.recorder, now);
-    log_file_close(s_w.deps.log_file, now);
-    adp_sd_unmount(s_w.deps.sd, ADP_SD_EJECTED);
+    (void)let_go(now_ms());
     vTaskDelay(pdMS_TO_TICKS(UPDATE_RESTART_DELAY_MS));
     esp_restart();
 }
 
 // --- a battery's deep sleep (docs/adr/0053) -------------------------------------------
 
-// The card mounted, by now or for these last lines: a wake's one attempt, and none for an
-// hour once there was no card.
+// The card mounted, by now or for these last lines: a wake's one attempt, none for an hour once
+// there was no card, and none at all of one that was ejected.
 static bool card_for_the_last_lines(uint64_t now)
 {
     if (adp_sd_mounted(s_w.deps.sd)) {
         return true;
     }
-    if (now < s_kept.no_mount_before_ms) {
+    if (ejected() || now < s_kept.no_mount_before_ms) {
         return false;
     }
     if (s_w.deps.for_a_wake && adp_sd_mount(s_w.deps.sd, true) == HAL_OK) {
+        if (s_facts.card.medium != CARD_MEDIUM_THERE) {
+            adp_sd_card_info_t info;
+            (void)adp_sd_card_info(s_w.deps.sd, false, &info);
+            begin_with_card(&info);
+        }
+        publish_looked(now);
         return true;
     }
+    publish_looked(now);
     s_kept.no_mount_before_ms = now + CARD_WRITER_MOUNT_RETRY_ON_BATTERY_MS;
     return false;
 }
@@ -495,22 +627,28 @@ static void record_posted(void)
 }
 
 // What waits onto the card, its files closed for the next boot to go on in, the card
-// unmounted. Without a card what waits is lost with the RAM.
+// unmounted. Without a card what waits is lost with the RAM. What is said of the card is how it was
+// found, for the next wake to show: this unmount is nobody's ejection. Its room only if it has been
+// counted since the card came, for the first count may take seconds.
 static void put_away(uint64_t now)
 {
     const bool card = card_for_the_last_lines(now);
     record_posted();
     drain_whole_log(now);
+    if (card && s_facts.card.space == CARD_SPACE_KNOWN) {
+        count_room();
+    }
     recorder_suspend(s_w.deps.recorder, now, &s_kept.recorder);
-    log_file_close(s_w.deps.log_file, now);
+    (void)log_file_close(s_w.deps.log_file, now);
+    publish_state();
     if (card) {
-        adp_sd_unmount(s_w.deps.sd, ADP_SD_EJECTED);
+        (void)adp_sd_unmount(s_w.deps.sd, ADP_SD_EJECTED);
     }
     s_kept.put_away = true;
     s_w.finished = true;
 }
 
-// --- the console's requests ----------------------------------------------------------
+// --- requests: the console's, and those made at the screen -----------------------------
 
 typedef struct {
     uint32_t files;
@@ -587,42 +725,78 @@ static void fill_status(card_writer_status_t *out, bool with_free)
     usb_disk_stats(&out->usb);
 }
 
-static void handle_request(const request_t *req, uint64_t now)
+static hal_status_t eject(uint64_t now)
 {
-    hal_status_t result = HAL_OK;
+    if (lent_or_pending()) {
+        return HAL_ERR_BUSY;
+    }
+    const hal_status_t status = let_go(now);
+    card_facts_t card = s_facts.card;
+    card.eject_failed = status != HAL_OK;
+    publish(&card);
+    return status;
+}
+
+// Before a look that somebody asked for.
+static void forget_the_card(void)
+{
+    if (!adp_sd_mounted(s_w.deps.sd)) {
+        card_facts_t card = s_facts.card;
+        card.medium = CARD_MEDIUM_UNKNOWN;
+        publish(&card);
+    }
+}
+
+static hal_status_t carry_out(const request_t *req, uint64_t now)
+{
     switch (req->cmd) {
-        case CARD_WRITER_MOUNT:
+        case CARD_WRITER_MOUNT: {
+            // Not quiet for the console: whoever typed sd_mount wants to see why it failed.
+            const bool quiet = req->ticket == NOBODYS_TICKET;
             if (lent_or_pending()) {
-                result = HAL_ERR_BUSY;
-                break;
+                return HAL_ERR_BUSY;
             }
-            s_w.auto_mount = true;
-            // Not quiet: whoever typed sd_mount wants to see why it failed.
-            result = try_mount(false, now);
-            break;
+            forget_the_card();
+            return try_mount(quiet, now);
+        }
         case CARD_WRITER_EJECT:
-            if (lent_or_pending()) {
-                result = HAL_ERR_BUSY;
-                break;
-            }
-            recorder_close(s_w.deps.recorder, now);
-            log_file_close(s_w.deps.log_file, now);
-            adp_sd_unmount(s_w.deps.sd, ADP_SD_EJECTED);
-            s_w.auto_mount = false;
-            break;
+            return eject(now);
         case CARD_WRITER_LEND:
-            result = prepare_lend(now, "console");
-            break;
+            return prepare_lend(now, "console");
         case CARD_WRITER_PUT_AWAY:
             put_away(now);
-            break;
+            return HAL_OK;
         case CARD_WRITER_STATUS:
         case CARD_WRITER_SPACE:
         default:
-            break;
+            return HAL_OK;
     }
+}
+
+// What was asked at the screen is over, whatever came of it.
+static void end_work(card_writer_cmd_t cmd, hal_status_t result)
+{
+    const log_field_t fields[] = {
+        log_str("asked", (cmd == CARD_WRITER_EJECT) ? "eject" : "mount"),
+        log_str("status", hal_status_name(result)),
+    };
+    port_log_write(s_w.deps.log, LOG_LEVEL_INFO, TAG, "asked at the screen", fields,
+                   sizeof(fields) / sizeof(fields[0]));
+    publish_work(CARD_WORK_NONE);
+}
+
+static void handle_request(const request_t *req, uint64_t now)
+{
+    const hal_status_t result = carry_out(req, now);
     if (req->cmd != CARD_WRITER_PUT_AWAY) {
         note_state(now);
+        publish_state();
+    }
+    if (req->ticket == NOBODYS_TICKET) {
+        end_work(req->cmd, result);
+        return;
+    }
+    if (req->out != NULL) {
         fill_status(req->out, req->cmd == CARD_WRITER_SPACE);
         req->out->result = result;
     }
@@ -686,19 +860,15 @@ static void wait_for_the_last_lines(void)
     }
 }
 
-static void publish_states(void)
-{
-    s_w.published_rec_state = (uint32_t)s_w.deps.recorder->medium.state;
-    s_w.published_sd_state = (uint32_t)s_w.deps.sd->state;
-}
-
 static void keep_the_card(void)
 {
     uint64_t now = now_ms();
-    (void)try_mount(true, now);
+    if (!ejected()) {
+        (void)try_mount(true, now);
+    }
     note_state(now);
     s_w.next_stats_ms = now + CARD_WRITER_STATS_INTERVAL_MS;
-    publish_states();
+    publish_state();
     s_w.running = 1u;
 
     while (!s_w.finished) {
@@ -722,7 +892,7 @@ static void keep_the_card(void)
             return;
         }
         usb_step(now);
-        if (!adp_sd_mounted(s_w.deps.sd) && !lent_or_pending() && s_w.auto_mount &&
+        if (!adp_sd_mounted(s_w.deps.sd) && !lent_or_pending() && !ejected() &&
             now >= s_w.next_mount_ms) {
             (void)try_mount(true, now);
         }
@@ -730,8 +900,8 @@ static void keep_the_card(void)
         drain_log(now, false);
         recorder_tick(s_w.deps.recorder, now);
         log_file_tick(s_w.deps.log_file, now);
-        count_free(now);
-        publish_states();
+        count_room_when_due(now);
+        publish_state();
         if (now >= s_w.next_stats_ms) {
             log_stats();
             s_w.next_stats_ms = now + CARD_WRITER_STATS_INTERVAL_MS;
@@ -792,27 +962,41 @@ static void delete_queues(void)
     }
 }
 
-bool card_writer_start(const card_writer_deps_t *deps, uint32_t stack_bytes, int priority,
-                       int core_id)
+static bool start_task(uint32_t stack_bytes, int priority, int core_id)
 {
-    memset(&s_w, 0, sizeof(s_w));
-    s_w.deps = *deps;
-    s_w.auto_mount = true;
-    s_w.stack_free_min = UINT32_MAX;
-    usb_disk_button_init(&s_w.button, USB_DISK_BUTTON_DEBOUNCE_MS, USB_DISK_BUTTON_HOLD_MS);
-    if (!make_queues()) {
-        port_log_write(deps->log, LOG_LEVEL_ERROR, TAG, "queues not created: no card writer", NULL,
-                       0u);
-        delete_queues();
+    const port_log_t *log = s_w.deps.log;
+    if (s_w.deps.recorder == NULL || s_w.deps.log_file == NULL || !make_queues()) {
+        port_log_write(log, LOG_LEVEL_ERROR, TAG, "no memory: no card writer", NULL, 0u);
         return false;
     }
     go_on_in_the_last_files();
     // Stack bytes, not words, on ESP-IDF (event_loop.c).
     if (xTaskCreatePinnedToCore(writer_task, "hac_card", stack_bytes, NULL, (UBaseType_t)priority,
                                 NULL, (BaseType_t)core_id) != pdPASS) {
-        port_log_write(deps->log, LOG_LEVEL_ERROR, TAG, "task not created: no card writer", NULL,
-                       0u);
+        port_log_write(log, LOG_LEVEL_ERROR, TAG, "task not created: no card writer", NULL, 0u);
+        return false;
+    }
+    return true;
+}
+
+bool card_writer_start(const card_writer_deps_t *deps, uint32_t stack_bytes, int priority,
+                       int core_id)
+{
+    memset(&s_w, 0, sizeof(s_w));
+    s_w.deps = *deps;
+    s_w.stack_free_min = UINT32_MAX;
+    usb_disk_button_init(&s_w.button, USB_DISK_BUTTON_DEBOUNCE_MS, USB_DISK_BUTTON_HOLD_MS);
+    // Nothing goes on through a sleep: a boot that sleeps has nothing under way.
+    publish_work(CARD_WORK_NONE);
+    card_facts_t card = s_facts.card;
+    if (card.medium == CARD_MEDIUM_NO_OWNER) {  // the last boot's
+        card.medium = CARD_MEDIUM_UNKNOWN;
+        publish(&card);
+    }
+    if (!start_task(stack_bytes, priority, core_id)) {
         delete_queues();
+        card.medium = CARD_MEDIUM_NO_OWNER;
+        publish(&card);
         return false;
     }
     return true;
@@ -868,9 +1052,28 @@ bool card_writer_put_away(void)
     return card_writer_request(CARD_WRITER_PUT_AWAY, NULL, CARD_WRITER_PUT_AWAY_MS) == HAL_OK;
 }
 
+bool card_writer_ask(card_work_t work)
+{
+    if (s_w.events == NULL || s_w.deps.for_a_wake || work == CARD_WORK_NONE ||
+        s_facts.card.work != CARD_WORK_NONE) {
+        return false;
+    }
+    publish_work(work);
+    const request_t req = {
+        .cmd = (work == CARD_WORK_EJECT) ? CARD_WRITER_EJECT : CARD_WRITER_MOUNT,
+        .ticket = NOBODYS_TICKET,
+    };
+    if (xQueueSend(s_w.requests, &req, 0) != pdTRUE) {
+        publish_work(CARD_WORK_NONE);
+        return false;
+    }
+    return true;
+}
+
 bool card_writer_busy(void)
 {
-    return s_w.events != NULL && (s_w.running == 0u || s_w.updating != 0u || s_w.lent != 0u);
+    return s_w.events != NULL && (s_w.running == 0u || s_w.updating != 0u || s_w.lent != 0u ||
+                                  s_facts.card.work != CARD_WORK_NONE);
 }
 
 bool card_writer_usb_disk(void)
@@ -878,27 +1081,9 @@ bool card_writer_usb_disk(void)
     return s_w.usb_disk != 0u;
 }
 
-bool card_writer_recorder_state(recorder_state_t *out)
+void card_writer_facts(card_writer_facts_t *out)
 {
-    if (s_w.running == 0u) {
-        return false;
-    }
-    *out = (recorder_state_t)s_w.published_rec_state;
-    return true;
-}
-
-bool card_writer_card(card_writer_card_t *out)
-{
-    memset(out, 0, sizeof(*out));
-    if (s_w.running == 0u || s_w.deps.for_a_wake) {
-        return false;
-    }
-    out->state = (adp_sd_state_t)s_w.published_sd_state;
-    if (out->state == ADP_SD_MOUNTED) {
-        out->type = s_w.card_type;
-        out->capacity_mb = s_w.card_mb;
-        out->free_mb = s_w.card_free_mb;
-        out->free_known = out->free_mb != FREE_NOT_COUNTED;
-    }
-    return true;
+    portENTER_CRITICAL(&s_facts_lock);
+    *out = s_facts;
+    portEXIT_CRITICAL(&s_facts_lock);
 }

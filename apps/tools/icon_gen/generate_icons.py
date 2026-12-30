@@ -496,10 +496,11 @@ def angle_back():
 # --- the bar ---------------------------------------------------------------------
 #
 # Every icon there is BAR_H of ink from its first row to its last, whatever it says, so that they
-# stand in one line, but for the memory stick, two rows less at either end, and the menu's stripes,
-# as high as the text. Of touch, the broker and Wi-Fi the screen draws the whole in a grey and over it
-# in black what is there, or a line that crosses it out: `crossed()`, which need not keep CLEAR of a
-# grey. These three and USB are SIGN_W wide, so that they stand evenly and are crossed out at one slant.
+# stand in one line, but for the memory stick, two rows less at either end, and the menu's stripes and
+# the arrow before the time, as high as the text. Of the card, touch, the broker and Wi-Fi the screen
+# draws the whole in a grey and over it in black what is there, or a line that crosses it out:
+# `crossed()`, which need not keep CLEAR of a grey. These four and USB are SIGN_W wide, so that they
+# stand evenly, and all but the card are crossed out at one slant.
 BAR_H = 44
 SIGN_W = 58
 BAR_LINE = 5  # of every one but Wi-Fi, and of the line across
@@ -539,19 +540,16 @@ def house(p):  # the way home, its door open
     p.line([(HOUSE_W - x, y) for x, y in half], BAR_LINE)
 
 
-UPDATED_W = 43
+# Before the time, as high as its digits and of a line of its own, for it is one with them. Its head is
+# open, two strokes at a right angle, and what bends into them comes round against the clock.
+UPDATED_W, UPDATED_H = 30, 28
+UPDATED_LINE = 4
 
 
-def updated(p):  # a ring about the bar's middle that comes round, its head on the ring's line
-    middle = BAR_H / 2
-    r = middle - BAR_LINE / 2
-    start, end = 20, 305  # degrees
-    bend(p, middle, middle, r, start, end, BAR_LINE)
-    x, y = (middle + r * f(math.radians(end)) for f in (math.cos, math.sin))
-    a = math.radians(end + 21)  # so the head's middle keeps to the ring
-    along, across = (-math.sin(a), math.cos(a)), (math.cos(a), math.sin(a))
-    p.polygon([(x + along[0] * u + across[0] * v, y + along[1] * u + across[1] * v)
-               for u, v in ((-1, 11), (-1, -11), (16, 0))])
+def updated(p):
+    bend(p, 16, 14, 12, -90, 139, UPDATED_LINE)
+    stroke(p, (2, 12), (7.5, 5.5, 9, 2, 16, 2), width=UPDATED_LINE)
+    p.line([(2, 3), (2, 12), (11, 12)], UPDATED_LINE)
 
 
 # A dot and three arcs about it, with as much white between any two as an arc is heavy; together they
@@ -721,6 +719,69 @@ def no_charge(p):
     p.box(25, 20, 44, 24, 2)
 
 
+# The card of the recordings, upright, a corner cut off and three contacts at its top, in the middle of a
+# sign; what is said of it stands under the contacts.
+CARD_W = 42
+CARD_X = (SIGN_W - CARD_W) / 2
+CARD_MIDDLE = SIGN_W / 2
+
+
+def card(p):
+    p.box(CARD_X, 0, CARD_X + CARD_W, BAR_H, 6)
+    p.box(CARD_X + BAR_LINE, BAR_LINE, CARD_X + CARD_W - BAR_LINE, BAR_H - BAR_LINE, 1.5, 0)
+    p.polygon([(CARD_X, 0), (CARD_X + 17, 0), (CARD_X, 17)], 0)
+    p.line([(CARD_X + 2.5, 15), (CARD_X + 15, 2.5)], BAR_LINE)
+    for x in (16, 24, 32):
+        p.box(CARD_X + x - 2, 3, CARD_X + x + 2, 14, 1.5)
+
+
+def card_check(p):
+    p.line([(CARD_X + x, y) for x, y in ((12.5, 26.5), (18.5, 32.5), (29.5, 21.5))], BAR_LINE)
+
+
+def card_pause(p):
+    for x in (14, 23):
+        p.box(CARD_X + x, 21, CARD_X + x + 5, 34, 1)
+
+
+def card_dots(p):
+    for x in (-9, 0, 9):
+        p.disc(CARD_MIDDLE + x - 0.5, 27.5, 2.5)
+
+
+def card_bang(p, ink=255):
+    p.box(CARD_MIDDLE - 3, 16, CARD_MIDDLE + 3, 28, 2, ink)
+    p.disc(CARD_MIDDLE, 33.5, 3, ink)
+
+
+def card_eject(p):
+    p.polygon([(CARD_X + 10, 28), (CARD_MIDDLE, 18), (CARD_X + 32, 28)])
+    p.box(CARD_X + 10, 31, CARD_X + 32, 35, 1)
+
+
+def card_fault(p):  # steeper than what crosses the others out, for the card is narrower
+    p.line([(6.5, BAR_H - BAR_LINE / 2), (51.5, BAR_LINE / 2)], BAR_LINE)
+
+
+def card_filled(p):  # but for its contacts
+    card(p)
+    p.box(CARD_X + 1, 14, CARD_X + CARD_W - 1, BAR_H - 1, 4)
+    card_bang(p, 0)
+
+
+def with_card(mark):
+    return sign(lambda p: (card(p), mark(p)))
+
+
+def card_line(p):  # the same before its line in the menu, in that size's own pixels
+    p.box(3, 1, 32, 34, 4)
+    p.box(3 + LINE_PX, 1 + LINE_PX, 32 - LINE_PX, 34 - LINE_PX, 1, 0)
+    p.polygon([(3, 1), (14, 1), (3, 12)], 0)
+    p.line([(4.5, 11.5), (13.5, 2.5)], LINE_PX)
+    for x in (15, 20, 25):
+        p.box(x, 3, x + 2, 11, 0.5)
+
+
 # --- the table -------------------------------------------------------------------
 
 def by_status(side):
@@ -754,14 +815,29 @@ ICONS = {
     "diagnostics": drawn(LINE_SIDE, LINE_SIDE, pulse),
     "sensors": drawn(LINE_SIDE, LINE_SIDE, sliders),
     "history": drawn(LINE_SIDE, LINE_SIDE, graph),
+    "card_line": drawn(LINE_SIDE, LINE_SIDE, card_line),
     "back": angle_back(),
     "on": angle_back().transpose(Image.Transpose.FLIP_LEFT_RIGHT),
     "menu": drawn(40, 33, menu),
     "house": drawn(HOUSE_W, 32, house),
-    "updated": drawn(UPDATED_W, BAR_H, updated),
+    "updated": drawn(UPDATED_W, UPDATED_H, updated),
     "usb": {
         "USB_LINK_SERIAL": sign(usb),
         "USB_LINK_DISK": sign(disk),
+    },
+    "card": sign(card),
+    "card_now": {
+        "CARD_SEARCHING": sign(card_dots),
+        "CARD_UNAVAILABLE": sign(card_fault),
+        "CARD_LENT": with_card(card_pause),
+        "CARD_EJECTED": sign(card_eject),
+        "CARD_LOST": sign(card_fault),
+        "CARD_UNREADABLE": sign(card_fault),
+        "CARD_FULL": sign(card_filled),
+        "CARD_FAILED": sign(card_fault),
+        "CARD_LOW": with_card(card_bang),
+        "CARD_RECORDING": with_card(card_check),
+        "CARD_READY": sign(card),
     },
     "touch": {
         "TOUCH_WORKS": together(sign(touch), mirrored(sign(spray))),

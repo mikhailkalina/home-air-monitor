@@ -9,6 +9,7 @@
 #include "ui/language.h"
 #include "ui/menu_parts.h"
 #include "ui/screen_battery_empty.h"
+#include "ui/screen_card.h"
 #include "ui/screen_diagnostics.h"
 #include "ui/screen_history.h"
 #include "ui/screen_home.h"
@@ -18,6 +19,8 @@
 #include "ui/screen_sensor.h"
 #include "ui/screen_sensors.h"
 #include "ui/view_model.h"
+
+#define MS_PER_S 1000u
 
 screen_controller_config_t screen_controller_config_default(void)
 {
@@ -117,9 +120,14 @@ static menu_answer_t answer_to(const screen_controller_t *sc, const tap_event_t 
         case SCREEN_SENSOR:
             return screen_sensor_answer(glass, sc->quantity, tap->x, tap->y);
         case SCREEN_HISTORY:
-            return screen_history_answer(glass, sc->quantity, tap->x, tap->y);
+            return screen_history_answer(glass, sc->quantity, &sc->shown_graph.stretch, tap->x,
+                                         tap->y);
         case SCREEN_LANGUAGES:
             return screen_languages_answer(glass, tap->x, tap->y);
+        case SCREEN_CARD:
+            return screen_card_answer(glass, sc->shown_card.button, tap->x, tap->y);
+        case SCREEN_CARD_EJECT:
+            return screen_card_eject_answer(glass, tap->x, tap->y);
         case SCREEN_DIAGNOSTICS:
             return screen_diagnostics_answer(language_of(glass), tap->x, tap->y);
         case SCREEN_FIRMWARE_UPDATE:  // its error, and anywhere on it
@@ -133,10 +141,16 @@ static menu_answer_t answer_to(const screen_controller_t *sc, const tap_event_t 
 // The one that the way back leads to.
 static screen_id_t one_level_up(screen_id_t screen)
 {
-    if (screen == SCREEN_HISTORY) {
-        return SCREEN_SENSOR;
+    switch (screen) {
+        case SCREEN_HISTORY:
+            return SCREEN_SENSOR;
+        case SCREEN_SENSOR:
+            return SCREEN_SENSORS;
+        case SCREEN_CARD_EJECT:
+            return SCREEN_CARD;
+        default:
+            return SCREEN_MENU;
     }
-    return (screen == SCREEN_SENSOR) ? SCREEN_SENSORS : SCREEN_MENU;
 }
 
 // The screen that `action` asks for: the one that is up for none.
@@ -161,8 +175,15 @@ static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t acti
             return SCREEN_LANGUAGES;
         case MENU_DIAGNOSTICS:
             return SCREEN_DIAGNOSTICS;
+        case MENU_CARD:
+        case MENU_CARD_ASK:  // which says how far it is
+            return SCREEN_CARD;
+        case MENU_CARD_EJECT:
+            return SCREEN_CARD_EJECT;
         case MENU_CHOICE:
         case MENU_PERIOD:
+        case MENU_EARLIER:
+        case MENU_LATER:
         case MENU_NOTHING:
         default:
             return sc->screen;
@@ -176,7 +197,31 @@ static void go_to_quantity(screen_controller_t *sc, const menu_answer_t *answer)
         sc->quantity = answer->quantity;
     }
     if (answer->action == MENU_HISTORY) {
-        sc->period = GRAPH_HOUR;  // CHOICE, the owner's: whatever it was the last time
+        sc->graph.period = graph_period_first(answer->quantity);  // whatever it was the last time
+        sc->graph.to_s = GRAPH_TO_NOW;
+    }
+}
+
+// Whether `answer` asks for another graph on the same screen, which screen_controller_evaluate()
+// then sees. Another period ends where the one before it did.
+static bool go_to_graph(screen_controller_t *sc, const menu_answer_t *answer)
+{
+    const graph_stretch_t *glass = &sc->shown_graph.stretch;
+    switch (answer->action) {
+        case MENU_PERIOD:
+            if (answer->period == sc->graph.period) {
+                return false;
+            }
+            sc->graph.period = answer->period;
+            return true;
+        case MENU_EARLIER:
+            sc->graph.to_s = graph_stretch_earlier(glass);
+            return true;
+        case MENU_LATER:
+            sc->graph.to_s = graph_stretch_later(glass);
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -195,20 +240,23 @@ screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *p
     sc->taps++;
     const menu_answer_t answer = answer_to(sc, &tap);
     if (answer.action == MENU_CHOICE) {
-        return (screen_tap_t){SCREEN_TAP_CHOOSES, answer.item, answer.option};
+        return (screen_tap_t){
+            .kind = SCREEN_TAP_CHOOSES, .item = answer.item, .option = answer.option};
     }
-    if (answer.action == MENU_PERIOD && answer.period != sc->period) {
-        sc->period = answer.period;  // which screen_controller_evaluate() sees
+    if (go_to_graph(sc, &answer)) {
         return (screen_tap_t){.kind = SCREEN_TAP_CHANGES};
     }
     const screen_id_t next = next_screen(sc, answer.action);
-    if (next == sc->screen) {
-        return nothing;
+    const bool changes = next != sc->screen;
+    if (changes) {
+        go_to_quantity(sc, &answer);
+        // Timed from the finger's lift, which is when the tap became one.
+        switch_to(sc, policy, next, SCREEN_BY_TAP, tap.up_ms);
     }
-    go_to_quantity(sc, &answer);
-    // Timed from the finger's lift, which is when the tap became one.
-    switch_to(sc, policy, next, SCREEN_BY_TAP, tap.up_ms);
-    return (screen_tap_t){.kind = SCREEN_TAP_CHANGES};
+    if (answer.action == MENU_CARD_ASK) {
+        return (screen_tap_t){.kind = SCREEN_TAP_ASKS_CARD, .work = answer.work};
+    }
+    return changes ? (screen_tap_t){.kind = SCREEN_TAP_CHANGES} : nothing;
 }
 
 // When the screen that is up gives way to the one at rest: `after_ms` from the last touch, or
@@ -230,6 +278,8 @@ static uint64_t home_at(const screen_controller_t *sc)
         case SCREEN_SENSORS:
         case SCREEN_SENSOR:
         case SCREEN_LANGUAGES:
+        case SCREEN_CARD:
+        case SCREEN_CARD_EJECT:
             return untouched_for(sc, sc->cfg.menu_timeout_ms);
         case SCREEN_HISTORY:
             return untouched_for(sc, sc->cfg.history_timeout_ms);
@@ -246,6 +296,13 @@ static uint64_t home_at(const screen_controller_t *sc)
     }
 }
 
+// Whether the screen that is up says what changes without an event.
+static bool looks_by_itself(screen_id_t screen)
+{
+    return screen == SCREEN_DIAGNOSTICS || screen == SCREEN_MENU || screen == SCREEN_CARD ||
+           screen == SCREEN_CARD_EJECT;
+}
+
 uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy, uint64_t now_ms)
 {
     const uint64_t until_ms = home_at(sc);
@@ -257,8 +314,8 @@ uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy
         switch_to(sc, policy, rest_screen(sc), SCREEN_BY_TIMEOUT, now_ms);
         return SCREEN_CONTROLLER_NO_DEADLINE;
     }
-    const uint64_t look_ms = now_ms + SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS;
-    return (sc->screen == SCREEN_DIAGNOSTICS && look_ms < until_ms) ? look_ms : until_ms;
+    const uint64_t look_ms = now_ms + SCREEN_CONTROLLER_LOOK_MS;
+    return (looks_by_itself(sc->screen) && look_ms < until_ms) ? look_ms : until_ms;
 }
 
 bool screen_controller_left_alone(const screen_controller_t *sc)
@@ -286,10 +343,23 @@ static void build_diagnostics(screen_controller_t *sc, const screen_inputs_t *in
     diag_view_build(&sc->pending_diag, &f);
 }
 
-static screen_graph_t graph_now(const screen_controller_t *sc, const screen_inputs_t *in)
+// What there is to say of the card now, into sc->pending_card.
+static void build_card(screen_controller_t *sc, const screen_inputs_t *in)
 {
-    return (screen_graph_t){.period = sc->period,
-                            .records = (in->history != NULL) ? in->history->records : 0u};
+    const card_view_time_t time = {
+        .now_ms = in->now_ms, .wall_ms = in->reading->wall_time_ms, .zone = in->zone};
+    card_view_build(&sc->pending_card, in->reading->card, &in->card, &time, language_of(in->look));
+}
+
+// Whether the graph that is asked for is another than the one on the glass. One that is past gets
+// nothing new.
+static bool graph_changed(const screen_controller_t *sc, const screen_inputs_t *in)
+{
+    const screen_graph_t *asked = &sc->graph;
+    const screen_graph_t *shown = &sc->shown_graph;
+    const uint32_t records = (in->history != NULL) ? in->history->records : 0u;
+    return asked->period != shown->period || asked->to_s != shown->to_s ||
+           (asked->to_s == GRAPH_TO_NOW && records != shown->records);
 }
 
 // Whether the screen that is up, which is none of home and the update, would say something else
@@ -303,18 +373,35 @@ static bool content_changed(screen_controller_t *sc, const screen_inputs_t *in)
         build_diagnostics(sc, in);
         return !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
     }
-    if (sc->screen == SCREEN_HISTORY) {
-        const screen_graph_t graph = graph_now(sc, in);
-        if (graph.period != sc->shown_graph.period || graph.records != sc->shown_graph.records) {
+    if (sc->screen == SCREEN_HISTORY && graph_changed(sc, in)) {
+        return true;
+    }
+    if (sc->screen == SCREEN_MENU || sc->screen == SCREEN_CARD) {
+        build_card(sc, in);
+        const card_view_t *now = &sc->pending_card;
+        const bool same = (sc->screen == SCREEN_MENU)
+                              ? strcmp(now->summary, sc->shown_card.summary) == 0
+                              : card_view_equal(now, &sc->shown_card);
+        if (!same) {
             return true;
         }
     }
     return memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
 }
 
+// Whether the card that the question is about can still be given up.
+static bool question_stands(const screen_controller_t *sc, const card_facts_t *card)
+{
+    return card->medium == CARD_MEDIUM_THERE && card->work == CARD_WORK_NONE &&
+           card->mounts == sc->card_mounts;
+}
+
 void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy,
                                 const screen_inputs_t *in, update_decision_t *out)
 {
+    if (sc->screen == SCREEN_CARD_EJECT && !question_stands(sc, &in->card)) {
+        switch_to(sc, policy, SCREEN_CARD, SCREEN_BY_CARD, in->now_ms);
+    }
     if (sc->screen == SCREEN_FIRMWARE_UPDATE) {
         update_policy_evaluate_progress(policy, sc->update_changed, out);
         return;
@@ -331,12 +418,20 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
 
 static void render_history(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
 {
-    sc->pending_graph = graph_now(sc, in);
-    const history_series_t *series =
-        (in->history != NULL) ? history_read(in->history, sc->quantity, in->reading->wall_time_ms,
-                                             graph_period_s(sc->period), SCREEN_HISTORY_COLUMNS)
-                              : NULL;
-    screen_history_render(fb, in->look, sc->quantity, sc->period, series, in->zone);
+    sc->pending_graph = sc->graph;
+    graph_stretch_t *s = &sc->pending_graph.stretch;
+    const uint32_t now_s = (uint32_t)(in->reading->wall_time_ms / MS_PER_S);
+    const bool past = sc->graph.to_s != GRAPH_TO_NOW && sc->graph.to_s < now_s;
+    *s = (graph_stretch_t){
+        .period = sc->graph.period, .to_s = past ? sc->graph.to_s : now_s, .now_s = now_s};
+    const history_series_t *series = NULL;
+    if (in->history != NULL) {
+        sc->pending_graph.records = in->history->records;
+        s->oldest_s = history_oldest_s(in->history);
+        series = history_read(in->history, sc->quantity, (history_until_t){s->to_s, now_s},
+                              graph_period_s(s->period), SCREEN_HISTORY_COLUMNS);
+    }
+    screen_history_render(fb, in->look, sc->quantity, s, series, in->zone);
 }
 
 // The menu, or the page of it that is up.
@@ -344,7 +439,8 @@ static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen
 {
     switch (sc->screen) {
         case SCREEN_MENU:
-            screen_menu_render(fb, in->look, in->version);
+            build_card(sc, in);
+            screen_menu_render(fb, in->look, sc->pending_card.summary, in->version);
             return;
         case SCREEN_LOOK:
             screen_look_render(fb, in->look);
@@ -360,6 +456,14 @@ static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen
             return;
         case SCREEN_LANGUAGES:
             screen_languages_render(fb, in->look);
+            return;
+        case SCREEN_CARD:
+            build_card(sc, in);
+            sc->card_mounts = in->card.mounts;
+            screen_card_render(fb, in->look, &sc->pending_card);
+            return;
+        case SCREEN_CARD_EJECT:
+            screen_card_eject_render(fb, in->look);
             return;
         case SCREEN_DIAGNOSTICS:
             build_diagnostics(sc, in);
@@ -407,6 +511,7 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
     }
     sc->shown_look = sc->pending_look;
     sc->shown_graph = sc->pending_graph;
+    sc->shown_card = sc->pending_card;
     if (!sc->change_pending) {
         return;
     }
@@ -444,6 +549,10 @@ const char *screen_controller_screen_name(screen_id_t screen)
             return "history";
         case SCREEN_LANGUAGES:
             return "languages";
+        case SCREEN_CARD:
+            return "card";
+        case SCREEN_CARD_EJECT:
+            return "card_eject";
         case SCREEN_DIAGNOSTICS:
             return "diagnostics";
         case SCREEN_FIRMWARE_UPDATE:
@@ -465,6 +574,8 @@ const char *screen_controller_cause_name(screen_cause_t by)
             return "firmware";
         case SCREEN_BY_SUPPLY:
             return "supply";
+        case SCREEN_BY_CARD:
+            return "card";
     }
     return "?";
 }

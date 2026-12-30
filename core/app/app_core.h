@@ -44,6 +44,7 @@
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
 #include "config/look.h"
+#include "domain/card.h"
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
@@ -84,7 +85,7 @@ typedef struct {
 // What happened, for a log. Each may be NULL. Pointers are for the call.
 typedef struct {
     void *ctx;
-    // A tap that changed what the screen is to show: `next`.
+    // A tap that changed what the screen is to show, `next`, or asked something of the card there.
     void (*tapped)(void *ctx, const input_event_t *up, screen_id_t next);
     // The reporter's step, every one: `note` says what it published, if anything.
     void (*reported)(void *ctx, const reporter_t *reporter, const reporter_note_t *note,
@@ -125,12 +126,16 @@ typedef struct {
     void (*on_reading)(void *ctx, const air_reading_t *reading, const recorder_event_t *events,
                        size_t event_count, uint64_t now_ms);
 
-    // What the screens show that only the composition knows: the touch controller
-    // and the USB cable's other end, which are signs on the home screen, the firmware's version
-    // for the menu, and for the diagnostics the recorder's state and its card, where the wall
+    // What the screens show that only the composition knows: the touch controller,
+    // the USB cable's other end, and the recorder's state and its card, which are signs on the
+    // home screen; the firmware's version for the menu; and for the diagnostics where the wall
     // clock came from and the RTC. Fills those fields of `in`; the rest are set already. Every
     // step, and at every redraw.
     void (*facts)(void *ctx, screen_inputs_t *in);
+
+    // Somebody asks for `work` on the card. How far it is and what came of it is said by `facts`,
+    // from its next call on: until it is over nothing else is asked for on the screen.
+    void (*card)(void *ctx, card_work_t work);
 
     // Work of the composition's that has to be done on this thread, in short
     // steps, with a deadline of its own, which it returns; APP_CORE_NO_DEADLINE
