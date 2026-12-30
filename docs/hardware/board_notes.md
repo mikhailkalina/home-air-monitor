@@ -885,9 +885,8 @@ its entry.
 - **The USB disk's other endings** -- the PC asleep, a charger, the cable pulled
   on a battery --, its throughput, and a second session in one boot. ("The card
   as a USB disk on the board")
-- **A crash's report** (ADR 0063) as nobody has provoked it: with the card out, which it waits for in the flash; on a battery,
-  where the restart is a whole boot; and on a board whose partition table is older. A real one, above all. ("The report of a
-  crash")
+- **A crash's report** (ADR 0063): on a battery the deep sleep after one; a board whose partition table is older; and one that nobody
+  provoked. ("The report of a crash")
 - **Firmware from the card**: an older image back, and the version in Home
   Assistant after it. ("Firmware from the card on the board")
 

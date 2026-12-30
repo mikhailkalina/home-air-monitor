@@ -5152,5 +5152,17 @@ decoded with its build's ELF.
   the event loop's 3,344.
 - None of the credentials that the image was built with is in any of the five.
 
-*Not seen*: a report that waits for a card, which takes a hand at the slot; a board without the partition; a crash on a battery. The
-five files are still in the card's `crash/`.
+**Without a card, and on a battery**, the same day, 10:16 to 10:48 UTC, the build `124009327`, the owner's hands at the slot and the
+cable. Two reports more, compared and decoded as the five were.
+
+- *The card out*: `sd_eject`, the card taken out, `crash` at 10:16:55. The board started with `state=no_card` and without a word of a
+  report. The card was put back within the next minute, and the board found it by itself at 10:17:57: the crash told of, 29,988 bytes
+  copied in 137 ms and the flash cleared 33 ms later. One file, `..._elf124009327_3.bin`, `console_repl` in `cmd_crash`.
+- *On a battery*: `hang` at 10:47:28 and the cable pulled at once. The watchdog restarted the board 26 s later, on the cell
+  (`source=battery`, 3,978 mV). A whole boot: the card mounted, 30,756 bytes copied in 84 ms and cleared in 22, before the first frame.
+  One file, `..._elf124009327_4.bin`, `hac_pump` in `hang_watch_hang_if_asked`. Then the first session at the broker.
+- *The deep sleep after it was not seen*: a report over a Wi-Fi that took four attempts, then the owner's finger, which opened a
+  graph and went home, and USB was back 54 s after the restart.
+- *By the owner*, both times: the picture on the glass is whole.
+
+*Not seen*: a board without the partition. The seven files are still in the card's `crash/`.

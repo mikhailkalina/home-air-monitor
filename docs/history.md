@@ -1687,5 +1687,5 @@ task does that, between two redraws. One sector is erased and not the megabyte.
 test that it belongs to. Two things only the board could say, and both were fixed the same hour with a test each: ESP-IDF's
 summary wants the partition for itself, and its words after a hang are of two lines, with registers beside them that mean nothing.
 
-On the board a crash and a hang left five files, and each decodes to its task and its line. It costs 4 KB of internal RAM, of which
-23 KB are left at the least.
+On the board crashes and hangs, with the card in and out, on USB and on a battery, left seven files, and each decodes to its
+task and its line. It costs 4 KB of internal RAM, of which 23 KB are left at the least.

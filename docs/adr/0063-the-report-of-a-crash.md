@@ -4,10 +4,10 @@ Date: 2026-12-30
 
 ## Status
 
-Accepted, phase 6, its eighth step (`docs/phase-6-ui.md`). Verified on the host, and on the board that day: a crash and a hang,
-each provoked, left a file that decodes to its task and its line (`docs/hardware/board_log.md`, "The report of a crash"). Not seen
-there: a report that waits for a card, a board without the partition, and a crash on a battery. It fills the partition that ADR 0062
-made room for, and takes back what ADR 0045 says of the panic's words.
+Accepted, phase 6, its eighth step (`docs/phase-6-ui.md`). Verified on the host, and on the board that day: crashes and hangs,
+all provoked, with the card in and out, on USB and on a battery, each left a file that decodes to its task and its line
+(`docs/hardware/board_log.md`, "The report of a crash"). Not seen there: a board without the partition. It fills the partition that
+ADR 0062 made room for, and takes back what ADR 0045 says of the panic's words.
 
 ## Context
 
@@ -68,7 +68,7 @@ reads ESP-IDF's summary and erases the sector. There is no port: nothing on a PC
 ### A dump is secret
 
 **It holds the stacks of all tasks, and with them whatever lay there: the Wi-Fi's password and the broker's can be in one.** The
-five made on the first day had neither, which says nothing of the next. So neither a dump, nor a file from `crash/`, nor what was
+seven made on the first day had neither, which says nothing of the next. So neither a dump, nor a file from `crash/`, nor what was
 decoded from either is committed, attached to an issue or a pull request, or sent to anybody. `.gitignore` has `*.bin`, `*.elf` and `out/`; that is a help and no guard. The same holds for the ELF of a build
 with credentials, which has them in plain text. What may be shown is the few lines of a decoded call stack, once somebody has
 read them.
