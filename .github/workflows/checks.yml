@@ -86,8 +86,6 @@ jobs:
   # other images -- the test app, the slideshow, the bench images -- share
   # nearly all of this code and are built when they are needed. Not covered:
   # BSEC2, whose archive is not in the repository (docs/adr/0020-bsec-iaq.md).
-  # No credentials either, so no Wi-Fi or MQTT in the image: their sources are
-  # compiled, and left out by the linker.
   firmware:
     name: firmware build (ESP-IDF)
     runs-on: ubuntu-latest

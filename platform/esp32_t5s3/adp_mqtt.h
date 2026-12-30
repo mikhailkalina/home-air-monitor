@@ -75,8 +75,8 @@ extern "C" {
 typedef void (*adp_mqtt_waker_fn)(void *ctx);
 
 typedef struct {
-    // "mqtt://<host>[:<port>]" (adp_mqtt_parse_uri()); the strings here must
-    // outlive the adapter -- the image's Kconfig strings do.
+    // "mqtt://<host>[:<port>]", and what goes with it as adp_mqtt_access_fault() takes it.
+    // The strings here must outlive the adapter.
     const char *broker_uri;
     // The user to log in as, or NULL or "" for none; its password, or NULL
     // or "" for none, sent only with a user name (MQTT 3.1.1, 3.1.2.9) and

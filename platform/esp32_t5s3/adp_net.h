@@ -55,17 +55,12 @@ extern "C" {
 // The six bytes of a MAC address.
 #define ADP_NET_MAC_LEN 6u
 
-// The longest password WPA2-PSK takes: 63 characters, or 64 hex digits.
-#define ADP_NET_PASSWORD_MAX 64u
-// The shortest WPA2-PSK takes; an empty one is an open network.
-#define ADP_NET_PASSWORD_MIN 8u
-
 // Called from the adapter's task when the state the port shows changed.
 typedef void (*adp_net_waker_fn)(void *ctx);
 
 typedef struct {
-    const char *ssid;      // 1..PORT_NET_SSID_MAX octets
-    const char *password;  // "" for an open network, else 8..64 characters; never logged
+    const char *ssid;      // both as adp_net_credentials_fault() takes them
+    const char *password;  // never logged
     const char *hostname;  // what DHCP tells the router; NULL keeps ESP-IDF's
     bool for_one_report;   // a battery's wake; `password` and `hostname` are then borrowed
     const port_clock_t *clock;

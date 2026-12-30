@@ -9,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "driver/usb_serial_jtag.h"
 #include "esp_app_desc.h"
 #include "esp_console.h"
 #include "esp_err.h"
@@ -31,11 +32,14 @@
 #include "gt911_touch.h"
 #include "hang_watch.h"
 #include "i2c_scan.h"
+#include "net_settings.h"
+#include "net_settings_writer.h"
 #include "net_time.h"
 #include "pcf8563.h"
 #include "port_clock.h"
 #include "port_i2c.h"
 #include "port_net.h"
+#include "secret_line.h"
 #include "usb_disk_limits.h"
 #include "wall_clock.h"
 
@@ -168,8 +172,8 @@ static void print_sntp(void)
     net_time_status_t st;
     net_time_status(&st);
     if (!st.started) {
-        printf("TIME_SNTP off: %s\n",
-               (s_deps.net == NULL) ? "no network in this image" : "net_time did not start");
+        printf("TIME_SNTP off: %s\n", (s_deps.net == NULL) ? "no network is kept on this board"
+                                                           : "net_time did not start");
         return;
     }
     printf("TIME_SNTP rtc sync: %s; INT on IO9 %s, %u edges; next write planned with "
@@ -619,9 +623,8 @@ static int cmd_wifi(int argc, char **argv)
     const char *device =
         (s_deps.device_id != NULL && s_deps.device_id[0] != '\0') ? s_deps.device_id : "-";
     if (s_deps.net == NULL) {
-        printf("WIFI off: no network in this image -- set CONFIG_HAC_WIFI_SSID in "
-               "apps/firmware_esp32/sdkconfig.credentials (sdkconfig.credentials.example); "
-               "device id %s\n",
+        printf("WIFI off: this board started without a network -- wifi_set <network>, then "
+               "restart; device id %s\n",
                device);
         return 1;
     }
@@ -659,8 +662,8 @@ static int cmd_wifi(int argc, char **argv)
         }
         printf("\n");
         if (st->refusals_in_a_row >= 2u) {
-            printf("WIFI refused %lu times in a row: is the password in sdkconfig.credentials "
-                   "right?\n",
+            printf("WIFI refused %lu times in a row: is the password right? wifi_set asks for it "
+                   "again\n",
                    (unsigned long)st->refusals_in_a_row);
         }
     }
@@ -687,9 +690,9 @@ static int cmd_mqtt(int argc, char **argv)
     (void)argc;
     (void)argv;
     if (s_deps.mqtt == NULL) {
-        printf("MQTT off: no broker in this image -- set CONFIG_HAC_MQTT_BROKER_URI (and the "
-               "Wi-Fi network) in apps/firmware_esp32/sdkconfig.credentials "
-               "(sdkconfig.credentials.example), or see the boot log's main and adp_mqtt lines\n");
+        printf("MQTT off: this board started without a broker, or without a network -- mqtt_set "
+               "mqtt://<host>[:<port>] [<user>], then restart; the boot log's main and adp_mqtt "
+               "lines say which\n");
         return 1;
     }
     adp_mqtt_status(s_deps.mqtt, &s_mqtt);
@@ -745,6 +748,162 @@ static int cmd_mqtt(int argc, char **argv)
                                ? 0u
                                : s_mqtt.mqtt_stack_free_min_bytes));
     return (s_mqtt.state == ADP_MQTT_STATE_CONNECTED) ? 0 : 1;
+}
+
+// --- the network's settings (docs/adr/0065-the-networks-settings-on-the-device.md) ---------
+
+// CHOICE: how long the event loop is waited for: as long as an update's milestone is, which
+// waits for the same two full refreshes (event_loop.c).
+#define SETTINGS_TIMEOUT_MS 15000u
+
+// CHOICE: how long a password may take to type, a long one from a slip of paper.
+#define PASSWORD_TIMEOUT_MS 60000u
+
+#define US_PER_MS 1000
+
+// What is asked for and typed. Not on the task's stack, which a crash's dump would hold, and
+// all "" again after each command: what the two that forget have kept.
+static struct {
+    net_settings_wifi_t wifi;
+    net_settings_mqtt_t mqtt;
+    char password[NET_SETTINGS_BROKER_PASSWORD_MAX + 1u];
+} s_typed;
+
+_Static_assert(NET_SETTINGS_BROKER_PASSWORD_MAX >= ADP_NET_PASSWORD_MAX,
+               "one line has room for either password");
+
+static secret_line_result_t read_password(void)
+{
+    secret_line_t line;
+    secret_line_begin(&line, s_typed.password, sizeof(s_typed.password));
+    const int64_t until_us = esp_timer_get_time() + (int64_t)PASSWORD_TIMEOUT_MS * US_PER_MS;
+    secret_line_result_t result = SECRET_LINE_MORE;
+    while (result == SECRET_LINE_MORE) {
+        const int64_t left_ms = (until_us - esp_timer_get_time()) / US_PER_MS;
+        char c;
+        if (left_ms <= 0 || usb_serial_jtag_read_bytes(&c, 1u, pdMS_TO_TICKS(left_ms)) != 1) {
+            break;
+        }
+        result = secret_line_take(&line, c);
+    }
+    return result;
+}
+
+// Asks for a password past the console's line editor, which would echo it and keep it in its
+// history. False, and said why, without one.
+static bool ask_password(const char *command, const char *whose)
+{
+    // On a line of its own, for a script that waits for whole lines.
+    printf("%s the password of \"%s\", not shown as it is typed; Enter alone gives up:\n", command,
+           whose);
+    fflush(stdout);
+    const secret_line_result_t result = read_password();
+    switch (result) {
+        case SECRET_LINE_DONE:
+            return true;
+        case SECRET_LINE_GIVEN_UP:
+            printf("%s no password: nothing is changed\n", command);
+            break;
+        case SECRET_LINE_TOO_LONG:
+            printf("%s refused: longer than %u characters\n", command,
+                   (unsigned)NET_SETTINGS_BROKER_PASSWORD_MAX);
+            break;
+        case SECRET_LINE_NOT_TEXT:
+            printf("%s refused: there was a key in it that types no character\n", command);
+            break;
+        case SECRET_LINE_MORE:
+            printf("%s no password within %u s: nothing is changed\n", command,
+                   (unsigned)(PASSWORD_TIMEOUT_MS / MS_PER_S));
+            break;
+    }
+    return false;
+}
+
+// What became of it, and 0 for the console if it is kept.
+static int say_kept(const char *command, hal_status_t status, const char *what)
+{
+    switch (status) {
+        case HAL_OK:
+            printf("%s kept: %s, from the next start on -- restart\n", command, what);
+            return 0;
+        case HAL_ERR_TIMEOUT:
+            printf("%s the event loop has not answered: whether it is kept, the next start says\n",
+                   command);
+            return 1;
+        default:
+            printf("%s not kept, what was there stays: %s\n", command, hal_status_name(status));
+            return 1;
+    }
+}
+
+static int keep_wifi(const char *ssid, const char *password)
+{
+    const char *why = net_settings_make_wifi(&s_typed.wifi, ssid, password);
+    if (why != NULL) {
+        printf("WIFI_SET refused: %s\n", why);
+        return 1;
+    }
+    return say_kept("WIFI_SET", net_settings_writer_wifi(&s_typed.wifi, SETTINGS_TIMEOUT_MS),
+                    s_typed.wifi.ssid);
+}
+
+static int cmd_wifi_set(int argc, char **argv)
+{
+    const bool open = argc == 3 && strcmp(argv[2], "open") == 0;
+    if (argc != 2 && !open) {
+        printf("WIFI_SET usage: wifi_set <network>, which asks for the password; wifi_set "
+               "<network> open, for one without; \"quotes\" around a name with spaces\n");
+        return 1;
+    }
+    int result = 1;
+    if (open || ask_password("WIFI_SET", argv[1])) {
+        result = keep_wifi(argv[1], s_typed.password);
+    }
+    memset(&s_typed, 0, sizeof(s_typed));
+    return result;
+}
+
+static int cmd_wifi_forget(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    return say_kept("WIFI_FORGET", net_settings_writer_wifi(&s_typed.wifi, SETTINGS_TIMEOUT_MS),
+                    "no network");
+}
+
+static int keep_mqtt(const char *uri, const char *username, const char *password)
+{
+    const char *why = net_settings_make_mqtt(&s_typed.mqtt, uri, username, password);
+    if (why != NULL) {
+        printf("MQTT_SET refused: %s\n", why);
+        return 1;
+    }
+    return say_kept("MQTT_SET", net_settings_writer_mqtt(&s_typed.mqtt, SETTINGS_TIMEOUT_MS),
+                    s_typed.mqtt.uri);
+}
+
+static int cmd_mqtt_set(int argc, char **argv)
+{
+    if (argc != 2 && argc != 3) {
+        printf("MQTT_SET usage: mqtt_set mqtt://<host>[:<port>] [<user>]; with a user it asks for "
+               "the password\n");
+        return 1;
+    }
+    const char *user = (argc == 3) ? argv[2] : "";
+    int result = 1;
+    if (user[0] == '\0' || ask_password("MQTT_SET", user)) {
+        result = keep_mqtt(argv[1], user, s_typed.password);
+    }
+    memset(&s_typed, 0, sizeof(s_typed));
+    return result;
+}
+
+static int cmd_mqtt_forget(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    return say_kept("MQTT_FORGET", net_settings_writer_mqtt(&s_typed.mqtt, SETTINGS_TIMEOUT_MS),
+                    "no broker");
 }
 
 // --- vbat -------------------------------------------------------------------------
@@ -1002,6 +1161,17 @@ static const esp_console_cmd_t COMMANDS[] = {
         .func = cmd_wifi,
     },
     {
+        .command = "wifi_set",
+        .help = "Keep a Wi-Fi network on the board, for the next start; asks for its password",
+        .hint = "<network> [open]",
+        .func = cmd_wifi_set,
+    },
+    {
+        .command = "wifi_forget",
+        .help = "Keep no Wi-Fi network: none from the next start on",
+        .func = cmd_wifi_forget,
+    },
+    {
         .command = "vbat",
         .help = "Read the battery's divider on GPIO14 (ADC2, shared with Wi-Fi) 32 times",
         .func = cmd_vbat,
@@ -1010,6 +1180,18 @@ static const esp_console_cmd_t COMMANDS[] = {
         .command = "mqtt",
         .help = "MQTT: session, broker, published, refused, queued, the event loop's longest call",
         .func = cmd_mqtt,
+    },
+    {
+        .command = "mqtt_set",
+        .help =
+            "Keep an MQTT broker on the board, for the next start; asks for the user's password",
+        .hint = "mqtt://<host>[:<port>] [<user>]",
+        .func = cmd_mqtt_set,
+    },
+    {
+        .command = "mqtt_forget",
+        .help = "Keep no MQTT broker: none from the next start on",
+        .func = cmd_mqtt_forget,
     },
     {
         .command = "hang",
@@ -1025,9 +1207,6 @@ static const esp_console_cmd_t COMMANDS[] = {
 };
 #define COMMAND_COUNT (sizeof(COMMANDS) / sizeof(COMMANDS[0]))
 
-// "help i2c_scan ...": cut, should the names outgrow it.
-#define COMMAND_NAMES_LEN 192u
-
 static esp_err_t register_commands(void)
 {
     esp_err_t err = esp_console_register_help_command();
@@ -1035,14 +1214,6 @@ static esp_err_t register_commands(void)
         err = esp_console_cmd_register(&COMMANDS[i]);
     }
     return err;
-}
-
-static void name_commands(char *dst, size_t cap)
-{
-    size_t len = (size_t)snprintf(dst, cap, "help");
-    for (size_t i = 0u; i < COMMAND_COUNT && len < cap; ++i) {
-        len += (size_t)snprintf(dst + len, cap - len, " %s", COMMANDS[i].command);
-    }
 }
 
 hal_status_t console_start(const console_deps_t *deps)
@@ -1063,11 +1234,9 @@ hal_status_t console_start(const console_deps_t *deps)
         err = esp_console_start_repl(repl);
     }
 
-    char names[COMMAND_NAMES_LEN];
-    name_commands(names, sizeof(names));
     const log_field_t fields[] = {
         log_str("prompt", CONSOLE_PROMPT),
-        log_str("commands", names),
+        log_u64("commands", COMMAND_COUNT),  // `help` names them
         log_i64("esp_err", (int64_t)err),
     };
     port_log_write(s_deps.log, err == ESP_OK ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, "console",

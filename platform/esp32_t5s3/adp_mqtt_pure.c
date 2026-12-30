@@ -46,8 +46,7 @@ const char *adp_mqtt_parse_uri(const char *uri, adp_mqtt_broker_t *out)
     }
     const char *p = uri + sizeof(scheme) - 1u;
     if (strchr(p, '@') != NULL) {
-        return "no user or password in the URI: they have symbols of their own, "
-               "CONFIG_HAC_MQTT_USER and CONFIG_HAC_MQTT_PASSWORD";
+        return "no user or password in the URI: they are given beside it";
     }
     const char *host = p;
     while (host_char(*p)) {
@@ -79,6 +78,21 @@ const char *adp_mqtt_parse_uri(const char *uri, adp_mqtt_broker_t *out)
     memcpy(out->host, host, host_len);
     out->port = (uint16_t)port;
     return NULL;
+}
+
+static bool has_text(const char *text)
+{
+    return text != NULL && text[0] != '\0';
+}
+
+const char *adp_mqtt_access_fault(const char *uri, const char *username, const char *password,
+                                  adp_mqtt_broker_t *out)
+{
+    const char *why = adp_mqtt_parse_uri(uri, out);
+    if (why == NULL && has_text(password) && !has_text(username)) {
+        why = "a password without a user name: MQTT sends none (3.1.2.9)";
+    }
+    return why;
 }
 
 // --- a ring of slots -------------------------------------------------------------------

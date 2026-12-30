@@ -24,6 +24,12 @@
 #   printf '%s\n' 'expect --timeout 30 console ready' 'send fw' 'sleep 2' |
 #       scripts/board.sh monitor --log fw
 #
+# A password goes in the environment, where a command says $HAC_SECRET, and is
+# neither printed nor in the log:
+#   printf '%s\n' 'send wifi_set home' 'expect --timeout 5 the password of' \
+#       'send $HAC_SECRET' 'expect --timeout 20 WIFI_SET' |
+#       HAC_SECRET=... scripts/board.sh monitor --no-reset --log wifi
+#
 # A session that takes commands as they come reads them from a file:
 #   tail -n +1 -f commands | scripts/board.sh monitor --log night
 #
@@ -98,6 +104,35 @@ cmd_flash() {
         write-flash @flash_args </dev/null | tr -d '\r'
 }
 
+# The monitor's commands from stdin, HAC_SECRET's value in them. Without a value
+# they end there: the board would take the word itself for a password.
+feed() {
+    # The monitor reads its first command before it has opened the port, and what
+    # it sends then is lost: OPEN_S first.
+    echo "sleep $OPEN_S"
+    local line
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == *'$HAC_SECRET'* && -z "${HAC_SECRET:-}" ]]; then
+            echo "board.sh: HAC_SECRET is empty: no more commands" >&2
+            return 0
+        fi
+        printf '%s\n' "${line//'$HAC_SECRET'/"${HAC_SECRET:-}"}"
+    done
+}
+
+# What came back, without it. The monitor repeats each command, but with quotes and
+# markup of its own, in which the value would not be found: a `send` goes whole.
+mask() {
+    if [[ -z "${HAC_SECRET:-}" ]]; then
+        exec cat
+    fi
+    local line
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" != '--- Command: '?'send '* ]] || line='--- Command: send, and HAC_SECRET is set'
+        printf '%s\n' "${line//"$HAC_SECRET"/'$HAC_SECRET'}"
+    done
+}
+
 cmd_monitor() {
     local name=monitor
     local options=()
@@ -114,6 +149,8 @@ cmd_monitor() {
         shift
     done
     [[ ! -t 0 ]] || die "monitor takes its commands from a pipe or a file"
+    # The monitor takes [/...] in a command for the end of some markup, and fails.
+    [[ "${HAC_SECRET:-}" != *'['* ]] || die "HAC_SECRET with a [: type it at a terminal"
     find_port
 
     local rc=0
@@ -121,9 +158,7 @@ cmd_monitor() {
     log="$ROOT/out/board/$(date -u +%Y%m%dT%H%M%SZ)_$name.log"
     mkdir -p "$(dirname "$log")"
     echo "board.sh: $PORT, $log" >&2
-    # The monitor reads its first command before it has opened the port, and what
-    # it sends then is lost: OPEN_S first.
-    exec 3< <(echo "sleep $OPEN_S" && exec cat)
+    exec 3< <(feed)
     local feeder=$!
     # The monitor's own words, the commands among them, go to stderr: into the
     # log too, beside the board's answers.
@@ -131,7 +166,7 @@ cmd_monitor() {
         "$PYTHON" -m esp_idf_monitor --port "$PORT" --target esp32s3 \
         --disable-address-decoding --disable-auto-color \
         --timestamps --timestamp-format '%H:%M:%S.%f' "${options[@]}" 2>&1 <&3 |
-        tr -d '\r' | tee "$log" || rc=$?
+        tr -d '\r' | mask | tee "$log" || rc=$?
     # Or a `tail -f` before it would wait for a reader that has gone.
     kill "$feeder" 2>/dev/null || true
     # The monitor ends with 0 when it never had the port.

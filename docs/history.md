@@ -1717,3 +1717,25 @@ found at once. One showed a line that nothing needed; two showed tests that let 
 wiped out and a button that was read before it was drawn; one changes nothing that can be told from outside, a comparison that the next one makes too.
 
 The image is 49 KB larger with BSEC, 1.62 MB: 55 words in ten languages, two fonts more and other letters in five, and the signs.
+
+## Phase 6, step 10: the network's settings on the device
+
+Branch `phase-6-network-settings`, 2026-12-30 (ADR 0065; ADR 0032, 0033, 0036, 0042 and 0063, noted there). The Wi-Fi network and the broker,
+with their passwords, moved from the image to the board's flash, and are given at the console: `wifi_set`, `mqtt_set`. It is the first half of the
+phase plan's "network and broker kept on the device"; the other is a page on the device's own access point.
+
+The overlay `sdkconfig.credentials` is gone with its check, and so are five Kconfig symbols and every comparison with an empty constant that
+let the linker drop the network. No build has a secret in it any more: the five values of the owner's old overlay, looked for in the new image, its ELF and
+its `sdkconfig`, are in none, and all five are in the ELF of the build before.
+
+Most of the work was in where a password must not turn up. The console's editor echoes and remembers a line, so the password is read past it. The
+script that types for the console logs what it sends, and the monitor under it repeats each command through a formatter that eats brackets: the
+script's own test found the password in the log, with two characters missing, so that a search for it had found nothing.
+
+**Nineteen faults put in on purpose** in what decides: fifteen were found at once, one more under the address sanitizer alone. One showed a test that was
+missing, that no log line has the password, and it is there now. Two showed code that did nothing, the wiping of buffers whose copies stay in a queue.
+
+On the board the same day: given at the console, kept through a restart, two other images, deep sleeps and an update from the card, and the test app's
+contracts of the network and the broker passed over them. That update was `v0.6.0`, the repository's first tag.
+
+The image is 5 KB larger with BSEC, 1.63 MB, and takes 1.6 KB more of the internal RAM.

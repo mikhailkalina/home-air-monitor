@@ -48,6 +48,16 @@ extern "C" {
 
 #define ADP_NET_NO_DEADLINE UINT64_MAX
 
+// The longest password WPA2-PSK takes: 63 characters, or 64 hex digits.
+#define ADP_NET_PASSWORD_MAX 64u
+// The shortest WPA2-PSK takes; an empty one is an open network.
+#define ADP_NET_PASSWORD_MIN 8u
+
+// Why the station cannot join a network of this name with this password, a sentence for the
+// log or the console, or NULL when it can: a name of 1 to PORT_NET_SSID_MAX octets, a password
+// of none or ADP_NET_PASSWORD_MIN to _MAX characters. NULL for either is "".
+const char *adp_net_credentials_fault(const char *ssid, const char *password);
+
 // The disconnection reasons this adapter names: 802.11's and ESP-IDF's own
 // (wifi_err_reason_t, esp_wifi_types_generic.h in ESP-IDF 5.5), which
 // adp_net.c checks against ESP-IDF's enum at compile time. The event carries

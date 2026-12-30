@@ -3,13 +3,13 @@
 // On-target runner for port_telemetry_contract.c: the same body the host
 // runner (tests/contract/test_port_telemetry_contract.c) runs against the
 // loopback broker model and libmosquitto, here against adp_mqtt -- esp-mqtt
-// on the board, to the broker sdkconfig.credentials names, over the Wi-Fi
-// station the port_net case shares (test_station.h) (phase 4g,
-// docs/adr/0033-mqtt-on-the-board.md). Built into the test app with
+// on the board, to the broker kept on it, over the Wi-Fi station the port_net
+// case shares (test_station.h) (phase 4g, docs/adr/0033-mqtt-on-the-board.md;
+// docs/adr/0065-the-networks-settings-on-the-device.md). Built into the test app with
 //
 //   cd apps/firmware_esp32/test_app && idf.py -T hac_platform build
 //
-// An image without a network and a broker has nothing to connect to: the case
+// A board that keeps no network or no broker has nothing to connect to: the case
 // is IGNORED, not failed, and says so. The network can be taken away under a
 // session -- the station's down(), then up() -- so the drop and its will are
 // exercised; the broker cannot be made to stop taking messages, so `stall`
@@ -27,8 +27,6 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#include "sdkconfig.h"  // CONFIG_HAC_WIFI_*, CONFIG_HAC_MQTT_*, from sdkconfig.credentials
-
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -38,6 +36,7 @@
 #include "adp_mqtt.h"
 #include "adp_net.h"
 #include "contract_print.h"
+#include "net_settings.h"
 #include "port_telemetry_contract.h"
 #include "test_station.h"
 
@@ -61,6 +60,7 @@
 #define IMPLEMENTATION "adp_mqtt+esp-mqtt"
 
 static const test_station_t *s_station;
+static net_settings_mqtt_t s_broker;
 static adp_mqtt_t s_mqtt;
 static char s_client_id[PORT_TELEMETRY_CLIENT_ID_MAX + 1u];
 static char s_root[PORT_TELEMETRY_CONTRACT_ROOT_MAX + 1u];
@@ -112,16 +112,16 @@ static void caller_task(void *arg)
 
 TEST_CASE("adp_mqtt satisfies the port_telemetry contract", "[contract][port_telemetry]")
 {
-    if (CONFIG_HAC_WIFI_SSID[0] == '\0' || CONFIG_HAC_MQTT_BROKER_URI[0] == '\0') {
-        printf("contract port_telemetry %s: no network or no broker in this image -- set "
-               "CONFIG_HAC_WIFI_SSID and CONFIG_HAC_MQTT_BROKER_URI in "
-               "apps/firmware_esp32/sdkconfig.credentials and rebuild from a fresh sdkconfig\n",
-               IMPLEMENTATION);
-        TEST_IGNORE_MESSAGE("no broker in this image: the port_telemetry contract was not run");
-    }
-
     s_station = test_station();
+    const hal_status_t broker = net_settings_load_mqtt(s_station->storage, &s_broker);
+    if (s_station->status == HAL_ERR_NOT_FOUND || broker == HAL_ERR_NOT_FOUND) {
+        printf("contract port_telemetry %s: no network or no broker is kept on this board -- "
+               "wifi_set and mqtt_set at the firmware's console\n",
+               IMPLEMENTATION);
+        TEST_IGNORE_MESSAGE("no broker on this board: the port_telemetry contract was not run");
+    }
     TEST_ASSERT_EQUAL_INT(HAL_OK, s_station->status);
+    TEST_ASSERT_EQUAL_INT(HAL_OK, broker);
     TEST_ASSERT_TRUE_MESSAGE(test_station_up(s_station, LINK_UP_MS), "the link did not come up");
 
     uint8_t mac[ADP_NET_MAC_LEN];
@@ -132,9 +132,9 @@ TEST_CASE("adp_mqtt satisfies the port_telemetry contract", "[contract][port_tel
                    mac[1], mac[2], mac[3], mac[4], mac[5]);
 
     const adp_mqtt_config_t cfg = {
-        .broker_uri = CONFIG_HAC_MQTT_BROKER_URI,
-        .username = CONFIG_HAC_MQTT_USER,
-        .password = CONFIG_HAC_MQTT_PASSWORD,
+        .broker_uri = s_broker.uri,
+        .username = s_broker.username,
+        .password = s_broker.password,
         .net = adp_net_port(s_station->net),
         .clock = s_station->clock,
         .log = s_station->log,

@@ -90,9 +90,21 @@ static void a_refusal_says_why(void)
     const char *tls = adp_mqtt_parse_uri("mqtts://h", &g_broker);
     HAC_CHECK(tls != NULL && strstr(tls, "TLS") != NULL);
     const char *user = adp_mqtt_parse_uri("mqtt://u:p@h", &g_broker);
-    HAC_CHECK(user != NULL && strstr(user, "CONFIG_HAC_MQTT_PASSWORD") != NULL);
+    HAC_CHECK(user != NULL && strstr(user, "password") != NULL);
     // The password is never repeated back.
     HAC_CHECK(user != NULL && strstr(user, "p@h") == NULL);
+}
+
+static void a_password_goes_with_a_user(void)
+{
+    HAC_CHECK(adp_mqtt_access_fault("mqtt://h", NULL, NULL, &g_broker) == NULL);
+    HAC_CHECK(adp_mqtt_access_fault("mqtt://h", "", "", &g_broker) == NULL);
+    HAC_CHECK(adp_mqtt_access_fault("mqtt://h", "u", "", &g_broker) == NULL);
+    HAC_CHECK(adp_mqtt_access_fault("mqtt://h:1884", "u", "p", &g_broker) == NULL);
+    HAC_CHECK_EQ_INT(g_broker.port, 1884);
+    HAC_CHECK(adp_mqtt_access_fault("mqtt://h", "", "p", &g_broker) != NULL);
+    HAC_CHECK(adp_mqtt_access_fault("mqtt://h", NULL, "p", &g_broker) != NULL);
+    HAC_CHECK(adp_mqtt_access_fault("h", "u", "p", &g_broker) != NULL);
 }
 
 // --- the ring --------------------------------------------------------------------------
@@ -536,6 +548,7 @@ int main(void)
     HAC_RUN(anything_but_plain_mqtt_is_refused);
     HAC_RUN(the_port_is_one_to_65535);
     HAC_RUN(a_refusal_says_why);
+    HAC_RUN(a_password_goes_with_a_user);
     HAC_RUN(a_ring_hands_over_in_order);
     HAC_RUN(a_reserved_slot_stays_put_while_the_consumer_moves);
     HAC_RUN(a_ring_of_nothing_takes_nothing);

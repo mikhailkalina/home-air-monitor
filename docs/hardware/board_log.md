@@ -4562,6 +4562,15 @@ in which the owner had the menu open.
 - *What it drew*: some 1.85 mA by the charges in the table above, an ESTIMATE. The cell went from 4.152 to 4.142 V.
 - *The clocks*: `now_ms()` 0.200 % fast at 20-23 C. The RTC was 1,107 ms behind SNTP, 0.5 s of it its last write's landing.
 
+**Half an hour with the history and the card's sign in the image**, 2026-12-30 (16:33:32 to 17:00:23 UTC, 27 min; `4657f72`; the card's log, no PPK2):
+**17 wakes by the timer and the last by USB, no reset, no error line, no failed flush, each of the 4 reports in the wake of its CO2.** What came since the night
+before, the readings' history, the report of a crash and the card on the screen, left the cycle as it was.
+- *Asleep* 7 s after the cable was out, and 94 % of the time from then on. A look kept the board awake for 0.24-0.28 s, a redraw for 1.1-1.4, a report for
+  6.8-7.8, or 13.0 the once that the access point was not found at the first try: then an address took 10.0 s, otherwise 4.3-4.4.
+- *Redraws*: 8, all partial: CO2 3 times, temperature 2, IAQ 1, the tick alone 2. The looks found the room changed 3 times in 9.
+- *The cell* went from 4.162 to 4.156 V.
+- *What the log does not say*: whether each measurement went into the history, and which sign of the card a wake drew. Neither has a line in it.
+
 **Still to see**: what `board_notes.md` lists under "Power".
 
 ## Ten minutes of one temperature (ADR 0049 and 0015, amended)
@@ -5119,8 +5128,9 @@ way. Flashed over USB with everything that `flash_args` names.
 - Of the event loop's stack 3,468 bytes were left at the first frame, and with a session 31,303 bytes of internal RAM, 27,831 at the
   least: as in the image of the evening before, 3,468, 31,387 and 27,327. The history's own 8.5 KB are in PSRAM.
 
-*Not seen yet*, for each takes a finger or a battery: a graph on the glass, how long a week's takes to read, a period's partial refresh, and a
-record after a deep sleep.
+**The graphs looked at**, 2026-12-30, by the owner, on the build `281cb8187`: "all excellent". That is of the look; no times were taken.
+
+*Not seen yet*: how long a week's graph takes to read, and a record after a deep sleep.
 
 ## The report of a crash (phase 6, ADR 0063)
 
@@ -5185,5 +5195,39 @@ names. The card is the board's own, SD16G, 14,772 MB by the chip and 14,764 by i
 - *Memory*: with a session 26,687 bytes of internal RAM free, 22,755 at the least; before this branch 27,483 and 23,295. Of the card's task's
   stack 2,656 bytes are left, of the event loop's 3,460. No resets.
 
-*Not seen yet*, for each takes a finger, a hand at the slot or a battery: the card's page, an ejection there, a card pulled out, the sign while the
-card is a USB disk, and what a wake draws of it.
+**The card's page looked at**, the same day, by the owner, on the build `281cb8187`: "all excellent".
+
+**The sign while the card is a USB disk**, the same day, by the owner, on the same build, lent to a PC for 62 s: "works properly".
+
+*Not seen yet*, for each takes a hand at the slot or a battery: a card pulled out without a question, the card's page while it is a USB disk, and
+what a wake draws of the sign.
+
+## The network's settings on the board (phase 6, ADR 0065)
+
+**The first image without a network in it**, 2026-12-30, 17:05 UTC, the build `247c986d5` (`9f998bc-dirty`, with BSEC, 1,625,408 bytes), over USB with
+everything that `flash_args` names. The build before it, `4657f72`, had the network and the broker built in and had left nothing of them on the board.
+
+- *Without settings* the board starts as ever: the first frame, the card, the sensors. The radio stays off, and `wifi` and `mqtt` say that there is no
+  network and no broker, and which command gives one.
+- *Given at the console*, through `scripts/board.sh` with each password in `$HAC_SECRET`: `wifi_set`, then `mqtt_set`, each kept within 31 ms of the
+  question for its password. The console echoed neither password.
+- *After `restart`*: at the broker in 18 s, at the Wi-Fi's third attempt and the session's first; twelve discovery configs, SNTP.
+- *Refused*, with nothing kept: a password shorter than 8 characters, a broker that is not `mqtt://`, a `wifi_set` without a name.
+- *`wifi_forget` and `mqtt_forget`* were kept, and both settings given again after them, without a restart in between.
+- *The test app over the same settings*, without BSEC: **17 tests, no failures**, among them `port_net`'s contract on the kept network, 87 s, and
+  `port_telemetry`'s on the kept broker, 67 s. The build with BSEC was stopped
+  in BSEC's contract, which takes twenty minutes; what it had run until then had passed.
+- *The firmware flashed again*, 17:27 UTC, the third image on the board since the settings were given: at the broker in 14 s, with nothing asked.
+- *Memory*: with a session 24,923 bytes of internal RAM free, 21,427 at the least; the build before had 26,495 and 22,591 the same evening. The
+  event loop's stack has 3,464 bytes left at the first frame, the Wi-Fi task's 2,456 at the least.
+
+**A crash that was not meant**, 17:04 UTC, in the build before: `crash` was sent for a report of the last crash, and makes one. The board restarted by itself
+and was at the broker 24 s later. Its report, `2026-12-30_elf281cb8187.bin`, is of a build with the passwords in it.
+
+**On a battery**, the same day, 18:07:00 to 18:20:46 UTC, still `247c986d5`: ten wakes by the timer and the last by USB, no reset, no error line.
+The two reports of those wakes went out with the kept network and broker, each at the first attempt, an address in 4.3-4.4 s, and in the wake of their CO2.
+
+**An update from the card**, 18:24 UTC, to the build `1e44ebdb8` (`v0.6.0`, 1,625,408 bytes), the first with a tag for its version. Installed into ota_1
+within 35 s of the disk's ejection, confirmed at its first frame, and at the broker 10 s after the restart, at the first attempt of both, with nothing asked.
+
+*Not seen yet*: a password typed by hand.

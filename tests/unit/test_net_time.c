@@ -346,7 +346,7 @@ static void boot_and_connect(int64_t rtc_minus_utc_ms)
 
 // --- SNTP going ----------------------------------------------------------------------------
 
-// An image without a network never sets it up; its console asks all the same.
+// A board without a network never sets it up; its console asks all the same.
 static void before_its_init_there_is_nothing(void)
 {
     g_board.chip.int_low = true;  // as a pin nobody has set up reads

@@ -2,9 +2,8 @@
 #
 # Overlay for the power probe (docs/adr/0042-the-power-probe.md; see
 # main/Kconfig.projbuild, HAC_POWER_PROBE). Layered after sdkconfig.defaults
-# and sdkconfig.bsec into a build directory and sdkconfig of its own; the
-# network's credentials are layered last over it, as over every build
-# (cmake/credentials_idf.cmake):
+# and sdkconfig.bsec into a build directory and sdkconfig of its own. The
+# network and the broker are those kept on the board (ADR 0065):
 #
 #   idf.py -B build-probe -D SDKCONFIG=build-probe/sdkconfig \
 #       -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec;sdkconfig.power_probe" build

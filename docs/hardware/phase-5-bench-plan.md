@@ -263,8 +263,8 @@ the board", first run.
 ## The probe image
 
 `docs/adr/0042-the-power-probe.md` has the design; `apps/firmware_esp32/main/bench/power_probe.c`
-the program. Built in a directory of its own, with BSEC as the board runs it, the
-network's credentials layered last as over every build:
+the program. Built in a directory of its own, with BSEC as the board runs it; the
+network and the broker are those kept on the board (ADR 0065):
 
     cd apps/firmware_esp32 && idf.py -B build-probe -D SDKCONFIG=build-probe/sdkconfig \
         -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.bsec;sdkconfig.power_probe" build

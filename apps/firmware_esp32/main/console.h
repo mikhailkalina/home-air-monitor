@@ -23,8 +23,8 @@
 //                last one, the RTC's drift, the writes
 //   time_set <YYYY-MM-DDTHH:MM:SSZ>
 //                UTC, so summer time leaves nothing ambiguous: writes the RTC
-//                (which clears its VL bit) and sets the system time. In an
-//                image with a network, until SNTP's next answer sets both.
+//                (which clears its VL bit) and sets the system time. With a
+//                network, until SNTP's next answer sets both.
 //   rtc_stop     the RTC's STOP bit set: it stands still, and a boot finds no
 //                time in it -- for checking that the network alone gives the
 //                time. time_set or SNTP's next answer starts it again.
@@ -75,6 +75,12 @@
 //                often the link came and went, the attempts that failed and
 //                why the last one did, and when the next comes; the MAC and
 //                the device's name on the network. The password never.
+//   wifi_set <network> [open]
+//                (docs/adr/0065-the-networks-settings-on-the-device.md) keep
+//                this network on the board, for the next start. It asks for
+//                the password and does not echo it; `open` is for a network
+//                without one
+//   wifi_forget  keep none
 //   vbat         the battery's divider on GPIO14, an ADC2 input that Wi-Fi
 //                shares: 32 reads, how many ADC2 refused, the pin's and the
 //                battery's millivolts (docs/hardware/board_notes.md, "The
@@ -90,6 +96,10 @@
 //                ring, bytes in esp-mqtt's outbox; sessions, attempts and
 //                failures since boot; the event loop's longest call into the
 //                port, and the two tasks' stacks
+//   mqtt_set mqtt://<host>[:<port>] [<user>]
+//                keep this broker on the board, for the next start; with a
+//                user, it asks for the password as wifi_set does
+//   mqtt_forget  keep none
 //
 // The firmware itself:
 //
@@ -133,8 +143,8 @@ typedef struct {
     // The RTC's health (wall_clock.h): time_set and rtc_stop report to it.
     wall_clock_rtc_health_t *rtc_health;
     adp_input_t *touch;     // the console's touch, touch_sleep and touch_wake
-    adp_net_t *net;         // the console's wifi; NULL without a network in this image
-    adp_mqtt_t *mqtt;       // the console's mqtt; NULL without a broker in this image
+    adp_net_t *net;         // the console's wifi; NULL: this boot found none kept
+    adp_mqtt_t *mqtt;       // the console's mqtt; NULL without a broker
     const char *device_id;  // "hac-..." from the station's MAC; "" when unread
     const port_log_t *log;
 } console_deps_t;

@@ -39,7 +39,9 @@ def serve(conn):
             line += data
             conn.sendall(data)
             continue
-        answer = b"SD mounted card=FAKE" if line == b"sd" else b"Unrecognized command"
+        # What it was sent, as a length: the line itself is echoed above.
+        answer = (b"SD mounted card=FAKE" if line == b"sd"
+                  else b"Unrecognized command of %d bytes" % len(line))
         conn.sendall(b"\r\n" + answer + b"\r\nhac> ")
         line = b""
 
@@ -91,6 +93,25 @@ cases+=($!)
 printf 'exit\n' | check no-port "socket://127.0.0.1:1" 3 'Connection to' &
 cases+=($!)
 
+# As long as a Wi-Fi password may be, and with what bash or a regular expression
+# would take for something else. It arrives whole, and is neither printed nor kept.
+secret="a&b*c?\\d\$e'f\"g h;:x:$(printf '%044d' 0 | tr 0 z)"
+(
+    printf '%s\n' 'expect --timeout 10 console ready' 'send $HAC_SECRET' \
+        "expect --timeout 5 command of ${#secret} bytes" |
+        HAC_SECRET="$secret" check secret "$FAKE" 0 '^[0-9:.]+ .*[$]HAC_SECRET$'
+    if grep -qF -e "$secret" -e zzzzzzzz "$TMP/secret.out"; then
+        echo "FAILED: secret: it is in what was printed"
+        touch "$TMP/failed"
+    fi
+) &
+cases+=($!)
+
+# Without a value the word is not sent for one.
+printf '%s\n' 'expect --timeout 10 console ready' 'send $HAC_SECRET' 'expect --timeout 5 bytes' |
+    check no-secret "$FAKE" 0 'console ready' &
+cases+=($!)
+
 # Commands that come while it runs.
 echo 'expect --timeout 10 console ready' >"$TMP/commands"
 (
@@ -102,6 +123,14 @@ tail -n +1 -f "$TMP/commands" | check session "$FAKE" 0 '^[0-9:.]+ SD mounted ca
 cases+=($!)
 
 wait "${cases[@]}"
+
+if ! grep -q 'HAC_SECRET is empty' "$TMP/no-secret.out" || grep -q 'Unrecognized' "$TMP/no-secret.out"; then
+    echo "FAILED: no-secret: the word was sent"
+    touch "$TMP/failed"
+fi
+
+echo exit | HAC_SECRET='a[/b]' HAC_BOARD_PORT="$FAKE" "$BOARD" monitor --log "test-$$-markup" >/dev/null 2>&1
+if [[ $? -eq 2 ]]; then echo "ok: markup"; else echo "FAILED: markup"; touch "$TMP/failed"; fi
 
 mkdir "$TMP/empty"
 "$BOARD" flash "$TMP/empty" >/dev/null 2>&1

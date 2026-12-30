@@ -94,6 +94,10 @@ void event_loop_post_time(void);
 // composition's work looks now. As event_loop_post_input().
 void event_loop_post_crash_report(void);
 
+// From another task: the network's settings are to be written to the flash -- the
+// composition's work looks now. As event_loop_post_input().
+void event_loop_post_settings(void);
+
 #ifdef __cplusplus
 }
 #endif

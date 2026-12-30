@@ -12,8 +12,9 @@
 //      bus, the RTC and the touch controller (start_display_and_bus());
 //   3. a bench image's program, if this is one, instead of all that follows
 //      (run_bench_program());
-//   4. Wi-Fi with its radio still off, time from the network, the sensors, MQTT
-//      and the reporter, the battery (start_network() to start_battery());
+//   4. what is kept in the flash, the network's settings among it; Wi-Fi with its
+//      radio still off, time from the network, the sensors, MQTT and the reporter,
+//      the battery (open_storage() to start_battery());
 //   5. the core over all of it, and the task that steps it (start_loop());
 //   6. the card, after the loop so that an update found at the boot's mount can
 //      show its progress, and the console last (start_console() says why).
@@ -61,6 +62,7 @@
 #include "board_gpio_isr.h"
 #include "board_power.h"
 #include "board_sleep.h"
+#include "net_settings.h"
 
 #include "app/app_core.h"
 #include "app/battery_gauge.h"
@@ -107,6 +109,7 @@
 #include "log_tee.h"
 #include "loop_log.h"
 #include "measuring_since.h"
+#include "net_settings_writer.h"
 #include "net_time.h"
 #include "screen_facts.h"
 #include "wall_clock.h"
@@ -292,9 +295,13 @@ typedef struct {
     const port_log_t *log;
     const port_clock_t *clock;
     port_display_t *display;  // NULL: it did not start
-    port_net_t *net;          // NULL without a network in this image
+    port_net_t *net;          // NULL: no network is kept on this board
     adp_mqtt_t *mqtt;         // NULL without a broker
     port_storage_t *storage;
+
+    // As this boot found them, and borrowed by the two adapters (docs/adr/0065).
+    net_settings_wifi_t wifi;
+    net_settings_mqtt_t broker;
 
     scd4x_source_t scd4x;
     bme68x_composed_t bme68x;
@@ -577,20 +584,42 @@ static void wake_event_loop_network(void *ctx)
     event_loop_post_network();
 }
 
-// The Wi-Fi station for the network sdkconfig.credentials names, its driver
-// set up and its radio off: the radio's start is first_redraw_over()'s. NULL without a network in
-// this image -- the firmware then runs as before -- and the port, answering NET_FAILED at up(),
-// when the station could not be set up: the console says why.
+// What outlives the RAM: the network's settings, the look, what BSEC has learnt, the core's
+// state through a deep sleep.
+static void open_storage(board_t *b)
+{
+    adp_storage_init(&b->storage_adapter);
+    b->storage = adp_storage_port(&b->storage_adapter);
+}
+
+// True if there are settings to go by. None is a normal state, `without` says what it means;
+// some that are there and of no use are not.
+static bool settings_kept(const board_t *b, hal_status_t loaded, const char *without)
+{
+    if (loaded != HAL_OK) {
+        const bool none = loaded == HAL_ERR_NOT_FOUND;
+        const log_field_t fields[] = {
+            log_str("kept", none ? "none" : hal_status_name(loaded)),
+        };
+        port_log_write(b->log, none ? LOG_LEVEL_INFO : LOG_LEVEL_ERROR, "main", without, fields,
+                       1u);
+    }
+    return loaded == HAL_OK;
+}
+
+// The Wi-Fi station for the network kept on this board, its driver set up and its radio off:
+// the radio's start is first_redraw_over()'s. NULL without one -- the rest runs all the same --
+// and the port, answering NET_FAILED at up(), when the station could not be set up: the console
+// says why.
 static port_net_t *start_network(board_t *b)
 {
-    if (CONFIG_HAC_WIFI_SSID[0] == '\0') {
-        port_log_write(b->log, LOG_LEVEL_INFO, "main",
-                       "Wi-Fi off: no network in this image (sdkconfig.credentials)", NULL, 0u);
+    if (!settings_kept(b, net_settings_load_wifi(b->storage, &b->wifi),
+                       "Wi-Fi off: no network to join (wifi_set at the console)")) {
         return NULL;
     }
     const adp_net_config_t cfg = {
-        .ssid = CONFIG_HAC_WIFI_SSID,
-        .password = CONFIG_HAC_WIFI_PASSWORD,
+        .ssid = b->wifi.ssid,
+        .password = b->wifi.password,
         .hostname = (b->device_id[0] != '\0') ? b->device_id : NULL,
         .for_one_report = b->lean,
         .clock = b->clock,
@@ -607,16 +636,14 @@ static port_net_t *start_network(board_t *b)
     return adp_net_port(&b->net_adapter);
 }
 
-// Time from the network, for an image with one: the RTC's alarm taken
+// Time from the network, for a board with one: the RTC's alarm taken
 // back, its INT interrupting, and the wait for the station's first address,
 // when SNTP starts; the rest is the event loop's, through net_time_step().
-// The condition is a constant, as start_network()'s: without a network
-// nothing here is called, and the linker drops SNTP with the rest of the
-// stack. Nor in a lean wake, whose few seconds of a link are the report's: on a battery the
+// Not in a lean wake, whose few seconds of a link are the report's: on a battery the
 // RTC keeps the time alone (docs/adr/0053). True when the event loop is to step it.
 static bool start_net_time(board_t *b)
 {
-    if (CONFIG_HAC_WIFI_SSID[0] == '\0' || b->net == NULL || b->lean) {
+    if (b->net == NULL || b->lean) {
         return false;
     }
     const net_time_config_t cfg = {
@@ -643,12 +670,8 @@ static void note_periodic_start(void)
 // pressure, gas and IAQ from the BME68x alone -- IAQ only where BSEC is
 // linked, and never CO2 from it. Nothing touches the bus here: the event
 // loop's first poll initialises both, on its own task.
-//
-// What outlives the RAM with them: BSEC's record goes there, and the core's state.
 static void compose_sensors(board_t *b)
 {
-    adp_storage_init(&b->storage_adapter);
-    b->storage = adp_storage_port(&b->storage_adapter);
     const scd4x_source_config_t scd4x_cfg = {
         .bus = adp_i2c_port(&b->i2c),
         .clock = b->clock,
@@ -694,14 +717,12 @@ static void compose_sensors(board_t *b)
     (void)sensor_manager_set_priority(mgr, QUANTITY_IAQ, only_bme68x, 1u);
 }
 
-// MQTT, for an image with a network and a broker: the topics from the
-// overlay's prefix and the device id, the client and its task, and the
+// MQTT, for a board with a network and a broker: the topics from the
+// image's prefix and the device id, the client and its task, and the
 // reporter, which connects once the station's link is up -- the radio starts
 // after the first redraw (first_redraw_over()), so the first session comes some
-// seconds after it. The condition is a constant, as start_network()'s:
-// without a broker nothing here is called, and the linker drops esp-mqtt --
-// hence the statics here rather than in board_t. After the sensors, whose
-// capabilities say which entities discovery announces.
+// seconds after it. After the sensors, whose capabilities say which entities
+// discovery announces.
 // NULL without telemetry; the core then runs without a reporter, and
 // the status bar shows no broker, and a Wi-Fi of which nothing is known.
 static reporter_t *start_telemetry(board_t *b)
@@ -709,10 +730,11 @@ static reporter_t *start_telemetry(board_t *b)
     static adp_mqtt_t s_mqtt;
     static mqtt_topics_t s_topics;
     static reporter_t s_reporter;
-    if (CONFIG_HAC_WIFI_SSID[0] == '\0' || CONFIG_HAC_MQTT_BROKER_URI[0] == '\0' ||
-        b->net == NULL) {
-        port_log_write(b->log, LOG_LEVEL_INFO, "main",
-                       "MQTT off: no broker in this image (sdkconfig.credentials)", NULL, 0u);
+    if (b->net == NULL) {
+        return NULL;  // start_network() has said so
+    }
+    if (!settings_kept(b, net_settings_load_mqtt(b->storage, &b->broker),
+                       "MQTT off: no broker to report to (mqtt_set at the console)")) {
         return NULL;
     }
     if (mqtt_topics_init(&s_topics, CONFIG_HAC_MQTT_TOPIC_PREFIX, b->device_id,
@@ -728,9 +750,9 @@ static reporter_t *start_telemetry(board_t *b)
         return NULL;
     }
     const adp_mqtt_config_t cfg = {
-        .broker_uri = CONFIG_HAC_MQTT_BROKER_URI,
-        .username = CONFIG_HAC_MQTT_USER,
-        .password = CONFIG_HAC_MQTT_PASSWORD,
+        .broker_uri = b->broker.uri,
+        .username = b->broker.username,
+        .password = b->broker.password,
         .net = b->net,
         .clock = b->clock,
         .log = b->log,
@@ -827,6 +849,7 @@ static void run_calibration(board_t *b)
 // its program asks. No card's task and no console.
 static void run_power_probe(board_t *b)
 {
+    open_storage(b);
     b->net = start_network(b);
     compose_sensors(b);
     b->reporter = start_telemetry(b);
@@ -907,10 +930,8 @@ static void facts(void *ctx, screen_inputs_t *in)
     }
     in->touch = screen_facts_touch(&touch);
     in->usb = screen_facts_usb(card_writer_usb_disk(), usb_serial_jtag_is_connected());
-    // The constant first, as in start_net_time(): without a network net_time is
-    // not referenced at all.
     net_time_status_t net_time;
-    const bool measured = CONFIG_HAC_WIFI_SSID[0] != '\0' && b->net_time;
+    const bool measured = b->net_time;
     if (measured) {
         net_time_status(&net_time);
     }
@@ -950,15 +971,13 @@ static void rail_rising(void *ctx, bool rising)
 #endif
 
 // What is due on this task beside the core: a crash's report cleared from the flash, now that it
-// is on the card, and the RTC's time.
+// is on the card, the network's settings written there, and the RTC's time.
 static uint64_t loop_work(void *ctx, uint64_t now_ms)
 {
     const board_t *b = ctx;
     crash_report_step();
-    // The constant first, as in start_net_time(): without a network the step is not
-    // referenced at all.
-    return (CONFIG_HAC_WIFI_SSID[0] != '\0' && b->net_time) ? net_time_step(ctx, now_ms)
-                                                            : APP_CORE_NO_DEADLINE;
+    net_settings_writer_step();
+    return b->net_time ? net_time_step(ctx, now_ms) : APP_CORE_NO_DEADLINE;
 }
 
 // An image that got this far after an update from the card is confirmed, so
@@ -1020,8 +1039,7 @@ static bool kept_awake(void *ctx)
 {
     const board_t *b = ctx;
     const bool first_frame_due = b->unconfirmed && !app_core_panel_given_up(&b->core);
-    // The constant first, as in start_net_time().
-    const bool rtc_busy = CONFIG_HAC_WIFI_SSID[0] != '\0' && b->net_time && net_time_busy();
+    const bool rtc_busy = b->net_time && net_time_busy();
     return !b->boot_over || first_frame_due || rtc_busy || card_writer_busy() ||
            crash_report_busy();
 }
@@ -1187,6 +1205,19 @@ static app_core_deps_t core_deps(board_t *b)
     return deps;
 }
 
+// What the console is given of the network's settings goes into the flash on the loop's task.
+// Not in a lean wake, which has no console.
+static void start_settings_writer(const board_t *b)
+{
+    const net_settings_writer_deps_t deps = {
+        .storage = b->storage,
+        .clock = b->clock,
+        .log = b->log,
+        .due = event_loop_post_settings,
+    };
+    (void)net_settings_writer_init(&deps);  // logged by it
+}
+
 static bool start_loop(board_t *b)
 {
     loop_log_init(&b->loop_log, b->log, &b->sensors, &b->power,
@@ -1204,6 +1235,9 @@ static bool start_loop(board_t *b)
         (void)b->net->up(b->net);
     }
     set_up_rest(b);
+    if (!b->lean) {
+        start_settings_writer(b);
+    }
     const event_loop_deps_t loop = {
         .core = &b->core,
         .clock = b->clock,
@@ -1355,6 +1389,7 @@ void app_main(void)
         }
     }
 #endif
+    open_storage(b);
     b->net = start_network(b);
     b->net_time = start_net_time(b);
     if (!b->lean) {

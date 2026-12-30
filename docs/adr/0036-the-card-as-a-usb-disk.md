@@ -230,7 +230,8 @@ found. Not built here. What this branch found, for the phase that does it (archi
   before the restart.
 - **Images built with credentials hold them** (CLAUDE.md): an image put on a
   card is the owner's own; never one from someone else, never a BSEC image
-  shared.
+  shared. (**Since ADR 0065** an image holds none, and one from the card keeps
+  the board's network.)
 
 Also left for later: the recorder's rows kept in PSRAM through a session
 instead of dropped (about 140 KB an hour); a read-only disk, should the owner

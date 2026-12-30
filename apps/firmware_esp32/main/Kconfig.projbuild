@@ -193,7 +193,7 @@ menu "Home Air Monitor"
         help
             Phase 4f (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md,
             "Amendment: time from the network"; apps/firmware_esp32/main/net_time.c).
-            The server an image with a network asks for the time, once Wi-Fi
+            The server a board with a network asks for the time, once Wi-Fi
             first has an address and every hour after: a name, which the
             network's DNS resolves, or an address. Each answer sets the
             system time and the RTC.
@@ -205,7 +205,7 @@ menu "Home Air Monitor"
 
             Not a secret, so it may be set in sdkconfig.defaults or with
             menuconfig; it reaches only a fresh sdkconfig, as every default
-            does (CLAUDE.md). Unused in an image without a network.
+            does (CLAUDE.md). Unused on a board without a network.
 
     config HAC_POWER_PROBE
         bool "Power probe: every state and action, marked for a Power Profiler"
