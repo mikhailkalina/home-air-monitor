@@ -14,11 +14,11 @@
 #ifndef HAC_CORE_UI_SCREEN_HOME_H
 #define HAC_CORE_UI_SCREEN_HOME_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #include "config/look.h"
 #include "frame/framebuffer.h"
+#include "ui/menu_parts.h"
 #include "ui/view_model.h"
 
 #ifdef __cplusplus
@@ -39,9 +39,10 @@ extern "C" {
 #define SCREEN_HOME_UPDATED_X 272
 #define SCREEN_HOME_TIME_X 330
 
-// Whether a finger at (x, y) is on the button that opens the menu (ui/screen_menu.h), the three
-// stripes in the corner. The title beside them is only the device's name.
-bool screen_home_opens_menu(uint16_t x, uint16_t y);
+// What a tap at (x, y) asks for: MENU_OPEN on the three stripes in the corner; MENU_HISTORY of the
+// reading under the finger, anywhere under the bar; or nothing, above all on the title, which is
+// only the device's name, and on the bar's signs.
+menu_answer_t screen_home_answer(const look_t *look, uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb` as `look` has chosen. Every primitive clips, so a buffer smaller
 // than the 960x540 a layout is made for renders a cropped screen rather than corrupting memory.

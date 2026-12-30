@@ -104,6 +104,10 @@ extern const home_layout_t home_layouts[STYLE_COUNT][LAYOUT_COUNT];
 // The one that is chosen.
 const home_layout_t *home_layout_of(const look_t *look);
 
+// The reading that a finger at (x, y) is on, under the bar: the one whose place is the nearest, for
+// a finger between two of them means one all the same.
+vm_field_t home_layout_field_at(const home_layout_t *layout, uint16_t x, uint16_t y);
+
 #ifdef __cplusplus
 }
 #endif

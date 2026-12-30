@@ -164,7 +164,8 @@ static void the_rings_of_a_percent_are_alike(void)
                              inset_of(&percent, percent.height - 1 - y, true));
         }
     }
-    HAC_CHECK_EQ_U64(with_percents, 9u);  // the units' six, two of 30 pixels and the update's
+    // The units' six, two of 30 pixels, the titles' and the update's.
+    HAC_CHECK_EQ_U64(with_percents, 10u);
 }
 
 // A point is as round as its box lets it be, and a colon is two of them.

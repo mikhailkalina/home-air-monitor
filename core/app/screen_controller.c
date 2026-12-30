@@ -10,10 +10,13 @@
 #include "ui/menu_parts.h"
 #include "ui/screen_battery_empty.h"
 #include "ui/screen_diagnostics.h"
+#include "ui/screen_history.h"
 #include "ui/screen_home.h"
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
+#include "ui/screen_sensor.h"
+#include "ui/screen_sensors.h"
 #include "ui/view_model.h"
 
 screen_controller_config_t screen_controller_config_default(void)
@@ -22,6 +25,7 @@ screen_controller_config_t screen_controller_config_default(void)
     cfg.tap = tap_config_default();
     cfg.diagnostics_timeout_ms = SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS;
     cfg.menu_timeout_ms = SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
+    cfg.history_timeout_ms = SCREEN_CONTROLLER_DEFAULT_HISTORY_TIMEOUT_MS;
     return cfg;
 }
 
@@ -97,56 +101,82 @@ static bool answers_touch(const screen_controller_t *sc, uint64_t at_ms)
     return sc->screen != SCREEN_FIRMWARE_UPDATE || !firmware_update_active(&sc->update);
 }
 
-// What a tap on the menu or on one of its pages asks for, as it is on the glass.
-static menu_answer_t menu_answer(const screen_controller_t *sc, const tap_event_t *tap)
+// What a tap asks for of the screen that is up, as it is on the glass.
+static menu_answer_t answer_to(const screen_controller_t *sc, const tap_event_t *tap)
 {
     const look_t *glass = &sc->shown_look;
     switch (sc->screen) {
+        case SCREEN_HOME:
+            return screen_home_answer(glass, tap->x, tap->y);
         case SCREEN_MENU:
             return screen_menu_answer(glass, tap->x, tap->y);
         case SCREEN_LOOK:
             return screen_look_answer(glass, tap->x, tap->y);
+        case SCREEN_SENSORS:
+            return screen_sensors_answer(glass, tap->x, tap->y);
+        case SCREEN_SENSOR:
+            return screen_sensor_answer(glass, sc->quantity, tap->x, tap->y);
+        case SCREEN_HISTORY:
+            return screen_history_answer(glass, sc->quantity, tap->x, tap->y);
         case SCREEN_LANGUAGES:
             return screen_languages_answer(glass, tap->x, tap->y);
         case SCREEN_DIAGNOSTICS:
             return screen_diagnostics_answer(language_of(glass), tap->x, tap->y);
-        case SCREEN_HOME:
-        case SCREEN_FIRMWARE_UPDATE:
+        case SCREEN_FIRMWARE_UPDATE:  // its error, and anywhere on it
+            return (menu_answer_t){.action = MENU_HOME};
         case SCREEN_BATTERY_EMPTY:
         default:
             return (menu_answer_t){.action = MENU_NOTHING};
     }
 }
 
-static bool to_choose_on(screen_id_t screen)
+// The one that the way back leads to.
+static screen_id_t one_level_up(screen_id_t screen)
 {
-    return screen == SCREEN_MENU || screen == SCREEN_LOOK || screen == SCREEN_LANGUAGES;
+    if (screen == SCREEN_HISTORY) {
+        return SCREEN_SENSOR;
+    }
+    return (screen == SCREEN_SENSOR) ? SCREEN_SENSORS : SCREEN_MENU;
 }
 
-// The screen that `tap` asks for: the one that is up for none.
-static screen_id_t next_screen(const screen_controller_t *sc, const tap_event_t *tap)
+// The screen that `action` asks for: the one that is up for none.
+static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t action)
 {
-    if (sc->screen == SCREEN_HOME) {
-        return screen_home_opens_menu(tap->x, tap->y) ? SCREEN_MENU : SCREEN_HOME;
-    }
-    if (sc->screen == SCREEN_FIRMWARE_UPDATE) {
-        return rest_screen(sc);
-    }
-    switch (menu_answer(sc, tap).action) {
+    switch (action) {
+        case MENU_OPEN:
+            return SCREEN_MENU;
         case MENU_HOME:
             return rest_screen(sc);
         case MENU_BACK:
-            return SCREEN_MENU;
+            return one_level_up(sc->screen);
         case MENU_LOOK:
             return SCREEN_LOOK;
+        case MENU_SENSORS:
+            return SCREEN_SENSORS;
+        case MENU_SENSOR:
+            return SCREEN_SENSOR;
+        case MENU_HISTORY:
+            return SCREEN_HISTORY;
         case MENU_LANGUAGES:
             return SCREEN_LANGUAGES;
         case MENU_DIAGNOSTICS:
             return SCREEN_DIAGNOSTICS;
         case MENU_CHOICE:
+        case MENU_PERIOD:
         case MENU_NOTHING:
         default:
             return sc->screen;
+    }
+}
+
+// What the screen that comes next is of.
+static void go_to_quantity(screen_controller_t *sc, const menu_answer_t *answer)
+{
+    if (answer->action == MENU_SENSOR || answer->action == MENU_HISTORY) {
+        sc->quantity = answer->quantity;
+    }
+    if (answer->action == MENU_HISTORY) {
+        sc->period = GRAPH_HOUR;  // CHOICE, the owner's: whatever it was the last time
     }
 }
 
@@ -163,14 +193,19 @@ screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *p
         return nothing;
     }
     sc->taps++;
-    const menu_answer_t answer = menu_answer(sc, &tap);
+    const menu_answer_t answer = answer_to(sc, &tap);
     if (answer.action == MENU_CHOICE) {
         return (screen_tap_t){SCREEN_TAP_CHOOSES, answer.item, answer.option};
     }
-    const screen_id_t next = next_screen(sc, &tap);
+    if (answer.action == MENU_PERIOD && answer.period != sc->period) {
+        sc->period = answer.period;  // which screen_controller_evaluate() sees
+        return (screen_tap_t){.kind = SCREEN_TAP_CHANGES};
+    }
+    const screen_id_t next = next_screen(sc, answer.action);
     if (next == sc->screen) {
         return nothing;
     }
+    go_to_quantity(sc, &answer);
     // Timed from the finger's lift, which is when the tap became one.
     switch_to(sc, policy, next, SCREEN_BY_TAP, tap.up_ms);
     return (screen_tap_t){.kind = SCREEN_TAP_CHANGES};
@@ -192,8 +227,12 @@ static uint64_t home_at(const screen_controller_t *sc)
     switch (sc->screen) {
         case SCREEN_MENU:
         case SCREEN_LOOK:
+        case SCREEN_SENSORS:
+        case SCREEN_SENSOR:
         case SCREEN_LANGUAGES:
             return untouched_for(sc, sc->cfg.menu_timeout_ms);
+        case SCREEN_HISTORY:
+            return untouched_for(sc, sc->cfg.history_timeout_ms);
         case SCREEN_DIAGNOSTICS:
             return untouched_for(sc, sc->cfg.diagnostics_timeout_ms);
         case SCREEN_FIRMWARE_UPDATE:
@@ -247,6 +286,32 @@ static void build_diagnostics(screen_controller_t *sc, const screen_inputs_t *in
     diag_view_build(&sc->pending_diag, &f);
 }
 
+static screen_graph_t graph_now(const screen_controller_t *sc, const screen_inputs_t *in)
+{
+    return (screen_graph_t){.period = sc->period,
+                            .records = (in->history != NULL) ? in->history->records : 0u};
+}
+
+// Whether the screen that is up, which is none of home and the update, would say something else
+// than it does.
+static bool content_changed(screen_controller_t *sc, const screen_inputs_t *in)
+{
+    if (sc->screen == SCREEN_BATTERY_EMPTY) {
+        return false;  // it is drawn when it is asked for
+    }
+    if (sc->screen == SCREEN_DIAGNOSTICS) {
+        build_diagnostics(sc, in);
+        return !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
+    }
+    if (sc->screen == SCREEN_HISTORY) {
+        const screen_graph_t graph = graph_now(sc, in);
+        if (graph.period != sc->shown_graph.period || graph.records != sc->shown_graph.records) {
+            return true;
+        }
+    }
+    return memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
+}
+
 void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy,
                                 const screen_inputs_t *in, update_decision_t *out)
 {
@@ -258,23 +323,20 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
         update_policy_evaluate(policy, in->reading, home_layout_of(in->look), out);
         return;
     }
-    if (to_choose_on(sc->screen)) {
-        // A person's taps pace it, and the way home is a full refresh.
-        const bool chosen = memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
-        update_policy_evaluate_partial_content(policy, chosen, out);
-        return;
-    }
-    if (sc->screen == SCREEN_BATTERY_EMPTY) {
-        // Nothing on it changes: it is drawn when it is asked for.
-        update_policy_evaluate_partial_content(policy, false, out);
-        return;
-    }
-    build_diagnostics(sc, in);
-    const bool changed =
-        !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
-    // A developer's screen: content redraws stay partial without a count limit
-    // and go out at once (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
-    update_policy_evaluate_partial_content(policy, changed, out);
+    // A person's taps pace the others, and a history a record a minute; none is up for long, and
+    // the way home is a full refresh. So their redraws stay partial without a count limit and go
+    // out at once (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
+    update_policy_evaluate_partial_content(policy, content_changed(sc, in), out);
+}
+
+static void render_history(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
+{
+    sc->pending_graph = graph_now(sc, in);
+    const history_series_t *series =
+        (in->history != NULL) ? history_read(in->history, sc->quantity, in->reading->wall_time_ms,
+                                             graph_period_s(sc->period), SCREEN_HISTORY_COLUMNS)
+                              : NULL;
+    screen_history_render(fb, in->look, sc->quantity, sc->period, series, in->zone);
 }
 
 // The menu, or the page of it that is up.
@@ -286,6 +348,15 @@ static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen
             return;
         case SCREEN_LOOK:
             screen_look_render(fb, in->look);
+            return;
+        case SCREEN_SENSORS:
+            screen_sensors_render(fb, in->look);
+            return;
+        case SCREEN_SENSOR:
+            screen_sensor_render(fb, in->look, sc->quantity);
+            return;
+        case SCREEN_HISTORY:
+            render_history(sc, fb, in);
             return;
         case SCREEN_LANGUAGES:
             screen_languages_render(fb, in->look);
@@ -335,6 +406,7 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
         sc->have_shown_diag = false;  // the next visit draws its screen afresh
     }
     sc->shown_look = sc->pending_look;
+    sc->shown_graph = sc->pending_graph;
     if (!sc->change_pending) {
         return;
     }
@@ -364,6 +436,12 @@ const char *screen_controller_screen_name(screen_id_t screen)
             return "menu";
         case SCREEN_LOOK:
             return "look";
+        case SCREEN_SENSORS:
+            return "sensors";
+        case SCREEN_SENSOR:
+            return "sensor";
+        case SCREEN_HISTORY:
+            return "history";
         case SCREEN_LANGUAGES:
             return "languages";
         case SCREEN_DIAGNOSTICS:

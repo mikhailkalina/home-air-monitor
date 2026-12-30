@@ -25,7 +25,7 @@
 
 #define PANEL_W 960
 #define PANEL_H 540
-#define LINE_COUNT ((unsigned)LOOK_LANGUAGE)  // a line for each choice but the language
+#define LINE_COUNT ((unsigned)LOOK_STYLE + 1u)  // the layout and the style, the first two choices
 
 static uint8_t g_one_pixels[PANEL_W / 2 * PANEL_H];
 static uint8_t g_other_pixels[PANEL_W / 2 * PANEL_H];
@@ -82,11 +82,11 @@ static void every_option_answers_where_it_is_drawn(void)
             HAC_CHECK(changed_in_line(item, kind, left, right, &both));
             // Two options side by side, of one width.
             rect_t first = both;
-            first.w = SCREEN_LOOK_OPTION_W;
+            first.w = MENU_OPTION_W;
             check_corners(kind, left, &first);
             rect_t second = both;
-            second.x = (uint16_t)(both.x + both.w - SCREEN_LOOK_OPTION_W);
-            second.w = SCREEN_LOOK_OPTION_W;
+            second.x = (uint16_t)(both.x + both.w - MENU_OPTION_W);
+            second.w = MENU_OPTION_W;
             check_corners(kind, right, &second);
         }
     }
@@ -102,7 +102,7 @@ static rect_t picture_of(uint8_t style)
 
 // Beside each letter the layout that is chosen, as that style has it: another picture in each
 // style, and another for the other layout where a line or a card of it stands elsewhere, as all
-// but the list's do. No other line changes with the layout.
+// but the list's do.
 static void a_styles_picture_is_of_the_chosen_layout(void)
 {
     for (uint8_t style = 0u; style < STYLE_COUNT; ++style) {
@@ -111,10 +111,6 @@ static void a_styles_picture_is_of_the_chosen_layout(void)
         (void)changed_in_line(LOOK_STYLE, LOOK_LAYOUT, LAYOUT_AIR, LAYOUT_CLIMATE, &changed);
         const unsigned differ = pixels_that_differ(&g_one, picture, &g_other, picture);
         HAC_CHECK((differ > 0u) == (style != STYLE_LIST));
-        HAC_CHECK(
-            !changed_in_line(LOOK_TEMPERATURE, LOOK_LAYOUT, LAYOUT_AIR, LAYOUT_CLIMATE, &changed));
-        HAC_CHECK(
-            !changed_in_line(LOOK_PRESSURE, LOOK_LAYOUT, LAYOUT_AIR, LAYOUT_CLIMATE, &changed));
         // The two that are not chosen, which are drawn in the same inks.
         const uint8_t next = (uint8_t)((style + 1u) % STYLE_COUNT);
         const uint8_t last = (uint8_t)((style + 2u) % STYLE_COUNT);
@@ -232,8 +228,8 @@ static void check_what_the_options_say(const look_t *look)
         const look_item_t item = (look_item_t)i;
         for (uint8_t option = 0u; option < look_option_count(item); ++option) {
             const int32_t middle = on_option(item, option).x;
-            const int32_t left = middle - SCREEN_LOOK_OPTION_W / 2 + FRAME_PX;
-            const int32_t right = middle + SCREEN_LOOK_OPTION_W / 2 - FRAME_PX;
+            const int32_t left = middle - MENU_OPTION_W / 2 + FRAME_PX;
+            const int32_t right = middle + MENU_OPTION_W / 2 - FRAME_PX;
             const int32_t y = on_option(item, option).y;
             const uint8_t paper = (look->chosen[item] == option) ? INK_PRIMARY : INK_BACKGROUND;
             HAC_CHECK(all(paper, left, y - 18, left + PAPER_PX, y + 18));

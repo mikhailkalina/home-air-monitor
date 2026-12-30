@@ -33,12 +33,16 @@ set(HAC_UNIT_TESTS
     test_energy_meter
     test_power_profile
     test_persisted_state
+    test_history
+    test_history_log
+    test_history_series
     test_tap
     test_screen_controller
     test_firmware_update_progress
     test_sensor_manager
     test_languages
     test_view_model
+    test_graph_view
     test_diagnostics_view
     test_diagnostics_facts
     test_home_layouts
@@ -48,6 +52,8 @@ set(HAC_UNIT_TESTS
     test_menu_header
     test_screen_menu
     test_screen_look
+    test_screen_sensors
+    test_screen_history
     test_screen_languages
     test_screen_texts
     test_screen_diagnostics_layout
@@ -79,6 +85,9 @@ endforeach()
 target_link_libraries(test_adp_clock_virtual PRIVATE hac_platform_host)
 target_link_libraries(test_power_status PRIVATE hac_platform_host)
 target_link_libraries(test_look PRIVATE hac_platform_host)
+target_link_libraries(test_screen_controller PRIVATE hac_platform_host)
+target_link_libraries(test_history PRIVATE hac_platform_host)
+target_link_libraries(test_history_log PRIVATE hac_platform_host)
 target_link_libraries(test_energy_model PRIVATE hac_platform_host)
 target_link_libraries(test_energy_meter PRIVATE hac_platform_host)
 target_link_libraries(test_power_profile PRIVATE hac_platform_host)

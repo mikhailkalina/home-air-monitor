@@ -21,6 +21,7 @@
 #include "fake_clock.h"
 #include "fake_rtos.h"
 #include "hac_test.h"
+#include "history/history_log.h"
 #include "reporting/reporter.h"
 #include "sensing/sensor_manager.h"
 
@@ -459,6 +460,16 @@ static void a_look_and_an_extra_measurement(void)
         "I event_loop: CO2 on the move: measuring again now_ms=260050\n");
 }
 
+static void where_the_history_goes_on_and_when_its_flash_fails(void)
+{
+    (void)setup();
+    const history_log_kept_t end = {.open = true, .sequence = 7u, .sector = 6u, .used = 41u};
+    g_core_says.history_status(g_core_says.ctx, HAL_OK, &end, 5200u);
+    g_core_says.history_status(g_core_says.ctx, HAL_ERR_IO, &end, 65200u);
+    fake_esp_log_expect("I event_loop: history status=ok sector=6 slot=41 now_ms=5200\n"
+                        "E event_loop: history status=io sector=6 slot=41 now_ms=65200\n");
+}
+
 int main(void)
 {
     fake_clock_init(&g_clock);
@@ -479,6 +490,7 @@ int main(void)
     HAC_RUN(the_hours_counts);
     HAC_RUN(the_link_on_the_screen);
     HAC_RUN(a_look_and_an_extra_measurement);
+    HAC_RUN(where_the_history_goes_on_and_when_its_flash_fails);
     fake_rtos_stop();
     return hac_test_summary();
 }

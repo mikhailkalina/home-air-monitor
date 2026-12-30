@@ -20,6 +20,7 @@
 #include "app/update_policy.h"
 #include "config/look.h"
 #include "domain/measurement.h"
+#include "history/history.h"
 #include "port_storage.h"
 #include "recording/recorder.h"
 #include "reporting/reporter.h"
@@ -31,7 +32,7 @@ extern "C" {
 
 // Raised by a change of what any field means that leaves the size as it is; a change
 // of size is seen without it (port_storage_t's retained_get()).
-#define PERSISTED_STATE_VERSION 13u
+#define PERSISTED_STATE_VERSION 14u
 
 typedef struct {
     uint32_t magic;
@@ -52,6 +53,7 @@ typedef struct {
     reporter_kept_t reporter;
     link_status_t link_shown;
     recorder_watch_t watch;
+    history_kept_t history;
 
     uint32_t crc32;  // of every byte before it; the last field
 } persisted_state_t;

@@ -24,6 +24,7 @@ add_library(hac_platform_host STATIC
     adp_net_sim.c
     adp_power_sim.c
     adp_storage_host.c
+    adp_flash_host.c
     adp_telemetry_loopback.c
     energy_meter.c
     energy_model.c

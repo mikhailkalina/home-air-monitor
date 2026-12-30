@@ -45,7 +45,15 @@ The owner's, 2026-12-26 and 27:
   the sensors.
 - **The languages have a page of their own** (2026-12-29): ten buttons in two columns,
   English first and the others by the alphabet of their own names ("What the languages ask", at its end).
-- **A tap on a reading opens its graph**, once there are graphs, and does nothing until then.
+- **A tap on a reading opens its graph.** Built 2026-12-30, ADR 0062.
+- **The sensors have a line in the menu and pages under it** (2026-12-30): "Датчики", with what is found there beside it;
+  behind it a list of the five readings; and for each a page with its settings, which are the units of temperature and
+  pressure so far, and the way to its graph, the same one that a tap on the reading opens. Which part measures it is not said there. In Russian not "Сенсоры": in that language's words "Сенсор" is the touch panel already.
+- **The graph's screen has the last hour, 8 hours, day or week**, chosen by buttons on it, and the lowest, the mean and
+  the highest of that time in a row of their own (2026-12-30). It is the first of three that were drawn, it opens on the last
+  hour every time, and what changes on it is redrawn at once and in part, as in the menu.
+- **The history is in the internal flash** (2026-12-30): it outlives a sleep and a loss of power, and needs no card. The
+  partition table is changed once, over USB, for it and for a crash's dump together.
 - **The units are the user's choice**: Celsius or Fahrenheit; hPa, mmHg, inHg or kPa. Celsius and hPa
   until another is chosen, whatever the language, and English until another language is.
 - **The time stays in the bar**, an arrow before it, with the date when it is of another day.
@@ -73,16 +81,15 @@ this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 
 ## The home screen, as drawn
 
-**The six screens as they are now are in the golden frames**, `tests/golden/screen_home_cards_*.png`, `lines` and
-`list`, and the menu and its pages in `screen_menu*.png`, `screen_look*.png` and `screen_languages*.png`. The mocks here are the first ones, agreed on with the owner on
-2026-12-27 and built that week. ADR 0060 replaced their looks a day later: the places, the sizes, the typeface and
-"all five alike". What they say of each state holds, and so does all of this section but where it says otherwise.
+Both pictures are of the firmware of 2026-12-30, put together from the golden frames, `tests/golden/screen_home_*.png`,
+`screen_menu.png`, `screen_look.png`, `screen_languages.png`, `screen_sensor*.png` and `screen_history_*.png`, which are what holds when the two differ. Until that day the
+first mocks stood here, agreed on with the owner on 2026-12-27, whose looks ADR 0060 had replaced a day later.
 
-![Each layout as it is on an ordinary day, and with its readings in other states](phase-6-home-screen.png)
+![Each style in each of its two layouts on an ordinary day, and one of them with its readings in other states](phase-6-home-screen.png)
 
 **What a place can show** is the same in every style and layout:
 
-![The places of the bar and of a reading, what each can show, and the menu](phase-6-home-map.png)
+![The places of the bar and of a reading, what each can show, the menu, its pages and a reading's history](phase-6-home-map.png)
 
 | Place | What it shows |
 |---|---|
@@ -344,7 +351,7 @@ In this order:
    come after the languages, as "a second theme, by a designer", and be the test of whether the seam is in
    the right place. The seam was not, and ADR 0060 moved it. *Built 2026-12-28.*
 6. The languages, ten of them, and their page. *Built 2026-12-29, ADR 0061; on the board since that day, and the words are drafts.*
-7. History, and a graph for a tap on a reading.
+7. History, and a graph for a tap on a reading. *Built 2026-12-30, ADR 0062; on the board since that day.*
 
 The update and empty-cell screens get the languages, and need no styles.
 
@@ -373,17 +380,15 @@ So these are left as well, a branch for each, after the languages and the graphs
 2. **Firmware over the network**, after the first and not before it: an image has the passwords in plain text today, and
    one offered on the network would give them to whoever asks. An image with BSEC comes from the owner's own network in
    any case, never from a public release: the library is Bosch's (`THIRD_PARTY_NOTICES.md`).
-3. **A crash's dump kept in flash**, for the next boot to put on the card. It needs a partition, which `partitions.csv` does
-   not have, and `storage`, 7.9 MB, is unused. A new partition table takes a flash over USB. The graphs' history may want
-   that flash too, so the two are to be settled together, and the table changed once.
+3. **A crash's dump kept in flash**, for the next boot to put on the card. Its partition, `coredump`, a megabyte, came with the
+   history's (ADR 0062), so that a board flashed over USB since then needs no other table for it.
 4. **The SCD41's calibration** (`requirements.md` 13.1, 17.3): a forced one, in outdoor air, and the automatic one
-   switched on and off. The driver offers neither; the sensor runs with the automatic one on, as it comes.
+   switched on and off, on CO2's page behind "Sensors". The driver offers neither; the sensor runs with the automatic one on, as it comes.
 5. **A contract suite for `port_display`**, over the PC's displays and the board's.
 
 ## Still open
 
 - A native speaker's reading of each translation.
-- With the graphs: how long a time they show, and where it is kept.
 
 ## Until then
 

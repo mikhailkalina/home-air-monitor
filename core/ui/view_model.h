@@ -208,6 +208,9 @@ bool view_model_same_numbers(const air_sample_t *a, const air_sample_t *b, const
 // (above, "The IAQ cell").
 quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air);
 
+// Its own, whatever there is of it.
+quantity_t view_model_own_quantity(vm_field_t field);
+
 // Builds the whole view from one reading. `now_ms` is port_clock's monotonic
 // time at the moment `reading->wall_time_ms` was read -- both loops read the
 // two together, after the poll -- so that a value measured at ts_ms was
@@ -219,9 +222,31 @@ quantity_t view_model_quantity(vm_field_t field, const air_sample_t *air);
 void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t now_ms,
                       const time_zone_t *zone, const look_t *look);
 
-// A unit as the screens write it, "°F" or "mmHg".
-const char *view_model_temperature_unit(temperature_unit_t unit);
-const char *view_model_pressure_unit(pressure_unit_t unit, const language_t *language);
+// How a quantity is written in the units and the language of `look`, for the screens that show
+// one of them by itself.
+typedef struct {
+    const char *name;  // in full
+    const char *unit;  // "°F", "mmHg"; "" for IAQ
+    // What a value as it is measured becomes: it times `scale`, and `offset` more.
+    float scale;
+    float offset;
+    look_item_t chosen_by;  // which choice has its unit; LOOK_ITEM_COUNT: there is only this one
+} vm_quantity_t;
+
+vm_quantity_t view_model_describe(quantity_t quantity, const look_t *look);
+
+// The number that the home screen would show for `value`, which is as it is measured: into `dst`,
+// VM_TEXT_MAX long.
+void view_model_value_text(char *dst, size_t cap, quantity_t quantity, float value,
+                           const look_t *look);
+
+// Any number with so many decimals, and `language`'s sign before them. As above.
+void view_model_number_text(char *dst, size_t cap, float value, unsigned decimals,
+                            const language_t *language);
+
+// "14:07", and a date as the language writes it, "28.12"; both into VM_TEXT_MAX.
+void view_model_time_text(char *dst, size_t cap, const civil_time_t *t);
+void view_model_date_text(char *dst, size_t cap, const civil_time_t *t, const language_t *language);
 
 // A local time of day as the screens write it: "HH:MM", with `language`'s date before it
 // when `at_wall_ms` falls on an earlier local day than `now_wall_ms`; both

@@ -54,8 +54,8 @@ on its own.
   `scripts/check_sources.sh` holds `core/`, `ports/` and `drivers/` to allow-lists of headers
   (`docs/architecture.md` 2.1): what is not listed is refused.
 - The directories of `core/` depend one way, `ports/` among them: `domain`, `text`, `frame`,
-  `ports`, `config`, `ui`, `sensing`, `recording`, `reporting`, `app`; each includes only itself and the
-  ones before it (ADR 0046, `HAC_CORE_ORDER` in the same script). A new one gets its place first.
+  `ports`, `config`, `history`, `ui`, `sensing`, `recording`, `reporting`, `app`; each includes only
+  itself and the ones before it (ADR 0046, `HAC_CORE_ORDER` in the same script). A new one gets its place first.
 - `ports/` is headers only — no `.c` files, no dependencies.
 - `platform/<name>/` implements the ports and contains no business logic.
 - `drivers/` depend only on `ports/*.h` (bus, clock, log, `port_input.h`, and `port_sensor.h`
@@ -172,12 +172,13 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-env scenarios/normal_day.csv --time-scale 60 --duration 600
 
 # Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
-# stripes, which open the menu, its line Screen, mmHg, the way back to the menu, and the house, home
-# from any page; Languages is at 600,188, Diagnostics at 600,265, and a line answers on its button.
+# stripes, which open the menu, its line Sensors, Pressure, mmHg, its History, 8 hours, and the house,
+# home from any page. The menu's Screen is at 600,111, Languages at 600,265, Diagnostics at 600,342, and
+# a line answers on its button; the way back is at 200,36, and a reading at home opens its history.
 # The window's clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --taps "30:60,30;35:600,111;40:523,337;50:200,36;55:60,30"
+    --taps "30:60,30;35:600,188;40:600,419;45:523,188;50:600,111;60:360,490;70:60,30"
 
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump
@@ -200,7 +201,8 @@ HAC_MQTT_PASSWORD=... ./build/host-debug/apps/simulator/simulator --headless --d
 . $HOME/esp/esp-idf/export.sh
 cd apps/firmware_esp32 && idf.py build
 # Flash with everything flash_args names -- ota_data_initial.bin at 0xf000 above all: after an
-# update from the card (ADR 0037) the board boots ota_1, and an app alone at 0x20000 never boots.
+# update from the card (ADR 0037) the board boots ota_1, and an app alone at 0x20000 never boots. An
+# update from the card brings no partition table: without `history` there are no graphs (ADR 0062).
 # Or copy build/home_air_monitor.bin to the card's root (the USB disk, ADR 0036) and eject.
 
 # Firmware with Wi-Fi (ADR 0032): the network in the gitignored overlay, layered last over
@@ -393,11 +395,11 @@ Phase 6, the interface (`docs/phase-6-ui.md`), is under way, a branch for each s
 order". Done of it: all before the languages, the home screen drawn from tables and its redraws by
 what the layout shows (ADR 0056), its states in icons, with fonts of any characters (ADR 0057), the
 menu that the stripes open, for the layout and the units (ADR 0058), three styles in each of
-two layouts, a table for each (ADR 0060), and ten languages, whose words are drafts until a native
-speaker has read them (ADR 0061).
+two layouts, a table for each (ADR 0060), ten languages, whose words are drafts until a native
+speaker has read them (ADR 0061), and the history of the readings in flash of its own, with a graph of
+each (ADR 0062), whose partition table a board gets over USB alone.
 
-Next: the rest of phase 6: the graphs, and what its plan lists under "What the phase was to
-have before this plan". Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
+Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan". Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open
 items of `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over
 unattended days, which are the acceptance of requirements 16, "Phase 3", and the sensors'

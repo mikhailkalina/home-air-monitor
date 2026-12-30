@@ -102,6 +102,7 @@
 
 #include "adp_clock_virtual.h"
 #include "adp_files_dir.h"
+#include "adp_flash_host.h"
 #include "adp_log_console.h"
 #include "adp_storage_host.h"
 #include "app/app_core.h"
@@ -114,6 +115,7 @@
 #include "epd_model.h"
 #include "frame/framebuffer.h"
 #include "hal_status.h"
+#include "history/history.h"
 #include "host_time.h"
 #include "port_clock.h"
 #include "port_log.h"
@@ -142,12 +144,16 @@
 // move by itself, and the loop must.
 #define SIM_OVERDUE_STEP_MS 1000u
 
+// The history's part of the board's flash: a megabyte (apps/firmware_esp32/partitions.csv).
+#define SIM_HISTORY_SECTORS 256u
+
 // What the simulated chip has in its RAM, and loses in a deep sleep; the sensors'
 // drivers' and the reporter's parts of it are in their rigs.
 typedef struct {
     sensor_manager_t sensors;
     power_status_t power;
     persisted_state_t sleep_room;
+    history_t history;
     app_core_t core;
     recorder_t recorder;
 } sim_ram_t;
@@ -191,6 +197,8 @@ typedef struct {
     sim_panel_t panel;
     sim_power_t power;
     adp_storage_host_t storage;
+    adp_flash_host_t flash;
+    uint8_t flash_bytes[SIM_HISTORY_SECTORS * ADP_FLASH_HOST_SECTOR_BYTES];
     sim_telemetry_t telemetry;
     sim_card_t card;
 
@@ -330,6 +338,7 @@ static void facts(void *ctx, screen_inputs_t *in)
 // Set up by a power-on and by every boot after a deep sleep alike.
 static bool set_up_core(sim_t *s)
 {
+    history_init(&s->ram.history, adp_flash_host_port(&s->flash));
     const app_core_deps_t deps = {
         .clock = s->clock,
         .display = s->panel.display,
@@ -338,6 +347,7 @@ static bool set_up_core(sim_t *s)
         .sensors = &s->ram.sensors,
         .power = has_power(s) ? &s->ram.power : NULL,
         .reporter = has_telemetry(s) ? &s->telemetry.reporter : NULL,
+        .history = &s->ram.history,
         .glass_pixels = s->glass_pixels,
         .glass_pixels_size = s->frame_bytes,
         .storage = adp_storage_host_port(&s->storage),
@@ -357,6 +367,8 @@ static bool start_core(sim_t *s)
     s->core_log.panel = s->panel.model;
     s->core_log.meter = has_power(s) ? &s->power.meter : NULL;
     (void)adp_storage_host_init(&s->storage, NULL);
+    adp_flash_host_init(&s->flash, s->flash_bytes, SIM_HISTORY_SECTORS);
+    adp_flash_host_erase_all(&s->flash);
     if (!set_up_core(s)) {
         fprintf(stderr, "cannot start the core: no memory for a %zu-byte frame?\n", s->frame_bytes);
         return false;

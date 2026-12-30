@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "adp_clock_virtual.h"
+#include "adp_flash_host.h"
 #include "adp_i2c_fake.h"
 #include "adp_net_sim.h"
 #include "adp_power_sim.h"
@@ -19,6 +20,8 @@
 #include "fake_clock.h"
 #include "fake_device.h"
 #include "hac_test.h"
+#include "history/history.h"
+#include "history/history_log.h"
 #include "i2c_models/bme680_model.h"
 #include "i2c_models/scd41_model.h"
 #include "reporting/topics.h"
@@ -54,6 +57,9 @@ static bme680_model_t g_bme680_model;
 static scenario_world_t g_world;
 static adp_power_sim_t g_supply;
 static adp_storage_host_t g_storage;
+#define HISTORY_SECTORS 32u  // of 255 records: days of them
+static uint8_t g_flash_bytes[HISTORY_SECTORS * ADP_FLASH_HOST_SECTOR_BYTES];
+static adp_flash_host_t g_flash;
 static fake_clock_t g_panel_clock;  // the panel's own: a refresh takes the core no time
 static fake_panel_t g_panel;
 static adp_net_sim_t g_net;
@@ -75,6 +81,7 @@ static struct {
     sensor_manager_t sensors;
     power_status_t power;
     reporter_t reporter;
+    history_t history;
     time_zone_t zone;
     persisted_state_t sleep_room;
     uint8_t glass_pixels[FAKE_PANEL_BYTES];
@@ -278,6 +285,7 @@ static void boot(void)
     set_up_sensors();
     set_up_power();
     set_up_reporter();
+    history_init(&g_ram.history, adp_flash_host_port(&g_flash));
     g_ram.woken = false;
     g_ram.due_ms = 0u;
     g_ram.zone = time_zone_eu(120);
@@ -288,6 +296,7 @@ static void boot(void)
         .sensors = &g_ram.sensors,
         .power = &g_ram.power,
         .reporter = g_cfg.reports ? &g_ram.reporter : NULL,
+        .history = &g_ram.history,
         .glass_pixels = g_ram.glass_pixels,
         .glass_pixels_size = sizeof(g_ram.glass_pixels),
         .storage = adp_storage_host_port(&g_storage),
@@ -329,6 +338,8 @@ void battery_rig_begin(const battery_rig_config_t *cfg, battery_rig_day_t *day)
     make_the_room();
     adp_power_sim_init(&g_supply, POWER_SOURCE_BATTERY, BATTERY_RIG_CELL_MV);
     HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
+    adp_flash_host_init(&g_flash, g_flash_bytes, HISTORY_SECTORS);
+    adp_flash_host_erase_all(&g_flash);
     fake_clock_init(&g_panel_clock);
     fake_panel_init(&g_panel, &g_panel_clock);
     set_up_the_broker();
@@ -341,6 +352,22 @@ void battery_rig_begin(const battery_rig_config_t *cfg, battery_rig_day_t *day)
     }
 }
 
+static void count_a_record(void *ctx, const history_record_t *r)
+{
+    (void)ctx;
+    (void)r;
+    g_day->records++;
+}
+
+// As whoever finds the flash would read it.
+static void count_the_history(void)
+{
+    static history_log_t log;
+    history_log_init(&log, adp_flash_host_port(&g_flash));
+    HAC_CHECK_EQ_INT(history_log_visit(&log, UINT32_MAX, count_a_record, NULL), HAL_OK);
+    g_day->history = sum_of(g_flash_bytes, sizeof(g_flash_bytes));
+}
+
 void battery_rig_end(void)
 {
     if (!g_asleep) {
@@ -351,6 +378,8 @@ void battery_rig_end(void)
     }
     HAC_CHECK_EQ_INT(g_day->verdicts[APP_SLEEP_NOT_STORED], 0);
     HAC_CHECK_EQ_INT(g_broker.retained_overflow, 0);
+    HAC_CHECK_EQ_INT(g_flash.overwrites, 0);
+    count_the_history();
     g_day = NULL;
 }
 

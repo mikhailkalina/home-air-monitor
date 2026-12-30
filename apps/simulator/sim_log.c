@@ -75,6 +75,14 @@ static void paced(void *ctx, const duty_cycle_note_t *note, uint64_t now_ms)
     }
 }
 
+static void history_status(void *ctx, hal_status_t status, const history_log_kept_t *end,
+                           uint64_t now_ms)
+{
+    (void)ctx;
+    printf("[history] %s, written on from sector %u slot %u now_ms=%llu\n", hal_status_name(status),
+           end->sector, end->used, (unsigned long long)now_ms);
+}
+
 static void link_changed(void *ctx, link_status_t shown, uint32_t changes, uint64_t now_ms)
 {
     (void)ctx;
@@ -156,6 +164,7 @@ app_observer_t sim_log_observer(sim_log_t *l)
         .mode_changed = mode_changed,
         .look_chosen = look_chosen,
         .paced = paced,
+        .history_status = history_status,
         .link_changed = link_changed,
         .redraw_begins = redraw_begins,
         .redraw_ended = redraw_ended,

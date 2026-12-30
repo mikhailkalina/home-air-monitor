@@ -56,6 +56,8 @@ idf_component_register(
         ${HAC_ROOT}/platform/esp32_t5s3/board_markers.c
         # port_storage over NVS and RTC slow memory (docs/adr/0051).
         ${HAC_ROOT}/platform/esp32_t5s3/adp_storage.c
+        # port_flash over a data partition (docs/adr/0062).
+        ${HAC_ROOT}/platform/esp32_t5s3/adp_flash.c
     INCLUDE_DIRS
         ${HAC_ROOT}/platform/esp32_t5s3
     PRIV_INCLUDE_DIRS
@@ -84,6 +86,7 @@ idf_component_register(
         esp_netif
         esp_event
         nvs_flash
+        esp_partition
         # The MQTT client (adp_mqtt.c): esp-mqtt, bundled with ESP-IDF
         # (THIRD_PARTY_NOTICES.md).
         mqtt

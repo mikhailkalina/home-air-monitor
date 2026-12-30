@@ -26,40 +26,20 @@ typedef struct {
 static const line_t k_lines[] = {
     {&home_icons.layout, WORD_LAYOUT, LOOK_LAYOUT},
     {&home_icons.style, WORD_STYLE, LOOK_STYLE},
-    {&home_icons.symbol_34[QUANTITY_TEMPERATURE], WORD_TEMPERATURE, LOOK_TEMPERATURE},
-    {&home_icons.symbol_34[QUANTITY_PRESSURE], WORD_PRESSURE, LOOK_PRESSURE},
 };
 #define LINE_COUNT ((int32_t)(sizeof(k_lines) / sizeof(k_lines[0])))
-
-// --- what is under a finger --------------------------------------------------------
-
-static int32_t option_x(uint8_t option)
-{
-    return MENU_VALUE_X + option * (SCREEN_LOOK_OPTION_W + SCREEN_LOOK_OPTION_GAP);
-}
-
-static menu_answer_t option_at(look_item_t item, int32_t x)
-{
-    const int32_t reach = SCREEN_LOOK_OPTION_GAP / 2;
-    for (uint8_t i = 0u; i < look_option_count(item); ++i) {
-        const int32_t left = option_x(i);
-        if (x >= left - reach && x <= left + SCREEN_LOOK_OPTION_W + reach) {
-            return (menu_answer_t){.action = MENU_CHOICE, .item = item, .option = i};
-        }
-    }
-    return (menu_answer_t){.action = MENU_NOTHING};
-}
 
 menu_answer_t screen_look_answer(const look_t *look, uint16_t x, uint16_t y)
 {
     const int32_t line = menu_line_at(y);
     if (line == MENU_NO_LINE) {
-        return menu_header_answer(language_of(look), WORD_SCREEN, x, y);
+        const menu_header_t header = menu_header_of(language_of(look), WORD_SCREEN);
+        return menu_header_answer(&header, x, y);
     }
     if (line >= LINE_COUNT) {
         return (menu_answer_t){.action = MENU_NOTHING};
     }
-    return option_at(k_lines[line].item, x);
+    return menu_option_at(k_lines[line].item, x);
 }
 
 // --- drawing -------------------------------------------------------------------------
@@ -207,29 +187,15 @@ static const char *option_text(look_item_t item, uint8_t option, const language_
         [LAYOUT_AIR] = WORD_AIR, [LAYOUT_CLIMATE] = WORD_CLIMATE};
     static const char *const k_styles[STYLE_COUNT] = {
         [STYLE_CARDS] = "A", [STYLE_LINES] = "B", [STYLE_LIST] = "C"};
-    switch (item) {
-        case LOOK_LAYOUT:
-            return language->words[k_layouts[option]];
-        case LOOK_STYLE:
-            return k_styles[option];
-        case LOOK_TEMPERATURE:
-            return view_model_temperature_unit((temperature_unit_t)option);
-        case LOOK_PRESSURE:
-            return view_model_pressure_unit((pressure_unit_t)option, language);
-        case LOOK_LANGUAGE:  // has a page of its own
-        case LOOK_ITEM_COUNT:
-        default:
-            return "";
-    }
+    return (item == LOOK_STYLE) ? k_styles[option] : language->words[k_layouts[option]];
 }
 
 static void draw_option(framebuffer_t *fb, int32_t line_y, look_item_t item, uint8_t option,
                         const look_t *look)
 {
-    const int32_t x = option_x(option);
-    const button_inks_t inks =
-        menu_draw_button(fb, x, line_y, SCREEN_LOOK_OPTION_W, look->chosen[item] == option);
-    const int32_t middle = (item == LOOK_STYLE) ? STYLE_LETTER_X : SCREEN_LOOK_OPTION_W / 2;
+    button_inks_t inks;
+    const int32_t x = menu_draw_option(fb, line_y, option, look->chosen[item] == option, &inks);
+    const int32_t middle = (item == LOOK_STYLE) ? STYLE_LETTER_X : MENU_OPTION_W / 2;
     menu_draw_button_text(fb, x + middle, line_y, option_text(item, option, language_of(look)),
                           inks.ink);
     if (item == LOOK_STYLE) {
@@ -244,7 +210,8 @@ static void draw_option(framebuffer_t *fb, int32_t line_y, look_item_t item, uin
 void screen_look_render(framebuffer_t *fb, const look_t *look)
 {
     const language_t *language = language_of(look);
-    menu_draw_page(fb, language, WORD_SCREEN);
+    const menu_header_t header = menu_header_of(language, WORD_SCREEN);
+    menu_draw_page(fb, &header);
     for (int32_t i = 0; i < LINE_COUNT; ++i) {
         const line_t *line = &k_lines[i];
         if (i > 0) {

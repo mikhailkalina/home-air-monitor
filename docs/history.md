@@ -1644,3 +1644,31 @@ under it where they have 2. The owner had it drawn as they are.
 
 Of the review's 48 frames 20 are the device's now, bit for bit. The others differ by what was decided after it: 21 by the drop's
 light, the one on USB by the charge's row as well, three by the palette, four by the diagnostics as one table.
+
+## Phase 6, step 7: the history of the readings
+
+Branch `phase-6-graphs`, 2026-12-30 (ADR 0062; ADR 0046 and 0058, amended). The owner's wish: a line for the sensors in the menu, behind it
+the five readings, behind each its settings and its graph, and the same graph at a tap on the reading at home; the last hour, eight hours,
+day or week; the lowest, the mean and the highest; kept in the internal flash. They were shown three screens at the panel's size, over a week
+that the board had recorded, and took the first, to open on the last hour. The line that named the sensor's part went at their word.
+
+What it brought, from the flash up: `port_flash` with its contract, a ring of records over raw sectors, a series of 840 columns made in
+one pass, the graph's marks at round numbers of the chosen unit, and four pages more. The units moved from the page "Screen" to
+those of temperature and pressure. The partition table has the room for a crash's report too, so that it changes once.
+
+Two things that the drawings did not show were settled by the code. A mean of the records would have been a mean of USB's, which are
+five times as many as a battery's: it is of the time. And a column of a week is twelve minutes, so that it keeps its least and
+its most, or an airing would fall between two of them.
+
+**What was compared.** A day of deep sleeps over the real drivers leaves the same history, byte for byte, as the same day awake. The home screen's
+golden frames did not change; those of the menu and of its page "Screen" did, which have a line more and two lines fewer, and
+nine are new. The image is 14 KB larger with BSEC, 1.56 MB.
+
+**Twenty-eight faults put in on purpose**: twenty-one were found at once. Four showed a test that was missing -- the margin beside the last period's
+button, a finger that is nearer to one reading by the straight line and to another by the sum of its two distances, a record that did not wait for the
+wake's second sensor, and a line drawn into the axis -- and have one now. One showed code that nothing needed, a guard against two times that
+meet: they cannot, and a test over a week of quarter hours, with the clocks set back in it, says so instead. Two change nothing that
+can be told from outside: which of two equally near readings a finger is on, and a comparison that the next one makes too.
+
+On the board the ring goes on after a restart, and `port_flash`'s contract passes there. What a finger opens is still to be seen, and so is a night on a
+battery (`docs/hardware/board_notes.md`, open items).

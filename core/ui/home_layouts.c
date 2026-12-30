@@ -2,6 +2,8 @@
 
 #include "ui/home_layout.h"
 
+#include <stdint.h>
+
 #include "ui/fonts/font_roboto.h"
 
 #define COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
@@ -273,4 +275,30 @@ const home_layout_t home_layouts[STYLE_COUNT][LAYOUT_COUNT] = {
 const home_layout_t *home_layout_of(const look_t *look)
 {
     return &home_layouts[look->chosen[LOOK_STYLE]][look->chosen[LOOK_LAYOUT]];
+}
+
+// How far `at` is from the pixels `from` to `from + size - 1`.
+static int32_t off(int32_t at, int32_t from, int32_t size)
+{
+    if (at < from) {
+        return from - at;
+    }
+    return (at >= from + size) ? at - (from + size - 1) : 0;
+}
+
+vm_field_t home_layout_field_at(const home_layout_t *layout, uint16_t x, uint16_t y)
+{
+    vm_field_t nearest = layout->widgets[0].field;
+    int32_t least = INT32_MAX;
+    for (size_t i = 0u; i < layout->widget_count; ++i) {
+        const rect_t *place = &layout->widgets[i].place;
+        const int32_t across = off(x, place->x, place->w);
+        const int32_t down = off(y, place->y, place->h);
+        const int32_t far = across * across + down * down;
+        if (far < least) {
+            least = far;
+            nearest = layout->widgets[i].field;
+        }
+    }
+    return nearest;
 }

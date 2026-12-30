@@ -707,6 +707,8 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
   the display adapter logs which heap its framebuffer came from. An allocation
   that lands in internal RAM by accident works until Wi-Fi claims its share, and
   then fails far from its cause.
+- **A week later it is scarcer**: with a session 31,303 bytes were free on 2026-12-30, and 27,831 at the least, of
+  275,079 at the start. The history of the readings is none of it: the evening before it was the same.
 - **"IRAM 100 % used" in `idf.py size` is not a shortage.** IRAM and DRAM are
   two views onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
@@ -717,6 +719,10 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
   update in October. Every task logs its own as it falls (`stack low-water mark`).
 
 Matter will claim its share of both: measure again when it lands (phase 7).
+
+**The flash**, 16 MB (`apps/firmware_esp32/partitions.csv`): two app slots of 4 MB; then, since 2026-12-30, 1 MB of the readings' history,
+1 MB for a crash's dump, which nothing writes yet, and 5.9 MB unused. A table comes over USB alone, never with an update
+from the card (ADR 0062). This board has the present one.
 
 ## Open items
 
@@ -755,6 +761,8 @@ its entry.
 - **What the SCD41 refuses while it is busy**, its address or the command byte:
   `adp_i2c`'s log at DEBUG tells. ("What the SCD41 does where its datasheet is
   silent")
+- **The test app right after the firmware**: the SCD41 is still measuring then, and `port_sensor`'s contract gives up on it after
+  2 s, where its next reading may be 5 s away. The suite's to mend, not the driver's. ("The history of the readings")
 - **The bus's pull-ups as fitted, and its rise time.** 100 kHz until they are
   known. ("Whether the I2C bus has external pull-ups")
 - **An address-only probe that one time in 2,500 finds a device where there is none.** ("Addresses that a scan
@@ -908,6 +916,15 @@ its entry.
   - a stale number at 10, as nothing was stale that day;
   - a choice of layout, style and unit after a restart, an update and a deep sleep: the log does not name what a boot has
     read, so it is the owner's to see.
+- **The history of the readings** (ADR 0062), recorded since 2026-12-30 ("The history of the readings" in the log); still to be seen:
+  - the graphs by eye, on a day of the owner's own readings: a curve of 3 px, the rings, a line across in the grey of 11, and what a
+    partial refresh leaves where the curve before it was;
+  - how long the glass takes from a tap: the simulator has 1.8 s for a graph that opens and 0.85 for another period, both by
+    the panel alone; a week's, which is 160 KB of flash, once there is a week;
+  - the event loop's stack once a graph has been drawn, 3,468 bytes being left without;
+  - a finger between two readings, and whether anybody finds without being told that a reading answers;
+  - on a battery: a record for each wake that measured, and the ring's end after a sleep;
+  - a sector's erasure, every four hours on USB: whether anything shows of the some tens of milliseconds.
 - **The languages** (ADR 0061), on the board since 2026-12-29 and working, by the owner ("The languages on the board"); one by one
   still to be seen:
   - the page of them: a tap on each, and the menu's globe told for what it is by whoever cannot read the word;

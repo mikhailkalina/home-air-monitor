@@ -69,7 +69,7 @@ The core must be able to serialize its state before sleeping and restore it afte
 3. `platform/<name>/` implements the ports. It contains no business logic and calls no core functions other than publishing events.
 4. `drivers/` (BME68x, SCD4x, GT911, EPD) depend only on `ports/*.h` — the bus, the clock, the log, `port_sensor.h` with the domain types it brings (`core/domain/measurement.h`), and `port_input.h` — and therefore build and test on a PC. A driver's `sensor_source_t` wrapper lives beside it in `drivers/`, not in `platform/` (ADR 0014), and so does the GT911's `port_input` implementation (ADR 0025). Vendored code under `drivers/*/vendor/` keeps its own includes.
 5. `apps/<name>/` is the only place where **composition** (wiring) happens: adapters are constructed and handed to the core.
-6. The directories of `core/` depend in one direction, with `ports/` among them: `domain`, `text`, `frame`, `ports`, `config`, `ui`, `sensing`, `recording`, `reporting`, `app`. Each includes its own headers and those of the directories before it, never of one after it (ADR 0046). A new directory gets its place in that order first.
+6. The directories of `core/` depend in one direction, with `ports/` among them: `domain`, `text`, `frame`, `ports`, `config`, `history`, `ui`, `sensing`, `recording`, `reporting`, `app`. Each includes its own headers and those of the directories before it, never of one after it (ADR 0046). A new directory gets its place in that order first.
 
 Enforced in CI by `scripts/check_sources.sh`, as an allow-list: a header that is not on it is refused, whatever its name.
 
@@ -112,13 +112,16 @@ home-air-monitor/
 │   ├── frame/                      # the framebuffer, port_display's too
 │   ├── config/                     # over port_storage: the look, which layout, style, units and
 │   │                               #   language the home screen has (ADR 0058, 0060, 0061)
+│   ├── history/                    # what was read, a record a minute, in a ring over port_flash;
+│   │                               #   and one quantity of it as a graph needs it (ADR 0062)
 │   ├── ui/                         # view_model.c, diagnostics_view.c: what is said, decided;
 │   │                               #   home_layouts.c, where and how the home screen has it, a table
 │   │                               #   for each style and layout (ADR 0060); screen_*.c: drawn, with gfx.c,
 │   │                               #   fonts/ and icons/, both generated (ADR 0057); the menu's and
 │   │                               #   its pages', over menu_parts.c, also say what is under a finger,
 │   │                               #   which is a button.c wherever it leads somewhere
-│   │                               #   (ADR 0058); languages.c, every word in every language (ADR 0061)
+│   │                               #   (ADR 0058); graph_view.c, what a graph says and how high it is
+│   │                               #   (ADR 0062); languages.c, every word in every language (ADR 0061)
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
 │   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024)
 │   ├── reporting/                  # what goes over MQTT and when: reporter.c between port_net and
@@ -193,7 +196,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| Graphs, then what else phase 6 was to have -- the network's settings on the device, firmware over the network, a crash's dump, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
+| What else phase 6 was to have -- the network's settings on the device, firmware over the network, a crash's dump, for which the partition table has room, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 
@@ -536,6 +539,23 @@ struct port_power_s {
 };
 ```
 
+**What is written little by little and for ever is a port of its own too** (phase 6, ADR 0062): the history of the readings, a megabyte of flash without a file system, written sixteen bytes at a time.
+
+```c
+/* ports/port_flash.h -- the full promises are in the header */
+typedef struct port_flash_s port_flash_t;
+struct port_flash_s {
+    uint32_t sector_bytes;   /* what one erase() clears */
+    uint32_t sector_count;   /* 0: there is no such area */
+    hal_status_t (*read)(port_flash_t*, uint32_t offset, void *data, size_t size);
+    hal_status_t (*write)(port_flash_t*, uint32_t offset, const void *data, size_t size);
+    hal_status_t (*erase)(port_flash_t*, uint32_t sector);
+    void *impl;
+};
+```
+
+A partition is one implementation (`adp_flash.c`), memory that keeps a NOR flash's rules the other (`adp_flash_host.c`). A board whose partition table is older than the firmware has no such area, and runs without a history.
+
 **The power port** (ADR 0043) has `source()` -- USB, the battery, or unknown on a board without a sense line -- and `battery_mv()`, the battery's node in millivolts, which the core turns into a percentage itself (`core/app/power_status.h`, ADR 0040's gauge); `power_source_t` lives in `core/domain/measurement.h`, beside the reading that carries it, and both are in the state message for Home Assistant (ADR 0054). The sleep is not a call of it: the core only says whether the device may sleep, and the composition does it, by the platform's own means (6.1, 7.3).
 
 **Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). What arrives is Home Assistant's birth. On a battery there is a session per report instead: the reporter brings the network up, says what is due, waits for `settled()`, says goodbye and takes the network down (ADR 0052). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- a session, no broker or no Wi-Fi once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end. The signal is in that reading too and asks for no redraw (ADR 0057).
@@ -619,6 +639,7 @@ typedef struct {
     sensor_manager_t   *sensors;     /* set up: its sources and priorities are the composition's */
     power_status_t     *power;       /* set up over port_power, or NULL */
     reporter_t         *reporter;    /* set up over port_net and port_telemetry, or NULL */
+    history_t          *history;     /* set up over port_flash, or NULL: no graphs */
     uint8_t            *glass_pixels;    /* a second frame, in whichever memory has the room */
     size_t              glass_pixels_size;
     port_storage_t     *storage;     /* keeps the look, and the state through a deep sleep; or NULL */
@@ -872,7 +893,7 @@ The same file runs:
 
 This is what makes "it works in the simulator" mean "it will work on hardware". Without contract tests, abstractions inevitably diverge at the edges — NVS key length limits, behaviour on a full partition, I²C error codes.
 
-The suites that exist run that way: `port_clock` and `port_log` at every boot, `port_i2c` and `port_sensor` in the test app, `port_files` against a directory on the host and against the board's microSD card in the test app (ADR 0024), and `port_input` against the GT911 driver over its model, the simulator's scripted taps and its window's mouse on the host and against the real controller in the test app (ADR 0025), and `port_net` and `port_telemetry` against the simulated network and the loopback client of the broker model on the host, and `port_telemetry` against libmosquitto and a private mosquitto broker on the host and in CI (ADR 0030 and its amendment), and `port_net` against the board's Wi-Fi station in the test app when the image has a network to join (ADR 0032), and `port_telemetry` against esp-mqtt and the owner's broker in the test app when the image has one, its network taken away and given back by the station (ADR 0033), and `port_power` against the simulator's supply on the host and the board's in the test app (ADR 0043), and `port_storage` against a file on the host and against NVS and RTC memory in the test app (ADR 0051). Where a runner cannot provoke a condition -- filling a real card takes hours -- the suite says the check was not exercised rather than passing it.
+The suites that exist run that way: `port_clock` and `port_log` at every boot, `port_i2c` and `port_sensor` in the test app, `port_files` against a directory on the host and against the board's microSD card in the test app (ADR 0024), and `port_input` against the GT911 driver over its model, the simulator's scripted taps and its window's mouse on the host and against the real controller in the test app (ADR 0025), and `port_net` and `port_telemetry` against the simulated network and the loopback client of the broker model on the host, and `port_telemetry` against libmosquitto and a private mosquitto broker on the host and in CI (ADR 0030 and its amendment), and `port_net` against the board's Wi-Fi station in the test app when the image has a network to join (ADR 0032), and `port_telemetry` against esp-mqtt and the owner's broker in the test app when the image has one, its network taken away and given back by the station (ADR 0033), and `port_power` against the simulator's supply on the host and the board's in the test app (ADR 0043), and `port_storage` against a file on the host and against NVS and RTC memory in the test app (ADR 0051), and `port_flash` against memory on the host and against a partition that nothing uses in the test app (ADR 0062). Where a runner cannot provoke a condition -- filling a real card takes hours -- the suite says the check was not exercised rather than passing it.
 
 ### 9.3 Scenario tests
 

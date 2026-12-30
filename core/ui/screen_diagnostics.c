@@ -186,12 +186,14 @@ static void draw_power(framebuffer_t *fb, int32_t y, const diag_view_t *v)
 
 menu_answer_t screen_diagnostics_answer(const language_t *language, uint16_t x, uint16_t y)
 {
-    return menu_header_answer(language, WORD_DIAGNOSTICS, x, y);
+    const menu_header_t header = menu_header_of(language, WORD_DIAGNOSTICS);
+    return menu_header_answer(&header, x, y);
 }
 
 void screen_diagnostics_render(framebuffer_t *fb, const diag_view_t *v, const language_t *language)
 {
-    menu_draw_page(fb, language, WORD_DIAGNOSTICS);
+    const menu_header_t header = menu_header_of(language, WORD_DIAGNOSTICS);
+    menu_draw_page(fb, &header);
     draw_slots(fb, v);
     draw_fields(fb, v);
     draw_wifi(fb, SCREEN_DIAG_WIFI_BASELINE, v);

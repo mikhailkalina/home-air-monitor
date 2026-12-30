@@ -752,10 +752,64 @@ static void pressure_has_four_units(void)
             HAC_CHECK(strcmp(vm.fields[VM_FIELD_PRESSURE].unit, k_cases[unit].unit) == 0);
             HAC_CHECK(text_is(&vm.fields[VM_FIELD_TEMPERATURE], "23.4"));
         }
-        const char *name =
-            view_model_pressure_unit((pressure_unit_t)unit, &languages[LANGUAGE_ENGLISH]);
-        HAC_CHECK(strcmp(name, k_cases[unit].unit) == 0);
+        const vm_quantity_t of = view_model_describe(QUANTITY_PRESSURE, &look);
+        HAC_CHECK(strcmp(of.unit, k_cases[unit].unit) == 0);
+        HAC_CHECK_EQ_INT(of.chosen_by, LOOK_PRESSURE);
     }
+}
+
+// One quantity by itself, as the sensors' pages and the histories have it: its name in full, its
+// unit, and the number that the home screen would show for it.
+static void a_quantity_by_itself_is_as_on_the_home_screen(void)
+{
+    look_t look = look_default();
+    look.chosen[LOOK_TEMPERATURE] = TEMPERATURE_FAHRENHEIT;
+    look.chosen[LOOK_PRESSURE] = PRESSURE_INHG;
+    look.chosen[LOOK_LANGUAGE] = LANGUAGE_GERMAN;
+    static const struct {
+        vm_field_t field;
+        look_item_t chosen_by;
+    } k_cases[VM_FIELD_COUNT] = {
+        {VM_FIELD_CO2, LOOK_ITEM_COUNT},      {VM_FIELD_TEMPERATURE, LOOK_TEMPERATURE},
+        {VM_FIELD_HUMIDITY, LOOK_ITEM_COUNT}, {VM_FIELD_PRESSURE, LOOK_PRESSURE},
+        {VM_FIELD_IAQ, LOOK_ITEM_COUNT},
+    };
+    view_model_t vm;
+    const air_reading_t r = normal_reading(1000u);
+    view_model_build(&vm, &r, 1000u, &k_utc, &look);
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        const quantity_t quantity = view_model_own_quantity(k_cases[i].field);
+        const vm_field_view_t *shown = &vm.fields[k_cases[i].field];
+        const vm_quantity_t of = view_model_describe(quantity, &look);
+        const float value = r.air.by_quantity[quantity].value;
+        char text[VM_TEXT_MAX];
+        view_model_value_text(text, sizeof(text), quantity, value, &look);
+        HAC_CHECK_EQ_INT(shown->quantity, quantity);
+        HAC_CHECK(strcmp(text, shown->text) == 0);
+        HAC_CHECK(strcmp(of.name, shown->full_name) == 0);
+        HAC_CHECK(strcmp(of.unit, shown->unit) == 0);
+        HAC_CHECK_EQ_INT(of.chosen_by, k_cases[i].chosen_by);
+    }
+    const vm_quantity_t degrees = view_model_describe(QUANTITY_TEMPERATURE, &look);
+    HAC_CHECK_EQ_F32(100.0f * degrees.scale + degrees.offset, 212.0f, 0.001f);
+}
+
+static void a_number_and_a_time_can_be_written_alone(void)
+{
+    char text[VM_TEXT_MAX];
+    view_model_number_text(text, sizeof(text), 29.75f, 2u, &languages[LANGUAGE_ENGLISH]);
+    HAC_CHECK(strcmp(text, "29.75") == 0);
+    view_model_number_text(text, sizeof(text), -2.5f, 1u, &languages[LANGUAGE_FRENCH]);
+    HAC_CHECK(strcmp(text, "-2,5") == 0);
+    view_model_number_text(text, sizeof(text), 1200.0f, 0u, &languages[LANGUAGE_FRENCH]);
+    HAC_CHECK(strcmp(text, "1200") == 0);
+    const civil_time_t t = {.year = 2026, .month = 1u, .day = 5u, .hour = 7u, .minute = 3u};
+    view_model_time_text(text, sizeof(text), &t);
+    HAC_CHECK(strcmp(text, "07:03") == 0);
+    view_model_date_text(text, sizeof(text), &t, &languages[LANGUAGE_FRENCH]);
+    HAC_CHECK(strcmp(text, "05/01") == 0);
+    view_model_date_text(text, sizeof(text), &t, &languages[LANGUAGE_GERMAN]);
+    HAC_CHECK(strcmp(text, "05.01.") == 0);
 }
 
 // What a reading is besides its number is the same in every unit.
@@ -852,6 +906,8 @@ int main(void)
     HAC_RUN(the_local_time_text_is_the_minute_and_a_date_from_another_day);
     HAC_RUN(temperature_can_be_in_fahrenheit);
     HAC_RUN(pressure_has_four_units);
+    HAC_RUN(a_quantity_by_itself_is_as_on_the_home_screen);
+    HAC_RUN(a_number_and_a_time_can_be_written_alone);
     HAC_RUN(a_unit_changes_the_number_alone);
     HAC_RUN(a_language_writes_its_numbers_words_and_dates);
     return hac_test_summary();

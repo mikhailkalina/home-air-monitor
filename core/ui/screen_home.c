@@ -229,9 +229,16 @@ static void draw_ground(framebuffer_t *fb, const home_layout_t *layout)
     }
 }
 
-bool screen_home_opens_menu(uint16_t x, uint16_t y)
+menu_answer_t screen_home_answer(const look_t *look, uint16_t x, uint16_t y)
 {
-    return button_on_corner(x, y);
+    if (button_on_corner(x, y)) {
+        return (menu_answer_t){.action = MENU_OPEN};
+    }
+    if (y < SCREEN_HOME_BAR_H) {
+        return (menu_answer_t){.action = MENU_NOTHING};
+    }
+    const vm_field_t field = home_layout_field_at(home_layout_of(look), x, y);
+    return (menu_answer_t){.action = MENU_HISTORY, .quantity = view_model_own_quantity(field)};
 }
 
 void screen_home_render(framebuffer_t *fb, const view_model_t *vm, const look_t *look)
