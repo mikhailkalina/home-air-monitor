@@ -82,8 +82,17 @@ static void loop_task(void *arg)
     }
 }
 
+// Another task that wants something kept while the first one waits; none, unless a test says so.
+static bool g_another_asks;
+static hal_status_t g_told_the_other;
+
 static void wake_loop(void)
 {
+    if (g_another_asks) {
+        g_another_asks = false;
+        const net_settings_wifi_t other = {.ssid = "other", .password = "87654321"};
+        g_told_the_other = net_settings_writer_wifi(&other, PATIENCE_MS / 4u);
+    }
     const uint8_t woken = 1u;
     (void)xQueueSend(g_wake, &woken, 0);
 }
@@ -218,6 +227,26 @@ static void only_the_last_request_is_written(void)
     fake_rtos_stop();
 }
 
+// The console's task and the web server's at once: the second waits for its turn, and what the
+// first one asked is not mixed with it.
+static void two_that_ask_take_turns(void)
+{
+    HAC_CHECK_EQ_INT(start(), HAL_OK);
+    g_another_asks = true;
+    HAC_CHECK_EQ_INT(ask_for_network("net"), HAL_OK);
+    HAC_CHECK_EQ_INT(g_told_the_other, HAL_ERR_BUSY);
+    HAC_CHECK(network_is("net"));
+    HAC_CHECK_EQ_U64(g_writes, 1u);
+    HAC_CHECK_EQ_INT(ask_for_network("later"), HAL_OK);  // the turn is given back
+    HAC_CHECK(network_is("later"));
+
+    g_busy_ms = 3u * PATIENCE_MS;
+    HAC_CHECK_EQ_INT(ask_for_network("late"), HAL_ERR_TIMEOUT);
+    fake_rtos_run_until(g_clock.now_ms + 3u * PATIENCE_MS);
+    HAC_CHECK_EQ_INT(ask_for_network("net"), HAL_OK);  // ... after a timeout too
+    fake_rtos_stop();
+}
+
 // Kept or refused, a line says of which network and never its password.
 static void the_log_has_the_name_and_not_the_password(void)
 {
@@ -243,6 +272,7 @@ int main(void)
     HAC_RUN(a_busy_loop_is_waited_for);
     HAC_RUN(a_late_answer_is_not_taken_for_the_next_ones);
     HAC_RUN(only_the_last_request_is_written);
+    HAC_RUN(two_that_ask_take_turns);
     HAC_RUN(the_log_has_the_name_and_not_the_password);
     return hac_test_summary();
 }

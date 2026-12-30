@@ -9,6 +9,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 
 #define TAG "net_settings"
 
@@ -33,10 +34,12 @@ typedef struct {
 
 static struct {
     net_settings_writer_deps_t deps;
+    SemaphoreHandle_t turn;  // to ask: one task at a time
     QueueHandle_t requests;  // one: a newer takes the place of one that was given up on
     QueueHandle_t answers;
-    uint32_t last_ticket;  // the asking task's
-    // Each task's own, and not on its stack, which a crash's dump would hold.
+    // Whose turn it is, and the event loop's own. Not on their stacks, which a crash's dump
+    // would hold.
+    uint32_t last_ticket;
     request_t asked;
     request_t taken;
 } s_w;
@@ -45,8 +48,10 @@ hal_status_t net_settings_writer_init(const net_settings_writer_deps_t *deps)
 {
     memset(&s_w, 0, sizeof(s_w));
     s_w.deps = *deps;
+    s_w.turn = xSemaphoreCreateMutex();
     s_w.answers = xQueueCreate(1u, sizeof(answer_t));
-    s_w.requests = (s_w.answers != NULL) ? xQueueCreate(1u, sizeof(request_t)) : NULL;
+    s_w.requests =
+        (s_w.turn != NULL && s_w.answers != NULL) ? xQueueCreate(1u, sizeof(request_t)) : NULL;
     if (s_w.requests == NULL) {
         port_log_write(deps->log, LOG_LEVEL_ERROR, TAG, "no memory: no settings can be kept", NULL,
                        0u);
@@ -61,14 +66,13 @@ static uint64_t now_ms(void)
 }
 
 // `s_w.asked` to the event loop, and its answer.
-static hal_status_t ask(uint32_t timeout_ms)
+static hal_status_t hand_over(uint64_t deadline)
 {
     const uint32_t ticket = ++s_w.last_ticket;
     s_w.asked.ticket = ticket;
     (void)xQueueOverwrite(s_w.requests, &s_w.asked);
     s_w.deps.due();
 
-    const uint64_t deadline = now_ms() + timeout_ms;
     answer_t answer;
     // The first may be to an earlier request, one that had timed out.
     do {
@@ -81,24 +85,37 @@ static hal_status_t ask(uint32_t timeout_ms)
     return answer.status;
 }
 
-hal_status_t net_settings_writer_wifi(const net_settings_wifi_t *wifi, uint32_t timeout_ms)
+// One of the two is NULL.
+static hal_status_t ask(const net_settings_wifi_t *wifi, const net_settings_mqtt_t *mqtt,
+                        uint32_t timeout_ms)
 {
     if (s_w.requests == NULL) {
         return HAL_ERR_NOT_READY;
     }
-    s_w.asked.kind = REQUEST_WIFI;
-    s_w.asked.wifi = *wifi;
-    return ask(timeout_ms);
+    const uint64_t deadline = now_ms() + timeout_ms;
+    if (xSemaphoreTake(s_w.turn, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+        return HAL_ERR_BUSY;
+    }
+    if (wifi != NULL) {
+        s_w.asked.kind = REQUEST_WIFI;
+        s_w.asked.wifi = *wifi;
+    } else {
+        s_w.asked.kind = REQUEST_MQTT;
+        s_w.asked.mqtt = *mqtt;
+    }
+    const hal_status_t status = hand_over(deadline);
+    (void)xSemaphoreGive(s_w.turn);
+    return status;
+}
+
+hal_status_t net_settings_writer_wifi(const net_settings_wifi_t *wifi, uint32_t timeout_ms)
+{
+    return ask(wifi, NULL, timeout_ms);
 }
 
 hal_status_t net_settings_writer_mqtt(const net_settings_mqtt_t *mqtt, uint32_t timeout_ms)
 {
-    if (s_w.requests == NULL) {
-        return HAL_ERR_NOT_READY;
-    }
-    s_w.asked.kind = REQUEST_MQTT;
-    s_w.asked.mqtt = *mqtt;
-    return ask(timeout_ms);
+    return ask(NULL, mqtt, timeout_ms);
 }
 
 // Whose, never the password: its length says whether there is one.

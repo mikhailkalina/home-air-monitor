@@ -129,6 +129,7 @@
 #include "sim_args.h"
 #include "sim_card.h"
 #include "sim_log.h"
+#include "sim_network.h"
 #include "sim_panel.h"
 #include "sim_power.h"
 #include "sim_sensors.h"
@@ -198,6 +199,7 @@ typedef struct {
     uint8_t flash_bytes[SIM_HISTORY_SECTORS * ADP_FLASH_HOST_SECTOR_BYTES];
     sim_telemetry_t telemetry;
     sim_card_t card;
+    sim_network_t network;
 
     sim_log_t core_log;
     uint8_t *glass_pixels;  // the core's second frame, RAM like the rest
@@ -209,6 +211,11 @@ typedef struct {
 static bool has_telemetry(const sim_t *s)
 {
     return s->args.telemetry != SIM_TELEMETRY_OFF;
+}
+
+static sim_telemetry_t *telemetry_of(sim_t *s)
+{
+    return has_telemetry(s) ? &s->telemetry : NULL;
 }
 
 static bool has_power(const sim_t *s)
@@ -294,7 +301,7 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
 
 static void facts(void *ctx, screen_inputs_t *in)
 {
-    const sim_t *s = ctx;
+    sim_t *s = ctx;
     in->recorder.present = s->card.fitted;
     in->recorder.state = s->ram.recorder.medium.state;
     in->card = s->card.facts;
@@ -306,12 +313,19 @@ static void facts(void *ctx, screen_inputs_t *in)
         in->usb = USB_LINK_DISK;
     }
     in->version = "simulator";
+    in->given = sim_network_facts(&s->network, telemetry_of(s));
 }
 
 static void ask_of_the_card(void *ctx, card_work_t work)
 {
     sim_t *s = ctx;
     sim_card_ask(&s->card, work, s->clock->now_ms(s->clock));
+}
+
+static void set_the_network_up(void *ctx, bool open)
+{
+    sim_t *s = ctx;
+    sim_network_set_up(&s->network, telemetry_of(s), open, s->clock->now_ms(s->clock));
 }
 
 // Set up by a power-on and by every boot after a deep sleep alike.
@@ -332,7 +346,11 @@ static bool set_up_core(sim_t *s)
         .storage = adp_storage_host_port(&s->storage),
         .sleep_room = has_power(s) ? &s->ram.sleep_room : NULL,
         .observer = sim_log_observer(&s->core_log),
-        .hooks = {.ctx = s, .on_reading = on_reading, .facts = facts, .card = ask_of_the_card},
+        .hooks = {.ctx = s,
+                  .on_reading = on_reading,
+                  .facts = facts,
+                  .card = ask_of_the_card,
+                  .network_setup = set_the_network_up},
     };
     const app_core_config_t cfg = app_core_config_default();
     return app_core_init(&s->ram.core, &deps, &cfg) == HAL_OK;
@@ -419,16 +437,19 @@ static void pass(sim_t *s, uint64_t ms)
 }
 
 // Nothing to watch, so the clock jumps straight to what comes next: the core's
-// deadline, a scripted tap, the network's script or the broker's own business, the card's.
+// deadline, a scripted tap, the network's script or the broker's own business, the card's, the
+// network's setup.
 static void jump(sim_t *s, uint64_t next_step_ms, uint64_t next_network_ms)
 {
     const uint64_t next_card_ms = s->sleep.asleep ? UINT64_MAX : sim_card_next_ms(&s->card);
+    const uint64_t next_setup_ms = sim_network_next_ms(&s->network);
     const uint64_t now = s->clock->now_ms(s->clock);
     const uint64_t next_touch_ms = sim_panel_next_touch_ms(&s->panel);
     uint64_t target = next_step_ms;
     target = (next_touch_ms < target) ? next_touch_ms : target;
     target = (next_network_ms < target) ? next_network_ms : target;
     target = (next_card_ms < target) ? next_card_ms : target;
+    target = (next_setup_ms < target) ? next_setup_ms : target;
     if (target == APP_CORE_NO_DEADLINE) {
         target = now + SIM_HEADLESS_STEP_MS;
     }
@@ -526,6 +547,7 @@ static uint64_t step(sim_t *s)
         s->sleep.lean = false;  // the board restarts with everything
     }
     sim_card_at(&s->card, &s->ram.recorder, before_ms);
+    sim_network_at(&s->network, before_ms);
     uint64_t next = app_core_step(&s->ram.core);
     sim_card_say(&s->card, &s->ram.recorder, before_ms);
     if (has_power(s)) {
@@ -584,8 +606,9 @@ static void run(sim_t *s)
         const bool network =
             has_telemetry(s) && sim_telemetry_wakes(&s->telemetry, now_ms) && !s->sleep.asleep;
         const bool card = !s->sleep.asleep && now_ms >= sim_card_next_ms(&s->card);
+        const bool setup = now_ms >= sim_network_next_ms(&s->network);
         const bool tapped = take_touch(s);
-        if (network || card || tapped || now_ms >= next_step_ms) {
+        if (network || card || setup || tapped || now_ms >= next_step_ms) {
             next_step_ms = step(s);
         }
         if (!run_goes_on(s, now_ms)) {

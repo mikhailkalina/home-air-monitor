@@ -383,29 +383,6 @@ static const char *wifi_word(net_state_t state)
     return "off";
 }
 
-// The name as the port gives it, every octet outside printable ASCII -- which
-// the fonts do not cover -- as '?'.
-static void printable(char *dst, size_t cap, const char *src)
-{
-    size_t n = 0u;
-    for (; src[n] != '\0' && n + 1u < cap; ++n) {
-        const unsigned char c = (unsigned char)src[n];
-        dst[n] = (c >= (unsigned char)' ' && c <= (unsigned char)'~') ? (char)c : '?';
-    }
-    dst[n] = '\0';
-}
-
-static void address_text(char *dst, size_t cap, const uint8_t ip[PORT_NET_IPV4_LEN])
-{
-    size_t len = 0u;
-    for (size_t i = 0u; i < PORT_NET_IPV4_LEN; ++i) {
-        if (i > 0u) {
-            len = text_append_char(dst, cap, len, '.');
-        }
-        len = text_append_u64(dst, cap, len, ip[i], 1u);
-    }
-}
-
 // "sent 412", "sent 12k", "sent 999k+" (DIAG_SENT_EXACT_MAX).
 static void sent_text(char *dst, size_t cap, uint32_t n)
 {
@@ -454,12 +431,12 @@ static void build_network(diag_view_t *v, const diag_facts_t *f)
     if (n->has_net) {
         v->wifi_state = wifi_word(n->net);
         v->wifi_trouble = n->net != NET_UP;
-        printable(v->ssid, sizeof(v->ssid), n->net_info.ssid);
+        (void)text_append_printable(v->ssid, sizeof(v->ssid), 0u, n->net_info.ssid);
         if (n->net == NET_UP) {
             size_t len = text_append_i64(v->rssi, sizeof(v->rssi), 0u, n->rssi_dbm);
             (void)text_append_str(v->rssi, sizeof(v->rssi), len, " dBm");
             if (port_net_ipv4_set(n->net_info.ipv4)) {
-                address_text(v->address, sizeof(v->address), n->net_info.ipv4);
+                (void)text_append_ipv4(v->address, sizeof(v->address), 0u, n->net_info.ipv4);
             }
         }
     } else {

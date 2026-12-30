@@ -28,8 +28,10 @@
 extern "C" {
 #endif
 
-// "mqtt://", the longest host there may be, and ":65535".
-#define NET_SETTINGS_URI_MAX (7u + ADP_MQTT_HOST_MAX + 6u)
+#define NET_SETTINGS_URI_SCHEME "mqtt://"
+
+// The scheme, the longest host there may be, and ":65535".
+#define NET_SETTINGS_URI_MAX (sizeof(NET_SETTINGS_URI_SCHEME) - 1u + ADP_MQTT_HOST_MAX + 6u)
 
 // CHOICE: the longest name and password at the broker, as long as a Wi-Fi password may be.
 #define NET_SETTINGS_BROKER_USER_MAX 64u
@@ -54,6 +56,9 @@ const char *net_settings_make_wifi(net_settings_wifi_t *out, const char *ssid,
                                    const char *password);
 const char *net_settings_make_mqtt(net_settings_mqtt_t *out, const char *uri, const char *username,
                                    const char *password);
+
+// A broker's address as people write it, "<host>[:<port>]", within `mqtt`; "" for none.
+const char *net_settings_broker_address(const net_settings_mqtt_t *mqtt);
 
 // What is kept. `out` is all "" unless HAL_OK:
 //   HAL_ERR_NOT_FOUND    none, or no network was kept on purpose

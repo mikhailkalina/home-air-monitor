@@ -32,6 +32,12 @@
 // ignored: the driver's events reach the adapter in the order the driver
 // posted them, and an attempt starts only after the radio's own start event,
 // so anything earlier is behind it.
+//
+// **The radio may be an access point instead**, for a while (docs/adr/0066): the point takes it
+// from the station whatever that is doing, and until it is closed the station is IDLE and its
+// events are nobody's. What up() and down() ask meanwhile is remembered, and served once the
+// point has gone; port_net says NET_CONNECTING or NET_DOWN by it. A point that would not start
+// is closed like any other: the station is not brought back behind its owner's back.
 
 #ifndef HAC_PLATFORM_ESP32_T5S3_ADP_NET_PURE_H
 #define HAC_PLATFORM_ESP32_T5S3_ADP_NET_PURE_H
@@ -96,13 +102,24 @@ typedef enum {
     ADP_NET_PHASE_FAILED,
 } adp_net_phase_t;
 
+// How far the device's own access point is.
+typedef enum {
+    ADP_NET_POINT_OFF = 0,
+    ADP_NET_POINT_STARTING,
+    ADP_NET_POINT_UP,
+    ADP_NET_POINT_FAILED,  // it did not start; off, until it is asked for again or closed
+} adp_net_point_t;
+
 // What the adapter is to do with the driver.
 typedef enum {
     ADP_NET_ACT_NONE = 0,
-    ADP_NET_ACT_START,       // esp_wifi_start(): its error, or STA_START, follows
-    ADP_NET_ACT_CONNECT,     // esp_wifi_connect(): an attempt
-    ADP_NET_ACT_DISCONNECT,  // esp_wifi_disconnect(): the attempt is given up
-    ADP_NET_ACT_STOP,        // esp_wifi_stop()
+    ADP_NET_ACT_START,        // esp_wifi_start(): its error, or STA_START, follows
+    ADP_NET_ACT_CONNECT,      // esp_wifi_connect(): an attempt
+    ADP_NET_ACT_DISCONNECT,   // esp_wifi_disconnect(): the attempt is given up
+    ADP_NET_ACT_STOP,         // esp_wifi_stop()
+    ADP_NET_ACT_POINT_START,  // whatever the radio is doing ended, and the access point started:
+                              // adp_net_machine_point_started() says what came of it
+    ADP_NET_ACT_POINT_STOP,   // the access point ended: adp_net_machine_point_stopped() follows
 } adp_net_action_t;
 
 typedef struct {
@@ -129,9 +146,12 @@ typedef struct {
 typedef struct {
     adp_net_machine_config_t cfg;
     adp_net_phase_t phase;
+    bool wanted;  // up() in force, while there is an access point too
+    adp_net_point_t point;
     bool radio_on;         // started, or being started, and not stopped since
     bool associated;       // JOINING: the attempt has associated
-    uint64_t deadline_ms;  // STARTING, JOINING: given up at; WAITING: the next attempt
+    uint64_t deadline_ms;  // STARTING, the point's too, JOINING: given up at; WAITING: the next
+                           // attempt
     uint32_t backoff_ms;   // the wait after the next failure
     adp_net_machine_stats_t stats;
 } adp_net_machine_t;
@@ -145,6 +165,15 @@ void adp_net_machine_init(adp_net_machine_t *m, const adp_net_machine_config_t *
 // The callers: up() and down() as the port takes them.
 adp_net_action_t adp_net_machine_up(adp_net_machine_t *m, uint64_t now_ms);
 adp_net_action_t adp_net_machine_down(adp_net_machine_t *m, uint64_t now_ms);
+
+// The access point: asked for, anew if there is one already, since its name and its password
+// are; and no longer.
+adp_net_action_t adp_net_machine_point_open(adp_net_machine_t *m, uint64_t now_ms);
+adp_net_action_t adp_net_machine_point_close(adp_net_machine_t *m, uint64_t now_ms);
+// Its start: `ok` false for an error, which leaves the radio off, true once a phone can join it.
+adp_net_action_t adp_net_machine_point_started(adp_net_machine_t *m, bool ok, uint64_t now_ms);
+// It has ended: the station's turn, if it is wanted.
+adp_net_action_t adp_net_machine_point_stopped(adp_net_machine_t *m, uint64_t now_ms);
 
 // The radio's start: `ok` false for esp_wifi_start()'s error, true for its
 // STA_START event.
@@ -180,6 +209,8 @@ net_state_t adp_net_machine_state(const adp_net_machine_t *m);
 
 // "idle", "starting", "joining", "up", "waiting", "failed"; never NULL.
 const char *adp_net_phase_name(adp_net_phase_t phase);
+// "off", "starting", "up", "failed"; never NULL.
+const char *adp_net_point_name(adp_net_point_t point);
 
 // A short name for a reason -- "no_ap_found", "auth_fail", "attempt_timeout"
 // -- or "other" for one this adapter does not name; never NULL.
@@ -189,6 +220,10 @@ const char *adp_net_reason_name(uint16_t reason);
 // that fails as a wrong password makes it fail: a WPA2 network refuses a wrong
 // password with a 4-way handshake that times out, not with a word of its own.
 bool adp_net_reason_is_refusal(uint16_t reason);
+
+// Whether the attempts since the link was last up say that the password is wrong: refused twice in
+// a row, since once may be an access point that is still starting.
+bool adp_net_machine_refused(const adp_net_machine_stats_t *stats);
 
 #ifdef __cplusplus
 }

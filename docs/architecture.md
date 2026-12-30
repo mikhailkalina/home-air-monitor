@@ -107,7 +107,8 @@ home-air-monitor/
 │
 ├── core/                           # ★ ALL BUSINESS LOGIC, in the order of 2.1, rule 6
 │   ├── domain/                     # what is measured, its status and age (4.1); CO2's and
-│   │                               #   IAQ's bands (ADR 0021); date and local time without time.h (ADR 0023)
+│   │                               #   IAQ's bands (ADR 0021); date and local time without time.h (ADR 0023);
+│   │                               #   the network as it was given, network.h (ADR 0066)
 │   ├── text/                       # text without stdio; UTF-8, a character at a time
 │   ├── frame/                      # the framebuffer, port_display's too
 │   ├── config/                     # over port_storage: the look, which layout, style, units and
@@ -122,6 +123,8 @@ home-air-monitor/
 │   │                               #   which is a button.c wherever it leads somewhere
 │   │                               #   (ADR 0058); graph_view.c, what a graph says and how high it is
 │   │                               #   (ADR 0062); card_view.c, what is said of the card (ADR 0064);
+│   │                               #   network_view.c, of the network, qr_code.c, and setup_form.c, the
+│   │                               #   page that a phone gets (ADR 0066);
 │   │                               #   languages.c, every word in every language (ADR 0061)
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
 │   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024);
@@ -167,7 +170,8 @@ home-air-monitor/
 │   │   ├── main/                   # main.c, the composition; event_loop.c, the task that steps the
 │   │   │   │                       #   core and waits; card_writer.c, the card's task; the console,
 │   │   │   │                       #   the update from the card, the clock from the network, a
-│   │   │   │                       #   crash's report on its way to the card (ADR 0063)
+│   │   │   │                       #   crash's report on its way to the card (ADR 0063); setup_*.c,
+│   │   │   │                       #   the network set up from a phone (ADR 0066)
 │   │   │   └── bench/              # what measures the board, behind Kconfig symbols of its own
 │   │   ├── components/             # hac_core, hac_drivers, hac_platform, hac_contract: thin
 │   │   │                           #   wrappers over the directories above
@@ -200,7 +204,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| What else phase 6 was to have -- the network's settings on the device, firmware over the network, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
+| What else phase 6 was to have -- firmware over the network, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 
@@ -565,11 +569,13 @@ A partition is one implementation (`adp_flash.c`), memory that keeps a NOR flash
 
 **Telemetry is polled, as input is** (phase 4b, ADR 0030). Every call returns at once: `publish()` copies the message into the adapter's queue -- `HAL_ERR_NOT_READY` without a session, `HAL_ERR_NO_MEM` when the queue is full -- and what arrives waits for `poll()`, the adapter waking the event loop as the touch adapter does. The sketch above once had no `poll()`, which would have meant a callback into the core from the MQTT client's task. Neither port reconnects or queues on the core's behalf: `core/reporting/reporter.c` decides when to connect, and starts each session with `online`, every discovery config and the state, so nothing published while offline is kept for later -- the card keeps the history (ADR 0024). What arrives is Home Assistant's birth. On a battery there is a session per report instead: the reporter brings the network up, says what is due, waits for `settled()`, says goodbye and takes the network down (ADR 0052). The network's state reaches the state message's `rssi` as it is; the screen's reading gets the link only held -- a session, no broker or no Wi-Fi once it has lasted a minute (`core/app/link_hold.h`, ADR 0031) -- so a link that flaps redraws nothing, and an outage longer than a minute redraws twice, its start and its end. The signal is in that reading too and asks for no redraw (ADR 0057).
 
-**The board's network is a station with a task of its own** (phase 4e, ADR 0032): `platform/esp32_t5s3/adp_net.c` over ESP-IDF's Wi-Fi, its decisions -- a lost link sought at once, failed attempts after a backoff of 1 s doubling to 30 s, an attempt without an address given up at 30 s, refused credentials never given up -- in `adp_net_pure.c`, tested on the host. `up()` and `down()` record and wake the task; the driver is the task's alone. The network and its password are kept on the board (below); without them the firmware sets no station up. The radio starts only once the boot's first redraw is over, away from the switched rail's inrush and from any panel drive (`app_core.h`'s `first_redraw_over`).
+**The board's network is a station with a task of its own** (phase 4e, ADR 0032): `platform/esp32_t5s3/adp_net.c` over ESP-IDF's Wi-Fi, its decisions -- a lost link sought at once, failed attempts after a backoff of 1 s doubling to 30 s, an attempt without an address given up at 30 s, refused credentials never given up -- in `adp_net_pure.c`, tested on the host. `up()` and `down()` record and wake the task; the driver is the task's alone. The network and its password are kept on the board (below); without them there is no port, and the driver is set up only if an access point is asked for. The radio starts only once the boot's first redraw is over, away from the switched rail's inrush and from any panel drive (`app_core.h`'s `first_redraw_over`).
 
 **The board's MQTT client is esp-mqtt behind a task of its own** (phase 4g, ADR 0033): `platform/esp32_t5s3/adp_mqtt.c`. esp-mqtt's task holds its client's lock while it waits for the network, and every call into the client takes that lock, `esp_mqtt_client_enqueue()` included; so the event loop calls none of it. `publish()` and `subscribe()` copy into a ring in PSRAM, `connect()` and `disconnect()` record what is asked, and the adapter's task alone hands esp-mqtt the messages -- `enqueue()`, never `publish()` -- and makes, starts, stops and destroys a client per session, its reconnection off and its outbox bounded. Plain MQTT on the LAN, no TLS. The broker, its user and password are kept on the board too; the topics' prefix is the image's, the device id the station's MAC.
 
 **The network and the broker are kept on the board, and in no image** (phase 6, ADR 0065): `platform/esp32_t5s3/net_settings.c`, two values through `port_storage`, each written whole. They are given at the console -- `wifi_set`, `mqtt_set`, the password asked for and not echoed -- and hold from the next start on. The console's task hands them to the event loop's, which writes (`apps/firmware_esp32/main/net_settings_writer.c`).
+
+**Or they are given from a phone** (ADR 0066), on a page of the board's own access point, which the menu's "Network" opens. The core says that it is wanted, by `app_hooks_t::network_setup`, once the screen with the point's name and password is on the glass, and that it is over; how far it is comes with the other facts, a `network_facts_t`. On the board `setup_session.c` is behind both. `adp_net` starts the access point in the station's place, on its own task, and calls the composition's `serve` there, which starts and stops the web server (`setup_server.c`, over `esp_http_server`) and the names (`setup_names.c`, on lwIP's task). What a form brings back is read by `setup_request.c` and goes the console's way, and the board restarts. What decides anything in it has no ESP-IDF and is tested on the host. No port: the simulator has no phone, and plays the states (`apps/simulator/sim_network.c`).
 
 **Files on a removable medium are a port of their own** (phase 3f, ADR 0024), not `port_storage`'s: the sensor recordings and the debug log are streams of rows on a microSD card that may be absent, pulled out or full, where `port_storage` holds small values written whole into NVS and RTC memory.
 
@@ -908,7 +914,7 @@ The same file runs:
 
 This is what makes "it works in the simulator" mean "it will work on hardware". Without contract tests, abstractions inevitably diverge at the edges — NVS key length limits, behaviour on a full partition, I²C error codes.
 
-The suites that exist run that way: `port_clock` and `port_log` at every boot, `port_i2c` and `port_sensor` in the test app, `port_files` against a directory on the host and against the board's microSD card in the test app (ADR 0024), and `port_input` against the GT911 driver over its model, the simulator's scripted taps and its window's mouse on the host and against the real controller in the test app (ADR 0025), and `port_net` and `port_telemetry` against the simulated network and the loopback client of the broker model on the host, and `port_telemetry` against libmosquitto and a private mosquitto broker on the host and in CI (ADR 0030 and its amendment), and `port_net` against the board's Wi-Fi station in the test app when the board has a network to join (ADR 0032), and `port_telemetry` against esp-mqtt and the owner's broker in the test app when the board has one, its network taken away and given back by the station (ADR 0033), and `port_power` against the simulator's supply on the host and the board's in the test app (ADR 0043), and `port_storage` against a file on the host and against NVS and RTC memory in the test app (ADR 0051), and `port_flash` against memory on the host and against a partition that nothing uses in the test app (ADR 0062). Where a runner cannot provoke a condition -- filling a real card takes hours -- the suite says the check was not exercised rather than passing it.
+The suites that exist run that way: `port_clock` and `port_log` at every boot, `port_i2c` and `port_sensor` in the test app, `port_files` against a directory on the host and against the board's microSD card in the test app (ADR 0024), and `port_input` against the GT911 driver over its model, the simulator's scripted taps and its window's mouse on the host and against the real controller in the test app (ADR 0025), and `port_net` and `port_telemetry` against the simulated network and the loopback client of the broker model on the host, and `port_telemetry` against libmosquitto and a private mosquitto broker on the host and in CI (ADR 0030 and its amendment), and `port_net` against the board's Wi-Fi station in the test app when the board has a network to join (ADR 0032), and `port_telemetry` against esp-mqtt and the owner's broker in the test app when the board has one, its network taken away and given back by the station (ADR 0033), and `port_power` against the simulator's supply on the host and the board's in the test app (ADR 0043), and `port_storage` against a file on the host and against NVS and RTC memory in the test app (ADR 0051), and `port_flash` against memory on the host and against a partition that nothing uses in the test app (ADR 0062). Beside them the test app has what no port says and the host cannot: the button, the SCD41 asleep, and the board's access point, after which the station has to come back (ADR 0066). Where a runner cannot provoke a condition -- filling a real card takes hours -- the suite says the check was not exercised rather than passing it.
 
 ### 9.3 Scenario tests
 

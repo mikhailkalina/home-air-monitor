@@ -661,7 +661,7 @@ static int cmd_wifi(int argc, char **argv)
             }
         }
         printf("\n");
-        if (st->refusals_in_a_row >= 2u) {
+        if (adp_net_machine_refused(st)) {
             printf("WIFI refused %lu times in a row: is the password right? wifi_set asks for it "
                    "again\n",
                    (unsigned long)st->refusals_in_a_row);
@@ -752,10 +752,6 @@ static int cmd_mqtt(int argc, char **argv)
 
 // --- the network's settings (docs/adr/0065-the-networks-settings-on-the-device.md) ---------
 
-// CHOICE: how long the event loop is waited for: as long as an update's milestone is, which
-// waits for the same two full refreshes (event_loop.c).
-#define SETTINGS_TIMEOUT_MS 15000u
-
 // CHOICE: how long a password may take to type, a long one from a slip of paper.
 #define PASSWORD_TIMEOUT_MS 60000u
 
@@ -843,7 +839,8 @@ static int keep_wifi(const char *ssid, const char *password)
         printf("WIFI_SET refused: %s\n", why);
         return 1;
     }
-    return say_kept("WIFI_SET", net_settings_writer_wifi(&s_typed.wifi, SETTINGS_TIMEOUT_MS),
+    return say_kept("WIFI_SET",
+                    net_settings_writer_wifi(&s_typed.wifi, NET_SETTINGS_WRITER_PATIENCE_MS),
                     s_typed.wifi.ssid);
 }
 
@@ -867,7 +864,8 @@ static int cmd_wifi_forget(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
-    return say_kept("WIFI_FORGET", net_settings_writer_wifi(&s_typed.wifi, SETTINGS_TIMEOUT_MS),
+    return say_kept("WIFI_FORGET",
+                    net_settings_writer_wifi(&s_typed.wifi, NET_SETTINGS_WRITER_PATIENCE_MS),
                     "no network");
 }
 
@@ -878,7 +876,8 @@ static int keep_mqtt(const char *uri, const char *username, const char *password
         printf("MQTT_SET refused: %s\n", why);
         return 1;
     }
-    return say_kept("MQTT_SET", net_settings_writer_mqtt(&s_typed.mqtt, SETTINGS_TIMEOUT_MS),
+    return say_kept("MQTT_SET",
+                    net_settings_writer_mqtt(&s_typed.mqtt, NET_SETTINGS_WRITER_PATIENCE_MS),
                     s_typed.mqtt.uri);
 }
 
@@ -902,7 +901,8 @@ static int cmd_mqtt_forget(int argc, char **argv)
 {
     (void)argc;
     (void)argv;
-    return say_kept("MQTT_FORGET", net_settings_writer_mqtt(&s_typed.mqtt, SETTINGS_TIMEOUT_MS),
+    return say_kept("MQTT_FORGET",
+                    net_settings_writer_mqtt(&s_typed.mqtt, NET_SETTINGS_WRITER_PATIENCE_MS),
                     "no broker");
 }
 

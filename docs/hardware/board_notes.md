@@ -712,6 +712,9 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
 - **The dump of a crash costs 4 KB of it** (ADR 0063), since 2026-12-30: 27,483 bytes free with a session, 23,295 at the least.
   With the card on the screen (ADR 0064) it was 26,687 and 22,755 the same day, and with the network's settings kept on the board (ADR 0065)
   24,923 and 21,427.
+- **Since 2026-12-31 the Wi-Fi driver has the fewest buffers** that Espressif names for this chip (ADR 0032, amended; ADR 0066), and a session leaves 35,227 bytes
+  free, 31,135 at the least. The least of all is beside a phone on the board's own access point, while it is sent a page: 11,827. Under the buffers of before it was 267, and the card could
+  not be written.
 - **"IRAM 100 % used" in `idf.py size` is not a shortage.** IRAM and DRAM are
   two views onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
@@ -881,6 +884,8 @@ its entry.
   ("Wi-Fi on the board", "MQTT on the board")
 - **The network and the broker kept on the board** (ADR 0065), given at its console on 2026-12-30 by the script: a password typed by hand. ("The
   network's settings on the board")
+- **The network set up from a phone** (ADR 0066), accepted by the owner on 2026-12-31 with their Android; still to be seen: an iPhone, a phone without WPA3, two at once,
+  on a battery, on a board without a network, and what the web server's task leaves of its stack after a form. ("The network set up from a phone")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
 

@@ -175,7 +175,8 @@ phase will keep settings in is not a network adapter's call.
 The password is never logged; the boot line gives its length. An image built
 with credentials holds both in plain text: never attach one, an sdkconfig or
 the overlay to an issue or a pull request. Changing them without a rebuild --
-NVS, BLE or SoftAP provisioning -- is phase 6's.
+NVS, BLE or SoftAP provisioning -- is phase 6's. (NVS and the console, ADR 0065;
+the board's own access point, which this adapter starts in the station's place, ADR 0066.)
 
 ### When the radio starts
 
@@ -256,6 +257,12 @@ throughput and latency under load, which a message a minute does not reach;
 the code runs from flash through the same cache EPDiy's and BSEC's do.
 On the board (ELF `8baab9290...`, three boots): 74.2 KB free with the link
 up, 60.2 KB at the least, and the link as fast as before, 6.8-6.9 s.
+
+**And the second** (2026-12-31, ADR 0066): the driver's buffers are what Espressif's own table has as the
+"Minimum" for this chip (ESP-IDF 5.5, "Wi-Fi Driver", "How to Configure Parameters"): 3 static ones for receiving, where there
+were 10, and 6 dynamic ones each way at the most, where there were 32. A phone on the board's own access point had
+used the internal RAM up. With a session 35,227 bytes are free, 23,451 before, and at the least 31,135, 19,467 before; the
+link takes 6.6-7.0 s as ever. `adp_net.c` refuses to build with an sdkconfig that has more.
 
 The image, 1.2 MB, is 29 % of the 4 MB app partition.
 

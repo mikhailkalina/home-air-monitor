@@ -36,6 +36,14 @@ size_t text_append_str(char *dst, size_t cap, size_t len, const char *src)
     return len;
 }
 
+size_t text_append_printable(char *dst, size_t cap, size_t len, const char *src)
+{
+    for (; *src != '\0' && len < cap; ++src) {
+        len = text_append_char(dst, cap, len, (*src >= ' ' && *src <= '~') ? *src : '?');
+    }
+    return len;
+}
+
 size_t text_append_u64(char *dst, size_t cap, size_t len, uint64_t value, unsigned width)
 {
     char digits[TEXT_U64_DIGITS];
@@ -74,6 +82,17 @@ static double scale_of(unsigned decimals)
         scale *= 10.0;
     }
     return scale;
+}
+
+size_t text_append_ipv4(char *dst, size_t cap, size_t len, const uint8_t address[4])
+{
+    for (size_t i = 0u; i < 4u; ++i) {
+        if (i > 0u) {
+            len = text_append_char(dst, cap, len, '.');
+        }
+        len = text_append_u64(dst, cap, len, address[i], 1u);
+    }
+    return len;
 }
 
 bool text_fixed_representable(double value, unsigned decimals)

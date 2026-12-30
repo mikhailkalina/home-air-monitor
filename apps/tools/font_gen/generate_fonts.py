@@ -105,29 +105,37 @@ SIZE_WORDS = ("GB", "MB")
 # those of them that are a title, in a larger font as well; and what is said of a page beside its
 # name. The update's and the empty cell's screens: what is as large as a title, how much is written,
 # which is the largest line there and a small one once the update has failed, and their small lines.
-# The card's page: the largest of its lines, and when the card was looked at.
+# The card's page: the largest of its lines, and when the card was looked at; and what stands under the
+# code for a phone's camera.
 MENU_WORDS = ("MENU", "SCREEN", "LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "FIRMWARE",
               "DIAGNOSTICS", "AIR", "CLIMATE", "SENSORS", "HISTORY", "UNITS", "HOUR", "8_HOURS",
               "DAY", "WEEK", "MONTH", "CARD", "USED_SPACE", "TOTAL_SPACE", "CHECK_AGAIN", "EJECT_CARD",
-              "USE_CARD", "CANCEL", "EJECT", "RECORDING_WILL_STOP", "GRAPHS_STAY")
+              "USE_CARD", "CANCEL", "EJECT", "RECORDING_WILL_STOP", "GRAPHS_STAY", "NETWORK",
+              "SET_UP_FROM_A_PHONE", "JOIN_THE_DEVICE", "PAGE_OPENS", "TYPE_IN_BROWSER")
 TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS", "SENSORS", "PRESSURE", "HISTORY", "CARD",
-               *CARD_WORDS)
+               "NETWORK", "NOT_SET_UP", *CARD_WORDS)
 VALUE_WORDS = ("SCREEN_HOLDS", "DIAGNOSTICS_HOLDS", "SENSORS_HOLD", "HISTORY_HOLDS", "MIN", "MEAN",
                "MAX", "NO_DATA", *CARD_WORDS, *OUTCOME_WORDS, *SIZE_WORDS, "USB_DISK",
                "MAY_BE_REMOVED", "FREE", "FREE_SPACE", "ADVICE_SEARCHING", "ADVICE_UNAVAILABLE", "ADVICE_LENT",
                "ADVICE_EJECTED", "ADVICE_LOST", "ADVICE_UNREADABLE", "ADVICE_ABSENT", "ADVICE_FULL",
                "ADVICE_FAILED", "ADVICE_LOW", "ADVICE_RECORDING", "ADVICE_READY", "EJECT_FAILED",
-               "GRAPHS_IN_MEMORY")
+               "GRAPHS_IN_MEMORY", "BROKER", "NOT_SET_UP", "CONNECTED", "CONNECTING",
+               "NETWORK_NOT_FOUND", "PASSWORD_REFUSED", "NO_CONNECTION", "FOR_EACH_REPORT",
+               "WAITING_FOR_WIFI", "REPORT_DELIVERED", "REPORT_NOT_DELIVERED", "SET_FROM_A_PHONE",
+               "MEANWHILE_NO_WIFI", "PASSWORD")
 NOTICE_WORDS = ("FIRMWARE_UPDATE", "UPDATE_FAILED", "IMAGE_REJECTED", "BATTERY_EMPTY",
-                "CARD_EJECTING", "EJECTION")
+                "CARD_EJECTING", "EJECTION", "SETUP_FROM_A_PHONE", "SETUP_OPENING", "SETUP_FAILED",
+                "SETTINGS_KEPT")
 HEADLINE_WORDS = ("NOT_KNOWN_YET", "DO_NOT_REMOVE", "SPACE_UNKNOWN", "EJECT_QUESTION")
-CHECKED_WORDS = ("CHECKED_AT", "CHECKED_ON")
+CHECKED_WORDS = ("CHECKED_AT", "CHECKED_ON", "OR_WITH_CAMERA")
 WRITTEN_WORDS = ("WRITTEN",)
 SMALL_WORDS = ("CHECKING_IMAGE", "WRITING_FIRMWARE", "VERIFYING_IMAGE", "PREPARING_RESTART",
                "KEEP_POWER_ON", "RESTARTING", "TAP_TO_RETURN", "CONNECT_USB",
                "NO_MEASUREMENTS_SINCE")
+# What the phone shows in a font of its own.
+FORM_WORDS = tuple(word for word in LANGUAGES[0].words if word.startswith(("FORM_", "FAULT_")))
 assert (sorted(HOME_WORDS + UNIT_WORDS + MENU_WORDS + VALUE_WORDS + NOTICE_WORDS + HEADLINE_WORDS
-               + CHECKED_WORDS + WRITTEN_WORDS + SMALL_WORDS)
+               + CHECKED_WORDS + WRITTEN_WORDS + SMALL_WORDS + FORM_WORDS)
         == sorted(LANGUAGES[0].words)), "each word is in one of the groups, and only one"
 
 # What is the same in every language (core/ui/view_model.c, core/ui/screen_look.c).
@@ -160,8 +168,9 @@ HOME_NUMBERS = characters_of(*NUMBERS, *(language.decimal_sign for language in L
 HOME_TEXTS = characters_of(*SIGNS, *said(HOME_WORDS))
 HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
 LANGUAGE_NAMES = [language.name for language in LANGUAGES]
-# A history's title has its unit after it.
-TITLES = characters_of(*said(TITLE_WORDS + NOTICE_WORDS), ", ", *UNIT_SIGNS, *said(["MMHG"]))
+# A history's title has its unit after it; and the names of the network and of the broker, which are
+# whatever somebody has given, with what is typed on a phone.
+TITLES = characters_of(*ASCII, *said(TITLE_WORDS + NOTICE_WORDS), ", ", *UNIT_SIGNS, *said(["MMHG"]))
 # All of ASCII for the firmware's version, which is whatever git makes of a tag, for the names of the
 # diagnostics' lines, and for the dates and numbers of the update's and the empty cell's screens.
 VALUES = characters_of(*ASCII, *said(VALUE_WORDS + WRITTEN_WORDS + SMALL_WORDS), *LANGUAGE_NAMES,

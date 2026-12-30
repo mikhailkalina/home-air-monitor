@@ -67,6 +67,12 @@ const char *net_settings_make_mqtt(net_settings_mqtt_t *out, const char *uri, co
     return why;
 }
 
+const char *net_settings_broker_address(const net_settings_mqtt_t *mqtt)
+{
+    // One that net_settings_make_mqtt() has filled begins with it.
+    return (mqtt->uri[0] == '\0') ? "" : mqtt->uri + sizeof(NET_SETTINGS_URI_SCHEME) - 1u;
+}
+
 hal_status_t net_settings_load_wifi(port_storage_t *storage, net_settings_wifi_t *out)
 {
     net_settings_wifi_t kept;

@@ -20,13 +20,8 @@
 extern "C" {
 #endif
 
-// For a 960x540 frame. The buttons stand at its foot: one from margin to margin, or two halves
-// with this between them. Each answers a little past its outline. Public for the tests.
-#define SCREEN_CARD_BUTTON_Y 448
-#define SCREEN_CARD_BUTTON_H 70
-#define SCREEN_CARD_BUTTON_GAP 20
-#define SCREEN_CARD_BUTTON_REACH 10
-// The bar of the room that is used: its box, and how far within it what is filled goes.
+// For a 960x540 frame, the bar of the room that is used: its box, and how far within it what is
+// filled goes. Public for the tests.
 #define SCREEN_CARD_BAR_X 32
 #define SCREEN_CARD_BAR_Y 340
 #define SCREEN_CARD_BAR_W 896

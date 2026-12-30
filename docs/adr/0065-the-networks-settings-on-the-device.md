@@ -88,7 +88,7 @@ A crash's dump can still hold them (ADR 0063): they are handed to the drivers on
 - **BLE**, with Espressif's app: a second radio stack in the internal RAM, of which 23 KB are left at the least, and an app to install.
   What it would take was not measured.
 - **A page of the device's own access point**, opened from the menu: what somebody without a cable needs, and the next step. It will
-  hand what it was given to the same `net_settings_writer`.
+  hand what it was given to the same `net_settings_writer`. *Built 2026-12-31, ADR 0066.*
 
 ## Consequences
 

@@ -135,6 +135,53 @@ typedef enum {
     WORD_EJECT_QUESTION,
     WORD_RECORDING_WILL_STOP,
     WORD_GRAPHS_STAY,
+    // The network: its line in the menu and its page (ui/screen_network.h). How the network is, or
+    // the broker, or both.
+    WORD_NETWORK,
+    WORD_BROKER,
+    WORD_NOT_SET_UP,
+    WORD_CONNECTED,
+    WORD_CONNECTING,
+    WORD_NETWORK_NOT_FOUND,
+    WORD_PASSWORD_REFUSED,
+    WORD_NO_CONNECTION,
+    WORD_FOR_EACH_REPORT,  // on a battery
+    WORD_WAITING_FOR_WIFI,
+    WORD_REPORT_DELIVERED,
+    WORD_REPORT_NOT_DELIVERED,
+    // ... two lines that say what its button leads to, and the button.
+    WORD_SET_FROM_A_PHONE,
+    WORD_MEANWHILE_NO_WIFI,
+    WORD_SET_UP_FROM_A_PHONE,
+    // The page that button opens: its name, and what there is to do. The network's password stands
+    // after WORD_PASSWORD, the address after WORD_TYPE_IN_BROWSER; WORD_PAGE_OPENS leads to that
+    // one.
+    WORD_SETUP_FROM_A_PHONE,
+    WORD_JOIN_THE_DEVICE,
+    WORD_PASSWORD,
+    WORD_PAGE_OPENS,
+    WORD_TYPE_IN_BROWSER,
+    WORD_OR_WITH_CAMERA,
+    // ... or in the place of all that.
+    WORD_SETUP_OPENING,
+    WORD_SETUP_FAILED,
+    WORD_SETTINGS_KEPT,
+    // What the phone shows (ui/setup_form.h), and WORD_PASSWORD: in the phone's font, and in none
+    // of the device's.
+    WORD_FORM_NETWORK,
+    WORD_FORM_KEEPS_PASSWORD,
+    WORD_FORM_BROKER,
+    WORD_FORM_NO_BROKER,
+    WORD_FORM_ADDRESS,
+    WORD_FORM_USER,
+    WORD_FORM_SAVE,
+    WORD_FORM_KEPT,
+    WORD_FORM_WHAT_CAME,
+    WORD_FAULT_NETWORK,
+    WORD_FAULT_PASSWORD,
+    WORD_FAULT_BROKER,
+    WORD_FAULT_USER,
+    WORD_FAULT_NOT_KEPT,
     // An update from the card (ui/screen_firmware_update.h).
     WORD_FIRMWARE_UPDATE,
     WORD_CHECKING_IMAGE,

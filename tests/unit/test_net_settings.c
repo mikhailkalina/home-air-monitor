@@ -121,6 +121,14 @@ static void the_longest_of_each_fits(void)
     HAC_CHECK_EQ_U64(strlen(g_mqtt.password), NET_SETTINGS_BROKER_PASSWORD_MAX);
 }
 
+static void a_brokers_address_is_said_without_its_scheme(void)
+{
+    HAC_CHECK(net_settings_make_mqtt(&g_mqtt, "mqtt://192.168.1.10:1884", "u", "p") == NULL);
+    HAC_CHECK(strcmp(net_settings_broker_address(&g_mqtt), "192.168.1.10:1884") == 0);
+    const net_settings_mqtt_t none = {.uri = ""};
+    HAC_CHECK(strcmp(net_settings_broker_address(&none), "") == 0);
+}
+
 static void what_cannot_be_used_is_not_made(void)
 {
     HAC_CHECK(net_settings_make_wifi(&g_wifi, "", "12345678") != NULL);
@@ -238,6 +246,7 @@ int main(void)
     HAC_RUN(what_is_kept_comes_back);
     HAC_RUN(a_password_is_not_a_must);
     HAC_RUN(the_longest_of_each_fits);
+    HAC_RUN(a_brokers_address_is_said_without_its_scheme);
     HAC_RUN(what_cannot_be_used_is_not_made);
     HAC_RUN(a_network_can_be_forgotten);
     HAC_RUN(the_bytes_are_those_of_the_boards_in_use);

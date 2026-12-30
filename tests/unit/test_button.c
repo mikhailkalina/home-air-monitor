@@ -110,7 +110,7 @@ static void the_corners_button_is_one_on_all_screens(void)
     static view_model_t home;
     view_model_build(&home, &reading, 0u, &zone, &look);
     screen_home_render(&g_fb, &home, &look);
-    screen_menu_render(&g_menu, &look, "", NULL);
+    screen_menu_render(&g_menu, &look, "", "", NULL);
 
     const rect_t button = {BUTTON_CORNER_X, BUTTON_BAR_Y, BUTTON_CORNER_W, BUTTON_BAR_H};
     HAC_CHECK(all(INK_SECONDARY, button.x + RADIUS, button.y, button.x + button.w - RADIUS,

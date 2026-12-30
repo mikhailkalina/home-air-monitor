@@ -71,7 +71,9 @@ typedef struct {
     uint32_t connect_ms;
 
     bool wanted;                // up() in force
-    bool link;                  // the access point is there
+    bool there;                 // the access point is
+    bool own;                   // the radio is a network of its own, and no station
+    bool link;                  // the access point is there for the station
     bool associating;           // wanted and linked, not up yet
     uint64_t associated_at_ms;  // when the association completes
 
@@ -97,6 +99,11 @@ void adp_net_sim_set_listener(adp_net_sim_t *n, adp_net_sim_listener_fn fn, void
 
 // The access point goes away (false) or comes back, now.
 void adp_net_sim_set_link(adp_net_sim_t *n, bool present);
+
+// The radio is a network of its own from now on, or a station again: until then there is no link,
+// as the board's has none while it is set up from a phone
+// (docs/adr/0066-the-network-set-up-from-a-phone.md).
+void adp_net_sim_set_own(adp_net_sim_t *n, bool own);
 
 // Parses `text` (above) and adds its changes. HAL_ERR_INVALID_ARG, with a
 // sentence in `err` saying what is wrong and nothing added, for a malformed

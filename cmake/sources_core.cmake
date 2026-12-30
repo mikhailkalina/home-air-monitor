@@ -59,6 +59,9 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/ink.c
     ${HAC_ROOT}/core/ui/languages.c
     ${HAC_ROOT}/core/ui/menu_parts.c
+    ${HAC_ROOT}/core/ui/network_view.c
+    ${HAC_ROOT}/core/ui/qr_code.c
+    ${HAC_ROOT}/core/ui/setup_form.c
     ${HAC_ROOT}/core/ui/view_model.c
     ${HAC_ROOT}/core/ui/graph_stretch.c
     ${HAC_ROOT}/core/ui/graph_view.c
@@ -73,6 +76,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/screen_sensor.c
     ${HAC_ROOT}/core/ui/screen_history.c
     ${HAC_ROOT}/core/ui/screen_menu.c
+    ${HAC_ROOT}/core/ui/screen_network.c
     ${HAC_ROOT}/core/ui/fonts/font.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_16.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_dejavu_sans_32.generated.c

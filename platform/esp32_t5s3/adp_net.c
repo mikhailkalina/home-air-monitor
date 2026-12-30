@@ -63,6 +63,21 @@ _Static_assert(ADP_NET_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD ==
 build's sdkconfig, or run idf.py reconfigure, so the default reaches it"
 #endif
 
+// The access point's part of the driver (sdkconfig.defaults), off in an sdkconfig from before
+// 2026-12-30 (docs/adr/0066).
+#if !CONFIG_ESP_WIFI_SOFTAP_SUPPORT
+#error "adp_net expects CONFIG_ESP_WIFI_SOFTAP_SUPPORT on (sdkconfig.defaults) -- delete this \
+build's sdkconfig, so the default reaches it"
+#endif
+
+// The driver's buffers, as few as Espressif has them at the least (sdkconfig.defaults).
+#if CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM > 3 || CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM > 6 || \
+    CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM > 6
+#error \
+    "adp_net expects no more of the Wi-Fi driver's buffers than sdkconfig.defaults has -- delete \
+this build's sdkconfig, so the defaults reach it"
+#endif
+
 // The station's fields are the driver's sizes: a name that fills them has no
 // terminator there, which the driver allows.
 _Static_assert(sizeof(((wifi_sta_config_t *)0)->ssid) == PORT_NET_SSID_MAX, "ssid");
@@ -82,12 +97,15 @@ static bool s_station_taken;
 static volatile bool s_shutting_down;
 
 typedef enum {
-    MSG_WAKE = 0,      // a request: look at `wanted`
-    MSG_STARTED,       // WIFI_EVENT_STA_START
-    MSG_ASSOCIATED,    // WIFI_EVENT_STA_CONNECTED
-    MSG_DISCONNECTED,  // WIFI_EVENT_STA_DISCONNECTED
-    MSG_GOT_IP,        // IP_EVENT_STA_GOT_IP
-    MSG_LOST_IP,       // IP_EVENT_STA_LOST_IP
+    MSG_WAKE = 0,       // a request: look at `wanted`
+    MSG_STARTED,        // WIFI_EVENT_STA_START
+    MSG_ASSOCIATED,     // WIFI_EVENT_STA_CONNECTED
+    MSG_DISCONNECTED,   // WIFI_EVENT_STA_DISCONNECTED
+    MSG_GOT_IP,         // IP_EVENT_STA_GOT_IP
+    MSG_LOST_IP,        // IP_EVENT_STA_LOST_IP
+    MSG_POINT_STARTED,  // WIFI_EVENT_AP_START
+    MSG_PHONE_JOINED,   // WIFI_EVENT_AP_STACONNECTED
+    MSG_PHONE_LEFT,     // WIFI_EVENT_AP_STADISCONNECTED
 } msg_kind_t;
 
 typedef struct {
@@ -107,10 +125,17 @@ typedef struct {
     int8_t rssi;
     uint8_t channel;
     uint8_t bssid[ADP_NET_MAC_LEN];
+    uint8_t point_ip[PORT_NET_IPV4_LEN];
     uint32_t stack_free_min_bytes;
 } task_view_t;
 
 static task_view_t s_view;
+
+// Who serves the access point that is up.
+static struct {
+    bool (*serve)(void *ctx, const uint8_t *address);
+    void *ctx;
+} s_serving;
 
 // The access point the last session had, for the first attempt of the next wake
 // (cfg.for_one_report). In RTC memory: only a deep sleep keeps it.
@@ -195,6 +220,15 @@ static net_state_t shown_state_locked(const adp_net_t *a)
     return a->shown.state;
 }
 
+// The same for the access point.
+static adp_net_point_t shown_point_locked(const adp_net_t *a)
+{
+    if (a->point_requests != a->point_requests_served) {
+        return a->point_wanted ? ADP_NET_POINT_STARTING : ADP_NET_POINT_OFF;
+    }
+    return a->shown.point;
+}
+
 static net_state_t net_state(const port_net_t *port)
 {
     adp_net_t *a = (adp_net_t *)port->impl;
@@ -242,22 +276,32 @@ static void post(adp_net_t *a, const net_msg_t *m)
     }
 }
 
-static void request(adp_net_t *a, bool wanted)
+static void wake_task(adp_net_t *a)
 {
-    portENTER_CRITICAL(&s_lock);
-    a->wanted = wanted;
-    a->requests++;
-    portEXIT_CRITICAL(&s_lock);
     net_msg_t m;
     memset(&m, 0, sizeof(m));
     m.kind = MSG_WAKE;
     post(a, &m);
 }
 
+static void request(adp_net_t *a, bool wanted)
+{
+    portENTER_CRITICAL(&s_lock);
+    a->wanted = wanted;
+    a->requests++;
+    portEXIT_CRITICAL(&s_lock);
+    wake_task(a);
+}
+
+static bool can_join(const adp_net_t *a)
+{
+    return a->init_status == HAL_OK && a->ssid[0] != '\0';
+}
+
 static hal_status_t net_up(port_net_t *port)
 {
     adp_net_t *a = (adp_net_t *)port->impl;
-    if (a->init_status != HAL_OK) {
+    if (!can_join(a)) {
         portENTER_CRITICAL(&s_lock);
         a->shown.state = NET_FAILED;
         portEXIT_CRITICAL(&s_lock);
@@ -270,7 +314,7 @@ static hal_status_t net_up(port_net_t *port)
 static hal_status_t net_down(port_net_t *port)
 {
     adp_net_t *a = (adp_net_t *)port->impl;
-    if (a->init_status != HAL_OK) {
+    if (!can_join(a)) {
         portENTER_CRITICAL(&s_lock);
         a->shown.state = NET_DOWN;
         portEXIT_CRITICAL(&s_lock);
@@ -311,6 +355,14 @@ static void on_wifi_event(void *arg, esp_event_base_t base, int32_t id, void *da
         m.kind = MSG_DISCONNECTED;
         m.reason = e->reason;
         m.rssi = e->rssi;
+    } else if (id == WIFI_EVENT_AP_START) {
+        m.kind = MSG_POINT_STARTED;
+    } else if (id == WIFI_EVENT_AP_STACONNECTED) {
+        m.kind = MSG_PHONE_JOINED;
+    } else if (id == WIFI_EVENT_AP_STADISCONNECTED) {
+        const wifi_event_ap_stadisconnected_t *e = (const wifi_event_ap_stadisconnected_t *)data;
+        m.kind = MSG_PHONE_LEFT;
+        m.reason = (uint8_t)e->reason;
     } else {
         return;
     }
@@ -354,14 +406,14 @@ static void log_memory(const adp_net_t *a, const char *message, uint64_t took_ms
               sizeof(fields) / sizeof(fields[0]));
 }
 
-static esp_err_t set_up_station(adp_net_t *a);
+static esp_err_t set_up_radio(adp_net_t *a);
 
 // The radio on: the RF calibration's current, the reason up() waits for the
 // first frame (adp_net.h).
 static adp_net_action_t start_radio(adp_net_t *a)
 {
     const uint64_t start = now_ms(a);
-    esp_err_t err = set_up_station(a);
+    esp_err_t err = set_up_radio(a);
     if (err == ESP_OK) {
         err = esp_wifi_start();
     }
@@ -369,6 +421,91 @@ static adp_net_action_t start_radio(adp_net_t *a)
                now_ms(a) - start, err);
     return (err == ESP_OK) ? ADP_NET_ACT_NONE
                            : adp_net_machine_started(&a->machine, false, now_ms(a));
+}
+
+// --- the access point ------------------------------------------------------------
+
+// The driver as an access point of a->point_name, which only this task reads while it acts on
+// the request that brought it.
+static esp_err_t point_on(adp_net_t *a)
+{
+    esp_err_t err = set_up_radio(a);
+    if (err != ESP_OK) {
+        return err;
+    }
+    (void)esp_wifi_stop();  // the station, or the point before this one
+    if (a->point_netif == NULL) {
+        // Kept from then on: the driver's own handlers of its events use it, on another task.
+        a->point_netif = esp_netif_create_default_wifi_ap();
+    }
+    wifi_config_t wc;
+    memset(&wc, 0, sizeof(wc));
+    portENTER_CRITICAL(&s_lock);
+    const size_t name_len = strlen(a->point_name);
+    memcpy(wc.ap.ssid, a->point_name, name_len);
+    memcpy(wc.ap.password, a->point_password, strlen(a->point_password));
+    portEXIT_CRITICAL(&s_lock);
+    wc.ap.ssid_len = (uint8_t)name_len;
+    wc.ap.channel = ADP_NET_POINT_CHANNEL;
+    wc.ap.max_connection = ADP_NET_POINT_PHONES_MAX;
+    // WPA3's SAE for a phone that has it, whose password nobody can guess from what was in the
+    // air; WPA2 for one that has not.
+    wc.ap.authmode = WIFI_AUTH_WPA2_WPA3_PSK;
+    wc.ap.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    wc.ap.pmf_cfg.capable = true;
+    wc.ap.pmf_cfg.required = false;
+    err = esp_wifi_set_mode(WIFI_MODE_AP);
+    if (err == ESP_OK) {
+        err = esp_wifi_set_config(WIFI_IF_AP, &wc);
+    }
+    return (err == ESP_OK) ? esp_wifi_start() : err;
+}
+
+static void stop_serving(adp_net_t *a)
+{
+    if (a->point_served) {
+        a->point_served = false;
+        (void)s_serving.serve(s_serving.ctx, NULL);
+    }
+}
+
+static adp_net_action_t start_point(adp_net_t *a)
+{
+    stop_serving(a);
+    const uint64_t start = now_ms(a);
+    const esp_err_t err = point_on(a);
+    log_memory(a, (err == ESP_OK) ? "access point started" : "access point did not start",
+               now_ms(a) - start, err);
+    return (err == ESP_OK) ? ADP_NET_ACT_NONE
+                           : adp_net_machine_point_started(&a->machine, false, now_ms(a));
+}
+
+// The radio off, and a station's again.
+static void stop_point(adp_net_t *a)
+{
+    stop_serving(a);
+    const uint64_t start = now_ms(a);
+    esp_err_t err = esp_wifi_stop();
+    if (err == ESP_OK) {
+        err = esp_wifi_set_mode(WIFI_MODE_STA);  // the station's configuration is still in it
+    }
+    log_memory(a, "access point stopped", now_ms(a) - start, err);
+}
+
+// Who joins it is served from here on.
+static bool serve_phones(adp_net_t *a)
+{
+    esp_netif_ip_info_t ip;
+    if (esp_netif_get_ip_info((esp_netif_t *)a->point_netif, &ip) != ESP_OK) {
+        return false;
+    }
+    octets(&ip.ip, s_view.point_ip);
+    portENTER_CRITICAL(&s_lock);
+    s_serving.serve = a->point_serve;
+    s_serving.ctx = a->point_ctx;
+    portEXIT_CRITICAL(&s_lock);
+    a->point_served = s_serving.serve(s_serving.ctx, s_view.point_ip);
+    return a->point_served;
 }
 
 // The attempt about to begin at the last session's access point alone, or at the strongest
@@ -405,8 +542,8 @@ static void aim(adp_net_t *a)
 // What the machine answered, done; what that answers in turn, done too.
 static void act(adp_net_t *a, adp_net_action_t action)
 {
-    // A chain is two long at most: an error's own answer is never another
-    // call into the driver.
+    // A chain is three long at most -- the access point stopped, the station's
+    // radio started, or not --: an error's own answer is one call at the most.
     for (unsigned guard = 0u; action != ADP_NET_ACT_NONE && guard < 4u; ++guard) {
         adp_net_action_t next = ADP_NET_ACT_NONE;
         esp_err_t err = ESP_OK;
@@ -433,6 +570,13 @@ static void act(adp_net_t *a, adp_net_action_t action)
                     const log_field_t fields[] = {log_i64("esp_err", (int64_t)err)};
                     log_write(a, LOG_LEVEL_INFO, "radio stopped", fields, 1u);
                 }
+                break;
+            case ADP_NET_ACT_POINT_START:
+                next = start_point(a);
+                break;
+            case ADP_NET_ACT_POINT_STOP:
+                stop_point(a);
+                next = adp_net_machine_point_stopped(&a->machine, now_ms(a));
                 break;
             case ADP_NET_ACT_NONE:
                 break;
@@ -465,7 +609,7 @@ static void log_failure(adp_net_t *a, uint16_t reason, int8_t rssi)
         log_u64("next_in_ms", (next > now && next != ADP_NET_NO_DEADLINE) ? next - now : 0u),
     };
     log_write(a, level,
-              (st->refusals_in_a_row >= 2u && adp_net_reason_is_refusal(reason))
+              (adp_net_machine_refused(st) && adp_net_reason_is_refusal(reason))
                   ? "attempt refused: is the password right?"
                   : "attempt failed",
               fields, sizeof(fields) / sizeof(fields[0]));
@@ -579,6 +723,26 @@ static void handle(adp_net_t *a, const net_msg_t *m)
                 log_write(a, LOG_LEVEL_WARN, "address lost: waiting for it again", NULL, 0u);
             }
             break;
+        case MSG_POINT_STARTED:
+            if (a->machine.point == ADP_NET_POINT_STARTING) {
+                const bool served = serve_phones(a);
+                log_memory(a, served ? "access point up" : "access point up, and nobody serves it",
+                           0u, served ? ESP_OK : ESP_FAIL);
+                act(a, adp_net_machine_point_started(&a->machine, served, now));
+            }
+            break;
+        case MSG_PHONE_JOINED:
+            log_memory(a, "a phone has joined the access point", 0u, ESP_OK);
+            break;
+        case MSG_PHONE_LEFT: {
+            const log_field_t fields[] = {
+                log_str("reason", adp_net_reason_name(m->reason)),
+                log_u64("code", m->reason),
+            };
+            log_write(a, LOG_LEVEL_INFO, "a phone has left the access point", fields,
+                      sizeof(fields) / sizeof(fields[0]));
+            break;
+        }
     }
 }
 
@@ -609,6 +773,22 @@ static uint32_t serve_requests(adp_net_t *a)
     return requests;
 }
 
+// The same for the access point.
+static uint32_t serve_point_requests(adp_net_t *a)
+{
+    portENTER_CRITICAL(&s_lock);
+    const bool wanted = a->point_wanted;
+    const uint32_t requests = a->point_requests;
+    const uint32_t served = a->point_requests_served;
+    portEXIT_CRITICAL(&s_lock);
+    if (requests != served) {
+        const uint64_t now = now_ms(a);
+        act(a, wanted ? adp_net_machine_point_open(&a->machine, now)
+                      : adp_net_machine_point_close(&a->machine, now));
+    }
+    return requests;
+}
+
 static void track_stack(adp_net_t *a)
 {
     // Bytes on ESP-IDF's Xtensa port (event_loop.c).
@@ -623,7 +803,7 @@ static void track_stack(adp_net_t *a)
 
 // What the task decided, where the port and the console read it; the event
 // loop woken when the state shown changed.
-static void publish(adp_net_t *a, uint32_t served)
+static void publish(adp_net_t *a, uint32_t served, uint32_t point_served)
 {
     const net_state_t state = adp_net_machine_state(&a->machine);
     const bool up = state == NET_UP;
@@ -647,7 +827,11 @@ static void publish(adp_net_t *a, uint32_t served)
     a->shown.channel = s_view.channel;
     memcpy(a->shown.bssid, s_view.bssid, sizeof(a->shown.bssid));
     a->shown.stack_free_min_bytes = s_view.stack_free_min_bytes;
+    a->point_requests_served = point_served;
+    a->shown.point = a->machine.point;
+    memcpy(a->shown.point_ipv4, s_view.point_ip, sizeof(a->shown.point_ipv4));
     const net_state_t effective = shown_state_locked(a);
+    const adp_net_point_t point = shown_point_locked(a);
     portEXIT_CRITICAL(&s_lock);
     // The power probe's radio line (board_markers.h): the radio starting and
     // joining, up to its address. Nothing in every other image.
@@ -655,8 +839,9 @@ static void publish(adp_net_t *a, uint32_t served)
                  a->machine.phase == ADP_NET_PHASE_STARTING ||
                      a->machine.phase == ADP_NET_PHASE_JOINING);
 
-    if (effective != a->woken_for) {
+    if (effective != a->woken_for || point != a->woken_for_point) {
         a->woken_for = effective;
+        a->woken_for_point = point;
         if (a->waker != NULL) {
             a->waker(a->waker_ctx);
         }
@@ -692,6 +877,7 @@ static void net_task(void *arg)
         // The requests first: a down() makes whatever the driver says next
         // moot (adp_net_pure.h).
         const uint32_t served = serve_requests(a);
+        const uint32_t point_served = serve_point_requests(a);
         if (got) {
             handle(a, &msg);
         }
@@ -708,7 +894,7 @@ static void net_task(void *arg)
         if (a->machine.phase == ADP_NET_PHASE_UP && now >= a->rssi_due_ms) {
             read_rssi(a, now);
         }
-        publish(a, served);
+        publish(a, served, point_served);
 
         deadline = adp_net_machine_next_ms(&a->machine);
         if (a->machine.phase == ADP_NET_PHASE_UP && a->rssi_due_ms < deadline) {
@@ -746,6 +932,27 @@ static void open_nvs(const adp_net_t *a)
         log_write(a, LOG_LEVEL_WARN,
                   "NVS not opened: the radio is calibrated in full at every start", fields, 1u);
     }
+}
+
+static esp_err_t configure_station(const char *ssid, const char *password)
+{
+    wifi_config_t wc;
+    memset(&wc, 0, sizeof(wc));
+    const size_t pass_len = strlen(password);
+    memcpy(wc.sta.ssid, ssid, strlen(ssid));
+    memcpy(wc.sta.password, password, pass_len);
+    // CHOICES: every channel scanned and the strongest access point of the
+    // name taken, which a home with a repeater or a mesh needs; nothing
+    // weaker than WPA2 unless the network has no password at all; WPA3's
+    // SAE in both its derivations, and protected management frames when the
+    // network offers them.
+    wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    wc.sta.threshold.authmode = (pass_len == 0u) ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
+    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    wc.sta.pmf_cfg.capable = true;
+    wc.sta.pmf_cfg.required = false;
+    return esp_wifi_set_config(WIFI_IF_STA, &wc);
 }
 
 static esp_err_t set_up_driver(adp_net_t *a, const adp_net_config_t *cfg, const char *password)
@@ -800,26 +1007,11 @@ static esp_err_t set_up_driver(adp_net_t *a, const adp_net_config_t *cfg, const 
         log_write(a, LOG_LEVEL_WARN, "shutdown handler not registered", fields, 1u);
     }
 
-    wifi_config_t wc;
-    memset(&wc, 0, sizeof(wc));
-    const size_t ssid_len = strlen(cfg->ssid);
-    const size_t pass_len = strlen(password);
-    memcpy(wc.sta.ssid, cfg->ssid, ssid_len);
-    memcpy(wc.sta.password, password, pass_len);
-    // CHOICES: every channel scanned and the strongest access point of the
-    // name taken, which a home with a repeater or a mesh needs; nothing
-    // weaker than WPA2 unless the network has no password at all; WPA3's
-    // SAE in both its derivations, and protected management frames when the
-    // network offers them.
-    wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-    wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-    wc.sta.threshold.authmode = (pass_len == 0u) ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
-    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
-    wc.sta.pmf_cfg.capable = true;
-    wc.sta.pmf_cfg.required = false;
-    err = esp_wifi_set_config(WIFI_IF_STA, &wc);
-    if (err != ESP_OK) {
-        return err;
+    if (a->ssid[0] != '\0') {
+        err = configure_station(a->ssid, password);
+        if (err != ESP_OK) {
+            return err;
+        }
     }
 
     esp_event_handler_instance_t wifi_handler = NULL;
@@ -835,9 +1027,9 @@ static esp_err_t set_up_driver(adp_net_t *a, const adp_net_config_t *cfg, const 
     return err;
 }
 
-// NVS, the driver and the station's configuration, once: what came of it at every call
-// after. The password is handed to the driver, and kept nowhere here from then on.
-static esp_err_t set_up_station(adp_net_t *a)
+// NVS, the driver and the station's configuration, if there is a network, once: what came of it at
+// every call after. The password is handed to the driver, and kept nowhere here from then on.
+static esp_err_t set_up_radio(adp_net_t *a)
 {
     if (a->set_up) {
         return a->set_up_err;
@@ -849,12 +1041,12 @@ static esp_err_t set_up_station(adp_net_t *a)
     open_nvs(a);
     a->set_up_err = set_up_driver(a, &a->cfg, password);
     if (a->set_up_err != ESP_OK) {
-        log_memory(a, "station not set up: no Wi-Fi", now_ms(a) - start, a->set_up_err);
+        log_memory(a, "radio not set up: no Wi-Fi", now_ms(a) - start, a->set_up_err);
         return a->set_up_err;
     }
     // The name, never the password; its length says whether there is one.
     const log_field_t fields[] = {
-        log_str("ssid", a->ssid),
+        log_str("ssid", (a->ssid[0] != '\0') ? a->ssid : "-"),
         log_u64("password_len", strlen(password)),
         log_str("hostname", (a->cfg.hostname != NULL) ? a->cfg.hostname : "-"),
         log_u64("took_ms", now_ms(a) - start),
@@ -892,14 +1084,15 @@ hal_status_t adp_net_init(adp_net_t *a, const adp_net_config_t *cfg)
         a->init_status = HAL_ERR_BUSY;
         return a->init_status;
     }
-    const hal_status_t valid = check_config(a, cfg);
+    const bool joins = a->ssid[0] != '\0';
+    const hal_status_t valid = joins ? check_config(a, cfg) : HAL_OK;
     if (valid != HAL_OK) {
         a->init_status = valid;
         return valid;
     }
     s_station_taken = true;
 
-    const esp_err_t err = cfg->for_one_report ? ESP_OK : set_up_station(a);
+    const esp_err_t err = (cfg->for_one_report || !joins) ? ESP_OK : set_up_radio(a);
     if (err != ESP_OK) {
         a->init_status = status_of(err);
         return a->init_status;
@@ -937,13 +1130,49 @@ hal_status_t adp_net_station_mac(uint8_t out[ADP_NET_MAC_LEN])
     return status_of(esp_read_mac(out, ESP_MAC_WIFI_STA));
 }
 
+hal_status_t adp_net_point_open(adp_net_t *a, const adp_net_point_config_t *cfg)
+{
+    if (a->init_status != HAL_OK) {
+        return HAL_ERR_NOT_READY;
+    }
+    const size_t password_len = strlen(cfg->password);
+    if (adp_net_credentials_fault(cfg->name, cfg->password) != NULL || password_len == 0u ||
+        password_len > ADP_NET_POINT_PASSWORD_MAX) {
+        return HAL_ERR_INVALID_ARG;
+    }
+    portENTER_CRITICAL(&s_lock);
+    strcpy(a->point_name, cfg->name);
+    strcpy(a->point_password, cfg->password);
+    a->point_serve = cfg->serve;
+    a->point_ctx = cfg->ctx;
+    a->point_wanted = true;
+    a->point_requests++;
+    portEXIT_CRITICAL(&s_lock);
+    wake_task(a);
+    return HAL_OK;
+}
+
+void adp_net_point_close(adp_net_t *a)
+{
+    if (a->init_status != HAL_OK) {
+        return;
+    }
+    portENTER_CRITICAL(&s_lock);
+    a->point_wanted = false;
+    a->point_requests++;
+    portEXIT_CRITICAL(&s_lock);
+    wake_task(a);
+}
+
 bool adp_net_radio_off(adp_net_t *a)
 {
     portENTER_CRITICAL(&s_lock);
-    const bool off = a->requests == a->served && (a->shown.phase == ADP_NET_PHASE_IDLE ||
-                                                  a->shown.phase == ADP_NET_PHASE_FAILED);
+    const adp_net_phase_t phase = a->shown.phase;
+    const adp_net_point_t point = shown_point_locked(a);
+    const bool served = a->requests == a->served && a->point_requests == a->point_requests_served;
     portEXIT_CRITICAL(&s_lock);
-    return off;
+    return served && (phase == ADP_NET_PHASE_IDLE || phase == ADP_NET_PHASE_FAILED) &&
+           (point == ADP_NET_POINT_OFF || point == ADP_NET_POINT_FAILED);
 }
 
 void adp_net_status(adp_net_t *a, adp_net_status_t *out)
@@ -951,6 +1180,7 @@ void adp_net_status(adp_net_t *a, adp_net_status_t *out)
     portENTER_CRITICAL(&s_lock);
     *out = a->shown;
     out->state = shown_state_locked(a);
+    out->point = shown_point_locked(a);
     portEXIT_CRITICAL(&s_lock);
     out->init_status = a->init_status;
     memcpy(out->ssid, a->ssid, sizeof(out->ssid));

@@ -22,11 +22,18 @@ extern "C" {
 size_t text_append_str(char *dst, size_t cap, size_t len, const char *src);
 size_t text_append_char(char *dst, size_t cap, size_t len, char c);
 
+// A name that somebody else has given, every octet of it outside printable ASCII -- which not
+// every font covers -- as '?'.
+size_t text_append_printable(char *dst, size_t cap, size_t len, const char *src);
+
 // At least `width` digits, zero-padded on the left.
 size_t text_append_u64(char *dst, size_t cap, size_t len, uint64_t value, unsigned width);
 
 // A signed integer, "-" and its digits; INT64_MIN included.
 size_t text_append_i64(char *dst, size_t cap, size_t len, int64_t value);
+
+// "192.168.4.1", from its four octets.
+size_t text_append_ipv4(char *dst, size_t cap, size_t len, const uint8_t address[4]);
 
 // True when text_append_fixed() can write `value` with `decimals`: finite,
 // and small enough for the arithmetic. A caller that must say why a number

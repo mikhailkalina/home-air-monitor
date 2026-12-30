@@ -13,6 +13,7 @@ set(HAC_GOLDEN_TESTS
     test_golden_screen_home
     test_golden_screen_menu
     test_golden_screen_card
+    test_golden_screen_network
     test_golden_screen_history
     test_golden_screen_diagnostics
     test_golden_screen_firmware_update

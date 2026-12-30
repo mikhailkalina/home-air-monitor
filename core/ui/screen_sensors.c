@@ -38,5 +38,5 @@ void screen_sensors_render(framebuffer_t *fb, const look_t *look)
                                  .leads_on = true};
     }
     menu_draw_page(fb, &header);
-    menu_draw_lines(fb, lines, SCREEN_SENSORS_LINE_COUNT, MENU_WAY_ON_X);
+    menu_draw_lines(fb, lines, SCREEN_SENSORS_LINE_COUNT, MENU_LINE_H, MENU_WAY_ON_X);
 }

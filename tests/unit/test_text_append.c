@@ -86,11 +86,36 @@ static void text_exactly_the_buffer_fits_and_a_byte_less_does_not(void)
     HAC_CHECK_EQ_U64(text_append_u64(buf, 6u, len, 1u, 1u), 6u);
 }
 
+// A network's name is any octets: those of a character that is more than one are as many marks.
+static void somebody_elses_name_is_printable_whatever_it_is(void)
+{
+    char buf[16];
+    const size_t len = text_append_printable(buf, sizeof(buf), 0u, " ~\x1f\x7f\u00e9A");
+    HAC_CHECK(strcmp(buf, " ~????A") == 0);
+    HAC_CHECK_EQ_U64(len, 7u);
+    HAC_CHECK_EQ_U64(text_append_printable(buf, 4u, 0u, "abcdef"), 4u);
+    HAC_CHECK(strcmp(buf, "abc") == 0);
+}
+
+static void an_address_is_four_numbers(void)
+{
+    char buf[16];
+    const uint8_t longest[] = {255u, 255u, 255u, 255u};
+    HAC_CHECK_EQ_U64(text_append_ipv4(buf, sizeof(buf), 0u, longest), 15u);
+    HAC_CHECK(strcmp(buf, "255.255.255.255") == 0);
+    const uint8_t usual[] = {192u, 168u, 4u, 0u};
+    HAC_CHECK_EQ_U64(text_append_ipv4(buf, sizeof(buf), 0u, usual), 11u);
+    HAC_CHECK(strcmp(buf, "192.168.4.0") == 0);
+    HAC_CHECK_EQ_U64(text_append_ipv4(buf, 11u, 0u, usual), 11u);  // no room
+}
+
 int main(void)
 {
+    HAC_RUN(an_address_is_four_numbers);
     HAC_RUN(fixed_point_rounds_half_away_and_never_writes_negative_zero);
     HAC_RUN(a_number_that_cannot_be_written_is_refused_not_approximated);
     HAC_RUN(signed_integers_cover_the_whole_range);
     HAC_RUN(text_exactly_the_buffer_fits_and_a_byte_less_does_not);
+    HAC_RUN(somebody_elses_name_is_printable_whatever_it_is);
     return hac_test_summary();
 }

@@ -59,6 +59,10 @@ set(HAC_UNIT_TESTS
     test_card_status
     test_card_view
     test_screen_card
+    test_network_view
+    test_screen_network
+    test_qr_code
+    test_setup_form
     test_screen_texts
     test_screen_diagnostics_layout
     test_adp_clock_virtual
@@ -436,6 +440,7 @@ add_executable(test_screen_facts
     unit/test_screen_facts.c
     ${HAC_ROOT}/apps/firmware_esp32/main/screen_facts.c
     ${HAC_ROOT}/apps/firmware_esp32/main/wall_clock.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_net_pure.c
 )
 target_include_directories(test_screen_facts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
@@ -574,6 +579,13 @@ add_test(NAME simulator_card
             -DWORK=${CMAKE_CURRENT_BINARY_DIR}/simulator_card
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_card.cmake)
 
+# The network's page and its setup from a phone, opened, cancelled and left alone
+# (tests/cli/simulator_network.cmake, docs/adr/0066-the-network-set-up-from-a-phone.md).
+add_test(NAME simulator_network
+    COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
+            -DSCENARIOS=${HAC_ROOT}/scenarios
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_network.cmake)
+
 # The simulated board on a battery: its sleeps, reports and its cell's end
 # (tests/cli/simulator_battery.cmake, docs/adr/0052-the-battery-policy.md).
 add_test(NAME simulator_battery
@@ -709,6 +721,48 @@ target_include_directories(test_net_settings PRIVATE ${HAC_ROOT}/platform/esp32_
 target_link_libraries(test_net_settings PRIVATE hac_test_support hac_platform_host)
 hac_apply_warnings(test_net_settings)
 add_test(NAME test_net_settings COMMAND test_net_settings)
+
+# The network set up from a phone (docs/adr/0066-the-network-set-up-from-a-phone.md): what the page
+# brings back, every name's address, the order of it all, and the page's server over a stand-in for
+# ESP-IDF's (support/fake_rtos/esp_http_server.h).
+add_executable(test_setup_request
+    unit/test_setup_request.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/setup_request.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_mqtt_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_net_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/net_settings.c
+)
+add_executable(test_setup_dns
+    unit/test_setup_dns.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/setup_dns.c
+)
+add_executable(test_setup_session
+    unit/test_setup_session.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/setup_session.c
+)
+add_executable(test_setup_server
+    unit/test_setup_server.c
+    support/fake_rtos/fake_esp_log.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/setup_request.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/setup_server.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_mqtt_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/adp_net_pure.c
+    ${HAC_ROOT}/platform/esp32_t5s3/net_settings.c
+)
+target_include_directories(test_setup_server PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos)
+target_link_libraries(test_setup_server PRIVATE Threads::Threads)
+foreach(test IN ITEMS
+        test_setup_request test_setup_dns test_setup_session test_setup_server)
+    target_include_directories(${test} PRIVATE
+        ${HAC_ROOT}/apps/firmware_esp32/main
+        ${HAC_ROOT}/platform/esp32_t5s3
+    )
+    target_link_libraries(${test} PRIVATE hac_test_support hac_core)
+    hac_apply_warnings(${test})
+    add_test(NAME ${test} COMMAND ${test})
+endforeach()
 
 add_executable(test_secret_line
     unit/test_secret_line.c

@@ -94,6 +94,13 @@ each image that day:
   choice of the look is still one tap.
 - The product's name is on no screen now (ADR 0057, amended).
 
+**Amended on 2026-12-31**, with the network set up from a phone (ADR 0066):
+
+- **The menu has a line for the network**, between the card's and the diagnostics', with the name that was given and how it goes with it:
+  "Home · Connected". It is redrawn by itself as the card's is.
+- **The menu's lines are 66 px high**, 7.2 mm, for there are seven and six of 77 px filled the panel. Its pages keep the 77. There is no room for
+  an eighth: what comes next goes on one of the pages, as firmware over the network would on one of the line "Firmware".
+
 ## Context
 
 The owner wants the home screen's layout and units chosen on the device, by whoever stands in front of it. There was one

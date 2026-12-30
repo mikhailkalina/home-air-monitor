@@ -119,6 +119,9 @@ static struct {
     uint32_t works;
     uint32_t card_asks;  // on the card's page, and what the last one asked
     card_work_t card_work;
+    uint32_t setups;  // how often the network's setup was opened or closed, and what it is now
+    bool setup_open;
+    uint32_t flushes_at_setup;
 } g_told;
 
 static void note_hook(hook_t *h)
@@ -273,6 +276,14 @@ static void ask_of_the_card(void *ctx, card_work_t work)
     g_card.work = work;
 }
 
+static void network_setup(void *ctx, bool open)
+{
+    HAC_CHECK(ctx == &g_panel);
+    g_told.setups++;
+    g_told.setup_open = open;
+    g_told.flushes_at_setup = g_panel.flushes;
+}
+
 static uint64_t work(void *ctx, uint64_t now_ms)
 {
     (void)ctx;
@@ -328,6 +339,7 @@ static app_core_deps_t usual_deps(void)
                 .on_reading = on_reading,
                 .facts = facts,
                 .card = ask_of_the_card,
+                .network_setup = network_setup,
                 .around_redraw = fake_panel_supply,
                 .first_frame_shown = first_frame_shown,
                 .first_redraw_over = first_redraw_over,
@@ -2196,7 +2208,7 @@ static void a_card_is_given_up_from_its_page(void)
     tap_and_look(on_the_card());
     fake_clock_advance(&g_clock, SECOND_MS);
     HAC_CHECK_EQ_INT(screen(), SCREEN_CARD);
-    tap_and_look(on_the_cards_button());
+    tap_and_look(on_the_foot());
     fake_clock_advance(&g_clock, SECOND_MS);
     HAC_CHECK_EQ_INT(screen(), SCREEN_CARD_EJECT);
     HAC_CHECK_EQ_INT(g_told.card_asks, 0);
@@ -2210,7 +2222,7 @@ static void a_card_is_given_up_from_its_page(void)
     run_until(g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS + 1u);
     HAC_CHECK_EQ_INT(g_panel.partials, partials + 1u);
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
-    tap_and_look(on_the_cards_button());
+    tap_and_look(on_the_foot());
     HAC_CHECK_EQ_INT(g_told.card_asks, 2);
     HAC_CHECK_EQ_INT(g_told.card_work, CARD_WORK_MOUNT);
 }
@@ -2228,9 +2240,116 @@ static void without_a_hook_nothing_is_asked_of_the_card(void)
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_the_card());
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_the_cards_button());
+    tap_and_look(on_the_foot());
     HAC_CHECK_EQ_INT(screen(), SCREEN_CARD);
     HAC_CHECK_EQ_INT(g_told.card_asks, 0);
+}
+
+// --- the network's setup (docs/adr/0066-the-network-set-up-from-a-phone.md) -------------
+
+// From the home screen, a second between two taps.
+static void go_to_the_network(void)
+{
+    tap_and_look(on_the_corner());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_the_network());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_NETWORK);
+}
+
+// Once each way, and with the page on the glass: a radio that starts, and a panel that is driven,
+// each take the most that the supply gives.
+static void the_setup_opens_after_its_page_and_closes_with_it(void)
+{
+    start();
+    run_until(SECOND_MS);
+    go_to_the_network();
+    HAC_CHECK_EQ_INT(g_told.setups, 0);
+    const uint32_t flushes = g_panel.flushes;
+    tap_and_look(on_the_foot());
+    HAC_CHECK_EQ_INT(screen(), SCREEN_NETWORK_SETUP);
+    HAC_CHECK_EQ_INT(g_told.setups, 1);
+    HAC_CHECK(g_told.setup_open);
+    HAC_CHECK_EQ_INT(g_told.flushes_at_setup, flushes + 1u);
+    run_until(g_clock.now_ms + 60u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_told.setups, 1);
+    tap_and_look(on_the_foot());
+    HAC_CHECK_EQ_INT(screen(), SCREEN_NETWORK);
+    HAC_CHECK_EQ_INT(g_told.setups, 2);
+    HAC_CHECK(!g_told.setup_open);
+}
+
+// A page that has not reached the glass opens nothing.
+static void a_page_that_is_not_drawn_opens_no_setup(void)
+{
+    start();
+    run_until(SECOND_MS);
+    go_to_the_network();
+    g_panel.failures_left = 1u;
+    tap_and_look(on_the_foot());
+    HAC_CHECK_EQ_INT(screen(), SCREEN_NETWORK_SETUP);
+    HAC_CHECK_EQ_INT(g_told.setups, 0);
+    run_until(g_clock.now_ms + 30u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_told.setups, 1);
+}
+
+static void a_firmware_update_ends_the_setup(void)
+{
+    start();
+    run_until(SECOND_MS);
+    go_to_the_network();
+    tap_and_look(on_the_foot());
+    HAC_CHECK(g_told.setup_open);
+    const firmware_update_progress_t progress = {.stage = FIRMWARE_UPDATE_CHECKING};
+    app_core_firmware_update(&g_core, &progress);
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_told.setups, 2);
+    HAC_CHECK(!g_told.setup_open);
+}
+
+static void without_a_hook_nothing_is_set_up(void)
+{
+    make_device();
+    app_core_deps_t deps = usual_deps();
+    deps.hooks.network_setup = NULL;
+    init_core(&deps);
+    run_until(SECOND_MS);
+    go_to_the_network();
+    tap_and_look(on_the_foot());
+    HAC_CHECK_EQ_INT(screen(), SCREEN_NETWORK_SETUP);
+    HAC_CHECK_EQ_INT(g_told.setups, 0);
+}
+
+// On a battery the device is awake for as long as the setup is up, and begins no report, for which
+// it has no network; when it is over it reports and sleeps as ever.
+static void on_a_battery_no_report_begins_while_the_setup_is_up(void)
+{
+    start_reporting_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    go_to_the_network();
+    tap_and_look(on_the_foot());
+    HAC_CHECK(g_told.setup_open);
+
+    // Far past where the air has changed and the next report is due.
+    g_room.co2_ppm += 800.0f;
+    const uint64_t almost_ms =
+        g_clock.now_ms + SCREEN_CONTROLLER_DEFAULT_SETUP_TIMEOUT_MS - 10u * SECOND_MS;
+    while (g_clock.now_ms < almost_ms) {
+        (void)app_core_step(&g_core);
+        HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_SCREEN);
+        HAC_CHECK_EQ_INT(network(), NET_DOWN);
+        fake_clock_advance(&g_clock, SECOND_MS / 2u);
+    }
+    HAC_CHECK(g_told.setup_open);
+    HAC_CHECK_EQ_INT(g_told.states, 1);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK(!g_told.setup_open);
+    boot_reporting_at(wake_ms);  // with the next CO2 measurement, which every report waits for
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.states, 2);
 }
 
 // --- a panel that keeps failing, on a battery (docs/adr/0044, amendment) ----------------
@@ -2939,6 +3058,11 @@ int main(void)
     HAC_RUN(a_warning_of_little_room_outlives_a_sleep);
     HAC_RUN(a_card_is_given_up_from_its_page);
     HAC_RUN(without_a_hook_nothing_is_asked_of_the_card);
+    HAC_RUN(the_setup_opens_after_its_page_and_closes_with_it);
+    HAC_RUN(a_page_that_is_not_drawn_opens_no_setup);
+    HAC_RUN(a_firmware_update_ends_the_setup);
+    HAC_RUN(without_a_hook_nothing_is_set_up);
+    HAC_RUN(on_a_battery_no_report_begins_while_the_setup_is_up);
     HAC_RUN(a_dead_panel_is_tried_once_an_hour);
     HAC_RUN(the_first_frame_may_come_after_sleeps);
     HAC_RUN(a_supply_or_a_person_that_comes_has_it_tried_at_once);
