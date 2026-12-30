@@ -1735,7 +1735,7 @@ script's own test found the password in the log, with two characters missing, so
 **Nineteen faults put in on purpose** in what decides: fifteen were found at once, one more under the address sanitizer alone. One showed a test that was
 missing, that no log line has the password, and it is there now. Two showed code that did nothing, the wiping of buffers whose copies stay in a queue.
 
-On the board the same day: given at the console, kept through a restart and two other images, and the test app's contracts of the network and the
-broker passed over them.
+On the board the same day: given at the console, kept through a restart, two other images, deep sleeps and an update from the card, and the test app's
+contracts of the network and the broker passed over them. That update was `v0.6.0`, the repository's first tag.
 
 The image is 5 KB larger with BSEC, 1.63 MB, and takes 1.6 KB more of the internal RAM.

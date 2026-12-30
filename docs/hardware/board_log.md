@@ -5224,4 +5224,10 @@ everything that `flash_args` names. The build before it, `4657f72`, had the netw
 **A crash that was not meant**, 17:04 UTC, in the build before: `crash` was sent for a report of the last crash, and makes one. The board restarted by itself
 and was at the broker 24 s later. Its report, `2026-12-30_elf281cb8187.bin`, is of a build with the passwords in it.
 
-*Not seen yet*: the settings after an update from the card, and in a wake from deep sleep; a password typed by hand.
+**On a battery**, the same day, 18:07:00 to 18:20:46 UTC, still `247c986d5`: ten wakes by the timer and the last by USB, no reset, no error line.
+The two reports of those wakes went out with the kept network and broker, each at the first attempt, an address in 4.3-4.4 s, and in the wake of their CO2.
+
+**An update from the card**, 18:24 UTC, to the build `1e44ebdb8` (`v0.6.0`, 1,625,408 bytes), the first with a tag for its version. Installed into ota_1
+within 35 s of the disk's ejection, confirmed at its first frame, and at the broker 10 s after the restart, at the first attempt of both, with nothing asked.
+
+*Not seen yet*: a password typed by hand.

@@ -855,7 +855,7 @@ its entry.
 - **A connection that the broker's host refuses at once still costs both attempts their 6 s**, 12 s of radio and some
   1.2 C by an ESTIMATE: `port_telemetry` says only that there is no session yet, not that an attempt is over. Whether
   that is worth a word more in the port is the owner's. ("The battery mode on the board")
-- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: 44 of 44 so
+- **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: 46 of 46 so
   far, two nights among them; over a day with people about, none later than 15 s after a measurement of it. ("The battery
   mode on the board")
 - **CO2's scatter from shot to shot**, some 30 ppm where the periodic mode has 5 to 14: in a quiet night it asked for most of
@@ -879,8 +879,8 @@ its entry.
 - **Wi-Fi gone for an hour**; and whether an attempt the access point refused
   should reset the backoff, since the point is there. The second is the owner's.
   ("Wi-Fi on the board", "MQTT on the board")
-- **The network and the broker kept on the board** (ADR 0065), given at its console on 2026-12-30: what an update from the card and a wake from
-  deep sleep find of them, and a password typed by hand. ("The network's settings on the board")
+- **The network and the broker kept on the board** (ADR 0065), given at its console on 2026-12-30 by the script: a password typed by hand. ("The
+  network's settings on the board")
 - **A session that drops young**, and the growing waits after it. ("The
   reliability fixes on the board")
 

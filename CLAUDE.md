@@ -370,6 +370,8 @@ silent addition.
   body explaining why the change was needed and what it costs. Not a list of changed files
   — git already shows those. Reference the ADR or phase when the change implements a
   recorded decision. Do not run `git commit`; I decide when to commit.
+- A version is an annotated tag, `v0.<phase>.<n>`, `n` one more for each: `v0.6.0` was the first, on 2026-12-30. `git describe` makes it
+  the firmware's version, on its diagnostics and in Home Assistant, so tag first and build then. I decide when, as with a commit.
 - **No Conventional Commits prefix** — no `feat:`, `fix:`, `docs:` or the rest. The subject
   is a plain imperative sentence, matching every commit in this repository's history
   (`Guarantee delay_ms() advances by at least the requested time`, `Flush only the pixels a
