@@ -2366,7 +2366,9 @@ static void start_with_a_history(void)
 static uint32_t recorded(void)
 {
     const uint64_t now_ms = fake_clock_port(&g_clock)->wall_ms(fake_clock_port(&g_clock));
-    return history_read(&g_history, QUANTITY_CO2, now_ms, 3600u, 60u)->count;
+    const uint32_t now_s = (uint32_t)(now_ms / 1000u);
+    return history_read(&g_history, QUANTITY_CO2, (history_until_t){now_s, now_s}, 3600u, 60u)
+        ->count;
 }
 
 // Of the readings that come every five seconds, one a minute; and where they are kept is told

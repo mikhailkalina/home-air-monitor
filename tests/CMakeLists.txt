@@ -42,6 +42,7 @@ set(HAC_UNIT_TESTS
     test_sensor_manager
     test_languages
     test_view_model
+    test_graph_stretch
     test_graph_view
     test_diagnostics_view
     test_diagnostics_facts

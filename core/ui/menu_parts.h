@@ -20,6 +20,7 @@
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "ui/button.h"
+#include "ui/fonts/font.h"
 #include "ui/graph_view.h"
 #include "ui/icon.h"
 #include "ui/language.h"
@@ -39,8 +40,10 @@ typedef enum {
     MENU_HISTORY,  // its history
     MENU_LANGUAGES,
     MENU_DIAGNOSTICS,
-    MENU_CHOICE,  // `item` is to be `option`
-    MENU_PERIOD,  // the graph is to be of `period`
+    MENU_CHOICE,   // `item` is to be `option`
+    MENU_PERIOD,   // the graph is to be of `period`
+    MENU_EARLIER,  // ... of as long a time before the one it is of
+    MENU_LATER,
 } menu_action_t;
 
 typedef struct {
@@ -55,6 +58,7 @@ typedef struct {
 typedef struct {
     const char *back;  // the name of the page one level up; NULL on the menu, which has none
     const char *title;
+    const font_t *title_font;  // NULL: the pages' own
 } menu_header_t;
 
 // For a 960x540 frame. The header, with the line that ends it.

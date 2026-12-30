@@ -58,6 +58,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/languages.c
     ${HAC_ROOT}/core/ui/menu_parts.c
     ${HAC_ROOT}/core/ui/view_model.c
+    ${HAC_ROOT}/core/ui/graph_stretch.c
     ${HAC_ROOT}/core/ui/graph_view.c
     ${HAC_ROOT}/core/ui/screen_battery_empty.c
     ${HAC_ROOT}/core/ui/screen_diagnostics.c

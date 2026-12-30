@@ -23,21 +23,12 @@
 #include "domain/civil_time.h"
 #include "domain/measurement.h"
 #include "history/history_series.h"
+#include "ui/graph_stretch.h"
 #include "ui/view_model.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-// How long a graph can be, up to now.
-typedef enum {
-    GRAPH_HOUR = 0,
-    GRAPH_8_HOURS,
-    GRAPH_DAY,
-    GRAPH_WEEK,
-    GRAPH_MONTH,
-    GRAPH_PERIOD_COUNT,
-} graph_period_t;
 
 #define GRAPH_LEVELS_MAX 5u
 #define GRAPH_TIMES_MAX 8u
@@ -62,17 +53,14 @@ typedef struct {
     float at_nought;
 } graph_view_t;
 
-uint32_t graph_period_s(graph_period_t period);
-
-// CHOICE, the owner's: what a graph opens with. MEASURED, over 62 days of recordings: in eight
-// hours the air changes by enough to see, 200 ppm or 1 degree, in 65 to 90 of a hundred, and in one
-// hour in 7 to 20; the pressure by 5 hPa in a week always, and in a day every other time
-// (docs/adr/0062-the-history-of-the-readings.md, amended).
-graph_period_t graph_period_first(quantity_t quantity);
-
 // `series` is of `quantity` over `period`, or NULL where there is no history.
 void graph_view_build(graph_view_t *g, const history_series_t *series, quantity_t quantity,
                       graph_period_t period, const time_zone_t *zone, const look_t *look);
+
+// When a stretch that is past was, into `dst`, terminated: "29.12 06:20 – 14:20", or of a day and
+// longer "22.12 – 29.12", in the local time and with `language`'s dates.
+void graph_view_when(char *dst, size_t cap, const graph_stretch_t *stretch, const time_zone_t *zone,
+                     const language_t *language);
 
 // How high `in_series`, a value of the series, stands: 0 at the bottom to 1 at the top.
 float graph_view_height(const graph_view_t *g, float in_series);

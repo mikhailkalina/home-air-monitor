@@ -2,7 +2,8 @@
 //
 // The history's screen (core/ui/screen_history.h) at the panel's real 960x540, byte-compared
 // against tests/golden/screen_history*.bin: an hour, a day with the device off for some of it, a
-// week with a peak each evening, a month of weather, and one with nothing in it.
+// week with a peak each evening, a month of weather, an evening that is past, and one with nothing
+// in it.
 // The readings are made up.
 
 #include <stdint.h>
@@ -40,13 +41,21 @@ static void begin(graph_period_t period)
     history_series_begin(&g_series, NOW_S - graph_period_s(period), NOW_S, SCREEN_HISTORY_COLUMNS);
 }
 
-static void render(const look_t *look, quantity_t quantity, graph_period_t period, const char *name)
+static void render_of(const look_t *look, quantity_t quantity, const graph_stretch_t *stretch,
+                      const char *name)
 {
     const time_zone_t vilnius = time_zone_eu(120);
     framebuffer_t fb;
     framebuffer_init(&fb, g_pixels, sizeof(g_pixels), PANEL_WIDTH, PANEL_HEIGHT, PIXFMT_GRAY4);
-    screen_history_render(&fb, look, quantity, period, &g_series, &vilnius);
+    screen_history_render(&fb, look, quantity, stretch, &g_series, &vilnius);
     HAC_CHECK(golden_check_framebuffer(&fb, HAC_GOLDEN_DIR, HAC_DUMP_DIR, name));
+}
+
+// Up to now, with more records before it than are in it.
+static void render(const look_t *look, quantity_t quantity, graph_period_t period, const char *name)
+{
+    const graph_stretch_t stretch = {period, NOW_S, NOW_S, NOW_S - 45u * DAY_S};
+    render_of(look, quantity, &stretch, name);
 }
 
 static void an_hour_of_co2(void)
@@ -107,11 +116,27 @@ static void a_month_of_weather(void)
     render(&look, QUANTITY_PRESSURE, GRAPH_MONTH, "screen_history_month_lithuanian");
 }
 
+// Two steps back from now, over a midnight, and there is more before it.
+static void an_evening_that_is_past(void)
+{
+    look_t look = look_default();
+    look.chosen[LOOK_LANGUAGE] = LANGUAGE_RUSSIAN;
+    const uint32_t to_s = NOW_S - 16u * HOUR_S;
+    history_series_begin(&g_series, to_s - 8u * HOUR_S, to_s, SCREEN_HISTORY_COLUMNS);
+    for (uint32_t at = to_s - 8u * HOUR_S; at <= to_s; at += MINUTE_S) {
+        const int32_t centi = 2280 + wave(at, 6u * HOUR_S, 130) + wave(at, 40u * MINUTE_S, 12);
+        history_series_add(&g_series, at, (int16_t)centi);
+    }
+    const graph_stretch_t past = {GRAPH_8_HOURS, to_s, NOW_S, NOW_S - 45u * DAY_S};
+    render_of(&look, QUANTITY_TEMPERATURE, &past, "screen_history_past_russian");
+}
+
 static void nothing_yet(void)
 {
     const look_t look = look_default();
     begin(GRAPH_8_HOURS);
-    render(&look, QUANTITY_HUMIDITY, GRAPH_8_HOURS, "screen_history_empty");
+    const graph_stretch_t stretch = {GRAPH_8_HOURS, NOW_S, NOW_S, 0u};
+    render_of(&look, QUANTITY_HUMIDITY, &stretch, "screen_history_empty");
 }
 
 int main(void)
@@ -120,6 +145,7 @@ int main(void)
     HAC_RUN(a_day_with_a_gap_in_another_unit_and_language);
     HAC_RUN(a_week_with_its_evenings);
     HAC_RUN(a_month_of_weather);
+    HAC_RUN(an_evening_that_is_past);
     HAC_RUN(nothing_yet);
     return hac_test_summary();
 }

@@ -878,7 +878,7 @@ static void check_a_history(quantity_t quantity)
 {
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_HISTORY);
     HAC_CHECK_EQ_INT(g_sc.quantity, quantity);
-    HAC_CHECK_EQ_INT(g_sc.period, graph_period_first(quantity));
+    HAC_CHECK_EQ_INT(g_sc.graph.period, graph_period_first(quantity));
 }
 
 // On the home screen a finger on a reading opens the history of that one, wherever the layout and
@@ -988,7 +988,7 @@ static void another_period_is_a_partial_refresh_at_once(void)
     for (unsigned i = (unsigned)GRAPH_8_HOURS + 1u; i <= 30u; ++i) {
         const graph_period_t period = (graph_period_t)(i % GRAPH_PERIOD_COUNT);
         HAC_CHECK_EQ_INT(tap(on_period(period)).kind, SCREEN_TAP_CHANGES);
-        HAC_CHECK_EQ_INT(g_sc.period, period);
+        HAC_CHECK_EQ_INT(g_sc.graph.period, period);
         const update_decision_t d = pass(500u, &note);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
         HAC_CHECK(!note.screen_changed);
@@ -1021,6 +1021,82 @@ static void a_new_record_is_drawn_while_the_graph_is_up(void)
     HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_PARTIAL);
     HAC_CHECK(memcmp(before, g_pixels, sizeof(before)) != 0);
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+}
+
+// A record of `ppm` at `now_ms`, on the screens' clock too.
+static void record(float ppm, uint64_t now_ms)
+{
+    g_clock.now_ms = now_ms;
+    g_reading.wall_time_ms = WALL_MS + now_ms;
+    g_reading.air.co2_ppm = measurement_ok(ppm, now_ms, 1u);
+    HAC_CHECK_EQ_INT(history_step(&g_history, &g_reading.air, now_ms, g_reading.wall_time_ms),
+                     HISTORY_RECORDED);
+}
+
+static void check_a_step_to(finger_at_t at, uint32_t to_s)
+{
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(tap(at).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_U64(g_sc.graph.to_s, to_s);
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_PARTIAL);
+    HAC_CHECK(!note.screen_changed);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+}
+
+// Twenty hours of records, of which eight are shown: back twice, where they end, and forth again.
+// The graph of what is past stands still while new records come, and the one of now does not.
+static void the_steps_lead_back_as_far_as_there_are_records(void)
+{
+    setup();
+    for (uint64_t i = 1u; i <= 20u * 30u; ++i) {  // one in two minutes: the flash here is small
+        record(500.0f + (float)i, i * 2u * 60000u);
+    }
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    one_tap_leads_to(on_a_reading(), SCREEN_HISTORY);
+    HAC_CHECK_EQ_INT(tap(on_the_step_forth()).kind, SCREEN_TAP_NOTHING);  // nothing after now
+    const uint32_t end_s = g_sc.shown_graph.stretch.to_s;
+    check_a_step_to(on_the_step_back(), end_s - 8u * 3600u);
+    HAC_CHECK_EQ_U64(g_history.series.count, 241u);
+    record(700.0f, g_clock.now_ms + 60000u);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+    check_a_step_to(on_the_step_back(), end_s - 16u * 3600u);
+    HAC_CHECK_EQ_INT(tap(on_the_step_back()).kind, SCREEN_TAP_NOTHING);
+
+    // Another length of time ends where this one did.
+    HAC_CHECK_EQ_INT(tap(on_period(GRAPH_HOUR)).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_PARTIAL);
+    HAC_CHECK_EQ_U64(g_sc.shown_graph.stretch.to_s, end_s - 16u * 3600u);
+    HAC_CHECK_EQ_INT(tap(on_period(GRAPH_8_HOURS)).kind, SCREEN_TAP_CHANGES);
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_PARTIAL);
+
+    check_a_step_to(on_the_step_forth(), end_s - 8u * 3600u);
+    check_a_step_to(on_the_step_forth(), GRAPH_TO_NOW);
+    HAC_CHECK_EQ_U64(g_sc.shown_graph.stretch.to_s, g_reading.wall_time_ms / 1000u);
+    record(710.0f, g_clock.now_ms + 60000u);
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_PARTIAL);
+}
+
+static void a_history_opens_with_now_whatever_was_looked_at(void)
+{
+    setup();
+    for (uint64_t hour = 1u; hour <= 40u; ++hour) {
+        record(700.0f, hour * 3600000u);
+    }
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    one_tap_leads_to(on_a_reading(), SCREEN_HISTORY);
+    HAC_CHECK_EQ_INT(tap(on_the_step_back()).kind, SCREEN_TAP_CHANGES);
+    (void)pass(500u, &note);
+    one_tap_leads_to(on_back(), SCREEN_SENSOR);
+    one_tap_leads_to(on_the_history(), SCREEN_HISTORY);
+    HAC_CHECK_EQ_U64(g_sc.graph.to_s, GRAPH_TO_NOW);
+    HAC_CHECK_EQ_U64(g_sc.shown_graph.stretch.to_s, g_sc.shown_graph.stretch.now_s);
+    // The clock is set back while somebody looks at what is past: it is not past any more.
+    HAC_CHECK_EQ_INT(tap(on_the_step_back()).kind, SCREEN_TAP_CHANGES);
+    g_reading.wall_time_ms -= 30u * 3600000u;
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_PARTIAL);
+    HAC_CHECK_EQ_U64(g_sc.shown_graph.stretch.to_s, g_sc.shown_graph.stretch.now_s);
 }
 
 // Without a place for one there is a history all the same, with nothing in it.
@@ -1103,6 +1179,8 @@ int main(void)
     HAC_RUN(a_unit_is_chosen_on_its_sensors_page);
     HAC_RUN(another_period_is_a_partial_refresh_at_once);
     HAC_RUN(a_new_record_is_drawn_while_the_graph_is_up);
+    HAC_RUN(the_steps_lead_back_as_far_as_there_are_records);
+    HAC_RUN(a_history_opens_with_now_whatever_was_looked_at);
     HAC_RUN(without_a_history_the_graph_is_empty);
     HAC_RUN(a_history_goes_home_two_minutes_after_the_last_touch);
     HAC_RUN(every_screen_has_a_name);

@@ -7,7 +7,7 @@ Date: 2026-12-30
 Accepted, phase 6, its seventh step (`docs/phase-6-ui.md`). Verified on the host, and on the board that day but for what a
 finger opens and what a sleep does there (`docs/hardware/board_log.md`, "The history of the readings"). It adds a port,
 `port_flash`, and changes the partition table. It changes what ADR 0058 says of the menu's lines, of where the units are
-chosen and of a tap on a reading, noted there. Amended the same day: a month, and what a graph opens with.
+chosen and of a tap on a reading, noted there. Amended the same day: a month, and what a graph opens with; what was before.
 
 ## Context
 
@@ -128,3 +128,21 @@ Not taken: a grey band about the curve for how sure the sensor is. Nearly all of
 whole curve at once, so that such a band would call a rise of 60 ppm doubtful which the sensor sees well; what is left, the scatter from one
 reading to the next, is 2.8 ppm on USB, less than the curve is thick. On a battery it is 30. And a band of what is usual at that hour,
 over the last two weeks, was put off by the owner.
+
+## Amendment, 2026-12-30: what was before
+
+A graph ended now, always, so an evening's meeting could be looked at in eight hours that evening alone, and the next day only as a
+hundred columns of a day. **Two buttons in the header, back and forth, move the graph by its own length** (`core/ui/graph_stretch.h`).
+
+- **By a whole length, not half of one**: no two graphs then show the same, and a tap costs a redraw of 0.85 s.
+- **Another period ends where the one before it did.** So a week finds the day, and that day's hour is three taps away.
+- **Forth ends at now, not a little before it**: a step that would leave less than its own length up to now goes there.
+- **A graph of what is past stands still.** A new record redraws only the one that ends now.
+- **Its title is when it was**, "28.12 16:20 – 00:20" or "22.12 – 29.12", in place of "History, ppm": the title's place is all there is, and
+  the unit is on the page before.
+- **Where nothing was recorded before, and after now, there is no button**, only its angle in the lightest grey: a frame is what leads
+  somewhere (ADR 0058, amended). The space stays, so nothing in the header moves from step to step.
+- **A history opens at now**, whatever was looked at before.
+
+It costs reading more of the flash: the log knows its end alone, so a stretch far back is read with everything after it, a megabyte at the
+most.

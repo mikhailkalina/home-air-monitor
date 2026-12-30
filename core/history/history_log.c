@@ -55,6 +55,11 @@ static bool is_erased(const slot_t *s)
     return true;
 }
 
+static bool is_whole(const slot_t *s)
+{
+    return !is_erased(s) && s->check == check_of(s);
+}
+
 // The number of `sector`, 0 for one without a header.
 static hal_status_t read_sequence(const history_log_t *l, uint32_t sector, uint32_t *sequence)
 {
@@ -215,13 +220,31 @@ static void visit_slots(void *ctx, uint32_t first, const slot_t *slots, uint32_t
     const visitor_t *v = ctx;
     (void)first;
     for (uint32_t i = 0u; i < count; ++i) {
-        if (is_erased(&slots[i]) || slots[i].check != check_of(&slots[i])) {
+        if (!is_whole(&slots[i])) {
             continue;
         }
         history_record_t r = {.utc_s = slots[i].utc_s};
         memcpy(r.values, slots[i].values, sizeof(r.values));
         v->visit(v->ctx, &r);
     }
+}
+
+// How many sectors have records.
+static uint32_t sectors_held(const history_log_t *l)
+{
+    return (l->end.sequence < l->flash->sector_count) ? l->end.sequence : l->flash->sector_count;
+}
+
+// The sector filled so many before the one being filled now. `ours`: it still is what it was then.
+static hal_status_t sector_before_end(const history_log_t *l, uint32_t back, uint32_t *sector,
+                                      bool *ours)
+{
+    const uint32_t count = l->flash->sector_count;
+    *sector = (l->end.sector + count - back) % count;
+    uint32_t sequence = 0u;
+    const hal_status_t st = read_sequence(l, *sector, &sequence);
+    *ours = st == HAL_OK && sequence == l->end.sequence - back;
+    return st;
 }
 
 hal_status_t history_log_visit(history_log_t *l, uint32_t newest, history_log_visit_fn visit,
@@ -234,14 +257,12 @@ hal_status_t history_log_visit(history_log_t *l, uint32_t newest, history_log_vi
     visitor_t v = {.visit = visit, .ctx = ctx};
     // The one being filled, however little is in it, and as many full ones as hold them all.
     uint32_t sectors = newest / (slots_in_sector(l) - 1u) + 2u;
-    sectors = (sectors < l->flash->sector_count) ? sectors : l->flash->sector_count;
-    sectors = (sectors < l->end.sequence) ? sectors : l->end.sequence;
+    sectors = (sectors < sectors_held(l)) ? sectors : sectors_held(l);
     for (uint32_t back = sectors; back-- > 0u;) {
-        const uint32_t count = l->flash->sector_count;
-        const uint32_t sector = (l->end.sector + count - back) % count;
-        uint32_t sequence = 0u;
-        hal_status_t st = read_sequence(l, sector, &sequence);
-        if (st == HAL_OK && sequence == l->end.sequence - back) {
+        uint32_t sector = 0u;
+        bool ours = false;
+        hal_status_t st = sector_before_end(l, back, &sector, &ours);
+        if (ours) {
             st = read_slots(l, sector, visit_slots, &v);
         }
         if (st != HAL_OK) {
@@ -249,4 +270,39 @@ hal_status_t history_log_visit(history_log_t *l, uint32_t newest, history_log_vi
         }
     }
     return HAL_OK;
+}
+
+// The first record of `sector` that is whole; 0 if none is.
+static hal_status_t first_in_sector(const history_log_t *l, uint32_t sector, uint32_t *utc_s)
+{
+    for (uint32_t slot = 1u; slot < slots_in_sector(l); ++slot) {
+        slot_t s;
+        const hal_status_t st = l->flash->read(l->flash, offset_of(l, sector, slot), &s, sizeof(s));
+        if (st != HAL_OK) {
+            return st;
+        }
+        if (is_whole(&s)) {
+            *utc_s = s.utc_s;
+            return HAL_OK;
+        }
+    }
+    return HAL_OK;
+}
+
+hal_status_t history_log_oldest(history_log_t *l, uint32_t *utc_s)
+{
+    *utc_s = 0u;
+    hal_status_t st = history_log_open(l);
+    if (st != HAL_OK) {
+        return st;
+    }
+    for (uint32_t back = sectors_held(l); st == HAL_OK && *utc_s == 0u && back-- > 0u;) {
+        uint32_t sector = 0u;
+        bool ours = false;
+        st = sector_before_end(l, back, &sector, &ours);
+        if (ours) {
+            st = first_in_sector(l, sector, utc_s);
+        }
+    }
+    return st;
 }

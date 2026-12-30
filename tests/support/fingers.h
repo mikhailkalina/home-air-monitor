@@ -115,6 +115,16 @@ static inline finger_at_t on_period(graph_period_t period)
     return (finger_at_t){(uint16_t)x, SCREEN_HISTORY_PERIODS_Y + 38u};
 }
 
+static inline finger_at_t on_the_step_back(void)
+{
+    return (finger_at_t){SCREEN_HISTORY_EARLIER_X + 32u, 36u};
+}
+
+static inline finger_at_t on_the_step_forth(void)
+{
+    return (finger_at_t){SCREEN_HISTORY_LATER_X + 32u, 36u};
+}
+
 // The languages' buttons are found by what they answer.
 static inline finger_at_t on_language(language_id_t language)
 {

@@ -71,10 +71,20 @@ history_outcome_t history_step(history_t *h, const air_sample_t *air, uint64_t n
 // Whether records have `quantity`.
 bool history_has(quantity_t quantity);
 
-// `quantity` over the `period_s` seconds before `to_wall_ms`, in `columns` columns, with what
+// When the oldest record is from, in seconds of UTC; 0 if there is none, or the flash fails.
+uint32_t history_oldest_s(history_t *h);
+
+// The end of the stretch that history_read() reads, and now, both in seconds of UTC; 0 for either
+// is no wall clock.
+typedef struct {
+    uint32_t to_s;
+    uint32_t now_s;  // whatever is recorded between the two is read too, and left out
+} history_until_t;
+
+// `quantity` over the `period_s` seconds up to `until`, in `columns` columns, with what
 // came before it as history_series_add() has it. In history_t, until the next call. Without a wall
 // clock, and where the flash fails, what could be read, or nothing: h->status says.
-const history_series_t *history_read(history_t *h, quantity_t quantity, uint64_t to_wall_ms,
+const history_series_t *history_read(history_t *h, quantity_t quantity, history_until_t until,
                                      uint32_t period_s, uint32_t columns);
 
 // A value of a series in the quantity's own unit (domain/measurement.h).

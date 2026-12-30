@@ -90,10 +90,11 @@ void menu_draw_page(framebuffer_t *fb, const menu_header_t *header)
     button_draw_corner(fb, &home_icons.house, INK_SECONDARY);
     const int32_t free_from =
         (header->back != NULL) ? draw_back(fb, header->back) + TITLE_GAP : MENU_BACK_X;
-    const int32_t title_w = gfx_text_ink(&font_roboto_text_40, header->title).width;
+    const font_t *font = (header->title_font != NULL) ? header->title_font : &font_roboto_text_40;
+    const int32_t title_w = gfx_text_ink(font, header->title).width;
     const int32_t middle_x = ((int32_t)fb->width - title_w) / 2;
-    draw_text(fb, (middle_x < free_from) ? free_from : middle_x, MENU_TITLE_BASELINE,
-              &font_roboto_text_40, header->title);
+    draw_text(fb, (middle_x < free_from) ? free_from : middle_x, MENU_TITLE_BASELINE, font,
+              header->title);
     gfx_fill_rect(fb, MENU_MARGIN, MENU_HEADER_H - RULE_PX, (int32_t)fb->width - 2 * MENU_MARGIN,
                   RULE_PX, ink_in(fb, INK_SECONDARY));
 }

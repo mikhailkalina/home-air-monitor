@@ -283,13 +283,26 @@ static void a_month_has_its_round_days(void)
     HAC_CHECK(times_are((const char *const[]){"05.10", "10.10", "15.10", "20.10", "25.10"}, 5u));
 }
 
-// Of most quantities eight hours say something, of the pressure a week.
-static void each_quantity_has_a_period_to_begin_with(void)
+static bool when_is(const char *end, graph_period_t period, const char *text)
 {
-    for (int i = 0; i < QUANTITY_COUNT; ++i) {
-        HAC_CHECK_EQ_INT(graph_period_first((quantity_t)i),
-                         (i == QUANTITY_PRESSURE) ? GRAPH_WEEK : GRAPH_8_HOURS);
-    }
+    const graph_stretch_t past = {.period = period, .to_s = utc_s(end)};
+    char when[LANGUAGE_TEXT_MAX];
+    graph_view_when(when, sizeof(when), &past, &g_zone, language_of(&g_look));
+    return strcmp(when, text) == 0;
+}
+
+// In the local time, up to a day with its day once: whoever reads "22:20 – 06:20" knows the rest.
+static void a_past_stretch_says_when_it_was(void)
+{
+    setup();
+    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_HOUR, "29.12 15:20 – 16:20"));
+    HAC_CHECK(when_is("2026-12-29T04:20:00Z", GRAPH_8_HOURS, "28.12 22:20 – 06:20"));
+    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_DAY, "28.12 – 29.12"));
+    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_WEEK, "22.12 – 29.12"));
+    HAC_CHECK(when_is("2027-01-05T14:20:00Z", GRAPH_MONTH, "06.12 – 05.01"));
+    HAC_CHECK(when_is("2026-10-25T01:30:00Z", GRAPH_HOUR, "25.10 03:30 – 03:30"));  // an hour twice
+    g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_GERMAN;
+    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_HOUR, "29.12. 15:20 – 16:20"));
 }
 
 // The night that has an hour more, and one with an hour less; and a zone that is off UTC by a
@@ -326,7 +339,7 @@ int main(void)
     HAC_RUN(the_lines_down_are_at_round_times_of_the_day);
     HAC_RUN(a_week_has_its_midnights_with_their_dates);
     HAC_RUN(a_month_has_its_round_days);
-    HAC_RUN(each_quantity_has_a_period_to_begin_with);
+    HAC_RUN(a_past_stretch_says_when_it_was);
     HAC_RUN(a_change_of_the_clocks_moves_the_lines_with_it);
     return hac_test_summary();
 }

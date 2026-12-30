@@ -142,8 +142,6 @@ HOME_NUMBERS = characters_of(*NUMBERS, *(language.decimal_sign for language in L
 HOME_TEXTS = characters_of(TITLE, *SIGNS, *said(HOME_WORDS))
 HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
 LANGUAGE_NAMES = [language.name for language in LANGUAGES]
-MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG"]), *STYLES, *MENU_UNIT_SIGNS,
-                           *LANGUAGE_NAMES)
 # A history's title has its unit after it.
 TITLES = characters_of(*said(TITLE_WORDS + NOTICE_WORDS), ", ", *UNIT_SIGNS, *said(["MMHG"]))
 # All of ASCII for the firmware's version, which is whatever git makes of a tag, for the names of the
@@ -152,6 +150,9 @@ VALUES = characters_of(*ASCII, *said(VALUE_WORDS + WRITTEN_WORDS + SMALL_WORDS),
 # A date's letters stand for its digits.
 DATES = characters_of("0123456789", *(re.sub("[DM]", "", language.date) for language in LANGUAGES))
 TIMES = characters_of(*DATES, ":- ")
+# With when a graph was, in its page's title, from a time to another (core/ui/graph_view.c).
+MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG"]), *STYLES, *MENU_UNIT_SIGNS,
+                           *LANGUAGE_NAMES, *TIMES, "\u2013")
 # With its percentage in the place of "{}"; and the three numbers over a graph
 # (core/ui/screen_history.c), a dash for each that there is none of.
 WRITTEN = characters_of(*HOME_NUMBERS, "\u2013",

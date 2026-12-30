@@ -49,7 +49,8 @@ static history_outcome_t step(uint64_t now_ms)
 
 static const history_series_t *read(quantity_t quantity, uint64_t now_ms, uint32_t period_s)
 {
-    return history_read(&g_history, quantity, WALL_MS + now_ms, period_s, 60u);
+    const uint32_t now_s = (uint32_t)((WALL_MS + now_ms) / 1000u);
+    return history_read(&g_history, quantity, (history_until_t){now_s, now_s}, period_s, 60u);
 }
 
 // The only value that the hour before `now_ms` has of `quantity`, in its own unit.
@@ -126,7 +127,8 @@ static void without_a_wall_clock_nothing_is_kept_or_read(void)
     start();
     measure_all(1000u);
     HAC_CHECK_EQ_INT(history_step(&g_history, &g_air, 1000u, 0u), HISTORY_NOT_DUE);
-    HAC_CHECK_EQ_U64(history_read(&g_history, QUANTITY_CO2, 0u, 3600u, 60u)->count, 0u);
+    HAC_CHECK_EQ_U64(
+        history_read(&g_history, QUANTITY_CO2, (history_until_t){0u, 0u}, 3600u, 60u)->count, 0u);
     HAC_CHECK_EQ_INT(step(1000u), HISTORY_RECORDED);  // the clock is set
 }
 
@@ -141,6 +143,34 @@ static void a_restart_goes_on(void)
     HAC_CHECK_EQ_INT(history_step(&g_history, &g_air, 1000u, WALL_MS + 505u * MINUTE_MS),
                      HISTORY_RECORDED);
     HAC_CHECK_EQ_U64(read(QUANTITY_CO2, 506u * MINUTE_MS, 3600u)->count, 2u);
+}
+
+// A record a minute of a day, and of it the hour that ended so many hours ago: whatever came after
+// it has been read past, and is not in it.
+static void a_stretch_that_is_past_has_its_own_records(void)
+{
+    start();
+    HAC_CHECK_EQ_U64(history_oldest_s(&g_history), 0u);
+    const uint32_t from_s = (uint32_t)(WALL_MS / 1000u) + 1u;
+    for (uint32_t minute = 0u; minute < 24u * 60u; ++minute) {
+        const uint64_t at_ms = 1000u + minute * MINUTE_MS;
+        measure(QUANTITY_CO2, 400.0f + (float)minute, at_ms);
+        HAC_CHECK_EQ_INT(step(at_ms), HISTORY_RECORDED);
+    }
+    HAC_CHECK_EQ_U64(history_oldest_s(&g_history), from_s);
+    const uint32_t now_s = from_s + (24u * 60u - 1u) * 60u;
+    for (uint32_t hours = 0u; hours < 23u; ++hours) {
+        const history_until_t until = {now_s - hours * 3600u, now_s};
+        const history_series_t *s = history_read(&g_history, QUANTITY_CO2, until, 3600u, 60u);
+        HAC_CHECK_EQ_U64(s->count, 61u);  // both ends are in it
+        HAC_CHECK_EQ_INT(s->high, (int)(400u + 24u * 60u - 1u - hours * 60u));
+        HAC_CHECK_EQ_INT(s->low, s->high - 60);
+    }
+    const history_until_t before = {from_s - 100u, now_s};
+    HAC_CHECK_EQ_U64(history_read(&g_history, QUANTITY_CO2, before, 3600u, 60u)->count, 0u);
+    // The clock was set back while somebody looked at it: nothing, and no read of all there is.
+    const history_until_t ahead = {now_s, now_s - 1u};
+    HAC_CHECK_EQ_U64(history_read(&g_history, QUANTITY_CO2, ahead, 3600u, 60u)->count, 0u);
 }
 
 // The pace, what is new and the end of the log go through it, and the flash is not looked over.
@@ -213,6 +243,7 @@ int main(void)
     HAC_RUN(a_value_too_large_is_the_largest);
     HAC_RUN(without_a_wall_clock_nothing_is_kept_or_read);
     HAC_RUN(a_restart_goes_on);
+    HAC_RUN(a_stretch_that_is_past_has_its_own_records);
     HAC_RUN(a_deep_sleep_goes_on);
     HAC_RUN(a_flash_that_fails_is_tried_again_a_minute_later);
     HAC_RUN(a_week_is_read_whole);

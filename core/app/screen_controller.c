@@ -19,6 +19,8 @@
 #include "ui/screen_sensors.h"
 #include "ui/view_model.h"
 
+#define MS_PER_S 1000u
+
 screen_controller_config_t screen_controller_config_default(void)
 {
     screen_controller_config_t cfg;
@@ -117,7 +119,8 @@ static menu_answer_t answer_to(const screen_controller_t *sc, const tap_event_t 
         case SCREEN_SENSOR:
             return screen_sensor_answer(glass, sc->quantity, tap->x, tap->y);
         case SCREEN_HISTORY:
-            return screen_history_answer(glass, sc->quantity, tap->x, tap->y);
+            return screen_history_answer(glass, sc->quantity, &sc->shown_graph.stretch, tap->x,
+                                         tap->y);
         case SCREEN_LANGUAGES:
             return screen_languages_answer(glass, tap->x, tap->y);
         case SCREEN_DIAGNOSTICS:
@@ -163,6 +166,8 @@ static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t acti
             return SCREEN_DIAGNOSTICS;
         case MENU_CHOICE:
         case MENU_PERIOD:
+        case MENU_EARLIER:
+        case MENU_LATER:
         case MENU_NOTHING:
         default:
             return sc->screen;
@@ -176,7 +181,31 @@ static void go_to_quantity(screen_controller_t *sc, const menu_answer_t *answer)
         sc->quantity = answer->quantity;
     }
     if (answer->action == MENU_HISTORY) {
-        sc->period = graph_period_first(answer->quantity);  // whatever it was the last time
+        sc->graph.period = graph_period_first(answer->quantity);  // whatever it was the last time
+        sc->graph.to_s = GRAPH_TO_NOW;
+    }
+}
+
+// Whether `answer` asks for another graph on the same screen, which screen_controller_evaluate()
+// then sees. Another period ends where the one before it did.
+static bool go_to_graph(screen_controller_t *sc, const menu_answer_t *answer)
+{
+    const graph_stretch_t *glass = &sc->shown_graph.stretch;
+    switch (answer->action) {
+        case MENU_PERIOD:
+            if (answer->period == sc->graph.period) {
+                return false;
+            }
+            sc->graph.period = answer->period;
+            return true;
+        case MENU_EARLIER:
+            sc->graph.to_s = graph_stretch_earlier(glass);
+            return true;
+        case MENU_LATER:
+            sc->graph.to_s = graph_stretch_later(glass);
+            return true;
+        default:
+            return false;
     }
 }
 
@@ -197,8 +226,7 @@ screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *p
     if (answer.action == MENU_CHOICE) {
         return (screen_tap_t){SCREEN_TAP_CHOOSES, answer.item, answer.option};
     }
-    if (answer.action == MENU_PERIOD && answer.period != sc->period) {
-        sc->period = answer.period;  // which screen_controller_evaluate() sees
+    if (go_to_graph(sc, &answer)) {
         return (screen_tap_t){.kind = SCREEN_TAP_CHANGES};
     }
     const screen_id_t next = next_screen(sc, answer.action);
@@ -286,10 +314,15 @@ static void build_diagnostics(screen_controller_t *sc, const screen_inputs_t *in
     diag_view_build(&sc->pending_diag, &f);
 }
 
-static screen_graph_t graph_now(const screen_controller_t *sc, const screen_inputs_t *in)
+// Whether the graph that is asked for is another than the one on the glass. One that is past gets
+// nothing new.
+static bool graph_changed(const screen_controller_t *sc, const screen_inputs_t *in)
 {
-    return (screen_graph_t){.period = sc->period,
-                            .records = (in->history != NULL) ? in->history->records : 0u};
+    const screen_graph_t *asked = &sc->graph;
+    const screen_graph_t *shown = &sc->shown_graph;
+    const uint32_t records = (in->history != NULL) ? in->history->records : 0u;
+    return asked->period != shown->period || asked->to_s != shown->to_s ||
+           (asked->to_s == GRAPH_TO_NOW && records != shown->records);
 }
 
 // Whether the screen that is up, which is none of home and the update, would say something else
@@ -303,11 +336,8 @@ static bool content_changed(screen_controller_t *sc, const screen_inputs_t *in)
         build_diagnostics(sc, in);
         return !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
     }
-    if (sc->screen == SCREEN_HISTORY) {
-        const screen_graph_t graph = graph_now(sc, in);
-        if (graph.period != sc->shown_graph.period || graph.records != sc->shown_graph.records) {
-            return true;
-        }
+    if (sc->screen == SCREEN_HISTORY && graph_changed(sc, in)) {
+        return true;
     }
     return memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
 }
@@ -331,12 +361,20 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
 
 static void render_history(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
 {
-    sc->pending_graph = graph_now(sc, in);
-    const history_series_t *series =
-        (in->history != NULL) ? history_read(in->history, sc->quantity, in->reading->wall_time_ms,
-                                             graph_period_s(sc->period), SCREEN_HISTORY_COLUMNS)
-                              : NULL;
-    screen_history_render(fb, in->look, sc->quantity, sc->period, series, in->zone);
+    sc->pending_graph = sc->graph;
+    graph_stretch_t *s = &sc->pending_graph.stretch;
+    const uint32_t now_s = (uint32_t)(in->reading->wall_time_ms / MS_PER_S);
+    const bool past = sc->graph.to_s != GRAPH_TO_NOW && sc->graph.to_s < now_s;
+    *s = (graph_stretch_t){
+        .period = sc->graph.period, .to_s = past ? sc->graph.to_s : now_s, .now_s = now_s};
+    const history_series_t *series = NULL;
+    if (in->history != NULL) {
+        sc->pending_graph.records = in->history->records;
+        s->oldest_s = history_oldest_s(in->history);
+        series = history_read(in->history, sc->quantity, (history_until_t){s->to_s, now_s},
+                              graph_period_s(s->period), SCREEN_HISTORY_COLUMNS);
+    }
+    screen_history_render(fb, in->look, sc->quantity, s, series, in->zone);
 }
 
 // The menu, or the page of it that is up.

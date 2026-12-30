@@ -37,7 +37,7 @@
 // the home screen's is update_policy_evaluate() over the reading; the
 // diagnostics screen compares the view it would draw with the one it drew
 // (diag_view_equal()), the menu and its other pages the look, and a history
-// its period and how many records there are too; and each asks
+// its stretch of time too, and how many records there are if that one ends now; and each asks
 // update_policy_evaluate_partial_content().
 //
 // A firmware update is modal (ui/screen_firmware_update.h): milestones
@@ -68,7 +68,7 @@
 #include "reporting/reporter.h"
 #include "sensing/sensor_manager.h"
 #include "ui/diagnostics_view.h"
-#include "ui/graph_view.h"
+#include "ui/graph_stretch.h"
 #include "ui/screen_firmware_update.h"
 
 #ifdef __cplusplus
@@ -185,10 +185,12 @@ typedef struct {
                           // of the flush
 } screen_redraw_note_t;
 
-// What a graph was drawn from.
+// Which graph is asked for, and what was drawn of it.
 typedef struct {
     graph_period_t period;
-    uint32_t records;  // that the history had then (history_t)
+    uint32_t to_s;            // where it ends (ui/graph_stretch.h); GRAPH_TO_NOW
+    uint32_t records;         // that the history had then (history_t)
+    graph_stretch_t stretch;  // of one that was drawn
 } screen_graph_t;
 
 typedef struct {
@@ -213,10 +215,10 @@ typedef struct {
     look_t shown_look;
     look_t pending_look;
 
-    // The sensor whose page or history is up, how long a history, and which one is on the glass
-    // and which is being drawn now.
+    // The sensor whose page or history is up, which stretch of the history, and which one is on the
+    // glass and which is being drawn now.
     quantity_t quantity;
-    graph_period_t period;
+    screen_graph_t graph;
     screen_graph_t shown_graph;
     screen_graph_t pending_graph;
 

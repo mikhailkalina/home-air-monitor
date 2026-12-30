@@ -6,8 +6,10 @@
 #include <stddef.h>
 
 #include "text/text_append.h"
+#include "ui/button.h"
 #include "ui/fonts/font_roboto.h"
 #include "ui/gfx.h"
+#include "ui/home_icons.h"
 #include "ui/ink.h"
 #include "ui/language.h"
 #include "ui/view_model.h"
@@ -32,22 +34,69 @@
 #define RING_LINE 4
 #define RING_FREE 2  // white around it
 
-static menu_header_t header_of(const look_t *look, const vm_quantity_t *of, char *title, size_t cap)
+// --- the header --------------------------------------------------------------------------
+
+// The way back is the same whatever the title says.
+static menu_header_t header_of(const vm_quantity_t *of)
 {
-    size_t len = text_append_str(title, cap, 0u, language_of(look)->words[WORD_HISTORY]);
+    return (menu_header_t){.back = of->name, .title = ""};
+}
+
+// What the graph is of, or when it was: in smaller letters, or it would reach the buttons.
+static void say_title(menu_header_t *header, char *title, size_t cap, const vm_quantity_t *of,
+                      const graph_stretch_t *stretch, const time_zone_t *zone,
+                      const language_t *language)
+{
+    header->title = title;
+    if (graph_stretch_is_past(stretch)) {
+        header->title_font = &font_roboto_text_32;
+        graph_view_when(title, cap, stretch, zone, language);
+        return;
+    }
+    size_t len = text_append_str(title, cap, 0u, language->words[WORD_HISTORY]);
     if (of->unit[0] != '\0') {
         len = text_append_str(title, cap, len, ", ");
         (void)text_append_str(title, cap, len, of->unit);
     }
-    return (menu_header_t){.back = of->name, .title = title};
 }
 
-menu_answer_t screen_history_answer(const look_t *look, quantity_t quantity, uint16_t x, uint16_t y)
+// A button, or where it leads nowhere what would be on it.
+static void draw_step(framebuffer_t *fb, int32_t x, const icon_t *angle, bool leads)
 {
+    const rect_t place = {(uint16_t)x, BUTTON_BAR_Y, BUTTON_CORNER_W, BUTTON_BAR_H};
+    if (leads) {
+        (void)button_draw(fb, &place, false);
+    }
+    icon_draw(fb, x + (BUTTON_CORNER_W - angle->width) / 2, BUTTON_BAR_Y + BUTTON_BAR_H / 2, angle,
+              leads ? INK_PRIMARY : INK_HOME_FAINT);
+}
+
+static void draw_steps(framebuffer_t *fb, const graph_stretch_t *stretch)
+{
+    draw_step(fb, SCREEN_HISTORY_EARLIER_X, &home_icons.back, graph_stretch_has_earlier(stretch));
+    draw_step(fb, SCREEN_HISTORY_LATER_X, &home_icons.on, graph_stretch_is_past(stretch));
+}
+
+// What a tap on the header's right end asks for.
+static menu_action_t step_at(const graph_stretch_t *stretch, uint16_t x)
+{
+    const int32_t between =
+        (SCREEN_HISTORY_EARLIER_X + BUTTON_CORNER_W + SCREEN_HISTORY_LATER_X) / 2;
+    if (x >= between) {
+        return graph_stretch_is_past(stretch) ? MENU_LATER : MENU_NOTHING;
+    }
+    return graph_stretch_has_earlier(stretch) ? MENU_EARLIER : MENU_NOTHING;
+}
+
+menu_answer_t screen_history_answer(const look_t *look, quantity_t quantity,
+                                    const graph_stretch_t *stretch, uint16_t x, uint16_t y)
+{
+    if (y < BUTTON_BAR_REACH_H && x >= SCREEN_HISTORY_STEP_REACH_X) {
+        return (menu_answer_t){.action = step_at(stretch, x)};
+    }
     if (menu_line_at(y) == MENU_NO_LINE) {
-        char title[LANGUAGE_TEXT_MAX];
         const vm_quantity_t of = view_model_describe(quantity, look);
-        const menu_header_t header = header_of(look, &of, title, sizeof(title));
+        const menu_header_t header = header_of(&of);
         return menu_header_answer(&header, x, y);
     }
     const int32_t from_left = x - MENU_MARGIN + SCREEN_HISTORY_PERIOD_GAP / 2;
@@ -229,22 +278,24 @@ static void draw_periods(framebuffer_t *fb, graph_period_t chosen, const languag
 }
 
 void screen_history_render(framebuffer_t *fb, const look_t *look, quantity_t quantity,
-                           graph_period_t period, const history_series_t *series,
+                           const graph_stretch_t *stretch, const history_series_t *series,
                            const time_zone_t *zone)
 {
     const language_t *language = language_of(look);
     const vm_quantity_t of = view_model_describe(quantity, look);
     char title[LANGUAGE_TEXT_MAX];
-    const menu_header_t header = header_of(look, &of, title, sizeof(title));
+    menu_header_t header = header_of(&of);
+    say_title(&header, title, sizeof(title), &of, stretch, zone, language);
     menu_draw_page(fb, &header);
+    draw_steps(fb, stretch);
 
     graph_view_t g;
-    graph_view_build(&g, series, quantity, period, zone, look);
+    graph_view_build(&g, series, quantity, stretch->period, zone, look);
     draw_numbers(fb, &g, language);
     if (g.any) {
         draw_graph(fb, &g, series);
     } else {
         draw_no_data(fb, language);
     }
-    draw_periods(fb, period, language);
+    draw_periods(fb, stretch->period, language);
 }
