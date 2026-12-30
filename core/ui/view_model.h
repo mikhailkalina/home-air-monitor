@@ -47,17 +47,17 @@
 // other status keeps the cell: warming up or failing, it is provided. It takes no more
 // than IAQ's three digits: "9.9 kΩ", "118 kΩ", "1.1 MΩ".
 //
-// The time says when the values on the screen were measured, as a
-// local time of day: "HH:MM", the minute the freshest value carrying a number
-// was measured, rounded down; with the date before it, "DD.MM HH:MM" or as the language
-// has it, when that was on an earlier local day than the reading's own wall time; "--:--"
-// while no wall time is known
-// (air_reading_t.wall_time_ms is 0) or nothing carries a number. Never an
-// age: an age is out of date the moment the e-paper keeps showing it, and
-// would need a redraw on a timer to stay true. A time of measurement stays
-// true for as long as the readings it describes are the ones on the glass --
-// which, with nothing redrawn because time passed, is exactly as long as it
-// is shown. Freshness is the stale marks' job
+// The time says when the values on the screen were measured, as a local date and time of day: the
+// moment the freshest value carrying a number was measured, "16.10 14:07" or as the language has
+// it, rounded down to the minute, and on USB its seconds too, ":30", in a text of their own. There
+// readings come every few seconds, and two of one minute can be told apart; on a battery, or on a
+// supply that is not known, a minute is all there is to say. Dashes in the places of the digits,
+// "--.-- --:--", while no wall time is known (air_reading_t.wall_time_ms is 0) or nothing carries a
+// number. Never an age: an age is out of date the moment the e-paper keeps showing it, and would
+// need a redraw on a timer to stay true. A time of measurement stays true for as long as the
+// readings it describes are the ones on the glass -- which, with nothing redrawn because time
+// passed, is exactly as long as it is shown. For the same reason the date is always there: what the
+// glass still shows tomorrow was measured on this one. Freshness is the stale marks' job
 // (docs/adr/0023-wall-clock-and-the-time-of-the-last-update.md).
 //
 // CO2 and IAQ have a word for how good the air is by that quantity
@@ -65,7 +65,7 @@
 // "Poor", "Poor!". It is a part of the reading, so it goes wherever a layout puts it and
 // never stands beside another quantity. From "Poor" on it is a warning.
 //
-// The bar has five icons, each in its own place. What two of them say of the way to Home
+// The bar has six icons, each in its own place. What two of them say of the way to Home
 // Assistant is the held state the reading carries (core/app/link_hold.h,
 // docs/adr/0031-the-network-on-the-screen.md):
 //
@@ -91,6 +91,9 @@
 // USB: what the device is to a PC, a serial port or a disk
 // (docs/adr/0036-the-card-as-a-usb-disk.md). The one icon that is not always there: without
 // a PC there is nothing to say that the battery's icon does not.
+//
+// The card: what the device does with it (docs/adr/0064-the-card-on-the-screen.md), as the reading
+// carries it. How much room it has is its page's to say (ui/card_view.h).
 
 #ifndef HAC_CORE_UI_VIEW_MODEL_H
 #define HAC_CORE_UI_VIEW_MODEL_H
@@ -112,8 +115,9 @@ extern "C" {
 // Long enough for every reading this module produces: "40000" (CO2),
 // "-12.3" (temperature).
 #define VM_TEXT_MAX 12
-// "DD.MM. HH:MM", the longest time, German's.
+// "DD.MM. HH:MM", the longest time, German's; and ":SS".
 #define VM_UPDATED_TEXT_MAX 13
+#define VM_SECONDS_TEXT_MAX 4
 #define VM_PERCENT_TEXT_MAX 4
 
 // CHOICE: from which signal on the Wi-Fi's icon has all three arcs, two and one; under the last
@@ -183,21 +187,23 @@ typedef struct {
     uint8_t bars;                       // 0 to BATTERY_BARS
 } vm_battery_t;
 
-// The bar's five icons (ui/bar_signs.h).
+// The bar's six icons (ui/bar_signs.h).
 typedef struct {
     vm_battery_t battery;
     vm_wifi_t wifi;
     vm_broker_t broker;
     touch_status_t touch;
+    card_status_t card;
     usb_link_t usb;
 } vm_signs_t;
 
 typedef struct {
     vm_field_view_t fields[VM_FIELD_COUNT];
     vm_signs_t signs;
-    // When the screen's data was measured, in local time: "14:07", or from an earlier day
-    // "15.10 23:58" or as the language has it; "--:--" when that is not known.
+    // When the screen's data was measured, in local time: "15.10 23:58" or as the language has it;
+    // "--.-- --:--" when that is not known.
     char updated_text[VM_UPDATED_TEXT_MAX];
+    char updated_seconds[VM_SECONDS_TEXT_MAX];  // ":07", or ":--"; "" but on USB
 } view_model_t;
 
 // Whether both would show the same numbers, in the units of `look`. A mark that says that one

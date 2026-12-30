@@ -35,6 +35,8 @@ typedef int portMUX_TYPE;
 void fake_spinlock_take(portMUX_TYPE *lock);
 void fake_spinlock_give(portMUX_TYPE *lock);
 
+#define portENTER_CRITICAL(lock) fake_spinlock_take(lock)
+#define portEXIT_CRITICAL(lock) fake_spinlock_give(lock)
 #define portENTER_CRITICAL_SAFE(lock) fake_spinlock_take(lock)
 #define portEXIT_CRITICAL_SAFE(lock) fake_spinlock_give(lock)
 

@@ -58,6 +58,10 @@ typedef struct {
     uint32_t undated_seq;  // 0 until an undated file is needed
 } record_medium_t;
 
+// Another medium, or the same one back: nothing of what the last one did is said of it, and it is
+// not left alone for that.
+void record_medium_renew(record_medium_t *m);
+
 // False while a full or failing medium is left alone.
 bool record_medium_may_open(const record_medium_t *m, uint64_t now_ms);
 

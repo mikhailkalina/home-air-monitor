@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // What the menu (ui/screen_menu.h) and the pages under it (ui/screen_look.h, ui/screen_sensors.h,
-// ui/screen_sensor.h, ui/screen_history.h, ui/screen_languages.h, ui/screen_diagnostics.h) have in
-// common (docs/adr/0058-the-menu-and-the-look.md): the header, which says in its middle where one
-// is, with a house in the corner that leads home from every one of them and beside it, on a page,
-// the button that leads one level up; lines of one height, a button that turns over when it is
-// chosen, one that leads on, and what a tap may ask for.
+// ui/screen_sensor.h, ui/screen_history.h, ui/screen_languages.h, ui/screen_card.h,
+// ui/screen_diagnostics.h) have in common (docs/adr/0058-the-menu-and-the-look.md): the header,
+// which says in its middle where one is, with a house in the corner that leads home from every one
+// of them and beside it, on a page, the button that leads one level up; lines of one height, a
+// button that turns over when it is chosen, one that leads on, and what a tap may ask for.
 //
 // What is under a finger is asked of the header that the page was drawn with: the way back is as
 // wide as the name on it.
@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include "config/look.h"
+#include "domain/card.h"
 #include "domain/measurement.h"
 #include "frame/framebuffer.h"
 #include "ui/button.h"
@@ -44,6 +45,9 @@ typedef enum {
     MENU_PERIOD,   // the graph is to be of `period`
     MENU_EARLIER,  // ... of as long a time before the one it is of
     MENU_LATER,
+    MENU_CARD,        // the page of the recordings' card
+    MENU_CARD_EJECT,  // ... that asks before it is given up
+    MENU_CARD_ASK,    // `work` is to be done on it
 } menu_action_t;
 
 typedef struct {
@@ -52,6 +56,7 @@ typedef struct {
     uint8_t option;
     quantity_t quantity;
     graph_period_t period;
+    card_work_t work;
 } menu_answer_t;
 
 // What a header says. The words are to outlive the call that is given it, and no more.

@@ -84,6 +84,16 @@ each image that day:
 - **A page says nothing of the part behind a reading.** The drafts had a line "Sensor  SCD41"; whoever looks at CO2 has
   no use for it, and the diagnostics screen has it. The owner's word.
 
+**Amended on 2026-12-30 again**, with the card of the recordings (ADR 0064):
+
+- **The menu has a line for the card**, the fourth, above "Diagnostics", and six in all with the firmware's. Beside its name stands how it goes
+  now, "Recording · 9.6 GB free", and not what is to be found there: it is the one line whose button answers the question by itself.
+- **So the menu is redrawn by itself after all**, by a partial refresh, while that line says otherwise than it did. The card's two pages are too.
+  They look once a second, as the diagnostics do.
+- **One question is asked before something is done**, and it is this one: an ejection stops the recording until somebody thinks of it. Every
+  choice of the look is still one tap.
+- The product's name is on no screen now (ADR 0057, amended).
+
 ## Context
 
 The owner wants the home screen's layout and units chosen on the device, by whoever stands in front of it. There was one

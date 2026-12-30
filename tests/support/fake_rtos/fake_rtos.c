@@ -228,6 +228,17 @@ bool fake_rtos_restarted(void)
     return s.restarted;
 }
 
+// The linker's names for the ends of esp_attr.h's section, none where nothing is in it.
+extern uint8_t __start_fake_rtc_data[] __attribute__((weak));
+extern uint8_t __stop_fake_rtc_data[] __attribute__((weak));
+
+void fake_rtos_lose_power(void)
+{
+    for (uint8_t *at = __start_fake_rtc_data; at != __stop_fake_rtc_data; ++at) {
+        *at = 0u;
+    }
+}
+
 void fake_rtos_set_memory(bool there_is)
 {
     s.no_memory = !there_is;

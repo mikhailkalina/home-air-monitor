@@ -173,12 +173,19 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
 
 # Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
 # stripes, which open the menu, its line Sensors, Pressure, mmHg, its History, 8 hours, and the house,
-# home from any page. The menu's Screen is at 600,111, Languages at 600,265, Diagnostics at 600,342, and
-# a line answers on its button; the way back is at 200,36, and a reading at home opens its history.
+# home from any page. The menu's Screen is at 600,111, Languages at 600,265, the card at 600,342, Diagnostics
+# at 600,419, and a line answers on its button; the way back is at 200,36, and a reading at home opens its history.
 # The window's clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
     --taps "30:60,30;35:600,188;40:600,419;45:523,188;50:600,111;60:360,490;70:60,30"
+
+# The card on the screens (ADR 0064): --record gives the simulator one, whose size is made up, and the script does
+# to it what a person would: in, out, low, full, unreadable, lent; each change a [card] line. The taps: the menu,
+# its card, "Eject the card", "Eject"
+./build/host-debug/apps/simulator/simulator --headless --duration 200 --record out/card \
+    --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
+    --card-script "20:low;30:in" --taps "60:60,30;65:600,342;70:480,480;75:720,480"
 
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump
@@ -407,8 +414,8 @@ what the layout shows (ADR 0056), its states in icons, with fonts of any charact
 menu that the stripes open, for the layout and the units (ADR 0058), three styles in each of
 two layouts, a table for each (ADR 0060), ten languages, whose words are drafts until a native
 speaker has read them (ADR 0061), the history of the readings in flash of its own, with a graph of
-each (ADR 0062), whose partition table a board gets over USB alone, and a crash's report on the card
-(ADR 0063).
+each (ADR 0062), whose partition table a board gets over USB alone, a crash's report on the card
+(ADR 0063), and that card's state, room and ejection on the screen (ADR 0064).
 
 Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan". Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open

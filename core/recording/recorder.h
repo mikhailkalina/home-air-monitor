@@ -109,6 +109,9 @@ typedef struct {
 typedef struct {
     recorder_kept_file_t files[RECORDER_MAX_SOURCES];
     uint32_t undated_seq;  // this boot's, 0 while none was needed
+    // How the medium was left. A full or failing one is tried again at the first row.
+    recorder_state_t state;
+    hal_status_t last_error;
 } recorder_kept_t;
 
 typedef struct {
@@ -159,6 +162,10 @@ hal_status_t recorder_add_source(recorder_t *r, uint8_t id, const char *tag,
 // needs an undated file.
 void recorder_set_undated_seq(recorder_t *r, uint32_t seq);
 
+// Another medium is there, or the same one again: it is waited for the first row to say what this
+// one does (RECORDER_WAITING). Not after a deep sleep, which it was there through.
+void recorder_new_medium(recorder_t *r);
+
 // One row for `ev`, into the right file's buffer.
 void recorder_record(recorder_t *r, const recorder_event_t *ev);
 
@@ -171,8 +178,9 @@ void recorder_tick(recorder_t *r, uint64_t now_ms);
 void recorder_flush(recorder_t *r, uint64_t now_ms);
 
 // Flushes and closes every file -- before the medium is taken away, and at
-// exit. The next row opens a new file.
-void recorder_close(recorder_t *r, uint64_t now_ms);
+// exit. The next row opens a new file. Returns the first failure: rows of that file may be lost,
+// and it is closed all the same.
+hal_status_t recorder_close(recorder_t *r, uint64_t now_ms);
 
 // Before a deep sleep: flushes and closes every file, as recorder_close(), and leaves in
 // `out` what recorder_resume() goes on with. A file whose last rows were lost is not

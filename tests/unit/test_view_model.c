@@ -188,7 +188,7 @@ static air_reading_t measured_before(uint64_t now_ms, uint64_t co2_age_ms, uint6
     return r;
 }
 
-// The local minute the freshest value was measured, rounded down -- not an
+// The local date and minute the freshest value was measured, rounded down -- not an
 // age, and the same whether it is fresh or stale.
 static void the_update_line_is_when_the_freshest_value_was_measured(void)
 {
@@ -198,22 +198,22 @@ static void the_update_line_is_when_the_freshest_value_was_measured(void)
 
     air_reading_t r = measured_before(now, 90000u, 6000u);  // 14:06:00 and 14:07:24
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "14:07") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 14:07") == 0);
 
     // Rounded down: 14:07:00 exactly, and a millisecond before it.
     r = measured_before(now, 90000u, 30000u);
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "14:07") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 14:07") == 0);
     r = measured_before(now, 90000u, 30001u);
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "14:06") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 14:06") == 0);
 
     // Stale: the same line, an hour back, and nothing in it says "ago".
     r = measured_before(now, 2u * HOUR_MS, HOUR_MS + 10u * MINUTE_MS);
     r.air.co2_ppm.status = VAL_STALE;
     r.air.temperature_c.status = VAL_STALE;
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "12:57") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 12:57") == 0);
 }
 
 // The same reading drawn later says the same: the line does not move with
@@ -225,15 +225,15 @@ static void the_update_line_does_not_change_with_time_alone(void)
     view_model_t vm;
     air_reading_t r = measured_before(now, 90000u, 6000u);
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "14:07") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 14:07") == 0);
 
     r.wall_time_ms += 3u * HOUR_MS;  // the loops read both clocks together
     view_model_build(&vm, &r, now + 3u * HOUR_MS, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "14:07") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 14:07") == 0);
 }
 
-// From an earlier local day, the date goes in front -- local, not UTC.
-static void an_update_from_an_earlier_day_carries_its_date(void)
+// The date is the measurement's own -- local, not UTC, and not today's.
+static void the_date_is_of_the_day_it_was_measured_on(void)
 {
     const time_zone_t vilnius = time_zone_eu(VILNIUS_STANDARD_MIN);
     const uint64_t now = 1000000000u;
@@ -246,9 +246,9 @@ static void an_update_from_an_earlier_day_carries_its_date(void)
     view_model_build(&vm, &r, now, &vilnius, &k_look);
     HAC_CHECK(strcmp(vm.updated_text, "16.10 23:59") == 0);
 
-    // The same instant read in UTC is still the 16th: no date.
+    // The same instant read in UTC.
     view_model_build(&vm, &r, now, &k_utc, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "20:59") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 20:59") == 0);
 
     // Across a year end, and a leap day.
     r.wall_time_ms = 1798754400000u + 30000u;  // 2027-01-01T00:00:30 in Vilnius
@@ -276,13 +276,88 @@ static void the_update_line_follows_summer_time(void)
 
     r.wall_time_ms = 1792889999000u;  // 2026-10-25T00:59:59Z
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "03:59") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "25.10 03:59") == 0);
     r.wall_time_ms = 1792890000000u;  // 01:00:00Z: clocks go back
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "03:00") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "25.10 03:00") == 0);
 }
 
-// No wall time, or nothing carrying a number: "--:--".
+// A day and a month of one digit take no place less.
+static void a_date_keeps_its_zeros(void)
+{
+    const uint64_t now = 1000000000u;
+    view_model_t vm;
+    air_reading_t r = measured_before(now, 0u, 0u);
+    r.wall_time_ms = 1799139900000u;  // 2027-01-05T09:05:00Z
+    view_model_build(&vm, &r, now, &k_utc, &k_look);
+    HAC_CHECK(strcmp(vm.updated_text, "05.01 09:05") == 0);
+}
+
+// The seconds are there on USB alone, charging or not, with a PC or without one; and the rest is
+// the same with them.
+static void on_usb_the_time_has_its_seconds(void)
+{
+    static const struct {
+        power_source_t source;
+        usb_link_t usb;
+        uint64_t ago_ms;  // from 14:07:30
+        const char *text;
+        const char *seconds;
+    } k_cases[] = {
+        {POWER_SOURCE_BATTERY, USB_LINK_NONE, 0u, "16.10 14:07", ""},
+        {POWER_SOURCE_UNKNOWN, USB_LINK_NONE, 0u, "16.10 14:07", ""},
+        {POWER_SOURCE_USB, USB_LINK_NONE, 0u, "16.10 14:07", ":30"},
+        {POWER_SOURCE_USB, USB_LINK_SERIAL, 0u, "16.10 14:07", ":30"},
+        {POWER_SOURCE_USB, USB_LINK_DISK, 0u, "16.10 14:07", ":30"},
+        {POWER_SOURCE_USB, USB_LINK_NONE, 25000u, "16.10 14:07", ":05"},
+        {POWER_SOURCE_USB, USB_LINK_NONE, 30000u, "16.10 14:07", ":00"},
+        {POWER_SOURCE_USB, USB_LINK_NONE, 30001u, "16.10 14:06", ":59"},
+    };
+    const time_zone_t vilnius = time_zone_eu(VILNIUS_STANDARD_MIN);
+    const uint64_t now = 1000000000u;
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        air_reading_t r = measured_before(now, k_cases[i].ago_ms, HOUR_MS);
+        r.power_source = k_cases[i].source;
+        r.usb = k_cases[i].usb;
+        r.battery_percent = measurement_ok(100.0f, now, 3u);
+        view_model_t vm;
+        view_model_build(&vm, &r, now, &vilnius, &k_look);
+        hac_test_check(strcmp(vm.updated_text, k_cases[i].text) == 0, "text", k_cases[i].seconds,
+                       __LINE__);
+        hac_test_check(strcmp(vm.updated_seconds, k_cases[i].seconds) == 0, "seconds",
+                       k_cases[i].text, __LINE__);
+    }
+}
+
+// Dashes where the digits would be, in the language's own order and with its own signs.
+static void a_time_that_is_not_known_keeps_its_places(void)
+{
+    static const struct {
+        language_id_t language;
+        const char *text;
+    } k_cases[] = {{LANGUAGE_RUSSIAN, "--.-- --:--"},
+                   {LANGUAGE_GERMAN, "--.--. --:--"},
+                   {LANGUAGE_FRENCH, "--/-- --:--"},
+                   {LANGUAGE_LITHUANIAN, "----- --:--"}};
+    air_reading_t r;
+    air_reading_init(&r);
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        look_t look = look_default();
+        look.chosen[LOOK_LANGUAGE] = (uint8_t)k_cases[i].language;
+        view_model_t vm;
+        r.power_source = POWER_SOURCE_USB;
+        const time_zone_t west = time_zone_fixed(-600);
+        view_model_build(&vm, &r, 0u, &west, &look);
+        HAC_CHECK(strcmp(vm.updated_text, k_cases[i].text) == 0);
+        HAC_CHECK(strcmp(vm.updated_seconds, ":--") == 0);
+        r.power_source = POWER_SOURCE_BATTERY;
+        view_model_build(&vm, &r, 0u, &west, &look);
+        HAC_CHECK(strcmp(vm.updated_text, k_cases[i].text) == 0);
+        HAC_CHECK(vm.updated_seconds[0] == '\0');
+    }
+}
+
+// No wall time, or nothing carrying a number: no digits.
 static void without_a_time_to_give_the_line_says_so(void)
 {
     const time_zone_t vilnius = time_zone_eu(VILNIUS_STANDARD_MIN);
@@ -292,17 +367,17 @@ static void without_a_time_to_give_the_line_says_so(void)
     air_reading_t r = measured_before(now, 6000u, 6000u);
     r.wall_time_ms = 0u;  // the clock is not set
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "--.-- --:--") == 0);
 
     air_reading_init(&r);  // nothing has ever been read
     r.wall_time_ms = WALL_MS;
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "--.-- --:--") == 0);
 
     r.air.co2_ppm = measurement_status(VAL_ERROR, now, 1u);  // a failure carries no number
     r.air.temperature_c = measurement_status(VAL_WARMUP, now, 2u);
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "--.-- --:--") == 0);
 
     // A value stamped after the wall time was read, or before the clock's
     // origin: its age is unknown, and no time is made up for it.
@@ -310,7 +385,7 @@ static void without_a_time_to_give_the_line_says_so(void)
     r.air.co2_ppm.ts_ms = now + 1u;
     r.air.temperature_c.ts_ms = now + 1u;
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "--:--") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "--.-- --:--") == 0);
 }
 
 // --- the IAQ cell without BSEC ------------------------------------------------
@@ -425,13 +500,13 @@ static void the_update_line_follows_the_gas_in_the_cell(void)
     r.air.co2_ppm.status = VAL_STALE;
     r.air.gas_resistance_ohm.status = VAL_STALE;
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "13:07") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 13:07") == 0);
 
     r.air.iaq =
         measurement_ok(84.0f, now - 3u * HOUR_MS, 2u);  // now IAQ's cell: the gas is off screen
     r.air.iaq.status = VAL_STALE;
     view_model_build(&vm, &r, now, &vilnius, &k_look);
-    HAC_CHECK(strcmp(vm.updated_text, "12:07") == 0);
+    HAC_CHECK(strcmp(vm.updated_text, "16.10 12:07") == 0);
 }
 
 // --- the word and the accuracy mark -----------------------------------------
@@ -518,6 +593,17 @@ static void only_a_fresh_number_is_marked_not_calibrated(void)
 }
 
 // --- the bar --------------------------------------------------------------------
+
+static void the_bar_says_what_the_card_is_at(void)
+{
+    for (unsigned card = 0u; card < CARD_STATUS_COUNT; ++card) {
+        air_reading_t r = normal_reading(0u);
+        r.card = (card_status_t)card;
+        view_model_t vm;
+        view_model_build(&vm, &r, 0u, &k_utc, &k_look);
+        HAC_CHECK_EQ_INT(vm.signs.card, card);
+    }
+}
 
 // What each held state is in the bar (docs/adr/0031-the-network-on-the-screen.md), with the
 // signal known as it was when the network was last up.
@@ -881,6 +967,7 @@ int main(void)
     HAC_RUN(the_battery_has_a_percentage_a_bolt_or_neither);
     HAC_RUN(the_bar_says_whether_touch_works);
     HAC_RUN(the_bar_says_what_the_device_is_to_a_pc);
+    HAC_RUN(the_bar_says_what_the_card_is_at);
     HAC_RUN(the_link_is_two_icons);
     HAC_RUN(a_report_behind_the_numbers_has_an_icon);
     HAC_RUN(the_same_numbers_are_those_that_read_the_same);
@@ -892,7 +979,10 @@ int main(void)
     HAC_RUN(the_word_always_matches_the_number_shown);
     HAC_RUN(the_update_line_is_when_the_freshest_value_was_measured);
     HAC_RUN(the_update_line_does_not_change_with_time_alone);
-    HAC_RUN(an_update_from_an_earlier_day_carries_its_date);
+    HAC_RUN(the_date_is_of_the_day_it_was_measured_on);
+    HAC_RUN(a_date_keeps_its_zeros);
+    HAC_RUN(on_usb_the_time_has_its_seconds);
+    HAC_RUN(a_time_that_is_not_known_keeps_its_places);
     HAC_RUN(the_update_line_follows_summer_time);
     HAC_RUN(without_a_time_to_give_the_line_says_so);
     HAC_RUN(without_iaq_the_cell_shows_gas_resistance);

@@ -63,36 +63,6 @@ diag_rtc_t screen_facts_rtc(const wall_clock_rtc_health_t *h, const net_time_sta
     return r;
 }
 
-static diag_card_state_t card_state(adp_sd_state_t state)
-{
-    switch (state) {
-        case ADP_SD_UNREADABLE:
-            return DIAG_CARD_NO_FAT;
-        case ADP_SD_EJECTED:
-            return DIAG_CARD_EJECTED;
-        case ADP_SD_LENT:
-            return DIAG_CARD_LENT;
-        case ADP_SD_NOT_TRIED:
-        case ADP_SD_MOUNTED:
-        case ADP_SD_NO_CARD:
-        case ADP_SD_LOST:
-            break;
-    }
-    return DIAG_CARD_AS_RECORDED;
-}
-
-diag_card_t screen_facts_card(const card_writer_card_t *c)
-{
-    if (c == NULL) {
-        return (diag_card_t){.state = DIAG_CARD_AS_RECORDED};
-    }
-    return (diag_card_t){.state = card_state(c->state),
-                         .type = c->type,
-                         .capacity_mb = c->capacity_mb,
-                         .free_known = c->free_known,
-                         .free_mb = c->free_mb};
-}
-
 usb_link_t screen_facts_usb(bool disk, bool host)
 {
     if (disk) {

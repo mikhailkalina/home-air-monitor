@@ -31,6 +31,11 @@ void log_file_set_undated_seq(log_file_t *lf, uint32_t seq)
     lf->medium.undated_seq = seq;
 }
 
+void log_file_new_medium(log_file_t *lf)
+{
+    record_medium_renew(&lf->medium);
+}
+
 // The state alone: a line about it written into the log would be a loop
 // (log_file.h).
 static void note_status(log_file_t *lf, hal_status_t status, uint64_t now_ms)
@@ -186,8 +191,10 @@ void log_file_tick(log_file_t *lf, uint64_t now_ms)
     }
 }
 
-void log_file_close(log_file_t *lf, uint64_t now_ms)
+hal_status_t log_file_close(log_file_t *lf, uint64_t now_ms)
 {
-    note_status(lf, record_file_close(&lf->out), now_ms);
+    const hal_status_t status = record_file_close(&lf->out);
+    note_status(lf, status, now_ms);
     lf->medium.undated_seq = 0u;
+    return status;
 }

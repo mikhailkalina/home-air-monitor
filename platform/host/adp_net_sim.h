@@ -11,11 +11,11 @@
 //
 //   --net-script "<t_s>:down;<t_s>:up;..."
 //
-// at t_s seconds (a decimal) the access point goes away, or comes back, in
-// time order. The signal strength is fixed (ADP_NET_SIM_DEFAULT_RSSI_DBM),
-// and so are the network's name and the address the link gives
-// (ADP_NET_SIM_DEFAULT_SSID, ADP_NET_SIM_ADDRESS_*), which info() reports as
-// the board's Wi-Fi does (docs/adr/0031-the-network-on-the-screen.md).
+// at t_s seconds the access point goes away, or comes back (host_script.h). The
+// signal strength is fixed (ADP_NET_SIM_DEFAULT_RSSI_DBM), and so are the
+// network's name and the address the link gives (ADP_NET_SIM_DEFAULT_SSID,
+// ADP_NET_SIM_ADDRESS_*), which info() reports as the board's Wi-Fi does
+// (docs/adr/0031-the-network-on-the-screen.md).
 //
 // A listener, when set, hears each change of the link with its own time --
 // how the simulator's loopback client loses its connection when the network
@@ -29,6 +29,7 @@
 #include <stdint.h>
 
 #include "hal_status.h"
+#include "host_script.h"
 #include "port_clock.h"
 #include "port_net.h"
 
@@ -64,11 +65,6 @@ extern "C" {
 typedef void (*adp_net_sim_listener_fn)(void *ctx, bool present, uint64_t at_ms);
 
 typedef struct {
-    uint64_t at_ms;
-    bool present;
-} adp_net_sim_event_t;
-
-typedef struct {
     port_net_t port;
     const port_clock_t *clock;
     int8_t rssi_dbm;
@@ -79,7 +75,7 @@ typedef struct {
     bool associating;           // wanted and linked, not up yet
     uint64_t associated_at_ms;  // when the association completes
 
-    adp_net_sim_event_t events[ADP_NET_SIM_MAX_EVENTS];
+    host_script_event_t events[ADP_NET_SIM_MAX_EVENTS];
     size_t count;
     size_t next;
 

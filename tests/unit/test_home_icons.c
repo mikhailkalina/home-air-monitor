@@ -273,6 +273,46 @@ static void what_a_cloud_says_stands_free_in_it(void)
     }
 }
 
+// An arrow bent back against the clock: one line, open at both ends and at its head, whose two
+// strokes meet at the lower left and leave the corner between them white.
+static void the_arrow_before_the_time_is_open(void)
+{
+    const icon_t *arrow = &home_icons.updated;
+    HAC_CHECK_EQ_INT(arrow->width, 30);
+    HAC_CHECK_EQ_INT(arrow->height, 28);
+    shape_t shapes[PICTURE_SHAPES_MAX];
+    HAC_CHECK_EQ_INT(picture_shapes(arrow, shapes), 1);
+    HAC_CHECK_EQ_INT(picture_holes(arrow, shapes), 0);
+    HAC_CHECK(picture_has(arrow, 2, 5) && picture_has(arrow, 9, 12));  // its two strokes
+    HAC_CHECK(!picture_has(arrow, 6, 2) && !picture_has(arrow, 7, 17));
+}
+
+// What is said of the card stands under its contacts and within its line, but for a failure, which
+// crosses it out from the sign's top to its foot; and each status can be told from any other.
+static void what_a_card_says_stands_free_in_it(void)
+{
+    static const struct {
+        card_status_t card;
+        int32_t parts;  // beside the card's own line, or alone over it in a grey
+    } k_marks[] = {{CARD_RECORDING, 1}, {CARD_LENT, 2}, {CARD_LOW, 2}};
+    shape_t shapes[PICTURE_SHAPES_MAX];
+    const int32_t card = picture_shapes(&home_icons.card, shapes);
+    for (size_t i = 0u; i < COUNT_OF(k_marks); ++i) {
+        const icon_t *now = &home_icons.card_now[k_marks[i].card];
+        HAC_CHECK_EQ_INT(picture_shapes(now, shapes), card + k_marks[i].parts);
+    }
+    HAC_CHECK_EQ_INT(picture_shapes(&home_icons.card_now[CARD_SEARCHING], shapes), 3);
+    HAC_CHECK_EQ_INT(picture_shapes(&home_icons.card_now[CARD_EJECTED], shapes), 2);
+    HAC_CHECK_EQ_INT(home_icons.card_now[CARD_ABSENT].width, 0);
+    static const card_status_t k_failures[] = {CARD_UNAVAILABLE, CARD_LOST, CARD_UNREADABLE,
+                                               CARD_FAILED};
+    for (size_t i = 0u; i < COUNT_OF(k_failures); ++i) {
+        const icon_t *across = &home_icons.card_now[k_failures[i]];
+        HAC_CHECK_EQ_INT(picture_shapes(across, shapes), 1);
+        HAC_CHECK(shapes[0].h == across->height && shapes[0].w < across->width);
+    }
+}
+
 static void the_menus_pictures_are_even(void)
 {
     static const shape_t k_paints[] = {
@@ -303,6 +343,8 @@ int main(void)
     HAC_RUN(a_dash_is_in_the_middle);
     HAC_RUN(touchs_rays_are_alike);
     HAC_RUN(what_a_cloud_says_stands_free_in_it);
+    HAC_RUN(the_arrow_before_the_time_is_open);
+    HAC_RUN(what_a_card_says_stands_free_in_it);
     HAC_RUN(the_menus_pictures_are_even);
     return hac_test_summary();
 }

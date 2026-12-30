@@ -651,6 +651,24 @@ static void a_pc_coming_and_going_redraws(void)
     }
 }
 
+// And what the device does with its card.
+static void another_sign_of_the_card_redraws(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, CARD_STATUS_COUNT + 1u);
+    air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    for (int status = CARD_STATUS_COUNT - 1; status >= 0; --status) {
+        fake_clock_advance(&f.clock, 5000u);
+        r.card = (card_status_t)status;
+        evaluate(&f.policy, &r, &d);
+        HAC_CHECK(d.action == UPDATE_PARTIAL && d.reason == UPDATE_REASON_STATUS);
+        update_policy_commit(&f.policy, &r, &d);
+        evaluate(&f.policy, &r, &d);
+        HAC_CHECK_EQ_INT((int)d.action, (int)UPDATE_NONE);
+    }
+}
+
 // --- an offset that persists (docs/adr/0028-redraw-a-persistent-offset.md) --
 
 #define SETTLE_MS UPDATE_POLICY_DEFAULT_SETTLE_AFTER_MS
@@ -1909,6 +1927,7 @@ int main(void)
     HAC_RUN(the_batterys_bars_redraw_only_on_usb);
     HAC_RUN(touch_coming_and_going_redraws);
     HAC_RUN(a_pc_coming_and_going_redraws);
+    HAC_RUN(another_sign_of_the_card_redraws);
     HAC_RUN(an_iaq_moving_past_its_delta_redraws_whatever_its_band);
     HAC_RUN(a_change_of_band_alone_does_not_redraw);
     HAC_RUN(an_iaq_trembling_on_a_boundary_never_redraws);

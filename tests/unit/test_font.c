@@ -24,13 +24,14 @@ static const font_t *const k_fonts[] = {
     &font_dejavu_sans_48,    &font_dejavu_sans_digits_88, &font_roboto_digits_108,
     &font_roboto_digits_112, &font_roboto_digits_118,     &font_roboto_digits_150,
     &font_roboto_digits_162, &font_roboto_digits_172,     &font_roboto_narrow_82,
-    &font_roboto_time_40,    &font_roboto_percent_28,     &font_roboto_value_30,
-    &font_roboto_diag_30,    &font_roboto_written_56,     &font_roboto_text_30,
-    &font_roboto_text_32,    &font_roboto_text_36,        &font_roboto_text_38,
-    &font_roboto_text_40,    &font_roboto_text_42,        &font_roboto_unit_28,
-    &font_roboto_unit_30,    &font_roboto_unit_33,        &font_roboto_unit_35,
-    &font_roboto_unit_37,    &font_roboto_unit_39};
-#define WITH_DIGITS 17u
+    &font_roboto_time_40,    &font_roboto_seconds_28,     &font_roboto_percent_28,
+    &font_roboto_value_30,   &font_roboto_diag_30,        &font_roboto_written_56,
+    &font_roboto_text_30,    &font_roboto_text_32,        &font_roboto_text_36,
+    &font_roboto_text_38,    &font_roboto_text_40,        &font_roboto_text_42,
+    &font_roboto_text_48,    &font_roboto_unit_28,        &font_roboto_unit_30,
+    &font_roboto_unit_33,    &font_roboto_unit_35,        &font_roboto_unit_37,
+    &font_roboto_unit_39};
+#define WITH_DIGITS 18u
 #define FIRST_ROBOTO 5u  // after DejaVu's, which are the test apps' and the benches'
 
 static void a_glyph_is_found_in_its_run(void)
@@ -112,8 +113,8 @@ static uint32_t upright_of(const font_t *f, uint32_t letter, int32_t above)
     return wide;
 }
 
-// Wherever between the panel's pixels it falls: in "Pavetra", "t" and "r" once stood a pixel
-// thicker than "P". At a third of a capital's height these letters are their uprights alone.
+// Wherever between the panel's pixels it falls: in the device's name, "t" and "r" once stood a
+// pixel thicker than "P". At a third of a capital's height these letters are their uprights alone.
 static void the_uprights_of_a_font_are_of_one_thickness(void)
 {
     static const char k_letters[] = "FHPThimnrt";
@@ -168,7 +169,8 @@ static void the_rings_of_a_percent_are_alike(void)
     HAC_CHECK_EQ_U64(with_percents, 10u);
 }
 
-// A point is as round as its box lets it be, and a colon is two of them.
+// A point is as round as its box lets it be, and a colon is two of them; the bar's seconds have a
+// colon alone.
 static void a_point_is_even(void)
 {
     static const uint32_t k_points[] = {'.', ':'};
@@ -185,9 +187,10 @@ static void a_point_is_even(void)
             HAC_CHECK_EQ_INT(picture_uneven_across(&picture), 0);
             HAC_CHECK_EQ_INT(picture_uneven_down(&picture), 0);
             HAC_CHECK_EQ_INT(picture_shapes(&picture, shapes), (int32_t)p + 1);
-            HAC_CHECK(shapes[0].w == point.width && shapes[0].h == point.height);
+            HAC_CHECK(point.width == 0u ||
+                      (shapes[0].w == point.width && shapes[0].h == point.height));
             // A circle has more than three quarters of its box, a cross less.
-            HAC_CHECK(4 * shapes[0].pixels >= 3 * point.width * point.height);
+            HAC_CHECK(4 * shapes[0].pixels >= 3 * shapes[0].w * shapes[0].h);
         }
     }
     HAC_CHECK(with_points >= 17u);

@@ -434,6 +434,10 @@ static int cmd_sd_eject(int argc, char **argv)
     if (!ask_card(CARD_WRITER_EJECT, "SD_EJECT")) {
         return 1;
     }
+    if (s_card.result != HAL_OK) {
+        printf("SD_EJECT %s: not safe to remove\n", hal_status_name(s_card.result));
+        return 1;
+    }
     printf("SD_EJECT done: every file flushed and closed, the card unmounted -- safe to remove. "
            "sd_mount to use it again\n");
     return 0;

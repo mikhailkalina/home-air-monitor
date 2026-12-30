@@ -621,9 +621,8 @@ static hal_status_t card_sync(probe_t *p)
                        "the log's buffer in RAM was full");
     log_file_note_lost(p->log_file, now, wall, log_tee_take_held(),
                        "held off PSRAM while the panel's rail came up");
-    log_file_close(p->log_file, now);
-    adp_sd_unmount(&p->sd, ADP_SD_EJECTED);
-    return HAL_OK;
+    (void)log_file_close(p->log_file, now);
+    return adp_sd_unmount(&p->sd, ADP_SD_EJECTED);
 }
 
 // --- the rail, the bus, the sensors, the touch controller ------------------------------

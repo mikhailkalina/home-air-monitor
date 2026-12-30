@@ -37,6 +37,12 @@ static recorder_state_t state_for(hal_status_t status)
     }
 }
 
+void record_medium_renew(record_medium_t *m)
+{
+    m->state = RECORDER_WAITING;
+    m->last_error = HAL_OK;
+}
+
 void record_medium_opened(record_medium_t *m)
 {
     m->state = RECORDER_ON;

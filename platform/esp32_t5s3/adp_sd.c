@@ -130,7 +130,7 @@ static hal_status_t card_trouble(adp_sd_t *sd)
     if (sd->card != NULL && sdmmc_get_status(card_of(sd)) == ESP_OK) {
         return HAL_ERR_IO;
     }
-    adp_sd_unmount(sd, ADP_SD_LOST);
+    (void)adp_sd_unmount(sd, ADP_SD_LOST);
     return HAL_ERR_NOT_READY;
 }
 
@@ -503,13 +503,13 @@ hal_status_t adp_sd_mount(adp_sd_t *sd, bool quiet)
     return HAL_OK;
 }
 
-void adp_sd_unmount(adp_sd_t *sd, adp_sd_state_t why)
+hal_status_t adp_sd_unmount(adp_sd_t *sd, adp_sd_state_t why)
 {
     if (!adp_sd_mounted(sd)) {
         if (why == ADP_SD_EJECTED && sd->state != ADP_SD_LENT) {
             sd->state = why;  // and no automatic mount until asked
         }
-        return;
+        return HAL_OK;
     }
     for (size_t i = 0u; i < ADP_SD_MAX_OPEN; ++i) {
         if (sd->files[i].used && sd->files[i].fd >= 0) {
@@ -517,9 +517,10 @@ void adp_sd_unmount(adp_sd_t *sd, adp_sd_state_t why)
             sd->files[i].fd = -1;
         }
     }
-    (void)esp_vfs_fat_sdcard_unmount(ADP_SD_MOUNT_POINT, card_of(sd));
-    sd->card = NULL;
-    sd->state = why;
+    const esp_err_t err = esp_vfs_fat_sdcard_unmount(ADP_SD_MOUNT_POINT, card_of(sd));
+    sd->card = NULL;  // ESP-IDF's, freed whatever it answers
+    sd->state = (err == ESP_OK) ? why : ADP_SD_LOST;
+    return (err == ESP_OK) ? HAL_OK : HAL_ERR_IO;
 }
 
 hal_status_t adp_sd_card_info(adp_sd_t *sd, bool with_free, adp_sd_card_info_t *out)
@@ -533,13 +534,13 @@ hal_status_t adp_sd_card_info(adp_sd_t *sd, bool with_free, adp_sd_card_info_t *
     out->sdhc = (card->ocr & SD_OCR_SDHC_CAP) != 0u;
     out->capacity_bytes = (uint64_t)card->csd.capacity * (uint64_t)card->csd.sector_size;
     out->freq_khz = (uint32_t)card->real_freq_khz;
-    uint64_t total = 0u;
-    uint64_t free_bytes = 0u;
-    if (with_free && esp_vfs_fat_info(ADP_SD_MOUNT_POINT, &total, &free_bytes) == ESP_OK) {
-        out->free_known = true;
-        out->free_bytes = free_bytes;
+    if (!with_free) {
+        return HAL_OK;
     }
-    return HAL_OK;
+    out->free_known =
+        esp_vfs_fat_info(ADP_SD_MOUNT_POINT, &out->total_bytes, &out->free_bytes) == ESP_OK;
+    // One that still answers is a card all the same, whose room is not to be had.
+    return (out->free_known || card_trouble(sd) == HAL_ERR_IO) ? HAL_OK : HAL_ERR_NOT_READY;
 }
 
 // --- the card lent to a USB host (docs/adr/0036) ------------------------------------
@@ -558,7 +559,7 @@ hal_status_t adp_sd_lend(adp_sd_t *sd)
     }
     // The files' handles stay, answering HAL_ERR_NOT_READY, as for an eject;
     // the unmount releases the SPI device the mount had made.
-    adp_sd_unmount(sd, ADP_SD_EJECTED);
+    (void)adp_sd_unmount(sd, ADP_SD_EJECTED);
 
     sdmmc_host_t host;
     sdspi_device_config_t slot;

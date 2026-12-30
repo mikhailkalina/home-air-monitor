@@ -61,10 +61,17 @@ static void draw_sign(framebuffer_t *fb, int32_t x, const icon_t *whole, const i
     draw_icon(fb, x, now, INK_PRIMARY);
 }
 
+void bar_signs_draw_card(framebuffer_t *fb, int32_t x, int32_t middle, card_status_t card)
+{
+    icon_draw(fb, x, middle, &home_icons.card, INK_HOME_FAINT);
+    icon_draw(fb, x, middle, &home_icons.card_now[card], INK_PRIMARY);
+}
+
 void bar_signs_draw(framebuffer_t *fb, const vm_signs_t *signs)
 {
     const home_icons_t *icon = &home_icons;
     draw_icon(fb, BAR_SIGNS_USB_X, &icon->usb[signs->usb], INK_PRIMARY);
+    bar_signs_draw_card(fb, BAR_SIGNS_CARD_X, BAR_SIGNS_MIDDLE, signs->card);
     draw_sign(fb, BAR_SIGNS_TOUCH_X, &icon->touch[TOUCH_WORKS], &icon->touch[signs->touch]);
     draw_sign(fb, BAR_SIGNS_BROKER_X, &icon->cloud, &icon->broker[signs->broker]);
     draw_sign(fb, BAR_SIGNS_WIFI_X, &icon->wifi[VM_WIFI_STRONG], &icon->wifi[signs->wifi]);

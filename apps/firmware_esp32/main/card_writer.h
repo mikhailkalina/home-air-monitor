@@ -5,14 +5,17 @@
 // else: mounting it, the sensor recordings (core/recording/recorder.h), the
 // debug log drained from log_tee's ring (core/recording/log_file.h), keeping
 // both within their bounds. The event loop only posts what the recorder's
-// watch found (card_writer_post(): a copy into a queue, never a wait), and
-// the console asks for a mount, an eject or a status through
-// card_writer_request(), which this task answers between its own work.
+// watch found (card_writer_post(): a copy into a queue, never a wait), the
+// console asks for a mount, an eject or a status through
+// card_writer_request(), which this task answers between its own work, and
+// whoever stands at the card's page through card_writer_ask(). What there is to say of the
+// card is in card_writer_facts(), for the screens (docs/adr/0064-the-card-on-the-screen.md).
 //
 // No card is a normal state: an automatic mount is tried at start and every
 // CARD_WRITER_MOUNT_RETRY_MS, quietly, and a change of state -- no card,
 // mounted, lost, ejected -- is logged once. While no card is mounted the log
-// stays in the ring, its oldest lines kept, for a card inserted later.
+// stays in the ring, its oldest lines kept, for a card inserted later. One that was ejected is
+// not mounted by itself, after a deep sleep neither: it is somebody's to give back.
 //
 // The card can also be lent to a PC as a USB disk (docs/adr/0036-the-card-
 // as-a-usb-disk.md): CARD_WRITER_LEND, or the board's button held for
@@ -44,6 +47,7 @@
 #include "esp_err.h"
 
 #include "adp_sd.h"
+#include "domain/card.h"
 #include "domain/civil_time.h"
 #include "fw_update.h"
 #include "hal_status.h"
@@ -94,7 +98,8 @@ extern "C" {
 // CHOICE: from a mount to the first count of the card's free space, and between two of them. On
 // a card whose FSINFO sector does not hold the number the first reads the whole FAT, some 5 s of
 // this task (MEASURED 2026-10-16, 16 GB): not beside what a boot does on the card. Every later
-// one reads a word of FatFs'.
+// one reads a word of FatFs', and after a deep sleep the first does too: at once then, and at each
+// wake that writes to the card.
 #define CARD_WRITER_COUNT_FREE_AFTER_MS 10000u
 #define CARD_WRITER_COUNT_FREE_INTERVAL_MS 60000u
 
@@ -103,8 +108,8 @@ typedef struct {
     const port_log_t *log;
     adp_sd_t *sd;               // adp_sd_init()-ed
     const port_power_t *power;  // whether USB is in; its source() is called on the card's task
-    recorder_t *recorder;       // recorder_init()-ed over adp_sd's port, sources added
-    log_file_t *log_file;       // log_file_init()-ed over adp_sd's port
+    recorder_t *recorder;       // recorder_init()-ed over adp_sd's port, sources added; NULL ...
+    log_file_t *log_file;       // log_file_init()-ed over adp_sd's port; ... for no memory
     fw_update_progress_fn update_progress;
     void *update_progress_ctx;
     void (*usb_disk_changed)(void);  // card_writer_usb_disk() has; may be NULL
@@ -112,8 +117,8 @@ typedef struct {
 } card_writer_deps_t;
 
 // Starts the task. `deps` is copied; what it points to is borrowed for the
-// life of the firmware. False when the queue or the task cannot be made: every call below
-// then answers at once, as one that has no task.
+// life of the firmware. False when the queue or the task cannot be made, or without a recorder or a
+// log file: every call below then answers at once, as one that has no task.
 bool card_writer_start(const card_writer_deps_t *deps, uint32_t stack_bytes, int priority,
                        int core_id);
 
@@ -127,7 +132,10 @@ typedef enum {
     // mount may take FATFS seconds to count (adp_sd_card_info()).
     CARD_WRITER_SPACE,
     CARD_WRITER_MOUNT,  // mount now, with ESP-IDF's SD lines on the console
-    CARD_WRITER_EJECT,  // flush, close, unmount: safe to remove; no automatic mount until MOUNT
+    // Flush, close, unmount: safe to remove, and no automatic mount until MOUNT, a USB disk's
+    // return or a boot that no deep sleep was before. Any failure but a full card's, whose last
+    // rows are lost either way, and it is not said to be: what is still there is used on.
+    CARD_WRITER_EJECT,
     // Lend the card as a USB disk: answered once the card is ready for it,
     // the PHY switched USB_DISK_SWITCH_DELAY_MS later. HAL_ERR_NOT_FOUND with
     // no card, HAL_ERR_BUSY when lent already. While lent every command but
@@ -148,7 +156,7 @@ typedef struct {
     uint32_t mounts;
     bool have_card;
     adp_sd_card_info_t card;
-    const char *card_type;  // card_writer_card_t's
+    const char *card_type;  // card_facts_t's
     struct {
         const char *dir;
         uint32_t files;
@@ -201,35 +209,34 @@ hal_status_t card_writer_request(card_writer_cmd_t cmd, card_writer_status_t *ou
 // beside a request of the console's, whom a battery has none.
 bool card_writer_put_away(void);
 
+// From the event loop: what somebody at the screen asks of the card, one thing at a time. Never
+// waits: card_writer_facts() says at once that it is under way, then what came of it. False when
+// it is not to be: something is under way already, or there is no task that would do it.
+bool card_writer_ask(card_work_t work);
+
 // From any task: whether the card's task has something under way that a deep sleep would
-// spoil: its first look at the card, an update being installed, the card lent. Never waits.
+// spoil: its first look at the card, an update being installed, the card lent, what
+// card_writer_ask() was for. Never waits.
 bool card_writer_busy(void);
 
 // From any task: whether the USB cable is the card's now, a disk to whatever PC is there
 // (docs/adr/0036-the-card-as-a-usb-disk.md). Never waits.
 bool card_writer_usb_disk(void);
 
-// From any task: the recorder's state as the card's task last saw it --
-// at most CARD_WRITER_TICK_MS old -- for the diagnostics screen
-// (docs/adr/0025-touch-input-gt911.md). False when the task is not running:
-// no recorder. Never waits: one word the card's task stores after each pass.
-bool card_writer_recorder_state(recorder_state_t *out);
-
 typedef struct {
-    adp_sd_state_t state;
-    // Of a mounted card; NULL without one, and then nothing below is said.
-    const char *type;  // "SDSC", "SDHC", "SDXC", by how it is addressed and its size
-    uint32_t capacity_mb;
-    bool free_known;  // counted since the mount
-    // As FatFs keeps it, some tens of MB too high (docs/hardware/board_log.md, "The free space
-    // `sd` prints is too high").
-    uint32_t free_mb;
-} card_writer_card_t;
+    recorder_state_t recorder;
+    // CARD_MEDIUM_NO_OWNER once card_writer_start() has failed. Its free space is what FatFs keeps,
+    // some tens of MB too high (docs/hardware/board_log.md, "The free space `sd` prints is too
+    // high").
+    card_facts_t card;
+} card_writer_facts_t;
 
-// From any task: the card, for the same screen and at the same age. False when the task is not
-// running, in a battery's wake too. Never waits: words that the card's task stores one by one,
-// so for a moment after a change they may be of two cards.
-bool card_writer_card(card_writer_card_t *out);
+// From any task: the recordings and their card, as the card's task last saw them -- at most
+// CARD_WRITER_TICK_MS ago while it has the card mounted. In a battery's wake, whose task does
+// nothing until the last, and before the first look of any boot, what the one before the deep
+// sleep left; after any other start nothing is known yet, and then CARD_MEDIUM_UNKNOWN. Never waits
+// longer than another task copies as much.
+void card_writer_facts(card_writer_facts_t *out);
 
 #ifdef __cplusplus
 }

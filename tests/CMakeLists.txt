@@ -56,6 +56,9 @@ set(HAC_UNIT_TESTS
     test_screen_sensors
     test_screen_history
     test_screen_languages
+    test_card_status
+    test_card_view
+    test_screen_card
     test_screen_texts
     test_screen_diagnostics_layout
     test_adp_clock_virtual
@@ -544,6 +547,14 @@ add_test(NAME simulator_taps
     COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
             -DSCENARIOS=${HAC_ROOT}/scenarios
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_taps.cmake)
+
+# The card through its states, given up on its page and had back
+# (tests/cli/simulator_card.cmake, docs/adr/0064-the-card-on-the-screen.md).
+add_test(NAME simulator_card
+    COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
+            -DSCENARIOS=${HAC_ROOT}/scenarios
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/simulator_card
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_card.cmake)
 
 # The simulated board on a battery: its sleeps, reports and its cell's end
 # (tests/cli/simulator_battery.cmake, docs/adr/0052-the-battery-policy.md).

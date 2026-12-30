@@ -17,7 +17,8 @@
 //   simulator --record out/rec --scenario-co2 ... --scenario-env ...
 //   simulator --recording card/data/2026-10-16_scd4x.csv
 //             --recording card/data/2026-10-16_bme68x.csv
-//   simulator --headless --taps "30:60,30;45:600,265" ...   (the menu, its Diagnostics)
+//   simulator --headless --taps "30:60,30;45:600,419" ...   (the menu, its Diagnostics)
+//   simulator --record out/rec --card-script "600:low;1200:out;1800:in" ...
 //   simulator --telemetry loopback --net-script "600:down;1200:up" ...
 //   simulator --telemetry stdout --device-id kitchen ...
 //   simulator --headless --duration 86400 --power battery:3900 ...
@@ -25,8 +26,9 @@
 //   HAC_MQTT_PASSWORD=... simulator --broker mqtt://192.168.1.10:1883 --mqtt-user hac ...
 //
 // Its parts: the command line (sim_args.h), the sensors (sim_sensors.h), the
-// panel and the touches (sim_panel.h), the supply (sim_power.h), the MQTT side
-// (sim_telemetry.h), and what is printed of the core's doings (sim_log.h).
+// panel and the touches (sim_panel.h), the card (sim_card.h), the supply
+// (sim_power.h), the MQTT side (sim_telemetry.h), and what is printed of the
+// core's doings (sim_log.h).
 //
 // The wall clock: the PC's time of day when the run starts, or the one
 // --wall-time pins, moving on with virtual time at --time-scale -- or none at
@@ -44,6 +46,10 @@
 // and the priority that source has on the board, which the file name's tag
 // says (_scd4x, _bme68x). So a day recorded on the board plays through the
 // same sensor_manager merge.
+//
+// The card on the screens (docs/adr/0064-the-card-on-the-screen.md): --record's directory is it,
+// and --card-script has it taken out, fill up or go to a PC; without --record there is none. What
+// the home screen's sign says of it is a [card] line at each change.
 //
 // Touch (docs/adr/0025-touch-input-gt911.md): the window's clicks, and with
 // --taps a script of taps for headless runs, go through port_input to
@@ -101,7 +107,6 @@
 #include <string.h>
 
 #include "adp_clock_virtual.h"
-#include "adp_files_dir.h"
 #include "adp_flash_host.h"
 #include "adp_log_console.h"
 #include "adp_storage_host.h"
@@ -122,6 +127,7 @@
 #include "recording/recorder.h"
 #include "sensing/sensor_manager.h"
 #include "sim_args.h"
+#include "sim_card.h"
 #include "sim_log.h"
 #include "sim_panel.h"
 #include "sim_power.h"
@@ -157,15 +163,6 @@ typedef struct {
     app_core_t core;
     recorder_t recorder;
 } sim_ram_t;
-
-// --record: the card, and what the recorder goes on with after a deep sleep.
-typedef struct {
-    adp_files_dir_t dir;
-    recorder_kept_t kept;
-    uint32_t rows;  // before the last sleep
-    uint32_t rows_dropped;
-    uint64_t bytes;
-} sim_card_t;
 
 // Deep sleep: whether the chip is off, and what came of it all.
 typedef struct {
@@ -219,11 +216,6 @@ static bool has_power(const sim_t *s)
     return s->args.power != NULL;
 }
 
-static bool has_recorder(const sim_t *s)
-{
-    return s->args.record_dir != NULL;
-}
-
 // --- the composition ---------------------------------------------------------------
 
 // The wall clock: pinned, none, a recording's own first row, or this PC's.
@@ -274,32 +266,9 @@ static void print_start(const sim_t *s)
     }
 }
 
-static void set_up_recorder(sim_t *s)
+static void set_up_card(sim_t *s)
 {
-    const recorder_config_t cfg = recorder_config_default();
-    recorder_init(&s->ram.recorder, adp_files_dir_port(&s->card.dir), s->log, &s->zone, &cfg);
-    sim_sensors_record(&s->ram.recorder, &s->rig);
-}
-
-// --record: the board's recorder over a directory, the same tags, so the files
-// are named and laid out as on the card.
-static bool start_recording(sim_t *s)
-{
-    const char *dir = s->args.record_dir;
-    if (adp_files_dir_init(&s->card.dir, dir) != HAL_OK) {
-        fprintf(stderr, "--record: cannot use %s as the card (is its parent there?)\n", dir);
-        return false;
-    }
-    set_up_recorder(s);
-    printf("[sim] recording into %s/data/\n", dir);
-    return true;
-}
-
-static void count_recorded(sim_t *s)
-{
-    s->card.rows += recorder_rows_written(&s->ram.recorder);
-    s->card.rows_dropped += recorder_rows_dropped(&s->ram.recorder);
-    s->card.bytes += recorder_bytes_written(&s->ram.recorder);
+    sim_card_set_up(&s->card, &s->ram.recorder, &s->rig, s->log, &s->zone);
 }
 
 // --- the core's hooks, `ctx` the simulator ---
@@ -312,7 +281,7 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
     sim_t *s = ctx;
     (void)reading;
     energy_meter_samples(&s->power.meter, events, event_count);
-    if (has_recorder(s)) {
+    if (s->card.fitted) {
         for (size_t i = 0u; i < event_count; ++i) {
             recorder_record(&s->ram.recorder, &events[i]);
         }
@@ -326,13 +295,23 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
 static void facts(void *ctx, screen_inputs_t *in)
 {
     const sim_t *s = ctx;
-    in->recorder.present = has_recorder(s);
+    in->recorder.present = s->card.fitted;
     in->recorder.state = s->ram.recorder.medium.state;
+    in->card = s->card.facts;
     in->clock_source = s->clock_word;
     in->touch.state = s->sleep.lean ? DIAG_DEVICE_ASLEEP : DIAG_DEVICE_RUNNING;
-    // On USB, a desk's device: a PC has its serial port.
+    // On USB, a desk's device: a PC has its serial port, or its card.
     in->usb = (in->reading->power_source == POWER_SOURCE_USB) ? USB_LINK_SERIAL : USB_LINK_NONE;
+    if (s->card.facts.medium == CARD_MEDIUM_LENT) {
+        in->usb = USB_LINK_DISK;
+    }
     in->version = "simulator";
+}
+
+static void ask_of_the_card(void *ctx, card_work_t work)
+{
+    sim_t *s = ctx;
+    sim_card_ask(&s->card, work, s->clock->now_ms(s->clock));
 }
 
 // Set up by a power-on and by every boot after a deep sleep alike.
@@ -353,7 +332,7 @@ static bool set_up_core(sim_t *s)
         .storage = adp_storage_host_port(&s->storage),
         .sleep_room = has_power(s) ? &s->ram.sleep_room : NULL,
         .observer = sim_log_observer(&s->core_log),
-        .hooks = {.ctx = s, .on_reading = on_reading, .facts = facts},
+        .hooks = {.ctx = s, .on_reading = on_reading, .facts = facts, .card = ask_of_the_card},
     };
     const app_core_config_t cfg = app_core_config_default();
     return app_core_init(&s->ram.core, &deps, &cfg) == HAL_OK;
@@ -395,9 +374,10 @@ static int compose(sim_t *s)
         return panel;
     }
     print_start(s);
-    if (has_recorder(s) && !start_recording(s)) {
+    if (!sim_card_start(&s->card, &s->args)) {
         return 1;
     }
+    set_up_card(s);
     if (has_power(s)) {
         if (!sim_power_start(&s->power, &s->args, SIM_CO2_SOURCE_ID)) {
             return 2;
@@ -439,14 +419,16 @@ static void pass(sim_t *s, uint64_t ms)
 }
 
 // Nothing to watch, so the clock jumps straight to what comes next: the core's
-// deadline, a scripted tap, the network's script or the broker's own business.
+// deadline, a scripted tap, the network's script or the broker's own business, the card's.
 static void jump(sim_t *s, uint64_t next_step_ms, uint64_t next_network_ms)
 {
+    const uint64_t next_card_ms = s->sleep.asleep ? UINT64_MAX : sim_card_next_ms(&s->card);
     const uint64_t now = s->clock->now_ms(s->clock);
     const uint64_t next_touch_ms = sim_panel_next_touch_ms(&s->panel);
     uint64_t target = next_step_ms;
     target = (next_touch_ms < target) ? next_touch_ms : target;
     target = (next_network_ms < target) ? next_network_ms : target;
+    target = (next_card_ms < target) ? next_card_ms : target;
     if (target == APP_CORE_NO_DEADLINE) {
         target = now + SIM_HEADLESS_STEP_MS;
     }
@@ -476,10 +458,7 @@ static void switch_off(sim_t *s, uint64_t now_ms, uint64_t wake_ms)
     } else {
         printf("%llu\n", (unsigned long long)wake_ms);
     }
-    if (has_recorder(s)) {
-        recorder_suspend(&s->ram.recorder, now_ms, &s->card.kept);
-        count_recorded(s);
-    }
+    sim_card_suspend(&s->card, &s->ram.recorder, now_ms);
     memset(&s->ram, SIM_LOST_MEMORY, sizeof(s->ram));
     memset(s->glass_pixels, SIM_LOST_MEMORY, s->frame_bytes);
     if (has_telemetry(s)) {
@@ -501,10 +480,7 @@ static void boot(sim_t *s, uint64_t now_ms)
     sim_sensors_reboot(&s->rig, &s->args, s->clock, s->log);
     sim_sensors_compose(&s->ram.sensors, &s->rig, s->clock, s->log);
     sim_power_set_up(&s->power, &s->ram.power);
-    if (has_recorder(s)) {
-        set_up_recorder(s);
-        recorder_resume(&s->ram.recorder, &s->card.kept);
-    }
+    set_up_card(s);
     if (has_telemetry(s)) {
         sim_telemetry_reboot(&s->telemetry, s->log);
     }
@@ -549,7 +525,9 @@ static uint64_t step(sim_t *s)
     if (s->power.port.source == POWER_SOURCE_USB) {
         s->sleep.lean = false;  // the board restarts with everything
     }
+    sim_card_at(&s->card, &s->ram.recorder, before_ms);
     uint64_t next = app_core_step(&s->ram.core);
+    sim_card_say(&s->card, &s->ram.recorder, before_ms);
     if (has_power(s)) {
         // The drivers waited for their sensors on the same clock while it stepped.
         const uint64_t after_ms = s->clock->now_ms(s->clock);
@@ -605,8 +583,9 @@ static void run(sim_t *s)
         // Asleep it hears nothing of the network's.
         const bool network =
             has_telemetry(s) && sim_telemetry_wakes(&s->telemetry, now_ms) && !s->sleep.asleep;
+        const bool card = !s->sleep.asleep && now_ms >= sim_card_next_ms(&s->card);
         const bool tapped = take_touch(s);
-        if (network || tapped || now_ms >= next_step_ms) {
+        if (network || card || tapped || now_ms >= next_step_ms) {
             next_step_ms = step(s);
         }
         if (!run_goes_on(s, now_ms)) {
@@ -623,14 +602,7 @@ static void run(sim_t *s)
 static void print_end(sim_t *s)
 {
     epd_model_log_summary(s->panel.model);
-    if (has_recorder(s)) {
-        if (!s->sleep.asleep) {
-            recorder_close(&s->ram.recorder, s->clock->now_ms(s->clock));
-            count_recorded(s);
-        }
-        printf("[sim] recorded %u rows, %llu bytes, %u dropped, into %s/data/\n", s->card.rows,
-               (unsigned long long)s->card.bytes, s->card.rows_dropped, s->args.record_dir);
-    }
+    sim_card_end(&s->card, s->sleep.asleep ? NULL : &s->ram.recorder, s->clock->now_ms(s->clock));
     const bool slept = s->sleep.count > 0u;
     if (has_telemetry(s)) {
         sim_telemetry_summary(&s->telemetry, slept);
@@ -654,9 +626,6 @@ static void print_end(sim_t *s)
 
 static void dispose(sim_t *s)
 {
-    if (has_recorder(s)) {
-        adp_files_dir_deinit(&s->card.dir);
-    }
     if (has_telemetry(s)) {
         sim_telemetry_end(&s->telemetry);
     }

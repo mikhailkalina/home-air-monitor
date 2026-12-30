@@ -34,6 +34,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/history/history.c
     ${HAC_ROOT}/core/history/history_log.c
     ${HAC_ROOT}/core/history/history_series.c
+    ${HAC_ROOT}/core/recording/card_status.c
     ${HAC_ROOT}/core/recording/log_file.c
     ${HAC_ROOT}/core/recording/record_files.c
     ${HAC_ROOT}/core/recording/record_format.c
@@ -50,6 +51,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/text/utf8.c
     ${HAC_ROOT}/core/ui/bar_signs.c
     ${HAC_ROOT}/core/ui/button.c
+    ${HAC_ROOT}/core/ui/card_view.c
     ${HAC_ROOT}/core/ui/diagnostics_view.c
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/home_layouts.c
@@ -61,6 +63,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/graph_stretch.c
     ${HAC_ROOT}/core/ui/graph_view.c
     ${HAC_ROOT}/core/ui/screen_battery_empty.c
+    ${HAC_ROOT}/core/ui/screen_card.c
     ${HAC_ROOT}/core/ui/screen_diagnostics.c
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c
@@ -82,6 +85,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/fonts/font_roboto_text_38.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_text_40.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_text_42.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_text_48.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_value_30.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_diag_30.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_written_56.generated.c
@@ -99,6 +103,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/fonts/font_roboto_digits_172.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_narrow_82.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_time_40.generated.c
+    ${HAC_ROOT}/core/ui/fonts/font_roboto_seconds_28.generated.c
     ${HAC_ROOT}/core/ui/fonts/font_roboto_percent_28.generated.c
     ${HAC_ROOT}/core/ui/icons/home_icons.generated.c
 )

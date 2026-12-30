@@ -56,7 +56,7 @@ static quantity_t g_quantity;  // whose page or history it is
 
 static void draw_menu(const look_t *look)
 {
-    screen_menu_render(&g_fb, look, "f47154f");
+    screen_menu_render(&g_fb, look, "", "f47154f");
 }
 
 static void draw_look(const look_t *look)

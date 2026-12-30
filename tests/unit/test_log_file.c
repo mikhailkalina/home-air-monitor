@@ -175,6 +175,22 @@ static void a_full_card_stops_the_log_until_the_retry(void)
     teardown(100u + RECORD_RETRY_MS);
 }
 
+static void another_card_is_written_to_at_once(void)
+{
+    setup();
+    adp_files_dir_set_limit(&s_dir, 1u);
+    line(100u, NOON_UTC, "I (100) a\n");
+    HAC_CHECK_EQ_INT(log_file_close(&s_lf, 100u), HAL_ERR_NO_MEM);
+    HAC_CHECK_EQ_INT(s_lf.medium.state, RECORDER_FULL);
+    adp_files_dir_set_limit(&s_dir, 0u);
+    log_file_new_medium(&s_lf);
+    HAC_CHECK_EQ_INT(s_lf.medium.state, RECORDER_WAITING);
+    line(200u, NOON_UTC, "I (200) b\n");
+    HAC_CHECK_EQ_INT(log_file_close(&s_lf, 200u), HAL_OK);
+    HAC_CHECK(strstr(read_file("log/2026-10-16.log"), "I (200) b") != NULL);
+    teardown(200u);
+}
+
 // A recording that nothing reached is removed; the day's log holds the earlier
 // boots' lines, whatever this one managed to add.
 static void a_full_card_costs_the_day_nothing_it_already_has(void)
@@ -219,6 +235,7 @@ int main(void)
     HAC_RUN(lines_lost_to_a_missing_card_are_said_once_it_is_back);
     HAC_RUN(an_overflowing_buffer_is_noted_in_the_file);
     HAC_RUN(a_full_card_stops_the_log_until_the_retry);
+    HAC_RUN(another_card_is_written_to_at_once);
     HAC_RUN(a_full_card_costs_the_day_nothing_it_already_has);
     HAC_RUN(the_log_is_kept_within_its_bound);
     return hac_test_summary();

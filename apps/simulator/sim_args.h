@@ -62,7 +62,8 @@ typedef struct {
     const char *record_dir;
     const char *recordings[SIM_MAX_RECORDINGS];
     size_t recording_count;
-    const char *taps;  // --taps, unparsed
+    const char *card_script;  // --card-script, unparsed
+    const char *taps;         // --taps, unparsed
     sim_telemetry_mode_t telemetry;
     const char *device_id;   // --device-id, or the simulator's own
     const char *net_script;  // --net-script, unparsed

@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "hac_test.h"
+#include "ui/card_view.h"
 #include "ui/diagnostics_view.h"
 
 static diag_source_t g_sources[2];
@@ -249,26 +250,29 @@ static void what_the_card_does(void)
 {
     static const struct {
         diag_recorder_state_t recorder;
-        diag_card_state_t card;
+        card_medium_t card;
         const char *word;
         bool trouble;
     } k_cases[] = {
-        {DIAG_RECORDER_ON, DIAG_CARD_AS_RECORDED, "recording", false},
-        {DIAG_RECORDER_WAITING, DIAG_CARD_AS_RECORDED, "waiting", false},
-        {DIAG_RECORDER_NONE, DIAG_CARD_AS_RECORDED, "off", false},
-        {DIAG_RECORDER_NO_MEDIUM, DIAG_CARD_AS_RECORDED, "no card", true},
-        {DIAG_RECORDER_FULL, DIAG_CARD_AS_RECORDED, "full", true},
-        {DIAG_RECORDER_FAILED, DIAG_CARD_AS_RECORDED, "failed", true},
-        {DIAG_RECORDER_NO_MEDIUM, DIAG_CARD_NO_FAT, "no FAT", true},
-        {DIAG_RECORDER_NO_MEDIUM, DIAG_CARD_EJECTED, "ejected", true},
-        {DIAG_RECORDER_NO_MEDIUM, DIAG_CARD_LENT, "USB disk", true},
-        {DIAG_RECORDER_ON, DIAG_CARD_LENT, "USB disk", true},  // before the next row finds out
+        {DIAG_RECORDER_ON, CARD_MEDIUM_THERE, "recording", false},
+        {DIAG_RECORDER_WAITING, CARD_MEDIUM_THERE, "waiting", false},
+        {DIAG_RECORDER_NONE, CARD_MEDIUM_THERE, "off", false},
+        {DIAG_RECORDER_WAITING, CARD_MEDIUM_UNKNOWN, "waiting", false},
+        {DIAG_RECORDER_NONE, CARD_MEDIUM_NO_OWNER, "off", false},
+        {DIAG_RECORDER_NO_MEDIUM, CARD_MEDIUM_NONE, "no card", true},
+        {DIAG_RECORDER_NO_MEDIUM, CARD_MEDIUM_LOST, "no card", true},
+        {DIAG_RECORDER_FULL, CARD_MEDIUM_THERE, "full", true},
+        {DIAG_RECORDER_FAILED, CARD_MEDIUM_THERE, "failed", true},
+        {DIAG_RECORDER_NO_MEDIUM, CARD_MEDIUM_UNREADABLE, "no FAT", true},
+        {DIAG_RECORDER_NO_MEDIUM, CARD_MEDIUM_EJECTED, "ejected", true},
+        {DIAG_RECORDER_NO_MEDIUM, CARD_MEDIUM_LENT, "USB disk", true},
+        {DIAG_RECORDER_ON, CARD_MEDIUM_LENT, "USB disk", true},  // before the next row finds out
     };
     setup();
     for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
         diag_facts_t f = facts();
         f.recorder = k_cases[i].recorder;
-        f.card.state = k_cases[i].card;
+        f.card.medium = k_cases[i].card;
         diag_view_t v;
         diag_view_build(&v, &f);
         hac_test_check(strcmp(v.card_state, k_cases[i].word) == 0, v.card_state, k_cases[i].word,
@@ -283,8 +287,12 @@ static diag_view_t build_card(const char *type, uint32_t capacity_mb, bool free_
 {
     diag_facts_t f = facts();
     f.recorder = DIAG_RECORDER_ON;
-    f.card = (diag_card_t){
-        .type = type, .capacity_mb = capacity_mb, .free_known = free_known, .free_mb = free_mb};
+    f.card = (card_facts_t){.medium = CARD_MEDIUM_THERE,
+                            .type = type,
+                            .capacity_mb = capacity_mb,
+                            .space = free_known ? CARD_SPACE_KNOWN : CARD_SPACE_COUNTING,
+                            .total_bytes = 4096ull * 1024u * CARD_VIEW_BYTES_PER_MB,
+                            .free_bytes = (uint64_t)free_mb * CARD_VIEW_BYTES_PER_MB};
     diag_view_t v;
     diag_view_build(&v, &f);
     return v;
@@ -303,7 +311,7 @@ static void what_card_it_is(void)
         {"SDHC", 14772u, 14543u, "SDHC 14.4 GB", "14.2 GB free"},  // the board's
         {"SDSC", 968u, 0u, "SDSC 968 MB", "0 MB free"},
         {"SDSC", 1023u, 1024u, "SDSC 1023 MB", "1.0 GB free"},
-        {"SDXC", 102399u, 102400u, "SDXC 100.0 GB", "100 GB free"},
+        {"SDXC", 102399u, 102400u, "SDXC 100 GB", "100 GB free"},
         {"SDXC", 121942u, 60000u, "SDXC 119 GB", "58.6 GB free"},
         // To the nearest whole GB from the MB, not from the tenths: 100.45 GB up to 100.5.
         {"SDXC", 102860u, 102860u, "SDXC 100 GB", "100 GB free"},

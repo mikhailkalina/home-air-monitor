@@ -895,11 +895,11 @@ static void on_reading(void *ctx, const air_reading_t *reading, const recorder_e
 static void facts(void *ctx, screen_inputs_t *in)
 {
     board_t *b = ctx;
-    recorder_state_t state = RECORDER_WAITING;
-    in->recorder.present = card_writer_recorder_state(&state);
-    in->recorder.state = state;
-    card_writer_card_t card;
-    in->card = screen_facts_card(card_writer_card(&card) ? &card : NULL);
+    card_writer_facts_t recording;
+    card_writer_facts(&recording);
+    in->recorder.present = recording.card.medium != CARD_MEDIUM_NO_OWNER;
+    in->recorder.state = recording.recorder;
+    in->card = recording.card;
     in->clock_source = screen_facts_clock_word(b->wall_source);
     adp_input_health_t touch = {.asleep = b->lean};  // not set up in a lean wake
     if (!b->lean) {
@@ -916,6 +916,13 @@ static void facts(void *ctx, screen_inputs_t *in)
     }
     in->rtc = screen_facts_rtc(&b->rtc_health, measured ? &net_time : NULL);
     in->version = esp_app_get_description()->version;
+}
+
+// What somebody at the card's page asks for goes to the card's task, which says how far it is.
+static void ask_of_the_card(void *ctx, card_work_t work)
+{
+    (void)ctx;
+    (void)card_writer_ask(work);
 }
 
 #if !CONFIG_HAC_DISPLAY_NULL
@@ -1168,6 +1175,7 @@ static app_core_deps_t core_deps(board_t *b)
                 .ctx = b,
                 .on_reading = on_reading,
                 .facts = facts,
+                .card = ask_of_the_card,
                 .work = loop_work,
 #if !CONFIG_HAC_DISPLAY_NULL
                 .around_redraw = around_redraw,
@@ -1220,6 +1228,28 @@ static void show_update_progress(void *ctx, const firmware_update_progress_t *pr
     event_loop_firmware_update(progress);
 }
 
+static recorder_t *make_recorder(board_t *b)
+{
+    recorder_t *rec = heap_caps_calloc(1u, sizeof(recorder_t), MALLOC_CAP_SPIRAM);
+    if (rec != NULL) {
+        const recorder_config_t cfg = recorder_config_default();
+        recorder_init(rec, adp_sd_port(&b->sd), b->log, &b->zone, &cfg);
+        (void)recorder_add_source(rec, SCD4X_SOURCE_ID, SCD4X_RECORDING_TAG, 0);
+        (void)recorder_add_source(rec, BME68X_SOURCE_ID, BME68X_RECORDING_TAG,
+                                  BME68X_ACCURACY_CAPS);
+    }
+    return rec;
+}
+
+static log_file_t *make_log_file(board_t *b)
+{
+    log_file_t *log_file = heap_caps_calloc(1u, sizeof(log_file_t), MALLOC_CAP_SPIRAM);
+    if (log_file != NULL) {
+        log_file_init(log_file, adp_sd_port(&b->sd), &b->zone);
+    }
+    return log_file;
+}
+
 // The card: its SPI bus, the recorder with the two sources' tags, the log's
 // files, and the task that owns them all. The recorder and the log file hold
 // their buffers -- some 13 KB -- in PSRAM; only the task's stack is internal.
@@ -1238,18 +1268,6 @@ static void show_update_progress(void *ctx, const firmware_update_progress_t *pr
 static void start_card(board_t *b)
 {
     (void)adp_sd_init(&b->sd, b->log);
-    recorder_t *rec = heap_caps_calloc(1u, sizeof(recorder_t), MALLOC_CAP_SPIRAM);
-    log_file_t *log_file = heap_caps_calloc(1u, sizeof(log_file_t), MALLOC_CAP_SPIRAM);
-    if (rec == NULL || log_file == NULL) {
-        port_log_write(b->log, LOG_LEVEL_ERROR, "main", "no memory for the recorder: recording off",
-                       NULL, 0u);
-        return;
-    }
-    const recorder_config_t cfg = recorder_config_default();
-    recorder_init(rec, adp_sd_port(&b->sd), b->log, &b->zone, &cfg);
-    (void)recorder_add_source(rec, SCD4X_SOURCE_ID, SCD4X_RECORDING_TAG, 0);
-    (void)recorder_add_source(rec, BME68X_SOURCE_ID, BME68X_RECORDING_TAG, BME68X_ACCURACY_CAPS);
-    log_file_init(log_file, adp_sd_port(&b->sd), &b->zone);
     // The button the card's task samples for the USB disk mode (ADR 0036).
     const esp_err_t button = board_button_init();
     if (button != ESP_OK) {
@@ -1270,8 +1288,8 @@ static void start_card(board_t *b)
         .log = b->log,
         .sd = &b->sd,
         .power = adp_power_port(&b->power_adapter),
-        .recorder = rec,
-        .log_file = log_file,
+        .recorder = make_recorder(b),
+        .log_file = make_log_file(b),
         .update_progress = show_update_progress,
         .usb_disk_changed = event_loop_post_usb,
         .for_a_wake = b->lean,

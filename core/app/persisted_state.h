@@ -32,7 +32,7 @@ extern "C" {
 
 // Raised by a change of what any field means that leaves the size as it is; a change
 // of size is seen without it (port_storage_t's retained_get()).
-#define PERSISTED_STATE_VERSION 14u
+#define PERSISTED_STATE_VERSION 15u
 
 typedef struct {
     uint32_t magic;

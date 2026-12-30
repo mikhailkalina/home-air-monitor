@@ -684,6 +684,71 @@ static void a_full_medium_stops_recording_and_is_retried(void)
     rig_dispose(&r, ev.now_ms);
 }
 
+// Another card is not left alone for what the last one did, nor said to be full until it is.
+static void a_new_medium_is_not_blamed_for_the_last_one(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_WAITING);
+    adp_files_dir_set_limit(&r.dir, 1u);
+    record_co2(&r, 0u, 600.0f);
+    recorder_flush(&r.rec, BOOT_MS);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_FULL);
+
+    adp_files_dir_set_limit(&r.dir, 0u);
+    recorder_new_medium(&r.rec);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_WAITING);
+    HAC_CHECK_EQ_INT(r.rec.medium.last_error, HAL_OK);
+    record_co2(&r, 5000u, 601.0f);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_ON);
+    HAC_CHECK_EQ_INT(recorder_close(&r.rec, BOOT_MS + 5000u), HAL_OK);
+    HAC_CHECK(exists("data/2026-10-16_scd4x.csv"));
+    rig_dispose(&r, BOOT_MS + 5000u);
+}
+
+// Every file is closed whatever comes of the first, and that rows were lost is said.
+static void closing_says_whether_every_row_is_on_the_medium(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    HAC_CHECK_EQ_INT(recorder_close(&r.rec, BOOT_MS), HAL_OK);  // nothing open, nothing lost
+    record_co2(&r, 0u, 600.0f);
+    recorder_event_t ev = scd4x_event(BOOT_MS, NOON_UTC, 600.0f);
+    ev.source_id = BME68X_ID;
+    recorder_record(&r.rec, &ev);
+    recorder_flush(&r.rec, BOOT_MS);
+    HAC_CHECK(r.rec.sources[0].out.file != NULL && r.rec.sources[1].out.file != NULL);
+
+    record_co2(&r, 5000u, 601.0f);  // the first source's alone
+    port_files_t *files = r.rec.medium.files;
+    hal_status_t (*append)(port_files_t *, port_file_t *, const void *, size_t) = files->append;
+    files->append = failing_append;
+    HAC_CHECK_EQ_INT(recorder_close(&r.rec, BOOT_MS + 5000u), HAL_ERR_IO);
+    files->append = append;
+    HAC_CHECK(r.rec.sources[0].out.file == NULL && r.rec.sources[1].out.file == NULL);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_FAILED);
+    rig_dispose(&r, BOOT_MS + 5000u);
+}
+
+// A wake has it to show before its own first row; and tries a full one again at that row.
+static void how_the_medium_was_left_goes_through_a_sleep(void)
+{
+    static rig_t r;
+    rig_init(&r, NULL);
+    record_co2(&r, 0u, 600.0f);
+    HAC_CHECK_EQ_INT(sleep_and_wake(&r, BOOT_MS).state, RECORDER_ON);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_ON);
+    adp_files_dir_set_limit(&r.dir, 1u);
+    record_co2(&r, SLEEP_MS, 601.0f);
+    HAC_CHECK_EQ_INT(sleep_and_wake(&r, BOOT_MS + SLEEP_MS).state, RECORDER_FULL);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_FULL);
+    HAC_CHECK_EQ_INT(r.rec.medium.last_error, HAL_ERR_NO_MEM);
+    adp_files_dir_set_limit(&r.dir, 0u);
+    record_co2(&r, SLEEP_MS + 1000u, 602.0f);
+    HAC_CHECK_EQ_INT(r.rec.medium.state, RECORDER_ON);
+    rig_dispose(&r, BOOT_MS + SLEEP_MS + 1000u);
+}
+
 // Full with rows in the file already: they stay, and only the new one is lost.
 static void a_full_medium_costs_a_file_nothing_it_has(void)
 {
@@ -772,6 +837,9 @@ int main(void)
     HAC_RUN(a_file_that_fails_before_the_sleep_is_left);
     HAC_RUN(a_missing_medium_is_a_state_said_once);
     HAC_RUN(a_full_medium_stops_recording_and_is_retried);
+    HAC_RUN(a_new_medium_is_not_blamed_for_the_last_one);
+    HAC_RUN(closing_says_whether_every_row_is_on_the_medium);
+    HAC_RUN(how_the_medium_was_left_goes_through_a_sleep);
     HAC_RUN(a_full_medium_costs_a_file_nothing_it_has);
     HAC_RUN(a_full_buffer_is_appended_early);
     HAC_RUN(opening_a_file_keeps_data_within_its_bound);

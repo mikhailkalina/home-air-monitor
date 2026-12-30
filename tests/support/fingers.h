@@ -3,7 +3,7 @@
 // Where a finger goes on the screens, for the tests that tap their way through them. That a
 // tap there means what the screen draws there is the test's of each: unit/test_menu_header.c,
 // unit/test_screen_menu.c, unit/test_screen_look.c, unit/test_screen_sensors.c,
-// unit/test_screen_history.c and unit/test_screen_languages.c.
+// unit/test_screen_history.c, unit/test_screen_languages.c and unit/test_screen_card.c.
 
 #ifndef HAC_TESTS_FINGERS_H
 #define HAC_TESTS_FINGERS_H
@@ -14,6 +14,7 @@
 #include "domain/measurement.h"
 #include "ui/graph_view.h"
 #include "ui/menu_parts.h"
+#include "ui/screen_card.h"
 #include "ui/screen_history.h"
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
@@ -46,7 +47,7 @@ static inline finger_at_t on_a_reading(void)
     return (finger_at_t){60u, 100u};
 }
 
-// The device's name in the home screen's bar, which is nothing; on a page with a short name on its
+// The time in the home screen's bar, which is nothing; on a page with a short name on its
 // way back, neither is this.
 static inline finger_at_t on_the_title(void)
 {
@@ -74,6 +75,11 @@ static inline finger_at_t on_the_sensors(void)
 static inline finger_at_t on_the_languages(void)
 {
     return in_menu_line(SCREEN_MENU_LANGUAGES, 600u);
+}
+
+static inline finger_at_t on_the_card(void)
+{
+    return in_menu_line(SCREEN_MENU_CARD, 600u);
 }
 
 static inline finger_at_t on_diagnostics(void)
@@ -123,6 +129,23 @@ static inline finger_at_t on_the_step_back(void)
 static inline finger_at_t on_the_step_forth(void)
 {
     return (finger_at_t){SCREEN_HISTORY_LATER_X + 32u, 36u};
+}
+
+// On the card's page, its button; and on the one that asks, the way back out of it and the one that
+// means it.
+static inline finger_at_t on_the_cards_button(void)
+{
+    return (finger_at_t){480u, SCREEN_CARD_BUTTON_Y + SCREEN_CARD_BUTTON_H / 2u};
+}
+
+static inline finger_at_t on_cancel(void)
+{
+    return (finger_at_t){245u, SCREEN_CARD_BUTTON_Y + SCREEN_CARD_BUTTON_H / 2u};
+}
+
+static inline finger_at_t on_eject(void)
+{
+    return (finger_at_t){715u, SCREEN_CARD_BUTTON_Y + SCREEN_CARD_BUTTON_H / 2u};
 }
 
 // The languages' buttons are found by what they answer.

@@ -8,9 +8,8 @@
 // --- string building -------------------------------------------------------
 //
 // core/ has no stdio, so there is no snprintf here. These two helpers are
-// the whole of it, with str_append_2d() and format_updated() for the
-// time below: they never write past `cap` and always leave `dst`
-// terminated.
+// the whole of it, with what writes the time below: they never write past `cap` and always leave
+// `dst` terminated.
 
 static size_t str_append(char *dst, size_t cap, size_t len, const char *src)
 {
@@ -371,8 +370,6 @@ static vm_broker_t broker_of(link_status_t link, bool unreported)
 
 // --- the time of the last update --------------------------------------------
 
-#define VM_NO_TIME_TEXT "--:--"
-
 // Two digits, with a leading zero.
 static size_t str_append_2d(char *dst, size_t cap, size_t len, uint8_t value)
 {
@@ -395,6 +392,16 @@ static size_t append_date(char *dst, size_t cap, size_t len, const civil_time_t 
         }
     }
     return len;
+}
+
+// Its places without its digits, for a time that is not known.
+static void dash_digits(char *text)
+{
+    for (char *p = text; *p != '\0'; ++p) {
+        if (*p >= '0' && *p <= '9') {
+            *p = '-';
+        }
+    }
 }
 
 // "HH:MM".
@@ -450,6 +457,24 @@ void view_model_local_date_time_text(char *dst, size_t cap, uint64_t at_wall_ms,
     append_time(dst, cap, str_append(dst, cap, len, " "), &at);
 }
 
+// When the values were measured, `at_wall_ms`, or 0 when that is not known.
+static void build_updated(view_model_t *vm, uint64_t at_wall_ms, const time_zone_t *zone,
+                          const language_t *language)
+{
+    view_model_local_date_time_text(vm->updated_text, sizeof(vm->updated_text), at_wall_ms, zone,
+                                    language);
+    if (vm->signs.battery.on_usb) {
+        const civil_time_t at = civil_time_local(at_wall_ms, zone);
+        (void)str_append_2d(vm->updated_seconds, sizeof(vm->updated_seconds),
+                            str_append(vm->updated_seconds, sizeof(vm->updated_seconds), 0u, ":"),
+                            at.second);
+    }
+    if (at_wall_ms == 0u) {
+        dash_digits(vm->updated_text);
+        dash_digits(vm->updated_seconds);
+    }
+}
+
 // The age of the freshest value that a field shows a number of; MEASUREMENT_AGE_UNKNOWN
 // without one.
 static uint64_t youngest_age_ms(const vm_field_view_t fields[VM_FIELD_COUNT],
@@ -477,6 +502,7 @@ static void build_signs(vm_signs_t *signs, const air_reading_t *reading)
     signs->wifi = wifi_of(reading->link, reading->wifi_rssi_dbm);
     signs->broker = broker_of(reading->link, reading->unreported);
     signs->touch = reading->touch;
+    signs->card = reading->card;
     signs->usb = reading->usb;
 }
 
@@ -489,10 +515,6 @@ void view_model_build(view_model_t *vm, const air_reading_t *reading, uint64_t n
 
     const uint64_t wall_ms = reading->wall_time_ms;
     const uint64_t age_ms = youngest_age_ms(vm->fields, &reading->air, now_ms);
-    if (wall_ms != 0u && age_ms != MEASUREMENT_AGE_UNKNOWN && age_ms <= wall_ms) {
-        view_model_local_time_text(vm->updated_text, sizeof(vm->updated_text), wall_ms - age_ms,
-                                   wall_ms, zone, language_of(look));
-    } else {
-        (void)str_append(vm->updated_text, sizeof(vm->updated_text), 0u, VM_NO_TIME_TEXT);
-    }
+    const bool known = wall_ms != 0u && age_ms != MEASUREMENT_AGE_UNKNOWN && age_ms <= wall_ms;
+    build_updated(vm, known ? wall_ms - age_ms : 0u, zone, language_of(look));
 }

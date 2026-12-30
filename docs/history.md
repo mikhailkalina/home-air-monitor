@@ -716,7 +716,7 @@ nothing saved on it. Its content redraws go out at once, no longer held to a sen
 (`update_policy_evaluate_partial_content()`; on a panel without partials the minimum full-refresh
 interval still holds); `diag_view_equal()` compares everything drawn, the Wi-Fi's signal and the
 battery's millivolts included; and while it is up `screen_controller_tick()` wakes both loops every
-second (`SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS`), so a change another task makes reaches the glass
+second (`SCREEN_CONTROLLER_LOOK_MS`), so a change another task makes reaches the glass
 within a second and a partial refresh. A redraw every 5-10 s or so while it is up; more BSEC late
 calls during a visit. Verified on the host. On the board, 2026-11-09 (ELF `b07c2bef5...`, installed
 from the card): an 80 s visit made 18 partial redraws, 272-323 ms each -- the signal's digits, `sent`,
@@ -1689,3 +1689,31 @@ summary wants the partition for itself, and its words after a hang are of two li
 
 On the board crashes and hangs, with the card in and out, on USB and on a battery, left seven files, and each decodes to its
 task and its line. It costs 4 KB of internal RAM, of which 23 KB are left at the least.
+
+## Phase 6, step 9: a month, steps back, and the card on the screen
+
+Branch `phase-6-card-and-periods`, 2026-12-30, three commits (ADR 0062, amended; ADR 0064; ADR 0023, 0024, 0036, 0053, 0057, 0058 and 0061, noted
+there).
+
+**What a graph opens on.** The owner asked which stretches of time are worth a button. The answer came from 62 days of the board's own
+recordings, and not from taste: an hour, eight, a day and a week each show what their neighbours hide, the hour that every graph had opened on
+showed something one time in five, and the weather takes a month, which the ring had room for. So there is a fifth button, and a graph opens
+on eight hours, the pressure's on a week. A band of grey about the curve for how sure it is was worked out as well and put off by the owner, and
+so were the limits of CO2 and yesterday's curve.
+
+**Steps back.** Two arrows in the header move the graph by its own length, as far back as there are records. A stretch of the past stands still.
+
+**The bar and the card**, by a plan of the owner's with its pictures. The name went from the home screen and the date is there always,
+on USB with the seconds. The card has a sign in the bar, a line in the menu and a page with one button. It is ejected there after a second question,
+and stays out through deep sleeps until somebody connects it.
+
+Most of the work was in saying of a card only what is true of it. "It can be taken out" waits for the files to be closed and the card unmounted, whose
+failures nobody had looked at before; a card pulled out is "lost" and not "none", though the next look finds none; and what was known of one card is
+not shown for the next. The facts are in one struct that the card's task alone writes, where there had been six words, each read by itself.
+
+**What was compared.** The sign's change moves its own pixels and no others. The home screen's golden frames changed in the bar alone; eight
+of the card's page are new. **Thirty-one faults put in on purpose** in what decides about the card and the time: twenty-seven were
+found at once. One showed a line that nothing needed; two showed tests that let a fault through, a request that an unrelated count
+wiped out and a button that was read before it was drawn; one changes nothing that can be told from outside, a comparison that the next one makes too.
+
+The image is 49 KB larger with BSEC, 1.62 MB: 55 words in ten languages, two fonts more and other letters in five, and the signs.

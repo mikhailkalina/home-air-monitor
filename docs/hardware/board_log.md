@@ -5168,3 +5168,22 @@ cable. Two reports more, compared and decoded as the five were.
 - *By the owner*, both times: the picture on the glass is whole.
 
 *Not seen*: a board without the partition. The seven files are still in the card's `crash/`.
+
+## The card on the screen (phase 6, ADR 0064)
+
+**The first image**, 2026-12-30, 12:14 UTC, the build `42df715df` (`821d071-dirty`, with BSEC, 1,620,864 bytes), over USB with everything that `flash_args`
+names. The card is the board's own, SD16G, 14,772 MB by the chip and 14,764 by its filesystem.
+
+- *The start*: the first frame, then the card mounted, and the sign with it 5 s after that frame, a partial refresh. The history went on in the slot
+  after its last. A new file for each sensor, since the build before had written the day's others.
+- *The room* 10 s after the mount: 14,542 MB free of 14,764, in 1 ms.
+- *The network*: the access point refused the first attempts, one of them with `auth_fail`, and the third, 14.8 s after the start, got through. A session, twelve
+  discovery configs, SNTP, and the RTC written.
+- *`sd_eject` at the console*: the log written out, both files closed and the card unmounted within 55 ms. The sign changed by a partial refresh of
+  0.55 s, which took along the readings that had changed.
+- *`sd_mount`*, 17 s later: the card mounted in 0.4 s, the first row in a new file after 5 s more, the sign drawn for each, the room counted anew.
+- *Memory*: with a session 26,687 bytes of internal RAM free, 22,755 at the least; before this branch 27,483 and 23,295. Of the card's task's
+  stack 2,656 bytes are left, of the event loop's 3,460. No resets.
+
+*Not seen yet*, for each takes a finger, a hand at the slot or a battery: the card's page, an ejection there, a card pulled out, the sign while the
+card is a USB disk, and what a wake draws of it.

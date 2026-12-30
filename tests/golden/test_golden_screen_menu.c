@@ -4,7 +4,8 @@
 // sensors and of one of them (core/ui/screen_sensors.h, core/ui/screen_sensor.h) and that of the
 // languages (core/ui/screen_languages.h) at the panel's real 960x540, byte-compared against
 // tests/golden/screen_menu*.bin, screen_look*.bin, screen_sensor*.bin and screen_languages*.bin:
-// with the default look, with another option chosen on each line, and in another language.
+// with the default look, with another option chosen on each line, and in another language. The
+// card's page is test_golden_screen_card.c's.
 
 #include <stdint.h>
 
@@ -12,6 +13,8 @@
 #include "frame/framebuffer.h"
 #include "golden_check.h"
 #include "hac_test.h"
+#include "ui/card_view.h"
+#include "ui/language.h"
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
@@ -22,10 +25,17 @@
 #define PANEL_HEIGHT 540u
 static uint8_t g_pixels[PANEL_WIDTH / 2u * PANEL_HEIGHT];
 
-// The version as the board has it from git.
+// With a card that is written to, and the version as the board has it from git.
 static void draw_menu(framebuffer_t *fb, const look_t *look)
 {
-    screen_menu_render(fb, look, "f47154f-dirty");
+    const card_facts_t facts = {.medium = CARD_MEDIUM_THERE,
+                                .space = CARD_SPACE_KNOWN,
+                                .total_bytes = 15460u * CARD_VIEW_BYTES_PER_MB,
+                                .free_bytes = 13210u * CARD_VIEW_BYTES_PER_MB};
+    const card_view_time_t time = {.now_ms = 0u, .wall_ms = 0u, .zone = NULL};
+    card_view_t card;
+    card_view_build(&card, CARD_RECORDING, &facts, &time, language_of(look));
+    screen_menu_render(fb, look, card.summary, "f47154f-dirty");
 }
 
 static void draw_look(framebuffer_t *fb, const look_t *look)

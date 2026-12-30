@@ -7,7 +7,8 @@ Date: 2026-12-29
 Accepted, phase 6, its sixth step (`docs/phase-6-ui.md`, "What the languages ask", which has the owner's choice of the
 languages and of their order). Verified on the host, and on the board that day. The words are drafts, but for English and the
 Russian ones for the air: a native speaker is to read each language before it ships. It changes what ADR 0057, 0058 and
-0060 say of the languages to come, of the menu's lines and of the test that stretches texts, each noted there.
+0060 say of the languages to come, of the menu's lines and of the test that stretches texts, each noted there. The card's page
+(ADR 0064) and the graph's month brought 56 words more, as many as there had been, and drafts like the rest.
 
 ## Context
 
@@ -71,7 +72,8 @@ no font has is found as the empty box that it would be on the glass.
 - **Units by the language**: Fahrenheit is no part of English, and a choice should not change another.
 - **A narrower date in German**, without its last dot, or a smaller type for it. With a PC on the cable and a date before
   the time it comes to 5 px from the USB's icon, where the others keep 14. The date is there for a moment after midnight,
-  or when nothing has been read for a day.
+  or when nothing has been read for a day. *Since 2026-12-30 it is there always, and "Pavetra" is not: German keeps 44 px
+  with the seconds, 84 without (ADR 0023, amended).*
 - **gettext or another tool's files.** Some forty words do not need it, and the core has neither files nor a heap.
 
 ## Consequences

@@ -60,23 +60,24 @@ static int32_t from_side(home_side_t side, int32_t x, int32_t width)
 
 // --- the bar -----------------------------------------------------------------
 
-// A text of the bar, its digits and capitals about the icons' middle.
-static void draw_bar_text(framebuffer_t *fb, int32_t x, const font_t *font, const char *text)
+// The time on one line about the icons' middle, and its seconds after it, smaller and in the grey
+// of a unit: they are there on USB alone, and nothing else moves as they come and go.
+static void draw_updated(framebuffer_t *fb, const view_model_t *vm)
 {
+    const font_t *font = &font_roboto_time_40;
     const int32_t baseline = BAR_SIGNS_MIDDLE + (int32_t)font->cap_height / 2;
-    (void)gfx_draw_text(fb, x, baseline, font, text, ink_in(fb, INK_PRIMARY));
+    icon_draw(fb, SCREEN_HOME_UPDATED_X, BAR_SIGNS_MIDDLE, &home_icons.updated, INK_PRIMARY);
+    const int32_t end = gfx_draw_text(fb, SCREEN_HOME_TIME_X, baseline, font, vm->updated_text,
+                                      ink_in(fb, INK_PRIMARY));
+    (void)gfx_draw_text(fb, end, baseline, &font_roboto_seconds_28, vm->updated_seconds,
+                        ink_in(fb, INK_HOME_UNIT));
 }
 
 static void draw_bar(framebuffer_t *fb, const view_model_t *vm)
 {
-    const int32_t middle = BAR_SIGNS_MIDDLE;
-    const home_icons_t *icon = &home_icons;
     const uint8_t menu_ink = (vm->signs.touch == TOUCH_WORKS) ? INK_PRIMARY : INK_HOME_FAINT;
-
-    button_draw_corner(fb, &icon->menu, menu_ink);
-    draw_bar_text(fb, SCREEN_HOME_TITLE_X, &font_roboto_text_40, SCREEN_HOME_TITLE);
-    icon_draw(fb, SCREEN_HOME_UPDATED_X, middle, &icon->updated, INK_PRIMARY);
-    draw_bar_text(fb, SCREEN_HOME_TIME_X, &font_roboto_time_40, vm->updated_text);
+    button_draw_corner(fb, &home_icons.menu, menu_ink);
+    draw_updated(fb, vm);
     bar_signs_draw(fb, &vm->signs);
 }
 

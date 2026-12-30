@@ -23,6 +23,12 @@ drift and the autumn change.
 reading stands in the bar, behind an arrow where the word "updated" was; when it
 changes and what it costs are as decided here.
 
+**Amended 2026-12-30, by the owner's plan for the bar**: the date stands before the time always, "16.10 14:07", and not
+only when it is of another day; a time alone, however it is marked, is read as a clock. While USB is in, the seconds follow, small and grey, "16.10 14:07:30": there the
+sensors are read every five seconds, and two readings of one minute can be told apart. On a battery, where they are minutes apart, there are none. They are the
+reading's seconds and not a clock's: they stand still until a newer reading is drawn, and no redraw is asked for on their account. Without a
+time, dashes stand in the language's own form, "--.-- --:--".
+
 **Amended 2026-10-21, phase 4f** (branch `phase-4f-sntp`; "Amendment (phase
 4f): time from the network", at the end): SNTP sets the system time once
 Wi-Fi is up, and after each answer the event loop measures the RTC by its

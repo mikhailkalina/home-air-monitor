@@ -13,6 +13,7 @@
 add_executable(simulator
     main.c
     sim_args.c
+    sim_card.c
     sim_log.c
     sim_panel.c
     sim_power.c

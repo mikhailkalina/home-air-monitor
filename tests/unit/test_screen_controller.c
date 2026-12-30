@@ -5,7 +5,8 @@
 // the screen and its redraw goes out at once, as a full refresh, and one on an option is the
 // caller's to carry out and a partial one; the diagnostics screen redraws only
 // when what it says changes, and then at once, is looked at every second
-// while it is up; a history redraws for another period and for a new record; all of them go home
+// while it is up, and so is what is said of the card, whose page asks for one or gives it up; a
+// history redraws for another period and for a new record; all of them go home
 // after their timeouts -- kept up by any touch -- and a redraw that carried a tap reports the
 // latency from the finger's lift to the end of the flush.
 
@@ -38,6 +39,7 @@ static air_reading_t g_reading;
 static look_t g_look;
 static sensor_manager_t g_mgr;
 static sensor_source_t g_src = {.name = "scd4x", .id = 1u};
+static card_facts_t g_card;
 static time_zone_t g_zone;
 static uint8_t g_pixels[PANEL_W / 2u * PANEL_H];
 static framebuffer_t g_fb;
@@ -58,6 +60,7 @@ static screen_inputs_t inputs(void)
     in.look = &g_look;
     in.sensors = &g_mgr;
     in.history = &g_history;
+    in.card = g_card;
     return in;
 }
 
@@ -74,6 +77,7 @@ static void setup(void)
     air_reading_init(&g_reading);
     g_look = look_default();
     g_reading.air.co2_ppm = measurement_ok(700.0f, g_clock.now_ms, 1u);
+    memset(&g_card, 0, sizeof(g_card));
     memset(&g_mgr, 0, sizeof(g_mgr));
     g_mgr.count = 1u;
     g_mgr.slots[0].source = &g_src;
@@ -222,8 +226,8 @@ static void the_diagnostics_screen_goes_home_untouched_and_touches_keep_it(void)
     // While it is up the loop looks at it every second, well before the
     // timeout (docs/adr/0038's amendment).
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
-                     g_clock.now_ms + SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS);
-    HAC_CHECK(g_clock.now_ms + SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS <
+                     g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS);
+    HAC_CHECK(g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS <
               lifted + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS);
 
     // A drag across the glass half way: not a tap, but a touch -- the
@@ -243,7 +247,7 @@ static void the_diagnostics_screen_goes_home_untouched_and_touches_keep_it(void)
     fake_clock_advance(&g_clock,
                        lifted + SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS - g_clock.now_ms);
     HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
-                     g_clock.now_ms + SCREEN_CONTROLLER_DIAGNOSTICS_LOOK_MS);
+                     g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS);
     HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_DIAGNOSTICS);
 
     // Within a look of the timeout, the timeout is the deadline.
@@ -400,7 +404,7 @@ static void the_diagnostics_screen_gets_all_it_is_given(void)
     screen_inputs_t in = inputs();
     in.recorder.present = true;
     in.recorder.state = RECORDER_ON;
-    in.card = (diag_card_t){.type = "SDHC", .capacity_mb = 14772u, .free_known = true};
+    in.card = (card_facts_t){.medium = CARD_MEDIUM_THERE, .type = "SDHC", .capacity_mb = 14772u};
     in.clock_source = "sntp";
     in.network = &network;
     in.touch.state = DIAG_DEVICE_RUNNING;
@@ -559,7 +563,8 @@ static bool the_menu_is_drawn_in_the_look(void)
 {
     static uint8_t menu[PANEL_W / 2u * PANEL_H];
     memcpy(menu, g_pixels, sizeof(menu));
-    screen_menu_render(&g_fb, &g_look, inputs().version);
+    screen_menu_render(&g_fb, &g_look, language_of(&g_look)->words[WORD_CARD_SEARCHING],
+                       inputs().version);
     return memcmp(menu, g_pixels, sizeof(menu)) == 0;
 }
 
@@ -743,8 +748,10 @@ static void the_diagnostics_lead_back_to_the_menu_and_by_their_header_alone(void
     HAC_CHECK_EQ_INT(tap((finger_at_t){PANEL_W - 40u, 30u}).kind, SCREEN_TAP_NOTHING);
     one_tap_leads_to(on_back(), SCREEN_MENU);
     // The menu's own minute, from that tap.
-    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
-                     g_sc.last_touch_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS);
+    const uint64_t home_ms = g_sc.last_touch_ms + SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS;
+    g_clock.now_ms = home_ms - 1u;
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms), home_ms);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_MENU);
     one_tap_leads_to(on_the_corner(), SCREEN_HOME);
 }
 
@@ -757,6 +764,7 @@ static void the_pages_of_the_menu_go_home_by_themselves(void)
     } pages[] = {{on_the_look(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_the_sensors(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_the_languages(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
+                 {on_the_card(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_diagnostics(), SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS}};
     for (size_t i = 0u; i < sizeof(pages) / sizeof(pages[0]); ++i) {
         open_the_menu();
@@ -1131,6 +1139,181 @@ static void a_history_goes_home_two_minutes_after_the_last_touch(void)
     HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TIMEOUT);
 }
 
+// --- the card ------------------------------------------------------------------------------
+
+#define MB (1024ull * 1024u)
+
+static void a_card_is_recorded_to(void)
+{
+    g_card = (card_facts_t){.medium = CARD_MEDIUM_THERE,
+                            .mounts = 1u,
+                            .type = "SDHC",
+                            .space = CARD_SPACE_KNOWN,
+                            .total_bytes = 14740u * MB,
+                            .free_bytes = 9830u * MB,
+                            .checked = true,
+                            .checked_ms = g_clock.now_ms};
+    g_reading.card = CARD_RECORDING;
+}
+
+static void there_is_no_card(void)
+{
+    g_card = (card_facts_t){.medium = CARD_MEDIUM_NONE};
+    g_reading.card = CARD_ABSENT;
+}
+
+static void open_the_card(void)
+{
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    one_tap_leads_to(on_the_corner(), SCREEN_MENU);
+    one_tap_leads_to(on_the_card(), SCREEN_CARD);
+}
+
+static void open_the_question(void)
+{
+    open_the_card();
+    one_tap_leads_to(on_the_cards_button(), SCREEN_CARD_EJECT);
+}
+
+// In place and at once, and once.
+static void check_drawn_in_place(void)
+{
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_PARTIAL);
+    HAC_CHECK(!note.screen_changed);
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_NONE);
+}
+
+static void check_nothing_to_draw(void)
+{
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_NONE);
+}
+
+static void the_card_is_a_page_of_the_menu(void)
+{
+    setup();
+    a_card_is_recorded_to();
+    open_the_card();
+    HAC_CHECK_EQ_INT(tap((finger_at_t){480u, 250u}).kind, SCREEN_TAP_NOTHING);
+    one_tap_leads_to(on_back(), SCREEN_MENU);
+    one_tap_leads_to(on_the_card(), SCREEN_CARD);
+    one_tap_leads_to(on_the_corner(), SCREEN_HOME);
+}
+
+// What the device finds out by itself shows within a second; that it has looked again, or a few
+// megabytes more on the card, is nothing to draw for.
+static void what_is_said_of_the_card_follows_it(void)
+{
+    setup();
+    a_card_is_recorded_to();
+    open_the_card();
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
+                     g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS);
+    g_card.checked_ms = g_clock.now_ms;
+    g_card.free_bytes -= 3u * MB;
+    check_nothing_to_draw();
+    g_card.free_bytes -= 200u * MB;
+    check_drawn_in_place();
+    there_is_no_card();
+    check_drawn_in_place();
+
+    // The menu's line too, which has less to say.
+    one_tap_leads_to(on_back(), SCREEN_MENU);
+    HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
+                     g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS);
+    check_nothing_to_draw();
+    a_card_is_recorded_to();
+    check_drawn_in_place();
+    g_card.type = "SDXC";
+    check_nothing_to_draw();
+}
+
+// The look that a person asks for is made while the page is up, and it says so meanwhile.
+static void a_card_is_looked_for_again_when_somebody_asks(void)
+{
+    setup();
+    there_is_no_card();
+    open_the_card();
+    const screen_tap_t asks = tap(on_the_cards_button());
+    HAC_CHECK_EQ_INT(asks.kind, SCREEN_TAP_ASKS_CARD);
+    HAC_CHECK_EQ_INT(asks.work, CARD_WORK_MOUNT);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_CARD);
+    check_nothing_to_draw();  // it is for the device to say how far it is
+    g_card.work = CARD_WORK_MOUNT;
+    g_reading.card = CARD_SEARCHING;
+    check_drawn_in_place();
+    HAC_CHECK_EQ_INT(tap(on_the_cards_button()).kind, SCREEN_TAP_NOTHING);
+}
+
+static void a_card_is_given_up_only_when_somebody_says_so_twice(void)
+{
+    setup();
+    a_card_is_recorded_to();
+    open_the_question();
+    one_tap_leads_to(on_cancel(), SCREEN_CARD);
+    one_tap_leads_to(on_the_cards_button(), SCREEN_CARD_EJECT);
+    one_tap_leads_to(on_back(), SCREEN_CARD);
+    one_tap_leads_to(on_the_cards_button(), SCREEN_CARD_EJECT);
+    const screen_tap_t asks = tap(on_eject());
+    HAC_CHECK_EQ_INT(asks.kind, SCREEN_TAP_ASKS_CARD);
+    HAC_CHECK_EQ_INT(asks.work, CARD_WORK_EJECT);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_CARD);
+
+    g_card.work = CARD_WORK_EJECT;
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(tap(on_the_cards_button()).kind, SCREEN_TAP_NOTHING);
+    g_card = (card_facts_t){.medium = CARD_MEDIUM_EJECTED};
+    g_reading.card = CARD_EJECTED;
+    check_drawn_in_place();
+    HAC_CHECK_EQ_INT(tap(on_the_cards_button()).work, CARD_WORK_MOUNT);
+}
+
+// A question about a card that is gone, given up already or another one has nobody to ask.
+static void the_question_goes_with_its_card(void)
+{
+    for (int i = 0; i < 3; ++i) {
+        setup();
+        a_card_is_recorded_to();
+        open_the_question();
+        g_card.free_bytes -= 500u * MB;
+        g_card.checked_ms = g_clock.now_ms;
+        check_nothing_to_draw();
+        if (i == 0) {
+            g_card.medium = CARD_MEDIUM_LENT;
+            g_reading.card = CARD_LENT;
+        } else if (i == 1) {
+            g_card.work = CARD_WORK_EJECT;
+        } else {
+            g_card.mounts++;
+        }
+        screen_redraw_note_t note;
+        HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
+        HAC_CHECK_EQ_INT(note.screen, SCREEN_CARD);
+        HAC_CHECK_EQ_INT(note.by, SCREEN_BY_CARD);
+    }
+}
+
+// Its button is the glass's: what has come since is not what the finger was on.
+static void the_cards_button_is_the_one_that_was_drawn(void)
+{
+    setup();
+    a_card_is_recorded_to();
+    open_the_card();
+    there_is_no_card();
+    // Known to be drawn anew, and not on the glass yet.
+    const screen_inputs_t in = inputs();
+    update_decision_t due;
+    screen_controller_evaluate(&g_sc, &g_policy, &in, &due);
+    HAC_CHECK(due.action != UPDATE_NONE);
+    HAC_CHECK_EQ_INT(tap(on_the_cards_button()).kind, SCREEN_TAP_CHANGES);
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    HAC_CHECK_EQ_INT(note.screen, SCREEN_CARD);  // ... and the question finds no card
+}
+
 static void every_screen_has_a_name(void)
 {
     for (int i = (int)SCREEN_HOME; i <= (int)SCREEN_BATTERY_EMPTY; ++i) {
@@ -1142,6 +1325,8 @@ static void every_screen_has_a_name(void)
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_SENSOR), "sensor") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_HISTORY), "history") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_LANGUAGES), "languages") == 0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_CARD), "card") == 0);
+    HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_CARD_EJECT), "card_eject") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_DIAGNOSTICS), "diagnostics") == 0);
     HAC_CHECK(strcmp(screen_controller_screen_name(SCREEN_BATTERY_EMPTY), "battery_empty") == 0);
 }
@@ -1183,6 +1368,12 @@ int main(void)
     HAC_RUN(a_history_opens_with_now_whatever_was_looked_at);
     HAC_RUN(without_a_history_the_graph_is_empty);
     HAC_RUN(a_history_goes_home_two_minutes_after_the_last_touch);
+    HAC_RUN(the_card_is_a_page_of_the_menu);
+    HAC_RUN(what_is_said_of_the_card_follows_it);
+    HAC_RUN(a_card_is_looked_for_again_when_somebody_asks);
+    HAC_RUN(a_card_is_given_up_only_when_somebody_says_so_twice);
+    HAC_RUN(the_question_goes_with_its_card);
+    HAC_RUN(the_cards_button_is_the_one_that_was_drawn);
     HAC_RUN(every_screen_has_a_name);
     return hac_test_summary();
 }

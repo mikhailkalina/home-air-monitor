@@ -121,9 +121,11 @@ home-air-monitor/
 │   │                               #   its pages', over menu_parts.c, also say what is under a finger,
 │   │                               #   which is a button.c wherever it leads somewhere
 │   │                               #   (ADR 0058); graph_view.c, what a graph says and how high it is
-│   │                               #   (ADR 0062); languages.c, every word in every language (ADR 0061)
+│   │                               #   (ADR 0062); card_view.c, what is said of the card (ADR 0064);
+│   │                               #   languages.c, every word in every language (ADR 0061)
 │   ├── sensing/                    # sensor_manager: polling, priorities, fault tolerance (6.3)
-│   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024)
+│   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024);
+│   │                               #   card_status.c, how that goes in one word (ADR 0064)
 │   ├── reporting/                  # what goes over MQTT and when: reporter.c between port_net and
 │   │                               #   port_telemetry, the messages, the policy (ADR 0029, 0030)
 │   └── app/                        # app_core.c, the loop without the waiting (6.1), and what it
@@ -270,6 +272,7 @@ typedef struct {               /* what the device knows now, for its screens */
 
     touch_status_t touch;      /* a touch would be answered, is not listened for, or the
                                   controller does not answer (ADR 0025) */
+    card_status_t card;        /* what the device does with the card of its recordings (ADR 0064) */
     bool unreported;           /* on a battery: the numbers drawn are newer than the last
                                   report's (ADR 0057) */
     usb_link_t usb;            /* what it is to a PC: a serial port, a disk, nothing (ADR 0057) */
@@ -585,6 +588,8 @@ No medium is `HAL_ERR_NOT_READY`, a full one `HAL_ERR_NO_MEM`. There is no `read
 
 **The card can be lent to a PC as a USB disk** (ADR 0036): the board's USB-C is the S3's own USB, whose one internal PHY serves USB-Serial-JTAG -- the console, the log, esptool -- or USB-OTG, never both. Asked for at the console (`usb_disk`) or by the button, the card's task closes the files, `adp_sd` lends the card's sectors, and `platform/esp32_t5s3/usb_disk.c` gives the PHY to TinyUSB's mass storage, which that task then runs; once the host ejects the disk, or is gone, the PHY goes back to USB-Serial-JTAG without a reset and the card is mounted again. No port: one implementation; to `port_files`' users the lent card is no card.
 
+**The card itself has no port either** (ADR 0064). What a screen says of it comes with the composition's other facts (`app_hooks_t::facts`, a `card_facts_t`), and what somebody at the screen asks of it goes out by a hook, `app_hooks_t::card`, which does not wait: the facts say how far it is. On the board the card's task is behind both, in the simulator `apps/simulator/sim_card.c`.
+
 **Firmware updates have a modal screen** (ADR 0039). The card's updater reports
 stages and written bytes through a one-entry queue and waits for the pump to
 acknowledge each display attempt -- for 15 s at most, and it goes on whether or not
@@ -725,7 +730,7 @@ Playback engine rules:
 - **The `status` column** drives faults: `ok`, `error`, `stale`, `warmup`, `unavailable`, `nan`, `out_of_range`. A row with `co2_ppm=0,status=error` exercises the §15.1 requirement.
 - **A missing column** means `VAL_UNAVAILABLE`, modelling a sensor that is not installed.
 - **Optional columns** (phase 3f, ADR 0024), for what the device records: `utc`, the row's wall time, empty before the clock is set; `<field>_status`, a field's own status where it differs from the row's, so a row can carry a warming gas reading beside a valid temperature -- interpolation then works field by field; `<field>_acc`, the source's accuracy verdict (ADR 0021). A file without them plays exactly as before.
-- **Recordings from the device**: the board writes each sensor source's rows to its microSD card in this format (`data/<day>_scd4x.csv`, `data/<day>_bme68x.csv`, ADR 0024), and `simulator --recording <file>` replays one as the source that recorded it, with its id and priority, so a real day replays through the same merge; `--record <dir>` writes the same files from the simulator. Recording over MQTT, planned here for phase 4 at first, is not needed for that any more.
+- **Recordings from the device**: the board writes each sensor source's rows to its microSD card in this format (`data/<day>_scd4x.csv`, `data/<day>_bme68x.csv`, ADR 0024), and `simulator --recording <file>` replays one as the source that recorded it, with its id and priority, so a real day replays through the same merge; `--record <dir>` writes the same files from the simulator, and `--card-script "600:out;1200:in"` does to that card what a person or a full disk would (ADR 0064). Recording over MQTT, planned here for phase 4 at first, is not needed for that any more.
 
 Multiple files are supported: `--scenario-co2 a.csv --scenario-env b.csv`. The sources run independently, with their own intervals and their own loop points, which is closer to reality than a single combined file.
 

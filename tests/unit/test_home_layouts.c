@@ -642,6 +642,7 @@ static void check_the_glyphs_of(const drawn_t *d, const air_reading_t *r)
     }
     check_glyphs(&font_roboto_percent_28, vm.signs.battery.percent);
     check_glyphs(&font_roboto_time_40, vm.updated_text);
+    check_glyphs(&font_roboto_seconds_28, vm.updated_seconds);
 }
 
 // In each unit of temperature, and beside it one of pressure.
@@ -697,7 +698,6 @@ static void check_the_characters_in_every_language(drawn_t *d)
 static void no_text_lacks_a_character(void)
 {
     in_every_table(check_the_characters_in_every_language);
-    check_glyphs(&font_roboto_text_40, SCREEN_HOME_TITLE);
 }
 
 // --- a change on the glass --------------------------------------------------------------

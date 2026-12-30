@@ -105,6 +105,11 @@ void recorder_set_undated_seq(recorder_t *r, uint32_t seq)
     r->medium.undated_seq = seq;
 }
 
+void recorder_new_medium(recorder_t *r)
+{
+    record_medium_renew(&r->medium);
+}
+
 // A change of state is logged once; staying in one says nothing more.
 static void note_status(recorder_t *r, hal_status_t status, uint64_t now_ms)
 {
@@ -336,13 +341,17 @@ void recorder_tick(recorder_t *r, uint64_t now_ms)
     }
 }
 
-void recorder_close(recorder_t *r, uint64_t now_ms)
+hal_status_t recorder_close(recorder_t *r, uint64_t now_ms)
 {
+    hal_status_t first = HAL_OK;
     for (size_t i = 0u; i < r->count; ++i) {
-        note_status(r, record_file_close(&r->sources[i].out), now_ms);
+        const hal_status_t status = record_file_close(&r->sources[i].out);
+        note_status(r, status, now_ms);
+        first = (first == HAL_OK) ? status : first;
     }
     // Another medium may come next, and its undated files are its own.
     r->medium.undated_seq = 0u;
+    return first;
 }
 
 void recorder_suspend(recorder_t *r, uint64_t now_ms, recorder_kept_t *out)
@@ -368,11 +377,15 @@ void recorder_suspend(recorder_t *r, uint64_t now_ms, recorder_kept_t *out)
         file->first_row_ms = src->first_row_ms;
         file->size_bytes = src->found_bytes + src->out.file_appended;
     }
+    out->state = r->medium.state;
+    out->last_error = r->medium.last_error;
 }
 
 void recorder_resume(recorder_t *r, const recorder_kept_t *kept)
 {
     r->medium.undated_seq = kept->undated_seq;
+    r->medium.state = kept->state;
+    r->medium.last_error = kept->last_error;
     for (size_t i = 0u; i < RECORDER_MAX_SOURCES; ++i) {
         recorder_source_t *src = source_by_id(r, kept->files[i].source_id);
         if (src != NULL) {

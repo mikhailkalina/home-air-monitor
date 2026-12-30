@@ -30,6 +30,7 @@
 
 // As long as ESP-IDF lets one be (esp_app_desc_t), and as wide as git makes them.
 #define LONGEST_VERSION "phase-6-languages-88-g0b480a1-d"
+#define CARD "Recording \u00b7 9.6 GB free"
 
 static uint8_t g_one_pixels[PANEL_W / 2 * PANEL_H];
 static uint8_t g_other_pixels[PANEL_W / 2 * PANEL_H];
@@ -43,6 +44,7 @@ static const struct {
     [SCREEN_MENU_LOOK] = {MENU_LOOK, WORD_SCREEN},
     [SCREEN_MENU_SENSORS] = {MENU_SENSORS, WORD_SENSORS},
     [SCREEN_MENU_LANGUAGES] = {MENU_LANGUAGES, WORD_LANGUAGE},
+    [SCREEN_MENU_CARD] = {MENU_CARD, WORD_CARD},
     [SCREEN_MENU_DIAGNOSTICS] = {MENU_DIAGNOSTICS, WORD_DIAGNOSTICS},
     [SCREEN_MENU_FIRMWARE] = {MENU_NOTHING, WORD_FIRMWARE},
 };
@@ -62,7 +64,7 @@ static void in_every_language(void (*check)(const look_t *look))
     look_t look = look_default();
     for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
         look.chosen[LOOK_LANGUAGE] = language;
-        screen_menu_render(&g_one, &look, LONGEST_VERSION);
+        screen_menu_render(&g_one, &look, CARD, LONGEST_VERSION);
         check(&look);
     }
 }
@@ -93,11 +95,9 @@ static void fingers_find_the_lines(void)
     const struct {
         finger_at_t at;
         menu_action_t action;
-    } taps[] = {{on_the_look(), MENU_LOOK},
-                {on_the_sensors(), MENU_SENSORS},
-                {on_the_languages(), MENU_LANGUAGES},
-                {on_diagnostics(), MENU_DIAGNOSTICS},
-                {on_a_reading(), MENU_NOTHING}};
+    } taps[] = {{on_the_look(), MENU_LOOK},           {on_the_sensors(), MENU_SENSORS},
+                {on_the_languages(), MENU_LANGUAGES}, {on_the_card(), MENU_CARD},
+                {on_diagnostics(), MENU_DIAGNOSTICS}, {on_a_reading(), MENU_NOTHING}};
     for (size_t i = 0u; i < sizeof(taps) / sizeof(taps[0]); ++i) {
         HAC_CHECK_EQ_INT(screen_menu_answer(&look, taps[i].at.x, taps[i].at.y).action,
                          taps[i].action);
@@ -180,8 +180,8 @@ static void check_the_pictures(const look_t *look)
 static void each_line_begins_with_a_picture_of_its_own(void)
 {
     const look_t english = look_default();
-    screen_menu_render(&g_one, &english, NULL);
-    screen_menu_render(&g_other, &english, NULL);
+    screen_menu_render(&g_one, &english, CARD, NULL);
+    screen_menu_render(&g_other, &english, CARD, NULL);
     for (unsigned line = 0u; line < SCREEN_MENU_LINE_COUNT; ++line) {
         const rect_t picture = before_the_name(line);
         HAC_CHECK(!clear(picture.x, picture.y, picture.x + picture.w, picture.y + picture.h));
@@ -215,6 +215,7 @@ static void check_the_values(const look_t *look)
     HAC_CHECK(says(SCREEN_MENU_LOOK, language->words[WORD_SCREEN_HOLDS]));
     HAC_CHECK(says(SCREEN_MENU_SENSORS, language->words[WORD_SENSORS_HOLD]));
     HAC_CHECK(says(SCREEN_MENU_LANGUAGES, language->name));
+    HAC_CHECK(says(SCREEN_MENU_CARD, CARD));
     HAC_CHECK(says(SCREEN_MENU_DIAGNOSTICS, language->words[WORD_DIAGNOSTICS_HOLDS]));
     HAC_CHECK(says(SCREEN_MENU_FIRMWARE, LONGEST_VERSION));
     HAC_CHECK(!says(SCREEN_MENU_FIRMWARE, "phase-6"));
@@ -224,7 +225,7 @@ static void beside_a_name_stands_what_the_line_is_for(void)
 {
     in_every_language(check_the_values);
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, NULL);
+    screen_menu_render(&g_one, &look, CARD, NULL);
     HAC_CHECK(says(SCREEN_MENU_FIRMWARE, ""));
 }
 
@@ -235,7 +236,7 @@ static void a_version_may_be_of_any_characters(void)
                                         "ABCDEFGHIJKLMN", "OPQRSTUVWXYZ"};
     const look_t look = look_default();
     for (size_t i = 0u; i < sizeof(parts) / sizeof(parts[0]); ++i) {
-        screen_menu_render(&g_one, &look, parts[i]);
+        screen_menu_render(&g_one, &look, CARD, parts[i]);
         HAC_CHECK(says(SCREEN_MENU_FIRMWARE, parts[i]));
         HAC_CHECK(!has_an_empty_box(&g_one, &font_roboto_value_30, INK_PRIMARY, INK_BACKGROUND));
     }
@@ -245,7 +246,7 @@ static void a_version_may_be_of_any_characters(void)
 static void a_version_too_long_for_its_line_is_cut(void)
 {
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, "a-branch-of-a-long-name-" LONGEST_VERSION);
+    screen_menu_render(&g_one, &look, CARD, "a-branch-of-a-long-name-" LONGEST_VERSION);
     const int32_t end = ANGLE_X - BUTTON_PAD;
     const int32_t top = top_of(SCREEN_MENU_FIRMWARE);
     HAC_CHECK(!clear(end - 60, top, end, top + MENU_LINE_H));
@@ -257,7 +258,7 @@ static void a_version_too_long_for_its_line_is_cut(void)
 static void the_angle_on_is_the_angle_back_turned_over(void)
 {
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, NULL);
+    screen_menu_render(&g_one, &look, CARD, NULL);
     screen_look_render(&g_other, &look);
     const icon_t *back = &home_icons.back;
     for (unsigned line = 0u; line < SCREEN_MENU_LINE_COUNT; ++line) {
