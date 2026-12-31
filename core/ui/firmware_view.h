@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// What the firmware's page (ui/screen_firmware.h) and its line in the menu say, as text and nothing
+// What the firmware's page (ui/screen_firmware.h) and its tile in the menu say, as text and nothing
 // that still needs a decision (docs/adr/0067-firmware-over-the-network.md): which version runs, and
 // whether there is a newer one to install.
 

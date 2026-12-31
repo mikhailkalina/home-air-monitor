@@ -25,7 +25,7 @@ static const menu_foot_button_t k_install = {WORD_INSTALL, {.action = MENU_FIRMW
 
 menu_answer_t screen_firmware_answer(const look_t *look, bool offered, uint16_t x, uint16_t y)
 {
-    if (menu_line_at(y) == MENU_NO_LINE) {
+    if (menu_on_header(y)) {
         const menu_header_t header = menu_header_of(language_of(look), WORD_FIRMWARE);
         return menu_header_answer(&header, x, y);
     }

@@ -253,59 +253,73 @@ static void the_lines_down_are_at_round_times_of_the_day(void)
     HAC_CHECK_EQ_F32(g_view.times[4].at, 1.0f, 0.0f);
 }
 
-static void a_week_has_its_midnights_with_their_dates(void)
+// A week and a month are cut in equal parts from where they begin, whatever the hour: a day long,
+// or five. Each cut has the date that it is on.
+static void a_week_and_a_month_are_cut_in_equal_parts(void)
 {
     setup();
     look_at("2026-12-29T14:20:00Z", GRAPH_WEEK);
-    HAC_CHECK(times_are(
-        (const char *const[]){"23.12", "24.12", "25.12", "26.12", "27.12", "28.12", "29.12"}, 7u));
-    HAC_CHECK_EQ_F32(g_view.times[6].at, 1.0f - 16.3333f / 168.0f, 0.0001f);
+    HAC_CHECK(times_are((const char *const[]){"22.12", "23.12", "24.12", "25.12", "26.12", "27.12",
+                                              "28.12", "29.12"},
+                        8u));
+    for (size_t i = 0u; i < 8u; ++i) {
+        HAC_CHECK_EQ_F32(g_view.times[i].at, (float)i / 7.0f, 0.0001f);
+    }
     g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_GERMAN;
     build();
-    HAC_CHECK(strcmp(g_view.times[0].text, "23.12.") == 0);
-    // At midnight both of its ends are one: eight of them.
-    look_at("2026-12-28T22:00:00Z", GRAPH_WEEK);
-    HAC_CHECK_EQ_U64(g_view.time_count, 8u);
-}
+    HAC_CHECK(strcmp(g_view.times[0].text, "22.12.") == 0);
 
-// The first and every fifth day, but not the 30th: the next month's first is beside it.
-static void a_month_has_its_round_days(void)
-{
     setup();
     look_at("2026-12-29T14:20:00Z", GRAPH_MONTH);
-    HAC_CHECK(
-        times_are((const char *const[]){"01.12", "05.12", "10.12", "15.12", "20.12", "25.12"}, 6u));
-    HAC_CHECK_EQ_F32(g_view.times[5].at, 1.0f - (4.0f + 16.3333f / 24.0f) / 30.0f, 0.0001f);
-    look_at("2027-03-05T10:00:00Z", GRAPH_MONTH);  // a short one in it, and today
     HAC_CHECK(times_are(
-        (const char *const[]){"05.02", "10.02", "15.02", "20.02", "25.02", "01.03", "05.03"}, 7u));
-    look_at("2026-10-31T10:00:00Z", GRAPH_MONTH);  // the clocks go back in it
-    HAC_CHECK(times_are((const char *const[]){"05.10", "10.10", "15.10", "20.10", "25.10"}, 5u));
+        (const char *const[]){"29.11", "04.12", "09.12", "14.12", "19.12", "24.12", "29.12"}, 7u));
+    for (size_t i = 0u; i < 7u; ++i) {
+        HAC_CHECK_EQ_F32(g_view.times[i].at, (float)i / 6.0f, 0.0001f);
+    }
+    look_at("2027-03-05T10:00:00Z", GRAPH_MONTH);  // a short month in it
+    HAC_CHECK(times_are(
+        (const char *const[]){"03.02", "08.02", "13.02", "18.02", "23.02", "28.02", "05.03"}, 7u));
 }
 
-static bool when_is(const char *end, graph_period_t period, const char *text)
+static bool range_is(const char *end, graph_period_t period, const char *from_date,
+                     const char *from_time, const char *to_date, const char *to_time)
 {
-    const graph_stretch_t past = {.period = period, .to_s = utc_s(end)};
-    char when[LANGUAGE_TEXT_MAX];
-    graph_view_when(when, sizeof(when), &past, &g_zone, language_of(&g_look));
-    return strcmp(when, text) == 0;
+    const uint32_t to_s = utc_s(end);
+    const graph_stretch_t stretch = {.period = period, .to_s = to_s, .now_s = to_s};
+    graph_range_t r;
+    graph_view_range(&r, &stretch, &g_zone, language_of(&g_look));
+    return strcmp(r.from.date, from_date) == 0 && strcmp(r.from.time, from_time) == 0 &&
+           strcmp(r.to.date, to_date) == 0 && strcmp(r.to.time, to_time) == 0;
 }
 
-// In the local time, up to a day with its day once: whoever reads "22:20 – 06:20" knows the rest.
-static void a_past_stretch_says_when_it_was(void)
+// Both ends in full, in the local time, whatever the period.
+static void a_stretch_says_from_when_to_when_it_is(void)
 {
     setup();
-    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_HOUR, "29.12 15:20 – 16:20"));
-    HAC_CHECK(when_is("2026-12-29T04:20:00Z", GRAPH_8_HOURS, "28.12 22:20 – 06:20"));
-    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_DAY, "28.12 – 29.12"));
-    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_WEEK, "22.12 – 29.12"));
-    HAC_CHECK(when_is("2027-01-05T14:20:00Z", GRAPH_MONTH, "06.12 – 05.01"));
-    HAC_CHECK(when_is("2026-10-25T01:30:00Z", GRAPH_HOUR, "25.10 03:30 – 03:30"));  // an hour twice
+    HAC_CHECK(range_is("2026-12-29T14:20:59Z", GRAPH_HOUR, "29.12", "15:20", "29.12", "16:20"));
+    HAC_CHECK(range_is("2026-12-29T04:20:00Z", GRAPH_8_HOURS, "28.12", "22:20", "29.12", "06:20"));
+    HAC_CHECK(range_is("2026-12-29T14:20:00Z", GRAPH_DAY, "28.12", "16:20", "29.12", "16:20"));
+    HAC_CHECK(range_is("2026-12-29T14:20:00Z", GRAPH_WEEK, "22.12", "16:20", "29.12", "16:20"));
+    HAC_CHECK(range_is("2027-01-05T14:20:00Z", GRAPH_MONTH, "06.12", "16:20", "05.01", "16:20"));
+    // An hour that comes twice, and a day of 24 hours over it.
+    HAC_CHECK(range_is("2026-10-25T01:30:00Z", GRAPH_HOUR, "25.10", "03:30", "25.10", "03:30"));
+    HAC_CHECK(range_is("2026-10-25T10:00:00Z", GRAPH_DAY, "24.10", "13:00", "25.10", "12:00"));
     g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_GERMAN;
-    HAC_CHECK(when_is("2026-12-29T14:20:00Z", GRAPH_HOUR, "29.12. 15:20 – 16:20"));
+    HAC_CHECK(range_is("2026-12-29T14:20:00Z", GRAPH_HOUR, "29.12.", "15:20", "29.12.", "16:20"));
 }
 
-// The night that has an hour more, and one with an hour less; and a zone that is off UTC by a
+static void without_a_clock_there_are_dashes_for_the_digits(void)
+{
+    setup();
+    const graph_stretch_t stretch = {.period = GRAPH_DAY};
+    graph_range_t r;
+    graph_view_range(&r, &stretch, &g_zone, language_of(&g_look));
+    HAC_CHECK(strcmp(r.from.date, "--.--") == 0 && strcmp(r.from.time, "--:--") == 0);
+    HAC_CHECK(strcmp(r.to.date, "--.--") == 0 && strcmp(r.to.time, "--:--") == 0);
+}
+
+// The night that has an hour more, and one with an hour less, in either of which a week's cuts stay
+// a day apart, though it ends at another hour than it began; and a zone that is off UTC by a
 // quarter of an hour.
 static void a_change_of_the_clocks_moves_the_lines_with_it(void)
 {
@@ -318,10 +332,9 @@ static void a_change_of_the_clocks_moves_the_lines_with_it(void)
     HAC_CHECK(strcmp(g_view.times[4].text, "04:00") == 0);
     HAC_CHECK_EQ_F32(g_view.times[4].at - g_view.times[3].at, 3.0f / 24.0f, 0.0001f);
     look_at("2026-03-31T09:00:00Z", GRAPH_WEEK);
-    HAC_CHECK_EQ_U64(g_view.time_count, 7u);
+    HAC_CHECK_EQ_U64(g_view.time_count, 8u);
+    HAC_CHECK_EQ_F32(g_view.times[6].at, 6.0f / 7.0f, 0.0001f);
     g_zone = time_zone_fixed(345);  // Kathmandu
-    look_at("2026-12-29T14:20:00Z", GRAPH_WEEK);
-    HAC_CHECK_EQ_U64(g_view.time_count, 7u);
     look_at("2026-12-29T14:20:00Z", GRAPH_DAY);
     HAC_CHECK(
         times_are((const char *const[]){"00:00", "04:00", "08:00", "12:00", "16:00", "20:00"}, 6u));
@@ -337,9 +350,9 @@ int main(void)
     HAC_RUN(still_air_is_no_mountains);
     HAC_RUN(a_graph_ends_at_nought);
     HAC_RUN(the_lines_down_are_at_round_times_of_the_day);
-    HAC_RUN(a_week_has_its_midnights_with_their_dates);
-    HAC_RUN(a_month_has_its_round_days);
-    HAC_RUN(a_past_stretch_says_when_it_was);
+    HAC_RUN(a_week_and_a_month_are_cut_in_equal_parts);
+    HAC_RUN(a_stretch_says_from_when_to_when_it_is);
+    HAC_RUN(without_a_clock_there_are_dashes_for_the_digits);
     HAC_RUN(a_change_of_the_clocks_moves_the_lines_with_it);
     return hac_test_summary();
 }

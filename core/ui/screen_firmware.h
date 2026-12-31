@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-// What a tap at (x, y) asks for: MENU_HOME, MENU_BACK, MENU_FIRMWARE_INSTALL where the page
+// What a tap at (x, y) asks for: what the header does, MENU_FIRMWARE_INSTALL where the page
 // `offered` a version, or nothing.
 menu_answer_t screen_firmware_answer(const look_t *look, bool offered, uint16_t x, uint16_t y);
 

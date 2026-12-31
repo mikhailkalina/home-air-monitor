@@ -20,7 +20,6 @@
 #include "ui/screen_look.h"
 #include "ui/screen_menu.h"
 #include "ui/screen_network.h"
-#include "ui/screen_sensor.h"
 #include "ui/screen_sensors.h"
 #include "ui/view_model.h"
 
@@ -45,14 +44,31 @@ void screen_controller_init(screen_controller_t *sc, const screen_controller_con
     sc->screen = SCREEN_HOME;
 }
 
-static void switch_to(screen_controller_t *sc, update_policy_t *policy, screen_id_t screen,
-                      screen_cause_t by, uint64_t asked_ms)
+// Whether `screen` is the menu or one that it leads to: those give way to each other with a
+// partial refresh.
+static bool of_the_menu(screen_id_t screen)
 {
-    sc->screen = screen;
+    return screen != SCREEN_HOME && screen != SCREEN_FIRMWARE_UPDATE &&
+           screen != SCREEN_BATTERY_EMPTY;
+}
+
+// Something else is to be on the glass, and until it is a touch is for neither.
+static void begin_change(screen_controller_t *sc, screen_cause_t by, uint64_t asked_ms)
+{
     sc->change_pending = true;
     sc->change_by = by;
     sc->change_asked_ms = asked_ms;
-    update_policy_request(policy);
+}
+
+static void switch_to(screen_controller_t *sc, update_policy_t *policy, screen_id_t screen,
+                      screen_cause_t by, uint64_t asked_ms)
+{
+    if (!of_the_menu(sc->screen) || !of_the_menu(screen)) {
+        update_policy_request(policy);
+        sc->menu_page = 0u;
+    }
+    sc->screen = screen;
+    begin_change(sc, by, asked_ms);
 }
 
 // Whatever is touched before `from_ms` counts for nothing, a finger that is down included.
@@ -113,15 +129,13 @@ static menu_answer_t answer_to(const screen_controller_t *sc, const tap_event_t 
     const look_t *glass = &sc->shown_look;
     switch (sc->screen) {
         case SCREEN_HOME:
-            return screen_home_answer(glass, tap->x, tap->y);
+            return screen_home_answer(glass, sc->shown_touch, tap->x, tap->y);
         case SCREEN_MENU:
-            return screen_menu_answer(glass, tap->x, tap->y);
+            return screen_menu_answer(glass, &sc->shown_menu, tap->x, tap->y);
         case SCREEN_LOOK:
             return screen_look_answer(glass, tap->x, tap->y);
         case SCREEN_SENSORS:
             return screen_sensors_answer(glass, tap->x, tap->y);
-        case SCREEN_SENSOR:
-            return screen_sensor_answer(glass, sc->quantity, tap->x, tap->y);
         case SCREEN_HISTORY:
             return screen_history_answer(glass, sc->quantity, &sc->shown_graph.stretch, tap->x,
                                          tap->y);
@@ -148,23 +162,6 @@ static menu_answer_t answer_to(const screen_controller_t *sc, const tap_event_t 
     }
 }
 
-// The one that the way back leads to.
-static screen_id_t one_level_up(screen_id_t screen)
-{
-    switch (screen) {
-        case SCREEN_HISTORY:
-            return SCREEN_SENSOR;
-        case SCREEN_SENSOR:
-            return SCREEN_SENSORS;
-        case SCREEN_CARD_EJECT:
-            return SCREEN_CARD;
-        case SCREEN_NETWORK_SETUP:
-            return SCREEN_NETWORK;
-        default:
-            return SCREEN_MENU;
-    }
-}
-
 // The screen that `action` asks for: the one that is up for none.
 static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t action)
 {
@@ -173,14 +170,10 @@ static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t acti
             return SCREEN_MENU;
         case MENU_HOME:
             return rest_screen(sc);
-        case MENU_BACK:
-            return one_level_up(sc->screen);
         case MENU_LOOK:
             return SCREEN_LOOK;
         case MENU_SENSORS:
             return SCREEN_SENSORS;
-        case MENU_SENSOR:
-            return SCREEN_SENSOR;
         case MENU_HISTORY:
             return SCREEN_HISTORY;
         case MENU_LANGUAGES:
@@ -198,6 +191,8 @@ static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t acti
             return SCREEN_NETWORK_SETUP;
         case MENU_FIRMWARE:
             return SCREEN_FIRMWARE;
+        case MENU_PAGE_BEFORE:
+        case MENU_PAGE_AFTER:
         case MENU_FIRMWARE_INSTALL:  // whose first progress brings its screen
         case MENU_CHOICE:
         case MENU_PERIOD:
@@ -209,20 +204,28 @@ static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t acti
     }
 }
 
-// What the screen that comes next is of.
-static void go_to_quantity(screen_controller_t *sc, const menu_answer_t *answer)
+// The history that comes next is of `quantity`, whatever it was the last time.
+static void go_to_quantity(screen_controller_t *sc, quantity_t quantity)
 {
-    if (answer->action == MENU_SENSOR || answer->action == MENU_HISTORY) {
-        sc->quantity = answer->quantity;
+    sc->quantity = quantity;
+    sc->graph.period = graph_period_first(quantity);
+    sc->graph.to_s = GRAPH_TO_NOW;
+}
+
+// Whether `action` turns the menu over, asked at `asked_ms`.
+static bool go_to_page(screen_controller_t *sc, menu_action_t action, uint64_t asked_ms)
+{
+    if (action != MENU_PAGE_BEFORE && action != MENU_PAGE_AFTER) {
+        return false;
     }
-    if (answer->action == MENU_HISTORY) {
-        sc->graph.period = graph_period_first(answer->quantity);  // whatever it was the last time
-        sc->graph.to_s = GRAPH_TO_NOW;
-    }
+    const uint8_t shown = sc->shown_menu.page;
+    sc->menu_page = (uint8_t)((action == MENU_PAGE_AFTER) ? shown + 1u : shown - 1u);
+    begin_change(sc, SCREEN_BY_TAP, asked_ms);
+    return true;
 }
 
 // Whether `answer` asks for another graph on the same screen, which screen_controller_evaluate()
-// then sees. Another period ends where the one before it did.
+// then sees. One of another period ends now, wherever the one before it did.
 static bool go_to_graph(screen_controller_t *sc, const menu_answer_t *answer)
 {
     const graph_stretch_t *glass = &sc->shown_graph.stretch;
@@ -232,6 +235,7 @@ static bool go_to_graph(screen_controller_t *sc, const menu_answer_t *answer)
                 return false;
             }
             sc->graph.period = answer->period;
+            sc->graph.to_s = GRAPH_TO_NOW;
             return true;
         case MENU_EARLIER:
             sc->graph.to_s = graph_stretch_earlier(glass);
@@ -259,20 +263,21 @@ screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *p
     sc->taps++;
     const menu_answer_t answer = answer_to(sc, &tap);
     if (answer.action == MENU_CHOICE) {
-        return (screen_tap_t){
-            .kind = SCREEN_TAP_CHOOSES, .item = answer.item, .option = answer.option};
+        return (screen_tap_t){.kind = SCREEN_TAP_CHOOSES, .choices = answer.choices};
     }
     if (answer.action == MENU_FIRMWARE_INSTALL) {
         return (screen_tap_t){.kind = SCREEN_TAP_INSTALLS, .version = sc->shown_firmware.version};
     }
-    if (go_to_graph(sc, &answer)) {
+    // What brings another screen is timed from the finger's lift, which is when the tap became one.
+    if (go_to_graph(sc, &answer) || go_to_page(sc, answer.action, tap.up_ms)) {
         return (screen_tap_t){.kind = SCREEN_TAP_CHANGES};
     }
     const screen_id_t next = next_screen(sc, answer.action);
     const bool changes = next != sc->screen;
     if (changes) {
-        go_to_quantity(sc, &answer);
-        // Timed from the finger's lift, which is when the tap became one.
+        if (next == SCREEN_HISTORY) {
+            go_to_quantity(sc, answer.quantity);
+        }
         switch_to(sc, policy, next, SCREEN_BY_TAP, tap.up_ms);
     }
     if (answer.action == MENU_CARD_ASK) {
@@ -298,7 +303,6 @@ static uint64_t home_at(const screen_controller_t *sc)
         case SCREEN_MENU:
         case SCREEN_LOOK:
         case SCREEN_SENSORS:
-        case SCREEN_SENSOR:
         case SCREEN_LANGUAGES:
         case SCREEN_CARD:
         case SCREEN_CARD_EJECT:
@@ -350,24 +354,36 @@ bool screen_controller_left_alone(const screen_controller_t *sc)
     return sc->change_pending && sc->change_by == SCREEN_BY_TIMEOUT;
 }
 
+static void find_the_facts(diag_facts_t *f, const screen_inputs_t *in)
+{
+    memset(f, 0, sizeof(*f));
+    f->reading = in->reading;
+    diagnostics_facts_sources(f, in->sensors);
+    f->recorder =
+        in->recorder.present ? diagnostics_facts_recorder(in->recorder.state) : DIAG_RECORDER_NONE;
+    f->card = in->card;
+    f->clock_source = in->clock_source;
+    diagnostics_facts_network(f, in->network);
+    f->now_ms = in->now_ms;
+    f->zone = in->zone;
+    f->touch = in->touch;
+    f->rtc = in->rtc;
+}
+
 // What the diagnostics screen would show now, into sc->pending_diag. The facts
-// are off the stack again before anything is drawn.
+// are off the stack again before anything is drawn, and before the menu's other views.
 static void build_diagnostics(screen_controller_t *sc, const screen_inputs_t *in)
 {
     diag_facts_t f;
-    memset(&f, 0, sizeof(f));
-    f.reading = in->reading;
-    diagnostics_facts_sources(&f, in->sensors);
-    f.recorder =
-        in->recorder.present ? diagnostics_facts_recorder(in->recorder.state) : DIAG_RECORDER_NONE;
-    f.card = in->card;
-    f.clock_source = in->clock_source;
-    diagnostics_facts_network(&f, in->network);
-    f.now_ms = in->now_ms;
-    f.zone = in->zone;
-    f.touch = in->touch;
-    f.rtc = in->rtc;
+    find_the_facts(&f, in);
     diag_view_build(&sc->pending_diag, &f);
+}
+
+static diag_health_t health_now(const screen_inputs_t *in)
+{
+    diag_facts_t f;
+    find_the_facts(&f, in);
+    return diag_health(&f);
 }
 
 // What there is to say of the card now, into sc->pending_card.
@@ -397,17 +413,10 @@ static bool network_changed(screen_controller_t *sc, const screen_inputs_t *in)
     look_at_the_network(sc, in);
     const screen_network_state_t *now = &sc->pending_network;
     const screen_network_state_t *shown = &sc->shown_network;
-    switch (sc->screen) {
-        case SCREEN_MENU:
-            return now->wifi != shown->wifi;
-        case SCREEN_NETWORK:
-            return now->wifi != shown->wifi || now->rssi_dbm != shown->rssi_dbm ||
-                   now->link != shown->link;
-        case SCREEN_NETWORK_SETUP:
-            return now->setup != shown->setup;
-        default:
-            return false;
-    }
+    return (sc->screen == SCREEN_NETWORK_SETUP)
+               ? now->setup != shown->setup
+               : now->wifi != shown->wifi || now->rssi_dbm != shown->rssi_dbm ||
+                     now->link != shown->link;
 }
 
 // What there is to say of a newer firmware now, into sc->pending_firmware.
@@ -423,13 +432,37 @@ static void look_at_the_firmware(screen_controller_t *sc, const screen_inputs_t 
 
 static bool firmware_changed(screen_controller_t *sc, const screen_inputs_t *in)
 {
-    if (sc->screen != SCREEN_MENU && sc->screen != SCREEN_FIRMWARE) {
-        return false;
-    }
     look_at_the_firmware(sc, in);
     const screen_firmware_state_t *now = &sc->pending_firmware;
     const screen_firmware_state_t *shown = &sc->shown_firmware;
     return now->news != shown->news || strcmp(now->version, shown->version) != 0;
+}
+
+static network_view_t network_now(const screen_controller_t *sc, const screen_inputs_t *in)
+{
+    network_view_t v;
+    network_view_build(&v, &in->given, sc->pending_network.link, language_of(in->look));
+    return v;
+}
+
+static firmware_view_t firmware_now(const screen_inputs_t *in)
+{
+    firmware_view_t v;
+    firmware_view_build(&v, &in->firmware, language_of(in->look));
+    return v;
+}
+
+// What the menu would say now, into sc->pending_menu.
+static void build_menu(screen_controller_t *sc, const screen_inputs_t *in)
+{
+    build_card(sc, in);
+    look_at_the_network(sc, in);
+    const diag_health_t health = health_now(in);
+    const network_view_t network = network_now(sc, in);
+    const firmware_view_t firmware = firmware_now(in);
+    const screen_menu_facts_t facts = {
+        .card = &sc->pending_card, .network = &network, .firmware = &firmware, .health = health};
+    screen_menu_build(&sc->pending_menu, sc->menu_page, in->look, &facts);
 }
 
 // Whether the graph that is asked for is another than the one on the glass. One that is past gets
@@ -443,32 +476,55 @@ static bool graph_changed(const screen_controller_t *sc, const screen_inputs_t *
            (asked->to_s == GRAPH_TO_NOW && records != shown->records);
 }
 
-// Whether the screen that is up, which is none of home and the update, would say something else
-// than it does.
-static bool content_changed(screen_controller_t *sc, const screen_inputs_t *in)
+// Whether the screen that is up, which is one of the menu's, would say something else than it does
+// in the same look.
+static bool says_something_else(screen_controller_t *sc, const update_policy_t *policy,
+                                const screen_inputs_t *in)
 {
-    if (sc->screen == SCREEN_BATTERY_EMPTY) {
-        return false;  // it is drawn when it is asked for
+    switch (sc->screen) {
+        case SCREEN_MENU:
+            build_menu(sc, in);
+            return !screen_menu_equal(&sc->pending_menu, &sc->shown_menu);
+        case SCREEN_SENSORS:
+            return update_policy_readings_moved(policy, in->reading, home_layout_of(in->look));
+        case SCREEN_HISTORY:
+            return graph_changed(sc, in);
+        case SCREEN_CARD:
+            build_card(sc, in);
+            return !card_view_equal(&sc->pending_card, &sc->shown_card);
+        case SCREEN_NETWORK:
+        case SCREEN_NETWORK_SETUP:
+            return network_changed(sc, in);
+        case SCREEN_DIAGNOSTICS:
+            build_diagnostics(sc, in);
+            return !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
+        case SCREEN_FIRMWARE:
+            return firmware_changed(sc, in);
+        case SCREEN_LOOK:
+        case SCREEN_LANGUAGES:
+        case SCREEN_CARD_EJECT:
+        case SCREEN_HOME:
+        case SCREEN_FIRMWARE_UPDATE:
+        case SCREEN_BATTERY_EMPTY:
+        default:
+            return false;
     }
-    if (sc->screen == SCREEN_DIAGNOSTICS) {
-        build_diagnostics(sc, in);
-        return !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
+}
+
+// What there is to draw of the screen that is up, which is none of home and the update. Of the
+// battery-empty screen nothing but what was asked for.
+static update_content_t content_to_draw(screen_controller_t *sc, const update_policy_t *policy,
+                                        const screen_inputs_t *in)
+{
+    if (sc->change_pending) {
+        return UPDATE_CONTENT_PAGE;
     }
-    if ((sc->screen == SCREEN_HISTORY && graph_changed(sc, in)) || network_changed(sc, in) ||
-        firmware_changed(sc, in)) {
-        return true;
+    if (!of_the_menu(sc->screen)) {
+        return UPDATE_CONTENT_SAME;
     }
-    if (sc->screen == SCREEN_MENU || sc->screen == SCREEN_CARD) {
-        build_card(sc, in);
-        const card_view_t *now = &sc->pending_card;
-        const bool same = (sc->screen == SCREEN_MENU)
-                              ? strcmp(now->summary, sc->shown_card.summary) == 0
-                              : card_view_equal(now, &sc->shown_card);
-        if (!same) {
-            return true;
-        }
-    }
-    return memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
+    const bool other_look = memcmp(in->look, &sc->shown_look, sizeof(sc->shown_look)) != 0;
+    return (other_look || says_something_else(sc, policy, in)) ? UPDATE_CONTENT_CHANGED
+                                                               : UPDATE_CONTENT_SAME;
 }
 
 // Whether the card that the question is about can still be given up.
@@ -492,10 +548,11 @@ void screen_controller_evaluate(screen_controller_t *sc, update_policy_t *policy
         update_policy_evaluate(policy, in->reading, home_layout_of(in->look), out);
         return;
     }
-    // A person's taps pace the others, and a history a record a minute; none is up for long, and
-    // the way home is a full refresh. So their redraws stay partial without a count limit and go
-    // out at once (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
-    update_policy_evaluate_partial_content(policy, content_changed(sc, in), out);
+    // A person's taps pace the others, and the readings and a history's records, a few a minute;
+    // none is up for long, and the way home is a full refresh. So their redraws, one in the place
+    // of another among them, stay partial without a count limit and go out at once
+    // (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md, "Amendment").
+    update_policy_evaluate_partial_content(policy, content_to_draw(sc, policy, in), out);
 }
 
 static void render_history(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
@@ -516,26 +573,16 @@ static void render_history(screen_controller_t *sc, framebuffer_t *fb, const scr
     screen_history_render(fb, in->look, sc->quantity, s, series, in->zone);
 }
 
-static network_view_t network_now(const screen_controller_t *sc, const screen_inputs_t *in)
+static void render_sensors(framebuffer_t *fb, const screen_inputs_t *in)
 {
-    network_view_t v;
-    network_view_build(&v, &in->given, sc->pending_network.link, language_of(in->look));
-    return v;
-}
-
-static void render_the_menu(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
-{
-    build_card(sc, in);
-    const network_view_t network = network_now(sc, in);
-    firmware_view_t firmware;
-    firmware_view_build(&firmware, &in->firmware, language_of(in->look));
-    screen_menu_render(fb, in->look, sc->pending_card.summary, network.summary, firmware.summary);
+    view_model_t vm;
+    view_model_build(&vm, in->reading, in->now_ms, in->zone, in->look);
+    screen_sensors_render(fb, in->look, &vm);
 }
 
 static void render_firmware(framebuffer_t *fb, const screen_inputs_t *in)
 {
-    firmware_view_t firmware;
-    firmware_view_build(&firmware, &in->firmware, language_of(in->look));
+    const firmware_view_t firmware = firmware_now(in);
     screen_firmware_render(fb, in->look, &firmware);
 }
 
@@ -553,16 +600,14 @@ static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen
     look_at_the_firmware(sc, in);
     switch (sc->screen) {
         case SCREEN_MENU:
-            render_the_menu(sc, fb, in);
+            build_menu(sc, in);
+            screen_menu_render(fb, in->look, &sc->pending_menu);
             return;
         case SCREEN_LOOK:
             screen_look_render(fb, in->look);
             return;
         case SCREEN_SENSORS:
-            screen_sensors_render(fb, in->look);
-            return;
-        case SCREEN_SENSOR:
-            screen_sensor_render(fb, in->look, sc->quantity);
+            render_sensors(fb, in);
             return;
         case SCREEN_HISTORY:
             render_history(sc, fb, in);
@@ -602,6 +647,7 @@ static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen
 void screen_controller_render(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
 {
     sc->pending_look = *in->look;
+    sc->pending_touch = in->reading->touch;
     if (sc->screen == SCREEN_FIRMWARE_UPDATE) {
         screen_firmware_update_render(fb, &sc->update, language_of(in->look));
         return;
@@ -625,13 +671,10 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
     memset(note, 0, sizeof(*note));
     note->screen = sc->screen;
     sc->update_changed = false;
-    if (sc->screen == SCREEN_DIAGNOSTICS) {
-        sc->shown_diag = sc->pending_diag;
-        sc->have_shown_diag = true;
-    } else {
-        sc->have_shown_diag = false;  // the next visit draws its screen afresh
-    }
     sc->shown_look = sc->pending_look;
+    sc->shown_touch = sc->pending_touch;
+    sc->shown_menu = sc->pending_menu;
+    sc->shown_diag = sc->pending_diag;
     sc->shown_graph = sc->pending_graph;
     sc->shown_card = sc->pending_card;
     sc->shown_network = sc->pending_network;
@@ -677,8 +720,6 @@ const char *screen_controller_screen_name(screen_id_t screen)
             return "look";
         case SCREEN_SENSORS:
             return "sensors";
-        case SCREEN_SENSOR:
-            return "sensor";
         case SCREEN_HISTORY:
             return "history";
         case SCREEN_LANGUAGES:

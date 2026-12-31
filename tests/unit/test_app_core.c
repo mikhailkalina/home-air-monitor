@@ -314,7 +314,7 @@ static void make_device_with(bool a_sensor)
 {
     memset(&g_told, 0, sizeof(g_told));
     g_steps = 0u;
-    g_touch = DIAG_DEVICE_NONE;
+    g_touch = DIAG_DEVICE_RUNNING;  // or the home screen answers no tap
     g_usb = USB_LINK_NONE;
     g_card = (card_facts_t){0};
     g_recorder = RECORDER_WAITING;
@@ -969,10 +969,12 @@ static void set_up_sensors(void)
     HAC_CHECK_EQ_INT(sensor_manager_add(&g_sensors, &g_room.port, SLOW_CYCLE_MS), HAL_OK);
 }
 
-// On a battery, the sensor measured every five minutes and, having no look, not in between.
+// On a battery, the sensor measured every five minutes and, having no look, not in between. No
+// button has been pressed: nothing listens for a touch.
 static void start_on_battery(void)
 {
     make_device();
+    g_touch = DIAG_DEVICE_NONE;
     set_up_sensors();
     adp_power_sim_init(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
     set_up_power();
@@ -1117,6 +1119,7 @@ static void why_it_does_not_sleep(void)
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_ON_USB);
 
     start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
     (void)app_core_step(&g_core);
     fake_finger_tap(&g_finger, on_the_corner(), g_clock.now_ms);
     HAC_CHECK(app_core_take_input(&g_core));  // asked for and not drawn yet
@@ -1126,6 +1129,7 @@ static void why_it_does_not_sleep(void)
     tap_and_look(on_the_corner());  // and closed again, but only just
     HAC_CHECK_EQ_INT(app_core_prepare_sleep(&g_core, &wake_ms), APP_SLEEP_SCREEN);
     fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS);
+    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_TOUCH_SHOWN);
     HAC_CHECK_EQ_U64(wake_ms, untouched);
     HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
     wake_ms = untouched;
@@ -1412,6 +1416,7 @@ static void it_waits_for_every_sensor_that_is_due(void)
 static void somebody_waiting_does_not_wait_for_a_reading(void)
 {
     start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
     (void)app_core_step(&g_core);
     fake_clock_advance(&g_clock, SLOW_CYCLE_MS - g_clock.now_ms);
     g_room.ready_in_ms = 5u * SECOND_MS;
@@ -1717,6 +1722,7 @@ static void on_usb_nothing_is_behind(void)
 static void without_a_sensor_it_still_wakes_to_report(void)
 {
     make_device_with(false);
+    g_touch = DIAG_DEVICE_NONE;
     adp_power_sim_init(&g_power_port, POWER_SOURCE_BATTERY, 3900u);
     set_up_power();
     HAC_CHECK_EQ_INT(adp_storage_host_init(&g_storage, NULL), HAL_OK);
@@ -2264,6 +2270,16 @@ static void without_a_hook_nothing_is_asked_of_the_card(void)
 
 // --- the network's setup (docs/adr/0066-the-network-set-up-from-a-phone.md) -------------
 
+// On a battery, some time after whatever was drawn last: touch is listened for, and the glass says
+// so.
+static void press_the_button(void)
+{
+    fake_clock_advance(&g_clock, 5u * SECOND_MS);
+    g_touch = DIAG_DEVICE_RUNNING;
+    (void)app_core_step(&g_core);
+    HAC_CHECK_EQ_INT(g_core.policy.kept.last_rendered.touch, TOUCH_WORKS);
+}
+
 // From the home screen, a second between two taps.
 static void go_to_the_network(void)
 {
@@ -2342,10 +2358,10 @@ static void without_a_hook_nothing_is_set_up(void)
 static void on_a_battery_no_report_begins_while_the_setup_is_up(void)
 {
     start_reporting_on_battery();
-    g_touch = DIAG_DEVICE_RUNNING;
     uint64_t wake_ms = 0u;
     (void)awake_until_it_may_sleep(&wake_ms);
     HAC_CHECK_EQ_INT(g_told.states, 1);
+    press_the_button();
     go_to_the_network();
     tap_and_look(on_the_foot());
     HAC_CHECK(g_told.setup_open);
@@ -2435,6 +2451,8 @@ static void start_with_an_offer(const app_core_deps_t *with)
 static void go_to_the_firmware(void)
 {
     tap_and_look(on_the_corner());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_the_page_after());
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_the_firmware());
     fake_clock_advance(&g_clock, SECOND_MS);
@@ -2583,7 +2601,7 @@ static void check_it_is_fetched_and_given_up_on_a_battery(void)
 static void on_a_battery_a_tap_brings_the_network_up_and_keeps_it(void)
 {
     start_on_battery_with_an_offer();
-    g_touch = DIAG_DEVICE_RUNNING;
+    press_the_button();
     go_to_the_firmware();
     tap_and_look(on_the_foot());
     check_it_is_fetched_and_given_up_on_a_battery();
@@ -2737,20 +2755,22 @@ static void start_with_a_storage(void)
     init_core(&deps);
 }
 
-// The page shows a choice with a partial refresh; the home screen comes back in it with a
-// full one, and so it does after a power cut.
+// The page comes, and shows a choice, with a partial refresh; the home screen comes back in it with
+// a full one, and so it does after a power cut.
 static void a_choice_is_in_force_at_once_and_after_a_restart(void)
 {
     start_with_a_storage();
     run_until(MINUTE_MS);
     go_to_the_look();
-    HAC_CHECK_EQ_INT(g_panel.fulls, 3);
+    HAC_CHECK_EQ_INT(g_panel.fulls, 2);
+    HAC_CHECK_EQ_INT(g_panel.partials, 1);
     HAC_CHECK_EQ_INT(g_told.taps, 2);
 
-    fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE), g_clock.now_ms);
+    const style_id_t style = (style_id_t)look_default().chosen[LOOK_STYLE];
+    fake_finger_tap(&g_finger, on_the_picture(LAYOUT_CLIMATE, style), g_clock.now_ms);
     HAC_CHECK(app_core_take_input(&g_core));  // a loop that waits steps now
     (void)app_core_step(&g_core);
-    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    HAC_CHECK_EQ_INT(g_panel.partials, 2);
     HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
     HAC_CHECK_EQ_INT(g_told.choices, 1);
     HAC_CHECK_EQ_INT(g_told.item, LOOK_LAYOUT);
@@ -2760,16 +2780,17 @@ static void a_choice_is_in_force_at_once_and_after_a_restart(void)
 
     // What is chosen already is nothing to do.
     run_until(g_clock.now_ms + SECOND_MS);
-    fake_finger_tap(&g_finger, on_option(LOOK_LAYOUT, LAYOUT_CLIMATE), g_clock.now_ms);
+    fake_finger_tap(&g_finger, on_the_picture(LAYOUT_CLIMATE, style), g_clock.now_ms);
     HAC_CHECK(!app_core_take_input(&g_core));
     HAC_CHECK_EQ_INT(g_told.choices, 1);
 
     run_until(g_clock.now_ms + SECOND_MS);
-    tap_and_look(on_back());
+    tap_and_look(on_the_way_to_the_menu());
     HAC_CHECK_EQ_INT(screen(), SCREEN_MENU);
+    HAC_CHECK_EQ_INT(g_panel.fulls, 2);
     run_until(g_clock.now_ms + SECOND_MS);
     tap_and_look(on_the_corner());
-    HAC_CHECK_EQ_INT(g_panel.fulls, 5);
+    HAC_CHECK_EQ_INT(g_panel.fulls, 3);
     HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
     HAC_CHECK_EQ_INT(update_policy_partials_since_full(&g_core.policy), 0);
 
@@ -2777,7 +2798,27 @@ static void a_choice_is_in_force_at_once_and_after_a_restart(void)
     deps.storage = adp_storage_host_port(&g_storage);
     init_core(&deps);
     HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_CLIMATE);
-    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_STYLE], look_default().chosen[LOOK_STYLE]);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_STYLE], style);
+}
+
+// One picture is a layout and a style: a tap on one that differs in both is two choices, each of
+// them kept, and one redraw.
+static void a_picture_is_two_choices_and_one_redraw(void)
+{
+    start_with_a_storage();
+    run_until(MINUTE_MS);
+    go_to_the_look();
+    const uint32_t flushes = g_panel.flushes;
+    tap_and_look(on_the_picture(LAYOUT_CLIMATE, STYLE_LIST));
+    HAC_CHECK_EQ_INT(g_told.choices, 2);
+    HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_OK);
+    HAC_CHECK_EQ_INT(g_panel.flushes, flushes + 1u);
+
+    app_core_deps_t deps = usual_deps();
+    deps.storage = adp_storage_host_port(&g_storage);
+    init_core(&deps);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_CLIMATE);
+    HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_STYLE], STYLE_LIST);
 }
 
 static hal_status_t broken_kv_set(port_storage_t *self, const char *key, const void *data,
@@ -2795,20 +2836,22 @@ static void a_choice_that_cannot_be_kept_is_in_force_all_the_same(void)
 {
     start_with_a_storage();
     g_storage.port.kv_set = broken_kv_set;
+    (void)app_core_step(&g_core);
     tap_and_look(on_the_corner());
     tap_and_look(on_the_corner());  // held down over the end of the redraw: nothing yet
     HAC_CHECK_EQ_INT(screen(), SCREEN_MENU);
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_the_look());
     fake_clock_advance(&g_clock, SECOND_MS);
-    tap_and_look(on_option(LOOK_STYLE, STYLE_LIST));
+    tap_and_look(on_the_picture(LAYOUT_AIR, STYLE_LIST));
     HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_STYLE], STYLE_LIST);
     HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_ERR_IO);
-    HAC_CHECK_EQ_INT(g_panel.partials, 1);
+    HAC_CHECK_EQ_INT(g_panel.partials, 2);
 
     start();  // nowhere to keep it
+    (void)app_core_step(&g_core);
     go_to_the_look();
-    tap_and_look(on_option(LOOK_LAYOUT, LAYOUT_CLIMATE));
+    tap_and_look(on_the_picture(LAYOUT_CLIMATE, STYLE_LIST));
     HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_LAYOUT], LAYOUT_CLIMATE);
     HAC_CHECK_EQ_INT(g_told.choice_stored, HAL_ERR_UNSUPPORTED);
 }
@@ -2818,17 +2861,18 @@ static void a_choice_that_cannot_be_kept_is_in_force_all_the_same(void)
 static void a_choice_goes_through_a_deep_sleep(void)
 {
     start_on_battery();
+    g_touch = DIAG_DEVICE_RUNNING;
     (void)app_core_step(&g_core);
     g_storage.port.kv_set = broken_kv_set;
     go_to_the_look();
-    tap_and_look(on_option(LOOK_STYLE, STYLE_LINES));
+    tap_and_look(on_the_picture(LAYOUT_AIR, STYLE_LINES));
     fake_clock_advance(&g_clock, SECOND_MS);
     tap_and_look(on_the_corner());
-    fake_clock_advance(&g_clock, APP_CORE_AFTER_A_PERSON_MS);
     uint64_t wake_ms = 0u;
-    HAC_CHECK_EQ_INT(step_and_ask(&wake_ms), APP_SLEEP_READY);
+    HAC_CHECK_EQ_INT(until_it_may_sleep(&wake_ms), 1);
     const uint32_t fulls = g_panel.fulls;
 
+    g_touch = DIAG_DEVICE_ASLEEP;
     g_room.co2_ppm += 300.0f;
     boot_at(wake_ms);
     HAC_CHECK_EQ_INT(g_core.look.chosen[LOOK_STYLE], STYLE_LINES);
@@ -3340,6 +3384,7 @@ int main(void)
     HAC_RUN(a_supply_or_a_person_that_comes_has_it_tried_at_once);
     HAC_RUN(a_tap_on_a_dead_panel_keeps_nobody_awake);
     HAC_RUN(a_choice_is_in_force_at_once_and_after_a_restart);
+    HAC_RUN(a_picture_is_two_choices_and_one_redraw);
     HAC_RUN(a_choice_that_cannot_be_kept_is_in_force_all_the_same);
     HAC_RUN(a_choice_goes_through_a_deep_sleep);
     HAC_RUN(a_restart_takes_the_look_from_the_flash);

@@ -60,7 +60,7 @@ static void what_is_said_of_a_card_that_is_not_in_use(void)
     static const struct {
         card_status_t status;
         const char *title;
-        const char *summary;
+        const char *in_short;
         const char *instead;
         word_t advice;
         card_button_t button;
@@ -69,10 +69,10 @@ static void what_is_said_of_a_card_that_is_not_in_use(void)
          WORD_ADVICE_SEARCHING, CARD_BUTTON_NONE},
         {CARD_UNAVAILABLE, "Recording failed", "Recording unavailable", "Recording unavailable",
          WORD_ADVICE_UNAVAILABLE, CARD_BUTTON_NONE},
-        {CARD_LENT, "The PC has the card", "USB disk \u00b7 Recording paused", "Recording paused",
-         WORD_ADVICE_LENT, CARD_BUTTON_NONE},
-        {CARD_EJECTED, "The card can be removed", "Card ejected \u00b7 Safe to remove",
-         "Card ejected", WORD_ADVICE_EJECTED, CARD_BUTTON_USE},
+        {CARD_LENT, "The PC has the card", "USB disk", "Recording paused", WORD_ADVICE_LENT,
+         CARD_BUTTON_NONE},
+        {CARD_EJECTED, "The card can be removed", "Card ejected", "Card ejected",
+         WORD_ADVICE_EJECTED, CARD_BUTTON_USE},
         {CARD_LOST, "The card stopped answering", "The card stopped answering", "Recording stopped",
          WORD_ADVICE_LOST, CARD_BUTTON_CHECK},
         {CARD_UNREADABLE, "The card cannot be read", "The card cannot be read",
@@ -88,7 +88,8 @@ static void what_is_said_of_a_card_that_is_not_in_use(void)
         const card_view_t v = build(k_cases[i].status, &f);
         HAC_CHECK_EQ_INT(v.status, k_cases[i].status);
         CHECK_TEXT(v.title, k_cases[i].title);
-        CHECK_TEXT(v.summary, k_cases[i].summary);
+        CHECK_TEXT(v.in_short, k_cases[i].in_short);
+        CHECK_TEXT(v.free_in_short, "");
         CHECK_TEXT(v.instead, k_cases[i].instead);
         CHECK_TEXT(v.advice, k_english->words[k_cases[i].advice]);
         HAC_CHECK_EQ_INT(v.button, k_cases[i].button);
@@ -101,25 +102,26 @@ static void what_is_said_of_one_that_is(void)
     static const struct {
         card_status_t status;
         const char *title;
-        const char *known;     // the menu's, with 9.6 GB free of 14.4
-        const char *counting;  // ... and while that is counted
-        const char *instead;   // of the number, meanwhile
+        const char *in_short;       // the menu's ...
+        const char *free_in_short;  // ... with 9.6 GB free of 14.4
+        const char *instead;        // of the number, while that is counted
         word_t advice;
     } k_cases[] = {
-        {CARD_FULL, "The card is full", "The card is full \u00b7 Recording stopped",
-         "The card is full \u00b7 Recording stopped", "Recording stopped", WORD_ADVICE_FULL},
-        {CARD_LOW, "Little space left", "Little space left \u00b7 9.6 GB free",
-         "Little space left \u00b7 Counting free space", "Counting free space", WORD_ADVICE_LOW},
-        {CARD_RECORDING, "Recording", "Recording \u00b7 9.6 GB free",
-         "Recording \u00b7 Counting free space", "Counting free space", WORD_ADVICE_RECORDING},
-        {CARD_READY, "The card is ready", "The card is ready \u00b7 Waiting for data",
-         "The card is ready \u00b7 Waiting for data", "Waiting for data", WORD_ADVICE_READY},
+        {CARD_FULL, "The card is full", "The card is full", "", "Recording stopped",
+         WORD_ADVICE_FULL},
+        {CARD_LOW, "Little space left", "Little space left", "9.6 GB", "Counting free space",
+         WORD_ADVICE_LOW},
+        {CARD_RECORDING, "Recording", "Recording", "9.6 GB", "Counting free space",
+         WORD_ADVICE_RECORDING},
+        {CARD_READY, "The card is ready", "The card is ready", "", "Waiting for data",
+         WORD_ADVICE_READY},
     };
     for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
         card_facts_t f = there(144 * GB / 10u, 96 * GB / 10u);
         card_view_t v = build(k_cases[i].status, &f);
         CHECK_TEXT(v.title, k_cases[i].title);
-        CHECK_TEXT(v.summary, k_cases[i].known);
+        CHECK_TEXT(v.in_short, k_cases[i].in_short);
+        CHECK_TEXT(v.free_in_short, k_cases[i].free_in_short);
         CHECK_TEXT(v.advice, k_english->words[k_cases[i].advice]);
         HAC_CHECK_EQ_INT(v.button, CARD_BUTTON_EJECT);
         HAC_CHECK(v.instead == NULL);
@@ -131,7 +133,8 @@ static void what_is_said_of_one_that_is(void)
 
         f.space = CARD_SPACE_COUNTING;
         v = build(k_cases[i].status, &f);
-        CHECK_TEXT(v.summary, k_cases[i].counting);
+        CHECK_TEXT(v.in_short, k_cases[i].in_short);
+        CHECK_TEXT(v.free_in_short, "");
         CHECK_TEXT(v.instead, k_cases[i].instead);
         HAC_CHECK(v.free_number[0] == '\0' && v.used[0] == '\0' && v.total[0] == '\0');
         HAC_CHECK_EQ_INT(v.button, CARD_BUTTON_EJECT);
@@ -139,7 +142,7 @@ static void what_is_said_of_one_that_is(void)
 }
 
 // An answer that did not come, or one that cannot be: no number, and no count that goes on. The
-// menu's line, which has no room for it in some languages, says nothing of it.
+// menu says nothing of it.
 static void a_room_that_is_not_to_be_had_is_not_nothing(void)
 {
     card_facts_t f[] = {there(14 * GB, 9 * GB), there(0u, 0u), there(9 * GB, 9 * GB + 1u)};
@@ -147,7 +150,8 @@ static void a_room_that_is_not_to_be_had_is_not_nothing(void)
     for (size_t i = 0u; i < sizeof(f) / sizeof(f[0]); ++i) {
         const card_view_t v = build(CARD_RECORDING, &f[i]);
         CHECK_TEXT(v.instead, "Free space unknown");
-        CHECK_TEXT(v.summary, "Recording");
+        CHECK_TEXT(v.in_short, "Recording");
+        CHECK_TEXT(v.free_in_short, "");
         CHECK_TEXT(v.free_number, "");
     }
 }
@@ -248,7 +252,8 @@ static void an_ejection_under_way_says_so_alone(void)
     f.work = CARD_WORK_EJECT;
     const card_view_t v = build(CARD_RECORDING, &f);
     CHECK_TEXT(v.title, "Ejecting...");
-    CHECK_TEXT(v.summary, "Ejecting...");
+    CHECK_TEXT(v.in_short, "Ejecting...");
+    CHECK_TEXT(v.free_in_short, "");
     CHECK_TEXT(v.instead, "Do not remove the card");
     CHECK_TEXT(v.free_number, "");
     CHECK_TEXT(v.checked, "");

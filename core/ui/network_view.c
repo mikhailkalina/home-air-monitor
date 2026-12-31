@@ -75,15 +75,12 @@ void network_view_build(network_view_t *v, const network_facts_t *facts, link_st
     const bool given = build_part(&v->wifi, facts->ssid, wifi, language);
     (void)build_part(&v->broker, facts->broker, broker_word(link, facts->wifi == NETWORK_WIFI_OFF),
                      language);
-
-    size_t len = text_append_str(v->summary, sizeof(v->summary), 0u, v->wifi.name);
-    if (given) {
-        len = text_append_str(v->summary, sizeof(v->summary), len, SEPARATOR);
-        (void)text_append_str(v->summary, sizeof(v->summary), len, language->words[wifi]);
-    }
+    const bool well = facts->wifi == NETWORK_WIFI_CONNECTED || facts->wifi == NETWORK_WIFI_OFF;
+    (void)text_append_str(v->in_short, sizeof(v->in_short), 0u,
+                          (given && !well) ? language->words[wifi] : v->wifi.name);
     if (given && facts->wifi == NETWORK_WIFI_CONNECTED && facts->rssi_dbm < 0) {
         char *state = v->wifi.state;
-        len = text_append_str(state, sizeof(v->wifi.state), strlen(state), SEPARATOR);
+        size_t len = text_append_str(state, sizeof(v->wifi.state), strlen(state), SEPARATOR);
         len = text_append_i64(state, sizeof(v->wifi.state), len, facts->rssi_dbm);
         (void)text_append_str(state, sizeof(v->wifi.state), len, SIGNAL_UNIT);
     }

@@ -20,7 +20,9 @@ screen: its content redraws are partial without a count limit; it stays up
 five minutes and redraws for its network lines. Both changes of screen stay
 full. **Amended 2026-12-27 by ADR 0058**: so are the menu's, and a choice in it,
 which changes no screen, is a partial refresh. A tap made before the new screen
-has come counts for neither.
+has come counts for neither. **Amended 2026-12-31** ("Amendment", at the end):
+only to the home screen and from it. From page to page of the menu it is a
+partial refresh again.
 
 ## Context
 
@@ -106,3 +108,37 @@ for what it draws.
 - **Golden frames**: `screen_diagnostics_normal` and `_trouble` regenerated
   -- the only pixels changed are the word's, x 585-708 above the title's
   rule; `_no_telemetry` had no word and is unchanged.
+
+## Amendment, 2026-12-31: within the menu a partial refresh
+
+The menu has two pages of tiles, and one gets about in it by a header that says the way (ADR 0058,
+amended the same day). Turning a page, looking behind a tile and going back were a flash of the whole
+panel each, 1.8 s, and a visit that chooses a layout and a unit had six of them. The owner's plan for
+the menu asks for partial ones there.
+
+**What is full**: the first frame; the home screen, whichever screen it comes from or gives way to, a
+history that a reading opens and the timeout among them; the battery-empty screen; an update of the
+firmware; and whatever comes after a flush that failed. `update_policy_request()` is what it was, for
+that last one depends on it.
+
+**What is partial**: from the menu to a page of its and back, from page to page, and the menu's own pages.
+It is a content of the screen that has changed as a whole, `UPDATE_CONTENT_PAGE`, `reason=page`: due at
+once, held by no interval and counted to no limit, as ADR 0038 has it for what the diagnostics say. The
+frame is drawn whole in memory, and what differs is flushed. A panel without partial refreshes gets a
+full one, at once.
+
+**Which of the two it is** the controller decides from the screen it leaves and the one it goes to
+(`screen_controller.c`), and not the policy. A change of screen that is still to come and turns into the
+way home becomes a full one.
+
+- **What this ADR was for is not answered by it.** GL16 drives what changes and nothing else, so black that stays
+  black keeps its outline, and here it is whole pages that change. The header is the same on all of them and most
+  of each page is white, which is less than the diagnostics over the home screen were. **On the board the owner saw no
+  trace of the pages before**, by eye, in a visit of 85 such refreshes in a row (2026-12-31).
+- **The count within one visit has no bound**, and by that visit it needs none, the owner's decision. The way home clears
+  it: by a tap, or a minute after the last. If residue shows one day, a full one after so many pages is what to
+  add, in `REDRAW_CONTENT`.
+- **It is quicker**: 1.2 to 1.3 s from the tap on the board, against 1.9 for a full one (`docs/hardware/board_log.md`, "The menu in tiles").
+- **Tests**: `test_update_policy` and `test_screen_controller` have each kind of change, twenty pages one after another,
+  a failed flush, and a panel without partial refreshes; `simulator_taps` has the sequence of
+  full and partial ones over a whole visit.

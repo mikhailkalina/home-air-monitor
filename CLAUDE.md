@@ -172,33 +172,33 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-env scenarios/normal_day.csv --time-scale 60 --duration 600
 
 # Taps without a window (ADR 0025, 0058): "<seconds>:<x>,<y>;..." in panel pixels -- here the
-# stripes, which open the menu, its line Sensors, Pressure, mmHg, its History, 8 hours, and the house,
-# home from any page. The menu's Screen is at 600,106, Languages at 600,238, the card at 600,304, Network at 600,370,
-# Diagnostics at 600,436, and a line answers on its button; the way back is at 200,36, and a reading at home opens its history.
-# The window's clicks do the same
+# stripes, which open the menu, its tile Sensors, mmHg, Pressure, which opens its history, 8 hours, and the house,
+# home from any page. The menu's Screen is at 240,155, Sensors at 720,155, Languages at 240,305, Network at 720,305, the card at 240,455,
+# Diagnostics at 720,455; its second page is at 907,36 and has the Firmware at 240,155. The way back to the
+# menu is at 150,36, and a reading at home opens its history. The window's clicks do the same
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --taps "30:60,30;35:600,172;40:600,419;45:523,188;50:600,111;60:360,490;70:60,30"
+    --taps "30:60,30;35:720,155;40:531,486;45:792,278;50:324,501;60:60,30"
 
 # The card on the screens (ADR 0064): --record gives the simulator one, whose size is made up, and the script does
 # to it what a person would: in, out, low, full, unreadable, lent; each change a [card] line. The taps: the menu,
 # its card, "Eject the card", "Eject"
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 --record out/card \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --card-script "20:low;30:in" --taps "60:60,30;65:600,304;70:480,480;75:720,480"
+    --card-script "20:low;30:in" --taps "60:60,30;65:240,455;70:480,480;75:715,483"
 
 # The network's page and its setup from a phone (ADR 0066): with --telemetry there is a network; no phone joins the
 # simulator's, each change is a [setup] line. The taps: the menu, its Network, "Set up from a phone", "Cancel"
 ./build/host-debug/apps/simulator/simulator --headless --duration 200 --telemetry loopback \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --taps "60:60,30;65:600,370;70:480,480;100:480,480"
+    --taps "60:60,30;65:720,305;70:480,480;100:480,480"
 
 # A newer firmware offered and installed (ADR 0067): the script plays its owner and Home Assistant: offer, withdraw,
 # install, broken, mended; each change a [firmware] line, nothing is fetched, and the run ends where the board would
-# restart. The taps: the menu, its Firmware, "Install"
+# restart. The taps: the menu, its second page, the Firmware, "Install"
 ./build/host-debug/apps/simulator/simulator --headless --duration 300 --telemetry loopback \
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
-    --firmware-script "40:offer" --taps "60:60,30;65:600,502;70:480,480"
+    --firmware-script "40:offer" --taps "60:60,30;65:907,36;70:240,155;75:480,480"
 
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump
@@ -441,7 +441,8 @@ speaker has read them (ADR 0061), the history of the readings in flash of its ow
 each (ADR 0062), whose partition table a board gets over USB alone, a crash's report on the card
 (ADR 0063), that card's state, room and ejection on the screen (ADR 0064), the network and the broker
 kept on the board and given at its console (ADR 0065), or from a phone, on a page of the board's own access
-point (ADR 0066), a newer firmware signed by its owner and fetched over the network (ADR 0067).
+point (ADR 0066), a newer firmware signed by its owner and fetched over the network (ADR 0067), and the
+menu in tiles, whose pages follow each other by partial refreshes (ADR 0034 and 0058, amended).
 
 Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan": first the
 SCD41's calibration. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's

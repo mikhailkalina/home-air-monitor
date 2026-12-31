@@ -2,7 +2,8 @@
 //
 // The firmware's page (core/ui/screen_firmware.h) at the panel's real 960x540, byte-compared
 // against tests/golden/screen_firmware_*.bin: with an offer, without one, and before anybody has
-// said, with a version between two tags; and the menu, whose last line says that there is one.
+// said, with a version between two tags; and the menu's second page, whose tile says that there is
+// one.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -12,8 +13,10 @@
 #include "frame/framebuffer.h"
 #include "golden_check.h"
 #include "hac_test.h"
+#include "ui/card_view.h"
 #include "ui/firmware_view.h"
 #include "ui/language.h"
+#include "ui/network_view.h"
 #include "ui/screen_firmware.h"
 #include "ui/screen_menu.h"
 
@@ -71,8 +74,13 @@ static void the_menu_says_that_there_is_one(void)
     const look_t look = in_language(LANGUAGE_RUSSIAN);
     firmware_view_t v;
     firmware_view_build(&v, &k_offered, language_of(&look));
+    static const card_view_t k_card;
+    static const network_view_t k_network;
+    const screen_menu_facts_t facts = {.card = &k_card, .network = &k_network, .firmware = &v};
+    screen_menu_view_t menu;
+    screen_menu_build(&menu, 1u, &look, &facts);
     framebuffer_t fb = a_frame();
-    screen_menu_render(&fb, &look, "", "", v.summary);
+    screen_menu_render(&fb, &look, &menu);
     check(&fb, "screen_firmware_in_the_menu_russian");
 }
 

@@ -86,8 +86,8 @@ this changes of ADR 0021, 0023, 0025, 0031 and 0043 is in ADR 0057.
 
 ## The home screen, as drawn
 
-Both pictures are of the firmware of 2026-12-30, put together from the golden frames, `tests/golden/screen_home_*.png`,
-`screen_menu.png`, `screen_look.png`, `screen_languages.png`, `screen_sensor*.png`, `screen_card*.png` and `screen_history_*.png`, which are what holds when the two differ. Until that day the
+Both pictures are of the firmware of 2026-12-31, put together from the golden frames, `tests/golden/screen_home_*.png`,
+`screen_menu*.png`, `screen_look.png`, `screen_languages.png`, `screen_sensors*.png`, `screen_card*.png` and `screen_history_*.png`, which are what holds when the two differ. Until that day the
 first mocks stood here, agreed on with the owner on 2026-12-27, whose looks ADR 0060 had replaced a day later.
 
 ![Each style in each of its two layouts on an ordinary day, and one of them with its readings in other states](phase-6-home-screen.png)
@@ -359,6 +359,8 @@ In this order:
 7. History, and a graph for a tap on a reading. *Built 2026-12-30, ADR 0062; on the board since that day.* The month, and the
    steps back, the same day.
 8. The date and the card in the bar, and the card's page. *Built 2026-12-30, ADR 0064; on the board since that day.*
+9. The menu in tiles, with a way back in its header, and partial refreshes from page to page, by a plan of the owner's with every screen drawn.
+   *Built 2026-12-31, ADR 0034, 0058 and 0062, amended; on the board since that day.*
 
 What came after these is under "What the phase was to have before this plan".
 
@@ -394,7 +396,8 @@ So these are left as well, a branch for each, after the languages and the graphs
 3. **A crash's dump kept in flash**, for the next boot to put on the card. Done, 2026-12-30 (ADR 0063), in the partition that
    came with the history's.
 4. **The SCD41's calibration** (`requirements.md` 13.1, 17.3): a forced one, in outdoor air, and the automatic one
-   switched on and off, on CO2's page behind "Sensors". The driver offers neither; the sensor runs with the automatic one on, as it comes.
+   switched on and off, on a page of its own: CO2's, where it was to be, is gone since the
+   menu is in tiles, whose second page has room. The driver offers neither; the sensor runs with the automatic one on, as it comes.
 5. **A contract suite for `port_display`**, over the PC's displays and the board's.
 
 ## Still open

@@ -75,8 +75,10 @@ static void draw_updated(framebuffer_t *fb, const view_model_t *vm)
 
 static void draw_bar(framebuffer_t *fb, const view_model_t *vm)
 {
-    const uint8_t menu_ink = (vm->signs.touch == TOUCH_WORKS) ? INK_PRIMARY : INK_HOME_FAINT;
-    button_draw_corner(fb, &home_icons.menu, menu_ink);
+    const bool answers = vm->signs.touch == TOUCH_WORKS;
+    const button_inks_t menu =
+        button_draw(fb, &button_corner, answers ? BUTTON_AVAILABLE : BUTTON_OFF);
+    button_draw_icon(fb, &button_corner, &home_icons.menu, menu.ink);
     draw_updated(fb, vm);
     bar_signs_draw(fb, &vm->signs);
 }
@@ -230,8 +232,11 @@ static void draw_ground(framebuffer_t *fb, const home_layout_t *layout)
     }
 }
 
-menu_answer_t screen_home_answer(const look_t *look, uint16_t x, uint16_t y)
+menu_answer_t screen_home_answer(const look_t *look, touch_status_t touch, uint16_t x, uint16_t y)
 {
+    if (touch != TOUCH_WORKS) {
+        return (menu_answer_t){.action = MENU_NOTHING};
+    }
     if (button_on_corner(x, y)) {
         return (menu_answer_t){.action = MENU_OPEN};
     }

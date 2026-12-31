@@ -236,7 +236,6 @@ typedef struct {
     // What a value as it is measured becomes: it times `scale`, and `offset` more.
     float scale;
     float offset;
-    look_item_t chosen_by;  // which choice has its unit; LOOK_ITEM_COUNT: there is only this one
 } vm_quantity_t;
 
 vm_quantity_t view_model_describe(quantity_t quantity, const look_t *look);
@@ -253,6 +252,9 @@ void view_model_number_text(char *dst, size_t cap, float value, unsigned decimal
 // "14:07", and a date as the language writes it, "28.12"; both into VM_TEXT_MAX.
 void view_model_time_text(char *dst, size_t cap, const civil_time_t *t);
 void view_model_date_text(char *dst, size_t cap, const civil_time_t *t, const language_t *language);
+
+// A dash in the place of each digit of either, for a time that is not known.
+void view_model_dash_digits(char *text);
 
 // A local time of day as the screens write it: "HH:MM", with `language`'s date before it
 // when `at_wall_ms` falls on an earlier local day than `now_wall_ms`; both

@@ -96,7 +96,7 @@ extern "C" {
 // What a column's text keeps clear of the next column, and of another text in its own.
 #define SCREEN_DIAG_COLUMN_GAP 14
 
-// What a tap at (x, y) asks for: MENU_HOME, MENU_BACK, or nothing, for only the header leads
+// What a tap at (x, y) asks for: what the header does, or nothing, for only that leads
 // anywhere.
 menu_answer_t screen_diagnostics_answer(const language_t *language, uint16_t x, uint16_t y);
 

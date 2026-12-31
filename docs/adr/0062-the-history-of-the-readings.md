@@ -7,7 +7,7 @@ Date: 2026-12-30
 Accepted, phase 6, its seventh step (`docs/phase-6-ui.md`). Verified on the host, and on the board that day but for what a
 finger opens and what a sleep does there (`docs/hardware/board_log.md`, "The history of the readings"). It adds a port,
 `port_flash`, and changes the partition table. It changes what ADR 0058 says of the menu's lines, of where the units are
-chosen and of a tap on a reading, noted there. Amended the same day: a month, and what a graph opens with; what was before.
+chosen and of a tap on a reading, noted there. Amended the same day: a month, and what a graph opens with; what was before. And on 2026-12-31: the way there, and when.
 
 ## Context
 
@@ -146,3 +146,22 @@ hundred columns of a day. **Two buttons in the header, back and forth, move the 
 
 It costs reading more of the flash: the log knows its end alone, so a stretch far back is read with everything after it, a megabyte at the
 most.
+
+## Amendment, 2026-12-31: the way there, and when
+
+With the menu in tiles (ADR 0058, amended the same day), from the same plan of the owner's:
+
+- **The header has the way, Menu, Sensors, the reading, and at its right end both ends of the graph**, "31.12 06:00 – 31.12 14:00", always and in full, the date twice where it is one day, and to the minute for a
+  month too. So nothing in it moves from step to step but the figures. It replaces "History, ppm" and the title that said when only of what was past. The name is 40, 36 or 32 px high, the first that leaves
+  14 px before the dates.
+- **The unit is over the scale**, where the numbers are that it is of. IAQ has none, and the place is empty.
+- **Three signs for the lowest, the mean and the highest** in place of "Min.", "Mean", "Max.": a stroke on an upright, below, in its middle, above. They need no translation and no room that differs by language.
+- **Back and forth stand at the ends of the row of periods**, and are buttons that turn grey, no longer an angle without a frame.
+- **Another period ends now.** It ended where the one before it did, so that a week found the day; but then a tap on "1 hour" showed an hour of last Tuesday. A tap on the period that is chosen
+  already leaves the graph where it is.
+- **A time or a date stands in the middle under its line or not at all.** Those at the edges were pushed inwards and seemed to belong to another minute. The line stays.
+- **The week and the month are cut in equal parts from their beginning**, seven and six, and no longer at midnights and every fifth day.
+- **The lowest ring keeps 20 px from the axis**, whatever the readings: the curve, the scale's lines, the dashes and the rings go by one scale, which is squeezed for it.
+- **A reading at home and one on the page "Sensors" open the same graph**, and the way back is the same from either.
+
+Twenty stretches with their titles and the places of their lines, worked out for the plan apart from this code, are a table in `test_screen_history`.

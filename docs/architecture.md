@@ -119,10 +119,11 @@ home-air-monitor/
 │   ├── ui/                         # view_model.c, diagnostics_view.c: what is said, decided;
 │   │                               #   home_layouts.c, where and how the home screen has it, a table
 │   │                               #   for each style and layout (ADR 0060); screen_*.c: drawn, with gfx.c,
-│   │                               #   fonts/ and icons/, both generated (ADR 0057); the menu's and
-│   │                               #   its pages', over menu_parts.c, also say what is under a finger,
-│   │                               #   which is a button.c wherever it leads somewhere
-│   │                               #   (ADR 0058); graph_view.c, what a graph says and how high it is
+│   │                               #   fonts/ and icons/, both generated (ADR 0057); the menu's, tiles
+│   │                               #   on two pages, and its pages', over menu_parts.c, also say what
+│   │                               #   is under a finger, which is a button.c wherever it leads somewhere
+│   │                               #   (ADR 0058); home_picture.c, a layout in a style as a small
+│   │                               #   picture to choose it by; graph_view.c, what a graph says and how high it is
 │   │                               #   (ADR 0062); card_view.c, what is said of the card (ADR 0064);
 │   │                               #   network_view.c, of the network, qr_code.c, and setup_form.c, the
 │   │                               #   page that a phone gets (ADR 0066);

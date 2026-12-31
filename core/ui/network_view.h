@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// What the network's page (ui/screen_network.h) and its line in the menu say, as text and nothing
+// What the network's page (ui/screen_network.h) and its tile in the menu say, as text and nothing
 // that still needs a decision (docs/adr/0066-the-network-set-up-from-a-phone.md). Two things, each
 // by the name that somebody gave it and how it goes with it now:
 //
@@ -9,8 +9,9 @@
 //   the broker    on USB whether there is a session; on a battery, which has none between two
 //                 reports, what came of the last one
 //
-// or that it is not set up. The menu's line is about the network alone: what the broker lacks, the
-// home screen's bar says.
+// or that it is not set up. The menu's tile is about the network alone: what the broker lacks, the
+// home screen's bar says. It has the network's name while there is nothing wrong with it, and else
+// what is.
 
 #ifndef HAC_CORE_UI_NETWORK_VIEW_H
 #define HAC_CORE_UI_NETWORK_VIEW_H
@@ -37,7 +38,7 @@ typedef struct {
 typedef struct {
     network_view_part_t wifi;
     network_view_part_t broker;
-    char summary[LANGUAGE_TEXT_MAX];  // the menu's: "Home · Connected"
+    char in_short[NETWORK_VIEW_LINE_MAX];  // the menu's: the name, or the state's word
 } network_view_t;
 
 // `link`: as the reporter has it now (reporter_link()).

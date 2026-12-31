@@ -828,6 +828,97 @@ static void what_of_the_devices_and_the_battery_redraws(void)
     HAC_CHECK(same_as(&a, touch, rtc));
 }
 
+// --- all of it in a word ---------------------------------------------------------------------
+
+static diag_health_t health(void)
+{
+    const diag_facts_t f = facts();
+    return diag_health(&f);
+}
+
+static void before_every_sensor_has_started_nobody_knows(void)
+{
+    setup();
+    HAC_CHECK(health().known && health().troubles == 0u);
+    g_sources[1].state = DIAG_SOURCE_STARTING;
+    HAC_CHECK(!health().known);
+    diag_facts_t f = facts();
+    f.source_count = 0u;
+    HAC_CHECK(!diag_health(&f).known);
+}
+
+// Each part of the device counts once, however much of it is wrong, and what its sensors measure
+// not beside the sensor that fails.
+static void each_part_that_fails_is_a_trouble(void)
+{
+    setup();
+    g_sources[1].state = DIAG_SOURCE_FAILING;
+    HAC_CHECK_EQ_INT(health().troubles, 1);
+    g_sources[0].state = DIAG_SOURCE_RESTARTING;
+    HAC_CHECK_EQ_INT(health().troubles, 2);
+    g_r.air.co2_ppm.status = VAL_ERROR;
+    HAC_CHECK_EQ_INT(health().troubles, 2);
+    HAC_CHECK(health().known);
+
+    setup();
+    g_r.air.co2_ppm.status = VAL_ERROR;
+    g_r.air.iaq.status = VAL_ERROR;
+    HAC_CHECK_EQ_INT(health().troubles, 1);
+
+    setup();
+    diag_facts_t f = facts();
+    f.touch.state = DIAG_DEVICE_MISSING;
+    HAC_CHECK_EQ_INT(diag_health(&f).troubles, 1);
+    f.rtc.state = DIAG_DEVICE_NO_TIME;
+    HAC_CHECK_EQ_INT(diag_health(&f).troubles, 2);
+    g_r.battery_percent.status = VAL_ERROR;
+    g_r.link = LINK_NO_BROKER;
+    g_r.card = CARD_FULL;
+    HAC_CHECK_EQ_INT(diag_health(&f).troubles, 5);
+}
+
+static void only_what_does_not_do_its_work_is_a_trouble(void)
+{
+    static const link_status_t k_links[] = {LINK_NO_WIFI, LINK_NO_BROKER, LINK_FAILED};
+    static const card_status_t k_cards[] = {CARD_UNAVAILABLE, CARD_LOST, CARD_UNREADABLE, CARD_FULL,
+                                            CARD_FAILED};
+    setup();
+    unsigned links = 0u;
+    for (int link = LINK_OFF; link <= LINK_FAILED; ++link) {
+        g_r.link = (link_status_t)link;
+        links += health().troubles;
+    }
+    HAC_CHECK_EQ_INT(links, 3);
+    for (size_t i = 0u; i < 3u; ++i) {
+        g_r.link = k_links[i];
+        HAC_CHECK_EQ_INT(health().troubles, 1);
+    }
+    setup();
+    unsigned cards = 0u;
+    for (int card = 0; card < CARD_STATUS_COUNT; ++card) {
+        g_r.card = (card_status_t)card;
+        cards += health().troubles;
+    }
+    HAC_CHECK_EQ_INT(cards, 5);
+    for (size_t i = 0u; i < 5u; ++i) {
+        g_r.card = k_cards[i];
+        HAC_CHECK_EQ_INT(health().troubles, 1);
+    }
+    // What failed once and works again, a sensor asleep, a number that is not calibrated yet, one
+    // that is old, a clock that nobody has set.
+    setup();
+    g_sources[0].failures = 9u;
+    g_sources[0].restarts = 2u;
+    g_r.air.co2_ppm.status = VAL_STALE;
+    g_r.air.iaq = measurement_ok(60.0f, 100u, 2u);
+    g_r.air.iaq.accuracy = ACC_UNRELIABLE;
+    g_r.wall_time_ms = 0u;
+    diag_facts_t f = facts();
+    f.touch.state = DIAG_DEVICE_ASLEEP;
+    f.rtc.state = DIAG_DEVICE_STARTING;
+    HAC_CHECK(diag_health(&f).known && diag_health(&f).troubles == 0u);
+}
+
 int main(void)
 {
     HAC_RUN(every_source_with_its_state_and_counts);
@@ -856,5 +947,8 @@ int main(void)
     HAC_RUN(the_battery_in_each_of_the_gauges_states);
     HAC_RUN(the_power_and_where_it_comes_from);
     HAC_RUN(what_of_the_devices_and_the_battery_redraws);
+    HAC_RUN(before_every_sensor_has_started_nobody_knows);
+    HAC_RUN(each_part_that_fails_is_a_trouble);
+    HAC_RUN(only_what_does_not_do_its_work_is_a_trouble);
     return hac_test_summary();
 }

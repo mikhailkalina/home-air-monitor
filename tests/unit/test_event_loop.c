@@ -58,6 +58,7 @@ static void facts(void *ctx, screen_inputs_t *in)
 {
     (void)ctx;
     in->usb = g_usb;
+    in->touch.state = DIAG_DEVICE_RUNNING;  // or the home screen answers no tap
 }
 
 // The composition's work, on the loop's task.

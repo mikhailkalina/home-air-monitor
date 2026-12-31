@@ -139,11 +139,8 @@ static bool signs_differ(const air_reading_t *now, const air_reading_t *drawn)
            now->card != drawn->card || now->usb != drawn->usb;
 }
 
-// Which quantities the home screen shows, the status of each with its accuracy mark, the
-// bar's signs and whether the wall time is known. Any of them changing must reach the glass
-// even when no number moved: docs/requirements.md 15.1 requires a sensor error to be visible
-// on screen.
-static bool statuses_differ(const air_reading_t *now, const air_reading_t *drawn, shown_t shown)
+// Which quantities are shown, and the status of each with its accuracy mark.
+static bool states_differ(const air_reading_t *now, const air_reading_t *drawn, shown_t shown)
 {
     if (shown.now != shown.drawn) {
         return true;
@@ -154,7 +151,16 @@ static bool statuses_differ(const air_reading_t *now, const air_reading_t *drawn
             return true;
         }
     }
-    return signs_differ(now, drawn) || wall_time_known(now) != wall_time_known(drawn);
+    return false;
+}
+
+// The same, the bar's signs and whether the wall time is known. Any of them changing must reach
+// the glass even when no number moved: docs/requirements.md 15.1 requires a sensor error to be
+// visible on screen.
+static bool statuses_differ(const air_reading_t *now, const air_reading_t *drawn, shown_t shown)
+{
+    return states_differ(now, drawn, shown) || signs_differ(now, drawn) ||
+           wall_time_known(now) != wall_time_known(drawn);
 }
 
 // --- an offset that persists ------------------------------------------------
@@ -244,6 +250,17 @@ static uint64_t settle_at(const update_policy_t *p)
     return at;
 }
 
+// The first of them that has moved by more than its delta, or UPDATE_REASON_NONE.
+static update_reason_t moved_reason(const delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS])
+{
+    for (size_t i = 0u; i < UPDATE_POLICY_DELTA_FIELDS; ++i) {
+        if (measurement_moved(fields[i].now, fields[i].drawn, fields[i].delta)) {
+            return fields[i].reason;
+        }
+    }
+    return UPDATE_REASON_NONE;
+}
+
 static update_reason_t due_reason(const update_policy_t *p, const air_reading_t *reading,
                                   shown_t shown,
                                   const delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS],
@@ -255,10 +272,9 @@ static update_reason_t due_reason(const update_policy_t *p, const air_reading_t 
     if (p->kept.requested) {
         return UPDATE_REASON_REQUEST;
     }
-    for (size_t i = 0u; i < UPDATE_POLICY_DELTA_FIELDS; ++i) {
-        if (measurement_moved(fields[i].now, fields[i].drawn, fields[i].delta)) {
-            return fields[i].reason;
-        }
+    const update_reason_t moved = moved_reason(fields);
+    if (moved != UPDATE_REASON_NONE) {
+        return moved;
     }
     if (statuses_differ(reading, &p->kept.last_rendered, shown)) {
         return UPDATE_REASON_STATUS;
@@ -296,7 +312,7 @@ static uint64_t full_allowed_at(const update_policy_t *p, uint64_t now_ms)
 // What a redraw draws, which decides what may hold it back or make it full.
 typedef enum {
     REDRAW_READINGS,  // the home screen's: the sensor cycle, the budget, the panel's interval
-    REDRAW_CONTENT,   // the diagnostics screen's: at once, partial past any count (ADR 0038)
+    REDRAW_CONTENT,   // the menu's and its pages': at once, partial past any count (ADR 0038)
     REDRAW_PROGRESS,  // an update's milestone: as content, and no interval holds it (ADR 0039)
 } redraw_kind_t;
 
@@ -359,14 +375,14 @@ static void decide(const update_policy_t *p, update_reason_t reason, redraw_kind
     }
     out->next_deadline_ms = now_ms;  // due now, unless something below holds it
 
-    // A change of screen a person asked for is a full refresh, at once,
-    // whatever the budget and the panel's interval: drawn partially, the new
-    // screen showed through with the old one's outlines and read badly. The
-    // interval is a guard against the flashing refresh coming at the
-    // sensors' pace, not a measured limit (board_config.h); a person's taps
-    // are paced by the time the refresh itself takes
-    // (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md).
-    if (reason == UPDATE_REASON_REQUEST) {
+    // To the home screen and from it is a full refresh, at once, whatever the
+    // budget and the panel's interval; and so is a page of the menu's where
+    // there is no partial one. The interval is a guard against the flashing
+    // refresh coming at the sensors' pace, not a measured limit
+    // (board_config.h); a person's taps are paced by the time the refresh
+    // itself takes (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md).
+    const bool has_partial = p->limits.max_partial_refreshes_before_full > 0u;
+    if (reason == UPDATE_REASON_REQUEST || (reason == UPDATE_REASON_PAGE && !has_partial)) {
         out->action = UPDATE_FULL;
         return;
     }
@@ -385,8 +401,7 @@ static void decide(const update_policy_t *p, update_reason_t reason, redraw_kind
     // Content is partial for as long as the panel has a partial mode at all.
     // Without one it falls through to a full refresh, which the panel's
     // interval holds as it does any other.
-    const bool content =
-        kind != REDRAW_READINGS && p->limits.max_partial_refreshes_before_full > 0u;
+    const bool content = kind != REDRAW_READINGS && has_partial;
     if (content || partial_allowed(p)) {
         out->action = UPDATE_PARTIAL;
         out->partial_past_budget = !partial_allowed(p);
@@ -412,7 +427,17 @@ void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
     }
 }
 
-static update_reason_t content_reason(const update_policy_t *p, bool changed)
+bool update_policy_readings_moved(const update_policy_t *p, const air_reading_t *reading,
+                                  const home_layout_t *layout)
+{
+    const shown_t shown = shown_quantities(p, reading, layout);
+    delta_field_t fields[UPDATE_POLICY_DELTA_FIELDS];
+    delta_fields(p, reading, shown, fields);
+    return moved_reason(fields) != UPDATE_REASON_NONE ||
+           states_differ(reading, &p->kept.last_rendered, shown);
+}
+
+static update_reason_t content_reason(const update_policy_t *p, update_content_t content)
 {
     if (!p->kept.have_last_rendered) {
         return UPDATE_REASON_FIRST_FRAME;
@@ -420,20 +445,29 @@ static update_reason_t content_reason(const update_policy_t *p, bool changed)
     if (p->kept.requested) {
         return UPDATE_REASON_REQUEST;
     }
-    return changed ? UPDATE_REASON_STATUS : UPDATE_REASON_NONE;
+    switch (content) {
+        case UPDATE_CONTENT_CHANGED:
+            return UPDATE_REASON_STATUS;
+        case UPDATE_CONTENT_PAGE:
+            return UPDATE_REASON_PAGE;
+        case UPDATE_CONTENT_SAME:
+        default:
+            return UPDATE_REASON_NONE;
+    }
 }
 
-void update_policy_evaluate_partial_content(const update_policy_t *p, bool changed,
+void update_policy_evaluate_partial_content(const update_policy_t *p, update_content_t content,
                                             update_decision_t *out)
 {
-    decide(p, content_reason(p, changed), REDRAW_CONTENT, out);
+    decide(p, content_reason(p, content), REDRAW_CONTENT, out);
 }
 
 void update_policy_evaluate_progress(const update_policy_t *p, bool changed, update_decision_t *out)
 {
     // Paced by the updater, which waits for the flush: the milestone must be
     // visible before the next stage.
-    decide(p, content_reason(p, changed), REDRAW_PROGRESS, out);
+    const update_content_t content = changed ? UPDATE_CONTENT_CHANGED : UPDATE_CONTENT_SAME;
+    decide(p, content_reason(p, content), REDRAW_PROGRESS, out);
 }
 
 void update_policy_request(update_policy_t *p)
@@ -520,6 +554,8 @@ const char *update_policy_reason_name(update_reason_t reason)
             return "status";
         case UPDATE_REASON_REQUEST:
             return "request";
+        case UPDATE_REASON_PAGE:
+            return "page";
     }
     return "?";
 }

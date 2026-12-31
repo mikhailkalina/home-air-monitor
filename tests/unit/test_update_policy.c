@@ -1771,16 +1771,16 @@ static void past_the_budget_by_the_budget_again_a_redraw_waits(void)
     HAC_CHECK_EQ_INT((int)update_policy_partials_since_full(&f.policy), 0);
 }
 
-// Diagnostics content stays partial beyond the budget and the former bound,
+// What a screen of the menu's has to say stays partial beyond the budget and the former bound,
 // even after the minimum full-refresh interval, and goes out at once -- not
-// held to the sensor cycle (docs/adr/0038's amendment). Entering and leaving
-// are full.
-static void diagnostics_content_stays_partial_without_a_count_limit(void)
+// held to the sensor cycle (docs/adr/0038's amendment). The way to them from home and back is
+// full.
+static void content_stays_partial_without_a_count_limit(void)
 {
     fixture_t f;
     fixture_init_with_cycle(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
     update_decision_t d;
-    update_policy_evaluate_partial_content(&f.policy, true, &d);
+    update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_CHANGED, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_FIRST_FRAME);
     const air_reading_t r = reading_at(&f, 620.0f, 22.0f, 45.0f);
@@ -1789,7 +1789,7 @@ static void diagnostics_content_stays_partial_without_a_count_limit(void)
     // Entering a second later: full at once, even with unchanged content.
     fake_clock_advance(&f.clock, 1000u);
     update_policy_request(&f.policy);
-    update_policy_evaluate_partial_content(&f.policy, false, &d);
+    update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_SAME, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     HAC_CHECK(!d.full_forced_by_budget);
@@ -1803,7 +1803,7 @@ static void diagnostics_content_stays_partial_without_a_count_limit(void)
     const uint32_t redraws = TEST_MAX_PARTIALS * UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET * 10u;
     for (uint32_t i = 0u; i < redraws; ++i) {
         fake_clock_advance(&f.clock, 1000u);
-        update_policy_evaluate_partial_content(&f.policy, true, &d);
+        update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_CHANGED, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
         HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
         HAC_CHECK(!d.full_forced_by_budget);
@@ -1818,7 +1818,7 @@ static void diagnostics_content_stays_partial_without_a_count_limit(void)
 
     // No change means no redraw, even beyond the budget and interval.
     fake_clock_advance(&f.clock, UPDATE_POLICY_DEFAULT_MIN_REDRAW_INTERVAL_MS);
-    update_policy_evaluate_partial_content(&f.policy, false, &d);
+    update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_SAME, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK_EQ_U64(d.next_deadline_ms, UPDATE_POLICY_NO_DEADLINE);
 
@@ -1826,7 +1826,7 @@ static void diagnostics_content_stays_partial_without_a_count_limit(void)
     // request immediately afterwards also stays full, inside both intervals.
     for (uint32_t i = 0u; i < 2u; ++i) {
         update_policy_request(&f.policy);
-        update_policy_evaluate_partial_content(&f.policy, false, &d);
+        update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_SAME, &d);
         HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
         HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
         update_policy_commit(&f.policy, &r, &d);
@@ -1844,22 +1844,88 @@ static void partial_only_on_a_panel_without_partials_is_full(void)
     const air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
     update_decision_t d;
     update_policy_request(&f.policy);
-    update_policy_evaluate_partial_content(&f.policy, false, &d);
+    update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_SAME, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
     update_policy_commit(&f.policy, &r, &d);
 
     fake_clock_advance(&f.clock, 1000u);
-    update_policy_evaluate_partial_content(&f.policy, true, &d);
+    update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_CHANGED, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_NONE);
     HAC_CHECK(d.deferred_by_min_interval);
     HAC_CHECK(!d.held_for_redraw_interval);
     HAC_CHECK_EQ_U64(d.next_deadline_ms,
                      f.policy.kept.last_full_refresh_ms + TEST_MIN_FULL_INTERVAL_MS);
     fake_clock_advance(&f.clock, d.next_deadline_ms - f.clock.now_ms);
-    update_policy_evaluate_partial_content(&f.policy, true, &d);
+    update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_CHANGED, &d);
     HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_STATUS);
+}
+
+// Another of the menu's screens is a partial refresh too, however many there are, with a name of
+// its own in the log.
+static void one_page_after_another_is_partial_and_at_once(void)
+{
+    fixture_t f;
+    fixture_init_with_cycle(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    const air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    update_decision_t d;
+    for (uint32_t i = 0u; i < 10u * TEST_MAX_PARTIALS; ++i) {
+        fake_clock_advance(&f.clock, 1000u);
+        update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_PAGE, &d);
+        HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
+        HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_PAGE);
+        HAC_CHECK(strcmp(update_policy_reason_name(d.reason), "page") == 0);
+        update_policy_commit(&f.policy, &r, &d);
+    }
+    // What is on the glass after a flush that failed nobody knows: that takes a full one.
+    update_policy_request(&f.policy);
+    update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_PAGE, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_REQUEST);
+}
+
+// Whoever taps on such a panel does not wait for its minute.
+static void a_page_on_a_panel_without_partials_is_full_and_at_once(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, 0u);
+    (void)prime(&f, 620.0f, 22.0f, 45.0f);
+    fake_clock_advance(&f.clock, 1000u);
+    update_decision_t d;
+    update_policy_evaluate_partial_content(&f.policy, UPDATE_CONTENT_PAGE, &d);
+    HAC_CHECK_EQ_INT(d.action, UPDATE_FULL);
+    HAC_CHECK_EQ_INT(d.reason, UPDATE_REASON_PAGE);
+    HAC_CHECK(!d.deferred_by_min_interval);
+}
+
+static bool moved(const fixture_t *f, const air_reading_t *r)
+{
+    return update_policy_readings_moved(&f->policy, r, &home_layouts[STYLE_CARDS][LAYOUT_AIR]);
+}
+
+// A screen beside home that shows the readings is told of what would redraw them there, and of
+// nothing else that home shows.
+static void the_readings_have_moved_as_far_as_home_would_redraw(void)
+{
+    fixture_t f;
+    fixture_init(&f, TEST_MIN_FULL_INTERVAL_MS, TEST_MAX_PARTIALS);
+    air_reading_t r = prime(&f, 620.0f, 22.0f, 45.0f);
+    HAC_CHECK(!moved(&f, &r));
+    r = reading_at(&f, 670.0f, 22.1f, 46.0f);  // no further than the deltas
+    HAC_CHECK(!moved(&f, &r));
+    r = reading_at(&f, 671.0f, 22.0f, 45.0f);
+    HAC_CHECK(moved(&f, &r));
+    r = reading_at(&f, 620.0f, 22.3f, 45.0f);
+    HAC_CHECK(moved(&f, &r));
+    r = reading_at(&f, 620.0f, 22.0f, 45.0f);
+    r.air.pressure_hpa.status = VAL_ERROR;
+    HAC_CHECK(moved(&f, &r));
+    r = reading_at(&f, 620.0f, 22.0f, 45.0f);
+    r.link = LINK_NO_WIFI;
+    r.power_source = POWER_SOURCE_BATTERY;
+    r.touch = TOUCH_FAILED;
+    HAC_CHECK(!moved(&f, &r));
 }
 
 static void limits_come_from_the_display_port(void)
@@ -1959,8 +2025,11 @@ int main(void)
     HAC_RUN(a_request_past_the_budget_is_full_and_starts_the_budget_over);
     HAC_RUN(a_request_before_the_first_frame_is_the_first_frame);
     HAC_RUN(past_the_budget_by_the_budget_again_a_redraw_waits);
-    HAC_RUN(diagnostics_content_stays_partial_without_a_count_limit);
+    HAC_RUN(content_stays_partial_without_a_count_limit);
     HAC_RUN(partial_only_on_a_panel_without_partials_is_full);
+    HAC_RUN(one_page_after_another_is_partial_and_at_once);
+    HAC_RUN(a_page_on_a_panel_without_partials_is_full_and_at_once);
+    HAC_RUN(the_readings_have_moved_as_far_as_home_would_redraw);
     HAC_RUN(limits_come_from_the_display_port);
     HAC_RUN(the_defaults_are_the_thresholds_from_the_requirements);
     return hac_test_summary();

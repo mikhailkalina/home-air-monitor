@@ -65,6 +65,11 @@ const char *diag_view_source_state(diag_source_state_t state)
     return "starting";
 }
 
+static bool source_fails(diag_source_state_t state)
+{
+    return state == DIAG_SOURCE_FAILING || state == DIAG_SOURCE_RESTARTING;
+}
+
 static const char *name_or_unknown(const char *name)
 {
     return (name != NULL) ? name : "?";
@@ -74,7 +79,7 @@ static void build_slot(diag_slot_view_t *out, const diag_source_t *source)
 {
     (void)append(out->name, sizeof(out->name), 0u, name_or_unknown(source->name));
     out->state = diag_view_source_state(source->state);
-    out->trouble = source->state == DIAG_SOURCE_FAILING || source->state == DIAG_SOURCE_RESTARTING;
+    out->trouble = source_fails(source->state);
     count_text(out->failures, sizeof(out->failures), source->failures);
     count_text(out->restarts, sizeof(out->restarts), source->restarts);
 }
@@ -257,6 +262,11 @@ const char *diag_view_device_state(diag_device_state_t state)
     return NULL;
 }
 
+static bool device_fails(diag_device_state_t state)
+{
+    return state == DIAG_DEVICE_MISSING || state == DIAG_DEVICE_NO_TIME;
+}
+
 // The next device's line, or NULL when there is no room: never past
 // DIAG_DEVICE_COUNT.
 static diag_device_view_t *add_device(diag_view_t *v, const char *name, diag_device_state_t state,
@@ -269,7 +279,7 @@ static diag_device_view_t *add_device(diag_view_t *v, const char *name, diag_dev
     diag_device_view_t *d = &v->devices[v->device_count++];
     d->name = name;
     d->state = word;
-    d->trouble = state == DIAG_DEVICE_MISSING || state == DIAG_DEVICE_NO_TIME;
+    d->trouble = device_fails(state);
     count_text(d->failures, sizeof(d->failures), failures);
     return d;
 }
@@ -535,4 +545,53 @@ bool diag_view_equal(const diag_view_t *a, const diag_view_t *b)
         }
     }
     return true;
+}
+
+// --- all of it in a word ---------------------------------------------------------------
+
+static bool link_fails(link_status_t link)
+{
+    return link == LINK_NO_WIFI || link == LINK_NO_BROKER || link == LINK_FAILED;
+}
+
+static bool card_fails(card_status_t card)
+{
+    return card == CARD_FULL || card == CARD_FAILED || card == CARD_UNREADABLE ||
+           card == CARD_LOST || card == CARD_UNAVAILABLE;
+}
+
+static bool any_reading_fails(const air_sample_t *air)
+{
+    for (size_t i = 0u; i < QUANTITY_COUNT; ++i) {
+        if (air->by_quantity[i].status == VAL_ERROR) {
+            return true;
+        }
+    }
+    return false;
+}
+
+diag_health_t diag_health(const diag_facts_t *facts)
+{
+    const air_reading_t *r = facts->reading;
+    diag_health_t h = {.known = facts->source_count > 0u};
+    for (size_t i = 0u; i < facts->source_count && i < DIAG_MAX_SLOTS; ++i) {
+        h.known = h.known && facts->sources[i].state != DIAG_SOURCE_STARTING;
+        if (source_fails(facts->sources[i].state)) {
+            h.troubles++;
+        }
+    }
+    const bool others[] = {
+        h.troubles == 0u && any_reading_fails(&r->air),
+        device_fails(facts->touch.state),
+        device_fails(facts->rtc.state),
+        link_fails(r->link),
+        card_fails(r->card),
+        r->battery_percent.status == VAL_ERROR,
+    };
+    for (size_t i = 0u; i < sizeof(others) / sizeof(others[0]); ++i) {
+        if (others[i]) {
+            h.troubles++;
+        }
+    }
+    return h;
 }

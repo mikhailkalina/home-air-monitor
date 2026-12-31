@@ -46,7 +46,7 @@ static const menu_foot_button_t k_set_up = {WORD_SET_UP_FROM_A_PHONE,
 
 menu_answer_t screen_network_answer(const look_t *look, uint16_t x, uint16_t y)
 {
-    if (menu_line_at(y) == MENU_NO_LINE) {
+    if (menu_on_header(y)) {
         const menu_header_t header = menu_header_of(language_of(look), WORD_NETWORK);
         return menu_header_answer(&header, x, y);
     }
@@ -81,18 +81,18 @@ void screen_network_render(framebuffer_t *fb, const look_t *look, const network_
 
 // --- its setup ---------------------------------------------------------------------------
 
-static const menu_foot_button_t k_cancel = {WORD_CANCEL, {.action = MENU_BACK}};
+static const menu_foot_button_t k_cancel = {WORD_CANCEL, {.action = MENU_NETWORK}};
 
 static menu_header_t header_of_the_setup(const language_t *language)
 {
-    return (menu_header_t){.back = language->words[WORD_NETWORK],
-                           .title = language->words[WORD_SETUP_FROM_A_PHONE]};
+    return menu_header_under(language, WORD_NETWORK, MENU_NETWORK,
+                             language->words[WORD_SETUP_FROM_A_PHONE]);
 }
 
 menu_answer_t screen_network_setup_answer(const look_t *look, network_setup_state_t state,
                                           uint16_t x, uint16_t y)
 {
-    if (menu_line_at(y) == MENU_NO_LINE) {
+    if (menu_on_header(y)) {
         const menu_header_t header = header_of_the_setup(language_of(look));
         return menu_header_answer(&header, x, y);
     }

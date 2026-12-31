@@ -42,7 +42,8 @@ sign's change redraws, as USB's does; the room's does not, on any screen but tho
 **The menu has a line for the card, and behind it is a page** (`core/ui/screen_card.h`): the sign in words, what is free, large, what is used
 and how much there is, a bar of what is used, and when the card was last looked at. Without a card that is replaced by what happened and
 what to do about it, and by a line that the graphs are in the device's own memory, which is the first thing one would fear for. What each
-status says is one table, `core/ui/card_view.c`, and the menu's line is made of the same.
+status says is one table, `core/ui/card_view.c`, and the menu's line is made of the same. *A tile since 2026-12-31 (ADR 0058): "Recording · 9.6 GB",
+and where both have no room, what is wrong before what is free.*
 
 **The page has one button, for the one thing there is to ask for**: to look again, to connect a card that was ejected, or to eject the one
 that is there. While the card is lent, or something is under way, it has none. An ejection is asked about once more, on a page

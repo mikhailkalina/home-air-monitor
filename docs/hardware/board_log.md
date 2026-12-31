@@ -5375,3 +5375,33 @@ owner. The board runs it, `valid`, with the build before it in the other slot; i
 - Confirmed at its first frame, 2.8 s after the restart, and in the next session `no newer firmware is offered`.
 
 *Not seen yet*: an update on a battery.
+
+## The menu in tiles (phase 6, ADR 0034, 0058 and 0062, amended)
+
+2026-12-31, 21:21 UTC: `v0.6.4-2-g592d3aa-dirty` with BSEC, ELF `3e3ab0ded`, 1,782,032 bytes, flashed over USB in place of `v0.6.4`, which stays in the other slot.
+
+- *It starts and does what the one before it did*: the card, the network and a session at the first attempt within 16 s of the start, the first reading drawn by a partial refresh.
+- *Memory*: 32,827 bytes of internal RAM free with a session, 28,767 at the least, where the firmware that first came over the network had 33,823 and 29,955.
+- *The event loop's stack*: 3,348 bytes left at the least before any page was opened.
+
+**The owner goes through the menu**, 21:32 to 21:40 UTC, on USB: 104 taps recorded, 45 of them to another screen, every page but the firmware's; 40 s of it are not in the PC's log, only in the card's. From the finger's lifting to
+the glass at rest:
+
+| | Changes | ms |
+|---|---|---|
+| Home to the menu or a graph, full | 5 | 1,905-1,908 |
+| Back home, full | 5 | 1,996-2,008 |
+| Page to page, partial | 34 | 1,177-1,311, half of them under 1,238 |
+| ... and one tap that came while a new reading was being drawn | 1 | 2,047 |
+
+- *So a page takes 1.2 s and not 1.9*, some 0.1 s more than the simulator's model of the panel alone.
+- *The longest visit had 85 partial refreshes in a row*, periods and steps of the graphs and choices of units among them, before the way home took them away with a full one.
+- *Every choice was stored*: two of the layout, twelve of the units.
+- No error and no warning in the log, and in what was recorded the event loop's stack fell no further.
+
+**The firmware's tile leads to its page always**, 21:45 UTC: ELF `2d52637be`, 1,781,904 bytes, flashed over USB in place of the one before it, of the same version's name. 32,847 bytes of internal RAM free with a session, 28,787 at the least.
+The owner opens that page without an offer at once, 0.86 s after the tap, and then the graphs, the sensors and the network: the event loop's stack stays at the 3,324 bytes left that it had before the first of them.
+
+**The owner sees no trace of earlier pages on the glass**, by eye, after those visits, and wants no bound on the number of partial refreshes.
+
+*Not seen yet*: the firmware's page with an offer.

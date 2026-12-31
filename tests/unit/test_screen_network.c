@@ -96,7 +96,7 @@ static void each_page_has_one_button(void)
     check_the_button(of_the_page, MENU_NETWORK_SETUP);
     const network_setup_t setup = open_one();
     screen_network_setup_render(&g_fb, &look, &setup);
-    check_the_button(of_the_open_setup, MENU_BACK);
+    check_the_button(of_the_open_setup, MENU_NETWORK);
 }
 
 static void the_setup_can_be_left_until_something_is_kept(void)
@@ -108,7 +108,7 @@ static void the_setup_can_be_left_until_something_is_kept(void)
         setup.state = (network_setup_state_t)state;
         const bool kept = setup.state == NETWORK_SETUP_KEPT;
         HAC_CHECK_EQ_INT(screen_network_setup_answer(&look, setup.state, foot.x, foot.y).action,
-                         kept ? MENU_NOTHING : MENU_BACK);
+                         kept ? MENU_NOTHING : MENU_NETWORK);
         screen_network_setup_render(&g_fb, &look, &setup);
         HAC_CHECK(clear(0, 430, PANEL_W, PANEL_H) == kept);
     }

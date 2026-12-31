@@ -48,7 +48,9 @@ touch works", at its end.
 screen the title opens the menu and nothing else answers; the diagnostics
 screen opens from the menu. **Since 2026-12-29** the stripes before the title
 open the menu, and a page is left by the buttons in its header alone, a house
-that leads home and an angle that leads back (ADR 0058, amended).
+that leads home and an angle that leads back (ADR 0058, amended). **Since
+2026-12-31** the home screen answers nothing unless the sign on the glass says
+that touch works, and the stripes' frame is grey with them.
 
 **Amended 2026-10-21 by ADR 0031** (phase 4d): the diagnostics screen has
 two lines on the network -- the Wi-Fi link's state, name, signal and address;

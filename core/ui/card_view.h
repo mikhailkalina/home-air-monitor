@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// What the card's page (ui/screen_card.h) and its line in the menu say, as text and nothing that
+// What the card's page (ui/screen_card.h) and its tile in the menu say, as text and nothing that
 // still needs a decision (docs/adr/0064-the-card-on-the-screen.md). By the card's status
 // (domain/measurement.h):
 //
@@ -63,7 +63,11 @@ typedef enum {
 typedef struct {
     card_status_t status;  // its sign
     const char *title;
-    char summary[LANGUAGE_TEXT_MAX];  // the menu's: "Recording · 9.6 GB free"
+
+    // The menu's: "Recording", and what is free, "9.6 GB"; "" where that is not known, or not what
+    // matters of the card now.
+    const char *in_short;
+    char free_in_short[CARD_VIEW_SIZE_MAX];
 
     // Its room, or what is said in its place; NULL where there is room to show.
     const char *instead;
@@ -92,7 +96,7 @@ typedef struct {
 void card_view_build(card_view_t *v, card_status_t status, const card_facts_t *facts,
                      const card_view_time_t *time, const language_t *language);
 
-// Whether the page showing `b` has nothing to redraw for `a`.
+// Whether the page showing `b` has nothing to redraw for `a`; the menu's part is not asked about.
 bool card_view_equal(const card_view_t *a, const card_view_t *b);
 
 #ifdef __cplusplus
