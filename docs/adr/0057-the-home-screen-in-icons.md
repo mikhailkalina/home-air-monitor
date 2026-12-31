@@ -69,6 +69,9 @@ grey, where ADR 0025 left a gap.
 work, only the line that crosses it out. Nothing over it: not known yet, or touch asleep. So the shape stays whatever the state, a weak
 signal is not taken for another icon, and what works stands out from what does not at a glance.
 
+**Amended 2026-12-31**: while touch is asleep or does not answer, the frame of the stripes is as grey as they are, for it is the button that does not work.
+And a tap on the home screen counts only while the glass says that touch works (ADR 0058, amended).
+
 **A hand asleep is only grey**, with the menu's three stripes, which it speaks of as well. On a battery the touch
 controller sleeps nearly always, by design, and a line would make a fault of it, the darkest thing in the bar. The line is for
 a controller that does not answer (ADR 0025). In a frame of one bit the grey would be black; this panel has none.

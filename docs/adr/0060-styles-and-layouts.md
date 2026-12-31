@@ -75,7 +75,9 @@ update. 2, "all five alike", is a number this firmware does not know, and such a
 **The menu shows a style as the chosen layout in it**, drawn small from the same table, beside its letter: the cards where they
 are, or the lines and a stroke for each number between them. Cards had a stroke in each too, and a list one for each name; on 66
 px by 40 those ran together with what was beside them. So there is no second copy of the
-geometry, and the pictures follow the layout that is chosen above them.
+geometry, and the pictures follow the layout that is chosen above them. *Since 2026-12-31 there are six pictures, larger, one for each
+style in each layout, and a tap on one chooses both (ADR 0058, amended). They are drawn from the same tables, by
+`core/ui/home_picture.c`.*
 
 ### Not taken
 

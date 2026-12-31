@@ -315,13 +315,7 @@ static void what_a_card_says_stands_free_in_it(void)
 
 static void the_menus_pictures_are_even(void)
 {
-    static const shape_t k_paints[] = {
-        {17, 6, 5, 5, 21}, {9, 8, 5, 5, 21}, {24, 12, 5, 5, 21}, {6, 16, 5, 5, 21}};
     shape_t shapes[PICTURE_SHAPES_MAX];
-    HAC_CHECK_EQ_INT(picture_shapes(&home_icons.style, shapes), 5);
-    for (size_t i = 0u; i < COUNT_OF(k_paints); ++i) {
-        check_shape(&shapes[1u + i], k_paints[i], "a paint of the palette");
-    }
     HAC_CHECK_EQ_INT(picture_uneven_across(&home_icons.firmware), 0);
     HAC_CHECK_EQ_INT(picture_shapes(&home_icons.firmware, shapes), 2);  // the arrow and its tray
     HAC_CHECK_EQ_INT(picture_shapes(&home_icons.diagnostics, shapes), 1);

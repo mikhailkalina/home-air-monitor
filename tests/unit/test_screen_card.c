@@ -143,15 +143,15 @@ static void the_question_has_two(void)
 {
     const look_t look = look_default();
     screen_card_eject_render(&g_fb, &look);
-    check_a_button(of_the_question, 20, 470, MENU_BACK, CARD_WORK_NONE);
+    check_a_button(of_the_question, 20, 470, MENU_CARD, CARD_WORK_NONE);
     screen_card_eject_render(&g_fb, &look);
     // From 480 on it is the other's, where the reach of both meets.
-    HAC_CHECK_EQ_INT(of_the_question(479u, 480u).action, MENU_BACK);
+    HAC_CHECK_EQ_INT(of_the_question(479u, 480u).action, MENU_CARD);
     HAC_CHECK_EQ_INT(of_the_question(480u, 480u).action, MENU_CARD_ASK);
     check_a_button(of_the_question, 490, 940, MENU_CARD_ASK, CARD_WORK_EJECT);
     const finger_at_t cancel = on_cancel();
     const finger_at_t eject = on_eject();
-    HAC_CHECK_EQ_INT(of_the_question(cancel.x, cancel.y).action, MENU_BACK);
+    HAC_CHECK_EQ_INT(of_the_question(cancel.x, cancel.y).action, MENU_CARD);
     HAC_CHECK_EQ_INT(of_the_question(eject.x, eject.y).work, CARD_WORK_EJECT);
 }
 
@@ -276,36 +276,6 @@ static void whatever_there_is_to_say_has_room_in_every_language(void)
     in_every_language(check_the_question);
 }
 
-// The menu cuts what is too long for its line: nothing of a card's is.
-static void check_the_menus_line(const look_t *look)
-{
-    const char *const *words = language_of(look)->words;
-    int32_t names_end = MENU_WAY_ON_X;
-    const word_t names[] = {WORD_SCREEN, WORD_SENSORS,     WORD_LANGUAGE,
-                            WORD_CARD,   WORD_DIAGNOSTICS, WORD_FIRMWARE};
-    for (size_t i = 0u; i < sizeof(names) / sizeof(names[0]); ++i) {
-        const int32_t end =
-            MENU_NAME_X + gfx_measure_text_ink(&font_roboto_text_32, words[names[i]]) + 10;
-        names_end = (end > names_end) ? end : names_end;
-    }
-    const int32_t room = MENU_WAY_ON_VALUE_END - (names_end + 16);
-    for (int status = 0; status < CARD_STATUS_COUNT; ++status) {
-        for (int space = CARD_SPACE_COUNTING; space <= CARD_SPACE_UNKNOWN; ++space) {
-            card_facts_t f = widest();
-            f.space = (card_space_t)space;
-            f.free_bytes = 1000u * MB;
-            const card_view_t v = draw(look, (card_status_t)status, &f);
-            const int32_t w = gfx_measure_text(&font_roboto_value_30, v.summary);
-            hac_test_check(w <= room, "the menu's line has room", v.summary, __LINE__);
-        }
-    }
-}
-
-static void the_menus_line_is_never_cut(void)
-{
-    in_every_language(check_the_menus_line);
-}
-
 int main(void)
 {
     framebuffer_init(&g_fb, g_pixels, sizeof(g_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
@@ -314,6 +284,5 @@ int main(void)
     HAC_RUN(the_question_has_two);
     HAC_RUN(the_bar_is_filled_as_the_card_is);
     HAC_RUN(whatever_there_is_to_say_has_room_in_every_language);
-    HAC_RUN(the_menus_line_is_never_cut);
     return hac_test_summary();
 }

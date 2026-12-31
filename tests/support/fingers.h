@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Where a finger goes on the screens, for the tests that tap their way through them. That a
+// Where a finger goes on the screens, for the tests that tap their way through them: numbers of
+// this file's own, which a screen that moves its buttons has to be brought to. That a
 // tap there means what the screen draws there is the test's of each: unit/test_menu_header.c,
 // unit/test_screen_menu.c, unit/test_screen_look.c, unit/test_screen_sensors.c,
 // unit/test_screen_history.c, unit/test_screen_languages.c, unit/test_screen_card.c,
@@ -13,20 +14,15 @@
 
 #include "config/look.h"
 #include "domain/measurement.h"
-#include "ui/graph_view.h"
-#include "ui/menu_parts.h"
-#include "ui/screen_card.h"
-#include "ui/screen_history.h"
+#include "ui/graph_stretch.h"
 #include "ui/screen_languages.h"
-#include "ui/screen_look.h"
-#include "ui/screen_menu.h"
-#include "ui/screen_sensor.h"
-#include "ui/screen_sensors.h"
 
 typedef struct {
     uint16_t x;
     uint16_t y;
 } finger_at_t;
+
+// --- the header --------------------------------------------------------------------------
 
 // The button in the corner: on the home screen it opens the menu, on that and its pages it leads
 // home.
@@ -35,117 +31,147 @@ static inline finger_at_t on_the_corner(void)
     return (finger_at_t){60u, 30u};
 }
 
-// The button beside it that leads from a page back to the menu.
-static inline finger_at_t on_back(void)
+// The button after it, which leads from every page to the menu.
+static inline finger_at_t on_the_way_to_the_menu(void)
 {
-    return (finger_at_t){200u, 36u};
+    return (finger_at_t){150u, 36u};
 }
 
-// A reading on the home screen, CO2 in the default look, and nothing on the menu, where it is a
-// line's name.
-static inline finger_at_t on_a_reading(void)
+// The next one: from a history to the sensors, from the card's question and from the network's
+// setup to the page that they came from. In English, for it begins where the one before it ends.
+static inline finger_at_t on_the_way_up(void)
 {
-    return (finger_at_t){60u, 100u};
+    return (finger_at_t){260u, 36u};
 }
 
-// The time in the home screen's bar, which is nothing; on a page with a short name on its
-// way back, neither is this.
+// The time in the home screen's bar, which is nothing, and a page's name, which is not either.
 static inline finger_at_t on_the_title(void)
 {
     return (finger_at_t){400u, 36u};
 }
 
-// In the middle of a line of one of the menu's pages, and of the menu itself.
-static inline finger_at_t in_menu_line(unsigned line, uint16_t x)
+// --- the home screen -----------------------------------------------------------------------
+
+// A reading, CO2 in the default look.
+static inline finger_at_t on_a_reading(void)
 {
-    const unsigned middle = line * MENU_LINE_H + MENU_LINE_H / 2u;
-    return (finger_at_t){x, (uint16_t)(MENU_FIRST_LINE_Y + middle)};
+    return (finger_at_t){60u, 100u};
 }
 
-static inline finger_at_t in_line_of_the_menu(screen_menu_line_t line, uint16_t x)
+// --- the menu ------------------------------------------------------------------------------
+
+// The tile at the `slot`-th place of a page, a row after the other.
+static inline finger_at_t on_a_tile(unsigned slot)
 {
-    const unsigned middle = (unsigned)line * SCREEN_MENU_LINE_H + SCREEN_MENU_LINE_H / 2u;
-    return (finger_at_t){x, (uint16_t)(MENU_FIRST_LINE_Y + middle)};
+    return (finger_at_t){(uint16_t)(246u + 468u * (slot % 2u)),
+                         (uint16_t)(155u + 150u * (slot / 2u))};
 }
 
-// Its lines answer at the right of their names.
+// Of its first page.
 static inline finger_at_t on_the_look(void)
 {
-    return in_line_of_the_menu(SCREEN_MENU_LOOK, 600u);
+    return on_a_tile(0u);
 }
 
 static inline finger_at_t on_the_sensors(void)
 {
-    return in_line_of_the_menu(SCREEN_MENU_SENSORS, 600u);
+    return on_a_tile(1u);
 }
 
 static inline finger_at_t on_the_languages(void)
 {
-    return in_line_of_the_menu(SCREEN_MENU_LANGUAGES, 600u);
-}
-
-static inline finger_at_t on_the_card(void)
-{
-    return in_line_of_the_menu(SCREEN_MENU_CARD, 600u);
+    return on_a_tile(2u);
 }
 
 static inline finger_at_t on_the_network(void)
 {
-    return in_line_of_the_menu(SCREEN_MENU_NETWORK, 600u);
+    return on_a_tile(3u);
+}
+
+static inline finger_at_t on_the_card(void)
+{
+    return on_a_tile(4u);
 }
 
 static inline finger_at_t on_diagnostics(void)
 {
-    return in_line_of_the_menu(SCREEN_MENU_DIAGNOSTICS, 600u);
+    return on_a_tile(5u);
 }
 
+// Of its second.
 static inline finger_at_t on_the_firmware(void)
 {
-    return in_line_of_the_menu(SCREEN_MENU_FIRMWARE, 600u);
+    return on_a_tile(0u);
 }
 
-// The options of a choice by their numbers: on the look's page a line for each of its two, in
-// look_item_t's order, and on a sensor's page its units.
-static inline finger_at_t on_option(look_item_t item, unsigned option)
+// Between four tiles: nothing.
+static inline finger_at_t between_the_tiles(void)
 {
-    const unsigned x =
-        MENU_VALUE_X + MENU_OPTION_W / 2u + option * (MENU_OPTION_W + MENU_OPTION_GAP);
-    const unsigned line = (item <= LOOK_STYLE) ? (unsigned)item : (unsigned)SCREEN_SENSOR_UNITS;
-    return in_menu_line(line, (uint16_t)x);
+    return (finger_at_t){480u, 380u};
 }
 
-// On the sensors' page, the line of `quantity`.
+static inline finger_at_t on_the_page_before(void)
+{
+    return (finger_at_t){742u, 36u};
+}
+
+static inline finger_at_t on_the_page_after(void)
+{
+    return (finger_at_t){907u, 36u};
+}
+
+// --- its pages -----------------------------------------------------------------------------
+
+// On the look's page, the picture of a home screen.
+static inline finger_at_t on_the_picture(layout_id_t layout, style_id_t style)
+{
+    return (finger_at_t){(uint16_t)(300u + 432u * (unsigned)layout),
+                         (uint16_t)(189u + 134u * (unsigned)style)};
+}
+
+// On the sensors' page, a unit, of LOOK_TEMPERATURE or of LOOK_PRESSURE.
+static inline finger_at_t on_a_unit(look_item_t item, unsigned option)
+{
+    return (finger_at_t){(uint16_t)(366u + 165u * option),
+                         (uint16_t)((item == LOOK_TEMPERATURE) ? 403u : 486u)};
+}
+
+// ... and the tile of `quantity`.
 static inline finger_at_t on_the_sensor(quantity_t quantity)
 {
-    unsigned line = 0u;
-    while (line < SCREEN_SENSORS_LINE_COUNT && screen_sensors_lines[line] != quantity) {
-        ++line;
+    switch (quantity) {
+        case QUANTITY_CO2:
+            return (finger_at_t){246u, 146u};
+        case QUANTITY_IAQ:
+            return (finger_at_t){714u, 146u};
+        case QUANTITY_TEMPERATURE:
+            return (finger_at_t){168u, 278u};
+        case QUANTITY_HUMIDITY:
+            return (finger_at_t){480u, 278u};
+        case QUANTITY_PRESSURE:
+            return (finger_at_t){792u, 278u};
+        case QUANTITY_VOC_INDEX:
+        case QUANTITY_GAS_RESISTANCE:
+        case QUANTITY_COUNT:
+        default:
+            return (finger_at_t){0u, 539u};
     }
-    return in_menu_line(line, 600u);
-}
-
-// On a sensor's page.
-static inline finger_at_t on_the_history(void)
-{
-    return in_menu_line(SCREEN_SENSOR_HISTORY, 600u);
 }
 
 // On a history.
 static inline finger_at_t on_period(graph_period_t period)
 {
-    const unsigned step = SCREEN_HISTORY_PERIOD_W + SCREEN_HISTORY_PERIOD_GAP;
-    const unsigned x = MENU_MARGIN + SCREEN_HISTORY_PERIOD_W / 2u + (unsigned)period * step;
-    return (finger_at_t){(uint16_t)x, SCREEN_HISTORY_PERIODS_Y + 38u};
+    return (finger_at_t){(uint16_t)(168u + 156u * (unsigned)period), 501u};
 }
 
 static inline finger_at_t on_the_step_back(void)
 {
-    return (finger_at_t){SCREEN_HISTORY_EARLIER_X + 32u, 36u};
+    return (finger_at_t){50u, 501u};
 }
 
 static inline finger_at_t on_the_step_forth(void)
 {
-    return (finger_at_t){SCREEN_HISTORY_LATER_X + 32u, 36u};
+    return (finger_at_t){910u, 501u};
 }
 
 // The one button at the foot of the card's page, of the network's, of its setup and of the
@@ -153,33 +179,23 @@ static inline finger_at_t on_the_step_forth(void)
 // one that means it.
 static inline finger_at_t on_the_foot(void)
 {
-    return (finger_at_t){480u, MENU_FOOT_Y + MENU_FOOT_H / 2u};
+    return (finger_at_t){480u, 483u};
 }
 
 static inline finger_at_t on_cancel(void)
 {
-    return (finger_at_t){245u, MENU_FOOT_Y + MENU_FOOT_H / 2u};
+    return (finger_at_t){245u, 483u};
 }
 
 static inline finger_at_t on_eject(void)
 {
-    return (finger_at_t){715u, MENU_FOOT_Y + MENU_FOOT_H / 2u};
+    return (finger_at_t){715u, 483u};
 }
 
-// The languages' buttons are found by what they answer.
 static inline finger_at_t on_language(language_id_t language)
 {
-    const look_t look = look_default();
-    for (unsigned i = 0u; i < SCREEN_LANGUAGES_COLUMNS * SCREEN_LANGUAGES_ROWS; ++i) {
-        const unsigned column = i % SCREEN_LANGUAGES_COLUMNS;
-        const unsigned x = MENU_MARGIN + SCREEN_LANGUAGES_BUTTON_W / 2u +
-                           column * (SCREEN_LANGUAGES_BUTTON_W + SCREEN_LANGUAGES_BUTTON_GAP);
-        const finger_at_t at = in_menu_line(i / SCREEN_LANGUAGES_COLUMNS, (uint16_t)x);
-        if (screen_languages_answer(&look, at.x, at.y).option == (uint8_t)language) {
-            return at;
-        }
-    }
-    return (finger_at_t){0u, 0u};
+    const rect_t place = screen_languages_place(language);
+    return (finger_at_t){(uint16_t)(place.x + place.w / 2u), (uint16_t)(place.y + place.h / 2u)};
 }
 
 #endif  // HAC_TESTS_FINGERS_H

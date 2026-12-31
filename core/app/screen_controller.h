@@ -5,46 +5,46 @@
 // it as it calls sensor_manager_poll() and update_policy, and it says when it
 // next wants to be called.
 //
-// The ordinary screens: home (core/ui/screen_home.h), the menu (core/ui/screen_menu.h), its
-// pages -- the look (core/ui/screen_look.h), the sensors (core/ui/screen_sensors.h), the languages
-// (core/ui/screen_languages.h), the recordings' card (core/ui/screen_card.h), which has one more
-// that asks before the card is given up, the network (core/ui/screen_network.h), which has one
-// more too, the diagnostics (core/ui/screen_diagnostics.h) and the firmware
-// (core/ui/screen_firmware.h) -- and under the sensors' page one of them (core/ui/screen_sensor.h)
-// and its history (core/ui/screen_history.h). A tap (core/app/tap.h) on the stripes in the home
-// screen's corner opens the menu, whose lines open the pages, and one on a reading there its
-// history. A page's header has a button one level up, the same however it was come to, and the
-// house in the corner leads home from each. A tap on nothing does nothing. All of them go home on
+// The ordinary screens: home (core/ui/screen_home.h) and the menu's: the menu itself
+// (core/ui/screen_menu.h), whose tiles are more than one page of it holds, and what they open --
+// the look (core/ui/screen_look.h), the sensors (core/ui/screen_sensors.h), and under it the
+// history of each (core/ui/screen_history.h), the languages (core/ui/screen_languages.h), the
+// recordings' card (core/ui/screen_card.h), which has one more that asks before the card is given
+// up, the network (core/ui/screen_network.h), which has one more too, the diagnostics
+// (core/ui/screen_diagnostics.h) and the firmware (core/ui/screen_firmware.h). A tap
+// (core/app/tap.h) on the stripes in the home screen's corner opens the menu, and one on a reading
+// there its history. A page's header has a button for each page above it, the same however it was
+// come to, and the house in the corner leads home from each; the menu is come back to at the page
+// that it was left at. A tap on nothing does nothing. All of them go home on
 // their own once nothing has touched the panel for a while -- a screen left up would otherwise hide
 // the readings the device exists to show
 // (docs/adr/0058-the-menu-and-the-look.md, docs/adr/0062-the-history-of-the-readings.md).
 //
 // A choice on a page is the caller's to carry out:
 // screen_controller_input() says which, and the look that is then in force comes back with
-// screen_inputs_t; and so is what is asked of the card, and how far it is. The page shows it with a
-// partial refresh, the home screen, drawn anew, with its full one. A firmware that is to be
+// screen_inputs_t; and so is what is asked of the card, and how far it is. A firmware that is to be
 // installed is the caller's too: how far that is comes as screen_controller_firmware_update().
 //
 // A tap counts for the screen that was on the glass under it: one made before a new screen
 // has come is for neither.
 //
-// A change of screen is a redraw a person asked for: update_policy_request()
-// makes it due at once, and always as a full refresh -- a whole new screen
-// drawn partially kept the old one's outlines and read badly
-// (update_policy.h, docs/adr/0034-a-change-of-screen-is-a-full-refresh.md). No
+// A change of screen goes out at once. From home and back it is a full refresh,
+// update_policy_request(), as it is for an update and an empty cell; among the menu's
+// screens a partial one of what differs
+// (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md, "Amendment"). No
 // separate feedback for the tap: the screen changing is the feedback. When
 // the redraw that carries it reaches the glass, screen_controller_committed()
 // says so, with the time from the touch to that moment -- what the loops
 // log as the latency a person sees.
 //
 // While a screen is up, what makes it redraw is that screen's own business:
-// the home screen's is update_policy_evaluate() over the reading; the
-// diagnostics screen compares the view it would draw with the one it drew
-// (diag_view_equal()), the menu and the card's page what they say of the card too
-// (card_view_equal()), the menu and the network's pages how it goes with that, and the menu and
-// the firmware's page whether there is a newer one; all but the diagnostics the look, and a history
-// its stretch of time too, and how many records there are if that one ends now; and each asks
-// update_policy_evaluate_partial_content().
+// the home screen's is update_policy_evaluate() over the reading. The others each compare what
+// they would say with what they do, and ask update_policy_evaluate_partial_content(): the
+// diagnostics the view they were drawn from (diag_view_equal()), and so the menu
+// (screen_menu_equal()) and the card's page (card_view_equal()); the sensors' page the readings, by
+// what moves the home screen (update_policy_readings_moved()); the network's pages how it goes
+// with that, the firmware's whether there is a newer one; a history its stretch of time, and how
+// many records there are if that one ends now; and all of them the look.
 //
 // A firmware update is modal (ui/screen_firmware_update.h): milestones
 // redraw immediately, while touch and the diagnostics timeout are ignored.
@@ -81,6 +81,7 @@
 #include "ui/firmware_view.h"
 #include "ui/graph_stretch.h"
 #include "ui/screen_firmware_update.h"
+#include "ui/screen_menu.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -96,7 +97,7 @@ extern "C" {
 #define SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS 300000u
 
 // CHOICE: the menu, the look and the languages go home after this long untouched. Long enough to
-// look from one line to the next, and nothing is lost by it: each choice is in force already.
+// look from one tile to the next, and nothing is lost by it: each choice is in force already.
 #define SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS 60000u
 
 // CHOICE: a history goes home after this long untouched. It is read longer than a menu; and on a
@@ -109,11 +110,10 @@ extern "C" {
 #define SCREEN_CONTROLLER_DEFAULT_SETUP_TIMEOUT_MS 600000u
 
 // CHOICE: while the diagnostics screen is up, or one that says how it is with the card, the network
-// or the firmware, the loop looks at
-// what it would say at least this often, so a change no event announces -- the signal the
-// network adapter reads on its own task, the card's state, the RTC written at
-// the console -- is on the glass within a second and a partial refresh,
-// whatever the sensors' pace. A look that finds nothing changed draws nothing
+// or the firmware, the loop looks at what it would say at least this often, so a change no event
+// announces -- the signal the network adapter reads on its own task, the card's state, the RTC
+// written at the console -- is on the glass within a second and a partial refresh, whatever the
+// sensors' pace. A look that finds nothing changed draws nothing
 // (docs/adr/0038-the-diagnostics-screen-is-a-developers.md, "Amendment").
 #define SCREEN_CONTROLLER_LOOK_MS 1000u
 
@@ -127,7 +127,6 @@ typedef enum {
     SCREEN_MENU,
     SCREEN_LOOK,
     SCREEN_SENSORS,
-    SCREEN_SENSOR,
     SCREEN_HISTORY,
     SCREEN_LANGUAGES,
     SCREEN_CARD,
@@ -160,16 +159,15 @@ typedef struct {
 // What an event from port_input came to.
 typedef enum {
     SCREEN_TAP_NOTHING = 0,  // no tap yet, or nothing there to tap
-    SCREEN_TAP_CHANGES,      // another screen, or another graph on this one: to be redrawn
-    SCREEN_TAP_CHOOSES,      // `item` is to be `option`, which may be what it is
+    SCREEN_TAP_CHANGES,      // another screen or page, or another graph on this one: to be redrawn
+    SCREEN_TAP_CHOOSES,      // `choices` are to be in force, and may be already
     SCREEN_TAP_ASKS_CARD,    // `work` is to be done on the card: something to be redrawn too
     SCREEN_TAP_INSTALLS,     // the firmware `version` is to be installed
 } screen_tap_kind_t;
 
 typedef struct {
     screen_tap_kind_t kind;
-    look_item_t item;
-    uint8_t option;
+    look_choices_t choices;
     card_work_t work;
     const char *version;  // as the glass offers it; valid until the next redraw
 } screen_tap_t;
@@ -248,14 +246,22 @@ typedef struct {
     screen_cause_t change_by;
     uint64_t change_asked_ms;
 
-    // The diagnostics view last drawn, and the one being drawn now: kept here
-    // rather than on the event loop's stack, which has a few kilobytes free.
+    // Whether the stripes and the readings on the glass answer, as it says itself.
+    touch_status_t shown_touch;
+    touch_status_t pending_touch;
+
+    // The page of the menu to show; and what the menu says, on the glass and in the frame being
+    // drawn now. Such views are kept here rather than on the event loop's stack, which has a few
+    // kilobytes free.
+    uint8_t menu_page;
+    screen_menu_view_t shown_menu;
+    screen_menu_view_t pending_menu;
+
     diag_view_t shown_diag;
-    bool have_shown_diag;
     diag_view_t pending_diag;
 
-    // What the menu and the card's page say of the card, on the glass and in the one being drawn
-    // now; and which card that page was of, for the one that asks about it.
+    // What the card's page says of the card, likewise; and which card that page was of, for the one
+    // that asks about it.
     card_view_t shown_card;
     card_view_t pending_card;
     uint32_t card_mounts;
@@ -272,8 +278,8 @@ typedef struct {
     look_t shown_look;
     look_t pending_look;
 
-    // The sensor whose page or history is up, which stretch of the history, and which one is on the
-    // glass and which is being drawn now.
+    // Whose history is up, which stretch of it, and which one is on the glass and which is being
+    // drawn now.
     quantity_t quantity;
     screen_graph_t graph;
     screen_graph_t shown_graph;
@@ -309,13 +315,13 @@ void screen_controller_cell_empty(screen_controller_t *sc, update_policy_t *poli
 // to show: that one, and no redraw asked for but what `policy` still remembers.
 void screen_controller_resume(screen_controller_t *sc, bool cell_empty);
 
-// One event from port_input. A tap that switches the screen asks `policy` for the redraw.
+// One event from port_input.
 screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *policy,
                                      const input_event_t *ev);
 
 // At `now_ms`: the menu's and its pages' timeouts. Returns when it
-// next needs calling without an event -- on the diagnostics screen, the menu and the card's pages
-// the next look (SCREEN_CONTROLLER_LOOK_MS) if that comes before the timeout;
+// next needs calling without an event -- on a screen that says what changes without one the next
+// look (SCREEN_CONTROLLER_LOOK_MS) if that comes before the timeout;
 // SCREEN_CONTROLLER_NO_DEADLINE on the home and the battery-empty screen.
 uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy, uint64_t now_ms);
 
@@ -351,7 +357,7 @@ bool screen_controller_setup_shown(const screen_controller_t *sc);
 // another: nothing of the screens is lost if they start from it again.
 bool screen_controller_at_rest(const screen_controller_t *sc);
 
-// "home", "menu", "look", "sensors", "sensor", "history", "languages", "card", "card_eject",
+// "home", "menu", "look", "sensors", "history", "languages", "card", "card_eject",
 // "network", "network_setup", "diagnostics", "firmware", "firmware_update", "battery_empty"; never
 // NULL.
 const char *screen_controller_screen_name(screen_id_t screen);

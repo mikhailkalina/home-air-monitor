@@ -45,7 +45,7 @@ static void what_is_joined_says_so_with_its_signal(void)
     check_text(v.wifi.state, "Connected \u00b7 -70 dBm");
     check_text(v.broker.name, "192.168.1.10");
     check_text(v.broker.state, "Connected");
-    check_text(v.summary, "Home \u00b7 Connected");
+    check_text(v.in_short, "Home");
 }
 
 // The station has not measured it yet.
@@ -64,7 +64,7 @@ static void what_is_not_set_up_says_only_that(void)
     check_text(v.wifi.state, "");
     check_text(v.broker.name, "Not set up");
     check_text(v.broker.state, "");
-    check_text(v.summary, "Not set up");
+    check_text(v.in_short, "Not set up");
 
     network_facts_t f = joined();
     f.broker = "";
@@ -93,7 +93,8 @@ static void a_network_that_is_not_joined_says_why(void)
         const char *word = english()->words[k_states[i].word];
         check_text(v.wifi.name, "Home");
         check_text(v.wifi.state, word);
-        HAC_CHECK(strstr(v.summary, word) != NULL);
+        // The menu's: what is wrong, and the name where nothing is.
+        check_text(v.in_short, (k_states[i].wifi == NETWORK_WIFI_OFF) ? "Home" : word);
     }
 }
 

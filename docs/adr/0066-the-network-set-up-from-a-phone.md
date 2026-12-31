@@ -46,7 +46,8 @@ HTTPS, and with it a certificate that no phone would take.
 **It ends by itself**: with what was kept, with "Cancel", with leaving the page, or after ten minutes untouched (a CHOICE), and the station comes back. No deep sleep
 while it is open, and no report of a battery's.
 
-**The menu gets a seventh line.** Six of 77 px filled it, so its lines become 66 px high, 7.2 mm on this panel. The firmware's stays the last (ADR 0058).
+**The menu gets a seventh line.** Six of 77 px filled it, so its lines become 66 px high, 7.2 mm on this panel. The firmware's stays the last (ADR 0058). *Tiles since
+2026-12-31, and the network's says its name, or what is the matter.*
 
 ### What a phone takes
 

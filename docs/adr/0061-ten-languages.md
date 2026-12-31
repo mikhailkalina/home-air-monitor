@@ -46,7 +46,8 @@ tail came down to the edge of the card under it, 28 px below the number, and rai
 buttons, English first and the others by the alphabet of their own names, each written in itself. A choice is in force at
 once, by a partial refresh, as every choice of the menu (ADR 0058), and the title leads home, where it is seen, and not
 back to the menu. The line has a globe and the language's own name, for whoever cannot read the word beside them.
-*Since the same day every line of the menu begins with such a picture (ADR 0058), and the globe moved there with them.
+*Since the same day every line of the menu begins with such a picture (ADR 0058), and the globe moved there with them; the lines
+are tiles since 2026-12-31.
 And since the same day the page is titled with the menu's word for it, which changes with the choice, and leads back to the
 menu, and home by the house beside that: "home, where it is seen" was one level more than a tap on "back" says. It is the menu's second line since the layout,
 the style and the units have a page too.*

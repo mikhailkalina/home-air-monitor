@@ -285,6 +285,24 @@ typedef struct {
 
 void diag_view_build(diag_view_t *v, const diag_facts_t *facts);
 
+// What the menu says of all that in a word (ui/screen_menu.h): how much of the device does not do
+// what it is there for, and whether that is known yet. Each part counts as one:
+//
+//   a sensor that fails or is started over; or, with every one of them well, readings in error
+//   the touch controller that does not answer, the clock that does not or has no time
+//   the way to Home Assistant, as the home screen's bar has it (reading->link)
+//   the card, full, or refusing what is written, or not to be read
+//   the battery's gauge
+//
+// What once failed and works again is none, nor is a card that somebody took out, nor a number that
+// its source has not calibrated yet.
+typedef struct {
+    bool known;  // false until every sensor has started once, and without any
+    uint8_t troubles;
+} diag_health_t;
+
+diag_health_t diag_health(const diag_facts_t *facts);
+
 // Whether the screen showing `b` has nothing to redraw for `a`: everything
 // either would draw is the same. Everything it compares is drawn, and
 // everything drawn is compared.

@@ -101,22 +101,24 @@ CARD_WORDS = ("CARD_SEARCHING", "CARD_LENT", "CARD_EJECTED", "CARD_LOST", "CARD_
 OUTCOME_WORDS = ("RECORDING_UNAVAILABLE", "RECORDING_STOPPED", "RECORDING_PAUSED", "WAITING_FOR_DATA",
                  "CARD_DISCONNECTED", "COUNTING_SPACE")
 SIZE_WORDS = ("GB", "MB")
-# The menu's and its pages': names and buttons, which have HOME_WORDS and UNIT_WORDS too, and
-# those of them that are a title, in a larger font as well; and what is said of a page beside its
-# name. The update's and the empty cell's screens: what is as large as a title, how much is written,
+# The menu's and its pages': names and buttons, which have HOME_WORDS and UNIT_WORDS too; those of them
+# that are a title, in a larger font as well; those that a header has, whose title may be in any of three
+# sizes; those of the periods, for which there may be room only in a smaller font; and what is said of a
+# page under its name. The update's and the empty cell's screens: what is as large as a title, how much is written,
 # which is the largest line there and a small one once the update has failed, and their small lines.
 # The card's page: the largest of its lines, and when the card was looked at; and what stands under the
 # code for a phone's camera.
-MENU_WORDS = ("MENU", "SCREEN", "LAYOUT", "STYLE", "PRESSURE", "LANGUAGE", "FIRMWARE",
-              "DIAGNOSTICS", "AIR", "CLIMATE", "SENSORS", "HISTORY", "UNITS", "HOUR", "8_HOURS",
-              "DAY", "WEEK", "MONTH", "CARD", "USED_SPACE", "TOTAL_SPACE", "CHECK_AGAIN", "EJECT_CARD",
+PERIOD_WORDS = ("HOUR", "8_HOURS", "DAY", "WEEK", "MONTH")
+LAYOUT_WORDS = ("AIR", "CLIMATE")
+MENU_WORDS = ("MENU", "SCREEN", "PRESSURE", "LANGUAGE", "FIRMWARE", "DIAGNOSTICS", *LAYOUT_WORDS,
+              "SENSORS", *PERIOD_WORDS, "CARD", "USED_SPACE", "TOTAL_SPACE", "CHECK_AGAIN", "EJECT_CARD",
               "USE_CARD", "CANCEL", "EJECT", "RECORDING_WILL_STOP", "GRAPHS_STAY", "NETWORK",
               "SET_UP_FROM_A_PHONE", "JOIN_THE_DEVICE", "PAGE_OPENS", "TYPE_IN_BROWSER", "INSTALL")
-TITLE_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS", "SENSORS", "PRESSURE", "HISTORY", "CARD",
-               "NETWORK", "FIRMWARE", "NOT_SET_UP", "NOT_KNOWN_YET", *CARD_WORDS)
-VALUE_WORDS = ("SCREEN_HOLDS", "DIAGNOSTICS_HOLDS", "SENSORS_HOLD", "HISTORY_HOLDS", "MIN", "MEAN",
-               "MAX", "NO_DATA", *CARD_WORDS, *OUTCOME_WORDS, *SIZE_WORDS, "USB_DISK",
-               "MAY_BE_REMOVED", "FREE", "FREE_SPACE", "ADVICE_SEARCHING", "ADVICE_UNAVAILABLE", "ADVICE_LENT",
+HEADER_WORDS = ("MENU", "SCREEN", "LANGUAGE", "DIAGNOSTICS", "SENSORS", "TEMPERATURE", "HUMIDITY",
+                "PRESSURE", "CARD", "EJECTION", "NETWORK", "SETUP_FROM_A_PHONE", "FIRMWARE")
+TITLE_WORDS = (*HEADER_WORDS, "NOT_SET_UP", "NOT_KNOWN_YET", *CARD_WORDS)
+VALUE_WORDS = ("NO_ERRORS", "ERRORS", "NO_DATA", *CARD_WORDS, *OUTCOME_WORDS, *SIZE_WORDS, "USB_DISK",
+               "FREE", "ADVICE_SEARCHING", "ADVICE_UNAVAILABLE", "ADVICE_LENT",
                "ADVICE_EJECTED", "ADVICE_LOST", "ADVICE_UNREADABLE", "ADVICE_ABSENT", "ADVICE_FULL",
                "ADVICE_FAILED", "ADVICE_LOW", "ADVICE_RECORDING", "ADVICE_READY", "EJECT_FAILED",
                "GRAPHS_IN_MEMORY", "BROKER", "NOT_SET_UP", "CONNECTED", "CONNECTING",
@@ -169,24 +171,27 @@ HOME_NUMBERS = characters_of(*NUMBERS, *(language.decimal_sign for language in L
 HOME_TEXTS = characters_of(*SIGNS, *said(HOME_WORDS))
 HOME_UNITS = characters_of(*UNIT_SIGNS, *said(UNIT_WORDS))
 LANGUAGE_NAMES = [language.name for language in LANGUAGES]
-# A history's title has its unit after it; and the names of the network and of the broker, which are
-# whatever somebody has given, with what is typed on a phone.
-TITLES = characters_of(*ASCII, *said(TITLE_WORDS + NOTICE_WORDS), ", ", *UNIT_SIGNS, *said(["MMHG"]))
+# What is read has the name that the home screen gives it. The names of the network and of the broker
+# are whatever somebody has given, with what is typed on a phone.
+HEADERS = characters_of(*SIGNS, *said(HEADER_WORDS))
+TITLES = characters_of(*ASCII, *HEADERS, *said(TITLE_WORDS + NOTICE_WORDS))
 # All of ASCII for the firmware's version, which is whatever git makes of a tag, for the names of the
 # diagnostics' lines, and for the dates and numbers of the update's and the empty cell's screens.
-VALUES = characters_of(*ASCII, *said(VALUE_WORDS + WRITTEN_WORDS + SMALL_WORDS), *LANGUAGE_NAMES,
-                       BETWEEN)
+# A dash where the menu has nothing to say yet.
+VALUES = characters_of(*ASCII, *said(VALUE_WORDS + WRITTEN_WORDS + SMALL_WORDS + LAYOUT_WORDS
+                                     + PERIOD_WORDS), *LANGUAGE_NAMES, BETWEEN, "\u2013")
 # A date's letters stand for its digits.
 DATES = characters_of("0123456789", *(re.sub("[DM]", "", language.date) for language in LANGUAGES))
 TIMES = characters_of(*DATES, ":- ")
-# With when a graph was, in its page's title, from a time to another (core/ui/graph_view.c).
-MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG", *SIZE_WORDS]), *STYLES, *MENU_UNIT_SIGNS,
-                           *LANGUAGE_NAMES, *TIMES, "\u2013", *CARD_TYPES, BETWEEN, *HOME_NUMBERS, "<")
+# With the number of a page, "1 / 2", and an address.
+MENU_TEXTS = characters_of(*said([*MENU_WORDS, "MMHG", *SIZE_WORDS]), *HEADERS, *STYLES,
+                           *MENU_UNIT_SIGNS, *LANGUAGE_NAMES, *CARD_TYPES, BETWEEN, *HOME_NUMBERS,
+                           " /:<")
 # With its percentage in the place of "{}"; and the three numbers over a graph
 # (core/ui/screen_history.c), a dash for each that there is none of.
 WRITTEN = characters_of(*HOME_NUMBERS, "\u2013",
                         *(text.replace("{}", "") for text in said(WRITTEN_WORDS)))
-# What stands at a graph's axes; and when the card was looked at.
+# What stands at a graph's axes, and from when to when it is; and when the card was looked at.
 AXES = characters_of(*HOME_NUMBERS, *DATES, ":", *said(CHECKED_WORDS))
 HEADLINES = characters_of(*said(HEADLINE_WORDS + OUTCOME_WORDS + SIZE_WORDS))
 
@@ -220,17 +225,17 @@ FONTS = (
     Font("font_dejavu_sans_48", DEJAVU, 48, SCREENS),
     Font("font_dejavu_sans_digits_88", DEJAVU, 88, NUMBERS),
     # The home screen's (core/ui/home_layouts.c), the menu's in 32, and in 40 its pages' titles and what
-    # the update's and the empty cell's screens say as large.
-    *(text(size, {32: MENU_TEXTS, 40: TITLES}.get(size, ()))
+    # the update's and the empty cell's screens say as large; in 36 a title that has less room.
+    *(text(size, {32: MENU_TEXTS, 36: HEADERS, 40: TITLES}.get(size, ()))
       for size in (30, 32, 36, 38, 40, 42)),
-    # What is said beside a name or under a title; the diagnostics' names, and lighter their values;
+    # What is said under a name or a title; the diagnostics' names, and lighter their values;
     # the line of an update that says how much is written.
     Font("font_roboto_value_30", ROBOTO, 30, VALUES, weight=520),
     Font("font_roboto_diag_30", ROBOTO, 30, ASCII, weight=440),
     Font("font_roboto_written_56", ROBOTO, 56, WRITTEN, weight=610),
     # The card's page: what stands in the place of its number, that number's unit, and what is asked.
     Font("font_roboto_text_48", ROBOTO, 48, HEADLINES, weight=610),
-    # In 28 a graph's axes too, and when the card was looked at.
+    # In 28 a graph's axes and times too, and when the card was looked at.
     *(unit(size, {28: AXES}.get(size, ())) for size in (28, 30, 33, 35, 37, 39)),
     # In these two the walls of the nought were a pixel apart in thickness: they are over THICK, and seen
     # all the same, two straight strokes side by side.

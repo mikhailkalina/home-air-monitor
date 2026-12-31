@@ -35,16 +35,16 @@ set(common --headless --scenario-co2 ${SCENARIOS}/co2_spike_meeting.csv
 
 execute_process(
     COMMAND ${SIMULATOR} ${common} --duration 1100 --telemetry loopback
-            --taps "60:60,30;65:600,370;70:480,480;200:480,480;250:480,480"
+            --taps "60:60,30;65:720,305;70:480,480;200:480,480;250:480,480"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run through the network's setup failed (${result}):\n${out}")
 endif()
 expect_in_order("${out}"
-    "\\[screen\\] tap at 600,370: network next"
+    "\\[screen\\] tap at 720,305: network next"
     "\\[screen\\] network \\(tap\\)"
     "\\[screen\\] tap at 480,480: network_setup next"
-    "\\[policy\\] full     reason=request"
+    "\\[policy\\] partial  reason=page"
     "\\[screen\\] network_setup \\(tap\\)"
     "\\[setup\\] opening now_ms="
     "\\[setup\\] open, name HomeAir-5CF8 now_ms="
@@ -72,7 +72,7 @@ if(last LESS 850000 OR last GREATER 855000)
 endif()
 
 execute_process(
-    COMMAND ${SIMULATOR} ${common} --duration 90 --taps "30:60,30;35:600,370;40:480,480;60:60,30"
+    COMMAND ${SIMULATOR} ${common} --duration 90 --taps "30:60,30;35:720,305;40:480,480;60:60,30"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run without telemetry failed (${result}):\n${out}")

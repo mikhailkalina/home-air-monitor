@@ -14,7 +14,8 @@ on the board 2026-11-09: 18 partial redraws in an 80 s visit, none making
 BSEC's call late (board_notes, open item "Touch, RTC and battery on the
 diagnostics screen"). Since 2026-12-27 it opens from the menu alone, and since
 2026-12-29 the two buttons of its header lead home and back there, and no other
-tap leaves it (ADR 0058).
+tap leaves it (ADR 0058). Since 2026-12-31 it comes from the menu and goes back
+there by a partial refresh, and the way home alone is full (ADR 0034, amended).
 Verified on the host. The owner confirmed the firmware works on the board
 on 2026-10-23 after installing the BSEC build; no detailed log accompanied
 that confirmation (`docs/hardware/board_notes.md`, open item "A change of

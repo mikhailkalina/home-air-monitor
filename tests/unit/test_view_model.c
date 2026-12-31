@@ -840,7 +840,6 @@ static void pressure_has_four_units(void)
         }
         const vm_quantity_t of = view_model_describe(QUANTITY_PRESSURE, &look);
         HAC_CHECK(strcmp(of.unit, k_cases[unit].unit) == 0);
-        HAC_CHECK_EQ_INT(of.chosen_by, LOOK_PRESSURE);
     }
 }
 
@@ -852,20 +851,12 @@ static void a_quantity_by_itself_is_as_on_the_home_screen(void)
     look.chosen[LOOK_TEMPERATURE] = TEMPERATURE_FAHRENHEIT;
     look.chosen[LOOK_PRESSURE] = PRESSURE_INHG;
     look.chosen[LOOK_LANGUAGE] = LANGUAGE_GERMAN;
-    static const struct {
-        vm_field_t field;
-        look_item_t chosen_by;
-    } k_cases[VM_FIELD_COUNT] = {
-        {VM_FIELD_CO2, LOOK_ITEM_COUNT},      {VM_FIELD_TEMPERATURE, LOOK_TEMPERATURE},
-        {VM_FIELD_HUMIDITY, LOOK_ITEM_COUNT}, {VM_FIELD_PRESSURE, LOOK_PRESSURE},
-        {VM_FIELD_IAQ, LOOK_ITEM_COUNT},
-    };
     view_model_t vm;
     const air_reading_t r = normal_reading(1000u);
     view_model_build(&vm, &r, 1000u, &k_utc, &look);
-    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
-        const quantity_t quantity = view_model_own_quantity(k_cases[i].field);
-        const vm_field_view_t *shown = &vm.fields[k_cases[i].field];
+    for (size_t i = 0u; i < VM_FIELD_COUNT; ++i) {
+        const quantity_t quantity = view_model_own_quantity((vm_field_t)i);
+        const vm_field_view_t *shown = &vm.fields[i];
         const vm_quantity_t of = view_model_describe(quantity, &look);
         const float value = r.air.by_quantity[quantity].value;
         char text[VM_TEXT_MAX];
@@ -874,7 +865,6 @@ static void a_quantity_by_itself_is_as_on_the_home_screen(void)
         HAC_CHECK(strcmp(text, shown->text) == 0);
         HAC_CHECK(strcmp(of.name, shown->full_name) == 0);
         HAC_CHECK(strcmp(of.unit, shown->unit) == 0);
-        HAC_CHECK_EQ_INT(of.chosen_by, k_cases[i].chosen_by);
     }
     const vm_quantity_t degrees = view_model_describe(QUANTITY_TEMPERATURE, &look);
     HAC_CHECK_EQ_F32(100.0f * degrees.scale + degrees.offset, 212.0f, 0.001f);

@@ -28,14 +28,15 @@ extern "C" {
 #define SCREEN_CARD_BAR_H 32
 #define SCREEN_CARD_BAR_PAD 6
 
-// What a tap at (x, y) asks for, of a page with this button: MENU_HOME, MENU_BACK, MENU_CARD_EJECT
-// to be asked once more, MENU_CARD_ASK for a look, or nothing.
+// What a tap at (x, y) asks for, of a page with this button: MENU_CARD_EJECT to be asked once more,
+// MENU_CARD_ASK for a look, what the header does, or nothing.
 menu_answer_t screen_card_answer(const look_t *look, card_button_t button, uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb`. `v` was built in the language of `look`.
 void screen_card_render(framebuffer_t *fb, const look_t *look, const card_view_t *v);
 
-// The page that asks: MENU_BACK for its way back and for "Cancel", MENU_CARD_ASK for "Eject".
+// The page that asks: MENU_CARD, which gives nothing up, for the button of that name in the header
+// and for "Cancel", MENU_CARD_ASK for "Eject".
 menu_answer_t screen_card_eject_answer(const look_t *look, uint16_t x, uint16_t y);
 void screen_card_eject_render(framebuffer_t *fb, const look_t *look);
 

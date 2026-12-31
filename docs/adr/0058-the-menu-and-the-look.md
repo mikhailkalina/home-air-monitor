@@ -103,6 +103,32 @@ each image that day:
 - **The firmware's line has a page**, the same day (ADR 0067): it opens and has its button as the others do, and the page has the version that runs, a newer
   one if somebody offers it, and a button that installs that. Beside the line's name stands the newer one, "v0.6.2 available", where there is one.
 
+**Amended on 2026-12-31 again**, after a plan of the owner's with every screen drawn: *tiles*. It takes the place of what is said above of the menu's
+lines, of the header, of the page "Screen" and of the pages of the sensors.
+
+- **The menu is tiles in two columns of three, and has a second page** (`core/ui/screen_menu.h`): Screen, Sensors; Language, Network; SD card, Diagnostics;
+  and on the second the firmware. Seven lines had filled the panel at 7 mm each, and the eighth had no room. A tile is 452 x 136 px, and all of it is the button. Two arrows in the header turn
+  the page, and end with the pages. Whoever comes back from behind a tile finds the page that it is on, and whoever comes from home the first.
+- **A tile says what is chosen there or how it is**, and no longer what is to be found: "Air" with the picture of the style, "°C · hPa", the language, the network's name
+  or what is the matter with it, "Recording · 9.6 GB", "No errors". What is wrong goes before what is not where both have no room.
+- **The diagnostics' tile counts what is wrong now** (`diag_health()`): a sensor that fails, or readings in error; the touch controller or the clock that do not answer; the
+  way to Home Assistant; a card that is full, lost or refuses; the battery's gauge. Not what failed once and works again, nor a card that somebody took out, nor a number not calibrated yet.
+  Until every sensor has started once it is a dash, for "No errors" would be a guess.
+- **What leads nowhere now is grey all over**, frame and picture, and a tap on it asks for nothing: the arrow at the last page, and the stripes at home while touch is
+  asleep, whose frame was dark until then. `button_state_t` has the three states, available, chosen and off, and no screen has inks of its own for them.
+- **The firmware's tile leads to its page as the others do**, whether or not a newer one is offered, and has the version that runs, or "v0.6.2 available". The plan has it grey, being drawn before there was a page behind it (ADR 0067); that
+  no longer holds, the owner's word.
+- **The header says the way**: the house, "Menu", "Sensors", and the name of the page, each joined to the next by a line of 15 x 2 px. Every one but the last leads there at once, so from a graph the menu is one tap
+  and not two. The angles are gone, and the name stands at the end of its way and not in the middle. One function lays it out for the drawing and for the finger (`menu_header_t`, `core/ui/menu_parts.h`).
+- **The layout and the style are one tap**: six pictures of the home screen, the layouts beside each other and the styles under each other. A choice is up to two items now, `look_choices_t`; each is stored under its own key
+  as before, and told to the log by itself.
+- **The page of a sensor is gone.** "Sensors" has the five readings as they are, with their states, each a button that opens its graph; and under them the units of temperature and
+  pressure, whose choice shows at once in the readings above. The page is redrawn when the home screen would be: by its deltas, and by a change of state.
+- **From page to page it is a partial refresh**, home and back a full one (ADR 0034, amended).
+- **At home a tap counts only while the glass says that touch works.** Asleep the controller hears nothing in any case; but between the redraw that turns the sign grey and the sleep, and before the
+  first frame, a finger could open what the glass said it would not.
+- Swiping between the menu's pages, which the plan leaves open, is not built: `core/app/tap.c` takes a long movement for no tap, and the arrows do it.
+
 ## Context
 
 The owner wants the home screen's layout and units chosen on the device, by whoever stands in front of it. There was one

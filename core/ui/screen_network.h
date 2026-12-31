@@ -27,13 +27,14 @@ extern "C" {
 #define SCREEN_NETWORK_CODE_Y 112
 #define SCREEN_NETWORK_MODULE_PX 8
 
-// What a tap at (x, y) asks for: MENU_HOME, MENU_BACK, MENU_NETWORK_SETUP, or nothing.
+// What a tap at (x, y) asks for: MENU_NETWORK_SETUP, what the header does, or nothing.
 menu_answer_t screen_network_answer(const look_t *look, uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb`. `v` was built in the language of `look`.
 void screen_network_render(framebuffer_t *fb, const look_t *look, const network_view_t *v);
 
-// The setup: MENU_BACK for its way back and for "Cancel", which is there until something is kept.
+// The setup: MENU_NETWORK for the button of that name in the header and for "Cancel", which is
+// there until something is kept.
 menu_answer_t screen_network_setup_answer(const look_t *look, network_setup_state_t state,
                                           uint16_t x, uint16_t y);
 void screen_network_setup_render(framebuffer_t *fb, const look_t *look,

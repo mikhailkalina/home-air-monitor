@@ -1801,3 +1801,30 @@ few seconds would have kept the update's screen for as long as it liked. The mod
 On the board the same day: `v0.6.4` came with five steps of the bar, which cost 2.6 s beside the 5.6 of the fetching.
 
 **The fonts' generator had been broken by the step before**, which gave it no group for a new word, and nobody had run it, for the word needed no new character. It has the word now.
+
+## Phase 6, step 13: the menu in tiles
+
+Branch `phase-6-menu-tiles`, 2026-12-31 (ADR 0034, 0058 and 0062, amended; ADR 0025, 0038, 0057, 0060, 0061, 0064, 0066 and 0067, noted there). The owner had every screen of the menu drawn first, in
+ten languages, with a plan of how it is to behave, and this builds it: tiles that say how a thing is in place of lines that said what is to be found; a second page; a way back in the header, any step
+of which is one tap; six pictures of the home screen in place of a layout and a style; the readings and their units on one page; and the graphs' header, scale and steps.
+
+**From page to page the glass is refreshed by a partial one**, for as many pages as somebody turns. It was also what was known least: a page differs from another nearly everywhere, which no
+partial refresh on this panel had been asked for yet. By the simulator's model a page takes 1.1 s and not 1.8. What it leaves on the glass no model says.
+
+**In one thing the plan was older than the code.** It has the firmware's tile grey, with nothing behind it, for it was drawn before firmware came over the network. The first build kept the grey for as long as nothing newer is offered; the owner
+had it lead to its page always, and with that every tile leads somewhere.
+Where the plan's figures and its pictures differed, by 3 px in one place and one in another, the pictures were taken.
+
+**Every page was held against the plan's pictures**, pixel by pixel in ten languages where the data could be made the same, and by eye where not. The graph's titles and lines were held to 500 stretches worked out for the plan apart from
+this code, twenty of which stay as a table in the tests.
+
+**Seventeen faults put in on purpose**: sixteen were found. The seventeenth let the lowest ring of a graph come nearer to its axis than it may, and has a test now.
+
+The golden test of the menu had shown a card with "922 MB" free since the card was on the screen: the test multiplied in 32 bits. The firmware does not.
+
+The image is 3.4 KB larger with BSEC, 1.78 MB, and 1.0 KB less of the internal RAM is free, most of it for the menu's two views: what the glass has and what it should have.
+
+**On the board the same day** a page takes 1.2 s from a tap, where home and back take 1.9 to 2.0, and the owner's first visit had 85 partial refreshes in a row. They left no trace that the owner
+could see, so their number stays without a bound.
+
+*Not seen*: an offer on the firmware's tile.

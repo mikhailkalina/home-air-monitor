@@ -43,7 +43,7 @@ endfunction()
 execute_process(
     COMMAND ${SIMULATOR} ${common} --duration 500 --power usb --record ${WORK}/usb
             --card-script "60:low;120:full;180:out;240:in;300:lent;360:unreadable;420:in"
-            --taps "450:60,30;455:600,304;460:480,480;465:700,480;480:480,480"
+            --taps "450:60,30;455:240,455;460:480,480;465:700,480;480:480,480"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run with a card failed (${result}):\n${out}")
@@ -61,7 +61,7 @@ foreach(ms 60000 120000 180000 240000 300000 360000 420000)
         message(FATAL_ERROR "no redraw for the card's change at ${ms} ms:\n${out}")
     endif()
 endforeach()
-foreach(line "tap at 600,304: card next" "tap at 480,480: card_eject next" "tap at 700,480: card next"
+foreach(line "tap at 240,455: card next" "tap at 480,480: card_eject next" "tap at 700,480: card next"
              "tap at 480,480: card next")
     if(NOT out MATCHES "\\[screen\\] ${line}")
         message(FATAL_ERROR "expected \"${line}\" in:\n${out}")
@@ -91,7 +91,7 @@ execute_process(
     COMMAND ${SIMULATOR} ${common} --duration 3660 --record ${WORK}/battery
             --power profile:${WORK}/usb_then_battery.csv
             --card-script "600:out;1800:in"
-            --taps "30:60,30;35:600,304;40:480,480;45:700,480;50:60,30"
+            --taps "30:60,30;35:240,455;40:480,480;45:700,480;50:60,30"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run on a battery failed (${result}):\n${out}")

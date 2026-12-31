@@ -95,7 +95,7 @@ typedef struct {
     void (*mode_changed)(void *ctx, power_mode_t mode, const measurement_f32_t *battery_mv,
                          uint64_t now_ms);
     // A choice in the menu: `item` is `option` now, and will be after a restart if `stored` is
-    // HAL_OK.
+    // HAL_OK. For each of them, where one tap makes two.
     void (*look_chosen)(void *ctx, look_item_t item, uint8_t option, hal_status_t stored);
     // On a battery, between two regular measurements: an extra one asked for, or a look
     // taken.

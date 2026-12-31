@@ -6,8 +6,9 @@
 #
 #   * Home Assistant's command installs it: every stage once, the command off the broker, and the
 #     run over where the board would restart;
-#   * the menu's page does: without an offer its button does nothing, a server that breaks off is a
-#     failure on the screen, which goes home from there, and another try installs it;
+#   * the menu's page does: without an offer it has nothing to press, and with one a button; a
+#     server that breaks off is a failure on the screen, which goes home from there, and another try
+#     installs it;
 #   * on a battery both the offer and the command wait for the next report, and the device stays
 #     awake from then on;
 #   * --firmware-script without the broker model, or malformed, is refused before anything runs.
@@ -74,17 +75,18 @@ endif()
 execute_process(
     COMMAND ${SIMULATOR} ${common} --duration 400
             --firmware-script "45:offer;46:broken;90:mended"
-            --taps "30:60,30;35:600,502;40:480,480;50:480,480;100:60,30;105:600,502;110:480,480"
+            --taps "30:60,30;35:907,36;38:240,155;40:480,480;55:480,480;100:60,30;105:907,36;107:240,155;110:480,480"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run that a tap ends failed (${result}):\n${out}")
 endif()
 expect_in_order("${out}"
-    "\\[screen\\] tap at 600,502: firmware next"
+    "\\[screen\\] tap at 907,36: menu next"
+    "\\[screen\\] tap at 240,155: firmware next"
     "\\[screen\\] firmware \\(tap\\)"
     "\\[firmware\\] script: offer"
     "\\[policy\\] partial  reason=status"
-    "\\[firmware\\] v9.9.9 installing[^\n]* now_ms=50100"
+    "\\[firmware\\] v9.9.9 installing[^\n]* now_ms=55100"
     "\\[screen\\] tap at 480,480: firmware_update next"
     "\\[screen\\] firmware_update \\(firmware\\)"
     "\\[firmware\\] v9.9.9 failed: its server broke off"
@@ -93,7 +95,7 @@ expect_in_order("${out}"
     "\\[firmware\\] v9.9.9 installed")
 string(REGEX MATCHALL "tap at 480,480" pressed "${out}")
 if(NOT pressed STREQUAL "tap at 480,480;tap at 480,480")
-    message(FATAL_ERROR "the button did something with nothing offered:\n${out}")
+    message(FATAL_ERROR "the page did something with nothing offered:\n${out}")
 endif()
 
 # --- on a battery ----------------------------------------------------------------------------

@@ -41,22 +41,22 @@
 // either: it redraws only a reading that has moved, and only once
 // (docs/adr/0028-redraw-a-persistent-offset.md).
 //
-// A redraw a person asked for -- a tap that changes the screen
-// (core/app/screen_controller.h) -- goes out at once: update_policy_request()
+// A screen that takes the place of the home screen, or gives it back
+// (core/app/screen_controller.h), goes out at once: update_policy_request()
 // makes it due without waiting out min_redraw_interval_ms. It is a full
 // refresh: neither the budget nor the panel's minimum full-refresh interval
-// holds it, and it resets the budget as any full refresh does. A whole new
-// screen drawn partially kept the old one's outlines and read badly
+// holds it, and it resets the budget as any full refresh does
 // (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md, superseding
 // docs/adr/0025-touch-input-gt911.md's "A person's redraw").
 //
 // The thresholds above are the home screen's. A screen that decides itself
 // whether what it would draw has changed says so through
-// update_policy_evaluate_partial_content(): its content redraws stay partial
-// without a count limit and go out as soon as they are due, not once per sensor
-// cycle -- the diagnostics screen, a developer's. Its first frame and screen
-// changes still go out full
-// (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
+// update_policy_evaluate_partial_content(): the menu and all that it leads to. Its content
+// redraws, and those that put one of these screens in the place of another, stay partial
+// without a count limit and go out as soon as they are due, not once per sensor cycle. The way
+// to them from the home screen and back is a full refresh
+// (docs/adr/0034-a-change-of-screen-is-a-full-refresh.md, "Amendment",
+// docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
 //
 // The module is pure. It performs no I/O, allocates nothing, and takes every
 // notion of "now" from the port_clock handed to update_policy_init(), which is
@@ -109,10 +109,10 @@ extern "C" {
 // most for a budget of 10 and a minute's interval). It was set for a person
 // tapping without pause, who would otherwise have reached 55 in the panel's
 // minute, past the 40 this panel was ever driven through
-// (docs/adr/0025-touch-input-gt911.md, "A person's redraw"). Taps are full
-// refreshes since ADR 0034, so it is a bound for a redraw source faster
+// (docs/adr/0025-touch-input-gt911.md, "A person's redraw"). Taps do not
+// come here since ADR 0034, so it is a bound for a redraw source faster
 // than the sensors' cycle, should one come. Derived from the budget the
-// panel reports, never a number of its own. Diagnostics content redraws
+// panel reports, never a number of its own. The menu's redraws and its pages'
 // bypass this bound (docs/adr/0038-the-diagnostics-screen-is-a-developers.md).
 #define UPDATE_POLICY_MOST_PARTIALS_PER_BUDGET 2u
 
@@ -185,8 +185,16 @@ typedef enum {
     // a report caught up with the numbers; or which quantities are on it -- or, on a screen
     // that compares its own content, that content.
     UPDATE_REASON_STATUS,
-    UPDATE_REASON_REQUEST,  // update_policy_request(): a change of screen, a failed flush
+    UPDATE_REASON_REQUEST,  // update_policy_request(): to or from home, a failed flush
+    UPDATE_REASON_PAGE,     // UPDATE_CONTENT_PAGE
 } update_reason_t;
+
+// What a screen that compares its own content has to say.
+typedef enum {
+    UPDATE_CONTENT_SAME = 0,  // it is on the glass
+    UPDATE_CONTENT_CHANGED,   // it is, and would say something else
+    UPDATE_CONTENT_PAGE,      // another one of them is: somebody turned over
+} update_content_t;
 
 typedef struct {
     update_action_t action;
@@ -200,7 +208,7 @@ typedef struct {
     // is not allowed yet -- the panel's minimum full-refresh interval has not
     // elapsed -- and the screen is kept current meanwhile. The first redraw
     // due after the interval is full; none is made only because the interval
-    // elapsed (docs/adr/0019-partials-past-the-budget.md). Diagnostics content
+    // elapsed (docs/adr/0019-partials-past-the-budget.md). Content
     // stays partial regardless of this interval or the count (ADR 0038).
     bool partial_past_budget;
 
@@ -277,15 +285,19 @@ void update_policy_init(update_policy_t *p, const port_clock_t *clock,
 void update_policy_evaluate(update_policy_t *p, const air_reading_t *reading,
                             const home_layout_t *layout, update_decision_t *out);
 
-// The same decision for a screen that compares what it would draw with what it
-// drew itself: `changed` is a redraw due for UPDATE_REASON_STATUS. Its content
-// redraws stay partial, without a count limit or budget-forced full refreshes,
-// and go out at once, not held to min_redraw_interval_ms -- the diagnostics
-// screen, where each change is to be seen as it comes. Requests (screen
-// changes) and the first frame are full, as in update_policy_evaluate(). On a
-// panel with no partial mode every redraw is full, once the panel's minimum
-// full-refresh interval allows it.
-void update_policy_evaluate_partial_content(const update_policy_t *p, bool changed,
+// Whether what is drawn of the readings would say something else than the frame on the glass, by
+// the deltas and the statuses that update_policy_evaluate() goes by: for a screen that shows the
+// quantities of `layout` and compares its own content.
+bool update_policy_readings_moved(const update_policy_t *p, const air_reading_t *reading,
+                                  const home_layout_t *layout);
+
+// The same decision as update_policy_evaluate()'s for a screen that compares what it would draw
+// with what it drew itself: UPDATE_CONTENT_CHANGED is a redraw due for UPDATE_REASON_STATUS. Its
+// redraws stay partial, without a count limit or budget-forced full refreshes, and go out at
+// once, not held to min_redraw_interval_ms, for somebody is looking. Requests and the first frame
+// are full, as in update_policy_evaluate(). On a panel with no partial mode every redraw is full,
+// and one of the same screen waits for the panel's minimum full-refresh interval.
+void update_policy_evaluate_partial_content(const update_policy_t *p, update_content_t content,
                                             update_decision_t *out);
 
 // Update progress, reported at coarse milestones by the application: as
@@ -294,8 +306,8 @@ void update_policy_evaluate_partial_content(const update_policy_t *p, bool chang
 void update_policy_evaluate_progress(const update_policy_t *p, bool changed,
                                      update_decision_t *out);
 
-// A full refresh is wanted whatever the readings say: a person asked for
-// another screen, or a flush failed and what the glass shows is not known, so
+// A full refresh is wanted whatever the readings say: the home screen gives way
+// to another or takes its place again, or a flush failed and what the glass shows is not known, so
 // that no partial refresh can build on it. The next evaluate() says it is due
 // now, with UPDATE_REASON_REQUEST, without waiting for min_redraw_interval_ms,
 // and always as UPDATE_FULL -- neither the budget nor the panel's minimum

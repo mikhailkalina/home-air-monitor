@@ -130,19 +130,29 @@ static bool on_an_empty_cell(const app_core_t *c)
 
 // A choice in the menu. One that cannot be stored is in force all the same, for whoever made
 // it sees it. False if it was chosen already.
-static bool choose(app_core_t *c, look_item_t item, uint8_t option)
+static bool choose_one(app_core_t *c, look_choice_t choice)
 {
-    if (c->look.chosen[item] == option) {
+    if (c->look.chosen[choice.item] == choice.option) {
         return false;
     }
-    c->look.chosen[item] = option;
+    c->look.chosen[choice.item] = choice.option;
     const hal_status_t stored = (c->deps.storage != NULL)
-                                    ? look_save(c->deps.storage, &c->look, item)
+                                    ? look_save(c->deps.storage, &c->look, choice.item)
                                     : HAL_ERR_UNSUPPORTED;
     if (c->deps.observer.look_chosen != NULL) {
-        c->deps.observer.look_chosen(c->deps.observer.ctx, item, option, stored);
+        c->deps.observer.look_chosen(c->deps.observer.ctx, choice.item, choice.option, stored);
     }
     return true;
+}
+
+// All that one tap chose. False if nothing of it is new.
+static bool choose(app_core_t *c, const look_choices_t *choices)
+{
+    bool changes = false;
+    for (size_t i = 0u; i < choices->count; ++i) {
+        changes = choose_one(c, choices->of[i]) || changes;
+    }
+    return changes;
 }
 
 static void tell_tapped(const app_core_t *c, const input_event_t *up)
@@ -192,7 +202,7 @@ static bool install_what_was_shown(app_core_t *c, const char *version)
 static bool answer_tap(app_core_t *c, const screen_tap_t *tap, const input_event_t *up)
 {
     if (tap->kind == SCREEN_TAP_CHOOSES) {
-        return choose(c, tap->item, tap->option);
+        return choose(c, &tap->choices);
     }
     if (tap->kind == SCREEN_TAP_NOTHING ||
         (tap->kind == SCREEN_TAP_INSTALLS && !install_what_was_shown(c, tap->version))) {

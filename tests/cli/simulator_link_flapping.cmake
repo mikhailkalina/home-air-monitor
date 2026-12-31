@@ -158,7 +158,7 @@ message(STATUS "slow: ${changes} changes of the link, ${n_policy_slow} redraws "
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 230 --wall-time 2026-10-16T12:00:00Z
             --scenario-env ${SCENARIOS}/normal_day.csv --telemetry loopback
-            --net-script "100:down" --taps "125:60,30;130:600,436"
+            --net-script "100:down" --taps "125:60,30;130:720,455"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the diagnostics run failed (${result}):\n${out}")
@@ -195,7 +195,7 @@ message(STATUS "diagnostics: no redraw for the link's change, none skipped")
 execute_process(
     COMMAND ${SIMULATOR} --headless --duration 260 --wall-time 2026-10-16T12:00:00Z
             --scenario-env ${SCENARIOS}/normal_day.csv --telemetry loopback
-            --net-script "150:down;200:up" --taps "125:60,30;130:600,436"
+            --net-script "150:down;200:up" --taps "125:60,30;130:720,455"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the outage run failed (${result}):\n${out}")
@@ -213,10 +213,7 @@ foreach(d IN LISTS decisions)
     if(t LESS 130100)
         continue()
     endif()
-    if(d MATCHES "reason=request")
-        if(NOT d MATCHES "^\\[policy\\] full")
-            message(FATAL_ERROR "entering diagnostics was not full: \"${d}\"\n${out}")
-        endif()
+    if(d MATCHES "reason=page")  # the tap that opened it
         continue()
     endif()
     if(NOT d MATCHES "^\\[policy\\] partial")

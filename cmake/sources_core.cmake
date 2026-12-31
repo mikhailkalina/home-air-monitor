@@ -58,6 +58,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/firmware_view.c
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/home_layouts.c
+    ${HAC_ROOT}/core/ui/home_picture.c
     ${HAC_ROOT}/core/ui/icon.c
     ${HAC_ROOT}/core/ui/ink.c
     ${HAC_ROOT}/core/ui/languages.c
@@ -77,7 +78,6 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/screen_languages.c
     ${HAC_ROOT}/core/ui/screen_look.c
     ${HAC_ROOT}/core/ui/screen_sensors.c
-    ${HAC_ROOT}/core/ui/screen_sensor.c
     ${HAC_ROOT}/core/ui/screen_history.c
     ${HAC_ROOT}/core/ui/screen_menu.c
     ${HAC_ROOT}/core/ui/screen_network.c

@@ -3,224 +3,91 @@
 #include "ui/screen_look.h"
 
 #include <stdbool.h>
-#include <stddef.h>
 
 #include "ui/fonts/font_roboto.h"
-#include "ui/gfx.h"
-#include "ui/home_icons.h"
 #include "ui/home_layout.h"
+#include "ui/home_picture.h"
 #include "ui/ink.h"
 #include "ui/language.h"
-#include "ui/screen_home.h"
 
-// In a style's button: the middle of its letter, and its picture.
-#define STYLE_LETTER_X 35
-#define STYLE_PICTURE_X 63
+// The pictures' buttons, and in the middle of each its picture.
+#define FIRST_X 92
+#define FIRST_Y 128
+#define STEP_X 432
+#define STEP_Y 134
+#define BUTTON_W 416
+#define BUTTON_H 123
+#define PICTURE_X ((BUTTON_W - HOME_PICTURE_W) / 2)
+#define PICTURE_Y ((BUTTON_H - HOME_PICTURE_H) / 2)
+// What stands over a column, about its middle, and beside a row, about the middle of its room.
+#define NAME_BASELINE 111
+#define LETTER_X 52
+#define LETTER_DOWN 75
 
-typedef struct {
-    const icon_t *icon;
-    word_t name;
-    look_item_t item;
-} line_t;
+rect_t screen_look_place(layout_id_t layout, style_id_t style)
+{
+    return (rect_t){.x = (uint16_t)(FIRST_X + (int32_t)layout * STEP_X),
+                    .y = (uint16_t)(FIRST_Y + (int32_t)style * STEP_Y),
+                    .w = BUTTON_W,
+                    .h = BUTTON_H};
+}
 
-static const line_t k_lines[] = {
-    {&home_icons.layout, WORD_LAYOUT, LOOK_LAYOUT},
-    {&home_icons.style, WORD_STYLE, LOOK_STYLE},
-};
-#define LINE_COUNT ((int32_t)(sizeof(k_lines) / sizeof(k_lines[0])))
+static menu_answer_t choose(layout_id_t layout, style_id_t style)
+{
+    return (menu_answer_t){
+        .action = MENU_CHOICE,
+        .choices = {.of = {{LOOK_LAYOUT, (uint8_t)layout}, {LOOK_STYLE, (uint8_t)style}},
+                    .count = 2u}};
+}
 
 menu_answer_t screen_look_answer(const look_t *look, uint16_t x, uint16_t y)
 {
-    const int32_t line = menu_line_at(y);
-    if (line == MENU_NO_LINE) {
+    if (menu_on_header(y)) {
         const menu_header_t header = menu_header_of(language_of(look), WORD_SCREEN);
         return menu_header_answer(&header, x, y);
     }
-    if (line >= LINE_COUNT) {
-        return (menu_answer_t){.action = MENU_NOTHING};
+    for (int32_t layout = 0; layout < LAYOUT_COUNT; ++layout) {
+        for (int32_t style = 0; style < STYLE_COUNT; ++style) {
+            const rect_t place = screen_look_place((layout_id_t)layout, (style_id_t)style);
+            if (button_reached(&place, x, y)) {
+                return choose((layout_id_t)layout, (style_id_t)style);
+            }
+        }
     }
-    return menu_option_at(k_lines[line].item, x);
+    return (menu_answer_t){.action = MENU_NOTHING};
 }
 
 // --- drawing -------------------------------------------------------------------------
 
-// A home screen in little, from its own table: what is under the bar, its cards, or its lines and
-// between them a stroke in the middle of the room that each number has, as thick as it is large; in
-// a list it is at the right. Cards are outlines alone: with a stroke in each they ran together.
-#define PICTURE_W 66
-#define PICTURE_H 40
-#define PICTURE_LINE_PX 2
-#define PICTURE_CARD_RADIUS 5
-#define PICTURE_CARD_GAP 2  // between two cards
-#define PICTURE_LIST_PAD 3  // from a list's stroke to the end of its line
-
-typedef struct {
-    framebuffer_t *fb;
-    int32_t x;
-    int32_t y;
-    int32_t wall;  // of the frame around it, 0 without one
-    int32_t gap;   // on the screen, between two places; here it is PICTURE_CARD_GAP
-    uint8_t ink;
-    uint8_t paper;
-} picture_t;
-
-static int32_t across(const picture_t *p, int32_t screen_x)
+static void draw_option(framebuffer_t *fb, const look_t *look, layout_id_t layout, style_id_t style)
 {
-    const int32_t room = PICTURE_W - 2 * p->wall;
-    return p->x + p->wall + (screen_x * room + p->fb->width / 2) / p->fb->width;
-}
-
-static int32_t down(const picture_t *p, int32_t screen_y)
-{
-    const int32_t room = PICTURE_H - 2 * p->wall;
-    const int32_t screen_h = (int32_t)p->fb->height - SCREEN_HOME_BAR_H;
-    return p->y + p->wall + ((screen_y - SCREEN_HOME_BAR_H) * room + screen_h / 2) / screen_h;
-}
-
-static rect_t in_picture(const picture_t *p, const rect_t *r)
-{
-    const int32_t left = across(p, r->x);
-    const int32_t top = down(p, r->y);
-    return (rect_t){.x = (uint16_t)left,
-                    .y = (uint16_t)top,
-                    .w = (uint16_t)(across(p, r->x + r->w) - left),
-                    .h = (uint16_t)(down(p, r->y + r->h) - top)};
-}
-
-static rect_t place_in_picture(const picture_t *p, const home_widget_t *w)
-{
-    if (p->gap == 0) {
-        return in_picture(p, &w->place);
-    }
-    rect_t to_the_next = w->place;
-    to_the_next.w = (uint16_t)(to_the_next.w + p->gap);
-    to_the_next.h = (uint16_t)(to_the_next.h + p->gap);
-    rect_t r = in_picture(p, &to_the_next);
-    r.w = (uint16_t)(r.w - PICTURE_CARD_GAP);
-    r.h = (uint16_t)(r.h - PICTURE_CARD_GAP);
-    return r;
-}
-
-// Two thirds of what a number of `font` is high: at its whole height it would fill its card.
-static int32_t stroke_of(const picture_t *p, const font_t *font)
-{
-    const int32_t screen_h = 3 * ((int32_t)p->fb->height - SCREEN_HOME_BAR_H);
-    return (2 * font->cap_height * PICTURE_H + screen_h / 2) / screen_h;
-}
-
-static void draw_stroke(const picture_t *p, int32_t x, int32_t middle, int32_t w, int32_t h)
-{
-    gfx_fill_rect(p->fb, x, middle - h / 2, w, h, p->ink);
-}
-
-static void draw_number(const picture_t *p, const home_widget_t *w)
-{
-    const home_form_t *form = w->form;
-    const rect_t place = place_in_picture(p, w);
-    const int32_t h = stroke_of(p, form->number);
-    const int32_t middle = place.y + place.h / 2;
-    if (form->number_at.side == HOME_RIGHT) {
-        const int32_t long_as = place.w * 2 / 5;
-        draw_stroke(p, place.x + place.w - PICTURE_LIST_PAD - long_as, middle, long_as, h);
-        return;
-    }
-    const int32_t long_as = place.w * 3 / 5;
-    draw_stroke(p, place.x + (place.w - long_as) / 2, middle, long_as, h);
-}
-
-// On the screen a line ends short of the next one; in little it has to meet it, or the frame.
-// Lines that cross `r`'s own direction and stand across its way are what it can meet.
-static rect_t to_its_neighbours(const picture_t *p, const home_layout_t *layout, const rect_t *r)
-{
-    const bool level = r->w > r->h;
-    int32_t from = level ? 0 : SCREEN_HOME_BAR_H;
-    int32_t to = level ? p->fb->width : p->fb->height;
-    const int32_t middle = level ? r->x + r->w / 2 : r->y + r->h / 2;
-    for (size_t i = 0u; i < layout->rule_count; ++i) {
-        const rect_t *o = &layout->rules[i];
-        const bool in_the_way = level ? (o->h > o->w && o->y <= r->y && r->y < o->y + o->h)
-                                      : (o->w > o->h && o->x <= r->x && r->x < o->x + o->w);
-        const int32_t at = level ? o->x : o->y;
-        if (in_the_way && at < middle && at > from) {
-            from = at;
-        } else if (in_the_way && at > middle && at < to) {
-            to = at;
-        }
-    }
-    return level ? (rect_t){(uint16_t)from, r->y, (uint16_t)(to - from), r->h}
-                 : (rect_t){r->x, (uint16_t)from, r->w, (uint16_t)(to - from)};
-}
-
-static void draw_picture(framebuffer_t *fb, int32_t x, int32_t y, const home_layout_t *layout,
-                         uint8_t ink, uint8_t paper)
-{
-    const picture_t p = {.fb = fb,
-                         .x = x,
-                         .y = y,
-                         .wall = layout->cards ? 0 : PICTURE_LINE_PX,
-                         .gap = layout->cards ? HOME_CARD_GAP : 0,
-                         .ink = ink,
-                         .paper = paper};
-    if (!layout->cards) {
-        const rect_t frame = {(uint16_t)x, (uint16_t)y, PICTURE_W, PICTURE_H};
-        gfx_round_box(fb, &frame, 0, PICTURE_LINE_PX, ink, paper);
-    }
-    for (size_t i = 0u; i < layout->rule_count; ++i) {
-        const rect_t whole = to_its_neighbours(&p, layout, &layout->rules[i]);
-        const rect_t r = in_picture(&p, &whole);
-        gfx_fill_rect(fb, r.x, r.y, (r.w > 0u) ? r.w : 1, (r.h > 0u) ? r.h : 1, ink);
-    }
-    for (size_t i = 0u; i < layout->widget_count; ++i) {
-        if (layout->cards) {
-            const rect_t card = place_in_picture(&p, &layout->widgets[i]);
-            gfx_round_box(fb, &card, PICTURE_CARD_RADIUS, PICTURE_LINE_PX, ink, paper);
-        } else {
-            draw_number(&p, &layout->widgets[i]);
-        }
-    }
-}
-
-// What an option says. The styles are letters in every language: they have no names.
-static const char *option_text(look_item_t item, uint8_t option, const language_t *language)
-{
-    static const word_t k_layouts[LAYOUT_COUNT] = {
-        [LAYOUT_AIR] = WORD_AIR, [LAYOUT_CLIMATE] = WORD_CLIMATE};
-    static const char *const k_styles[STYLE_COUNT] = {
-        [STYLE_CARDS] = "A", [STYLE_LINES] = "B", [STYLE_LIST] = "C"};
-    return (item == LOOK_STYLE) ? k_styles[option] : language->words[k_layouts[option]];
-}
-
-static void draw_option(framebuffer_t *fb, int32_t line_y, look_item_t item, uint8_t option,
-                        const look_t *look)
-{
-    button_inks_t inks;
-    const int32_t x = menu_draw_option(fb, line_y, option, look->chosen[item] == option, &inks);
-    const int32_t middle = (item == LOOK_STYLE) ? STYLE_LETTER_X : MENU_OPTION_W / 2;
-    menu_draw_button_text(fb, x + middle, line_y, option_text(item, option, language_of(look)),
-                          inks.ink);
-    if (item == LOOK_STYLE) {
-        look_t drawn_so = *look;
-        drawn_so.chosen[LOOK_STYLE] = option;
-        draw_picture(fb, x + STYLE_PICTURE_X,
-                     line_y + MENU_BUTTON_Y + (MENU_BUTTON_H - PICTURE_H) / 2,
-                     home_layout_of(&drawn_so), inks.ink, inks.paper);
-    }
+    const rect_t place = screen_look_place(layout, style);
+    const bool chosen =
+        look->chosen[LOOK_LAYOUT] == (uint8_t)layout && look->chosen[LOOK_STYLE] == (uint8_t)style;
+    const button_inks_t inks = button_draw(fb, &place, chosen ? BUTTON_CHOSEN : BUTTON_AVAILABLE);
+    home_picture_draw(fb, place.x + PICTURE_X, place.y + PICTURE_Y, &home_layouts[style][layout],
+                      inks.ink, inks.paper);
 }
 
 void screen_look_render(framebuffer_t *fb, const look_t *look)
 {
+    static const word_t k_layouts[LAYOUT_COUNT] = {
+        [LAYOUT_AIR] = WORD_AIR, [LAYOUT_CLIMATE] = WORD_CLIMATE};
+    // Letters in every language: the styles have no names.
+    static const char *const k_styles[STYLE_COUNT] = {
+        [STYLE_CARDS] = "A", [STYLE_LINES] = "B", [STYLE_LIST] = "C"};
     const language_t *language = language_of(look);
     const menu_header_t header = menu_header_of(language, WORD_SCREEN);
     menu_draw_page(fb, &header);
-    for (int32_t i = 0; i < LINE_COUNT; ++i) {
-        const line_t *line = &k_lines[i];
-        if (i > 0) {
-            gfx_hline(fb, MENU_MARGIN, menu_line_y(i) - 1, (int32_t)fb->width - 2 * MENU_MARGIN,
-                      ink_in(fb, INK_SECONDARY));
+    for (int32_t style = 0; style < STYLE_COUNT; ++style) {
+        (void)menu_write(fb, MENU_ABOUT_X, LETTER_X, FIRST_Y + style * STEP_Y + LETTER_DOWN,
+                         &font_roboto_text_40, k_styles[style], INK_PRIMARY);
+        for (int32_t layout = 0; layout < LAYOUT_COUNT; ++layout) {
+            draw_option(fb, look, (layout_id_t)layout, (style_id_t)style);
         }
-        menu_draw_line(fb, i, line->icon, language->words[line->name]);
-        for (uint8_t option = 0u; option < look_option_count(line->item); ++option) {
-            draw_option(fb, menu_line_y(i), line->item, option, look);
-        }
+    }
+    for (int32_t layout = 0; layout < LAYOUT_COUNT; ++layout) {
+        (void)menu_write(fb, MENU_ABOUT_X, FIRST_X + layout * STEP_X + BUTTON_W / 2, NAME_BASELINE,
+                         &font_roboto_text_32, language->words[k_layouts[layout]], INK_PRIMARY);
     }
 }

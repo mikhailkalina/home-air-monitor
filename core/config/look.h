@@ -83,6 +83,20 @@ typedef struct {
     uint8_t chosen[LOOK_ITEM_COUNT];  // by look_item_t, one of its options above
 } look_t;
 
+// What one tap chooses: `item` is to be `option`, which it may be already. A picture of a home
+// screen (ui/screen_look.h) is of a layout and of a style, and chooses both at once.
+typedef struct {
+    look_item_t item;
+    uint8_t option;
+} look_choice_t;
+
+#define LOOK_CHOICES_MAX 2
+
+typedef struct {
+    look_choice_t of[LOOK_CHOICES_MAX];
+    uint8_t count;
+} look_choices_t;
+
 // Air, on cards, Celsius, hPa, in English.
 look_t look_default(void);
 

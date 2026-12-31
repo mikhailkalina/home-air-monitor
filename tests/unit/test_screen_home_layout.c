@@ -426,7 +426,7 @@ static void the_arrow_is_as_high_as_the_time(void)
 
 static uint8_t g_before[PANEL_W / 2 * PANEL_H];
 
-// Where else a sign's change is seen: whether touch works, on the menu's icon as well; whether it
+// Where else a sign's change is seen: whether touch works, on the menu's button as well; whether it
 // is on USB, in the seconds after the time.
 static span_t also_place_of(sign_t sign)
 {
@@ -434,7 +434,7 @@ static span_t also_place_of(sign_t sign)
         gfx_measure_text(&font_roboto_time_40, "16.10 14:07") + SCREEN_HOME_TIME_X;
     switch (sign) {
         case SIGN_TOUCH:
-            return (span_t){MENU_ICON_X, MENU_ICON_X + home_icons.menu.width};
+            return (span_t){BUTTON_CORNER_X, BUTTON_CORNER_X + BUTTON_CORNER_W};
         case SIGN_BATTERY:
             return (span_t){minutes, minutes + gfx_measure_text(&font_roboto_seconds_28, ":42")};
         case SIGN_USB:

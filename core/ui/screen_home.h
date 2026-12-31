@@ -39,7 +39,9 @@ extern "C" {
 
 // What a tap at (x, y) asks for: MENU_OPEN on the three stripes in the corner; MENU_HISTORY of the
 // reading under the finger, anywhere under the bar; or nothing, on the time and on the bar's signs.
-menu_answer_t screen_home_answer(const look_t *look, uint16_t x, uint16_t y);
+// Nothing anywhere while the screen says that no touch is answered: `touch` is what it says, and
+// its stripes are off then.
+menu_answer_t screen_home_answer(const look_t *look, touch_status_t touch, uint16_t x, uint16_t y);
 
 // Repaints the whole of `fb` as `look` has chosen. Every primitive clips, so a buffer smaller
 // than the 960x540 a layout is made for renders a cropped screen rather than corrupting memory.

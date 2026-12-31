@@ -18,13 +18,17 @@ extern "C" {
 
 // A number in a name is the pictures' side in pixels.
 typedef struct {
+    // In a home screen that stands in little on the page of its looks: none but for the four that a
+    // layout has large.
+    icon_t symbol_24[QUANTITY_COUNT];
     // Before a name: what is measured. None for QUANTITY_VOC_INDEX, which no screen shows.
     icon_t symbol_34[QUANTITY_COUNT];
     icon_t symbol_40[QUANTITY_COUNT];
     // After it; none for VM_MARK_NONE.
     icon_t mark_28[VM_MARK_COUNT];
     icon_t mark_34[VM_MARK_COUNT];
-    // In a number's place; none for VAL_OK and VAL_STALE.
+    // In a number's place; none for VAL_OK and VAL_STALE. The smallest on the sensors' page.
+    icon_t state_34[VAL_STATUS_COUNT];
     icon_t state_60[VAL_STATUS_COUNT];
     icon_t state_72[VAL_STATUS_COUNT];
     icon_t state_110[VAL_STATUS_COUNT];
@@ -32,20 +36,17 @@ typedef struct {
     // Before a word, or in its place, saying the same; none for AIR_LEVEL_UNKNOWN.
     icon_t face_32[AIR_LEVEL_COUNT];
     icon_t dot;  // between a name and its word
-    // Before the names of the lines of the menu and of its pages; a unit's line has its quantity's
-    // symbol_34.
+    // Before the names on the menu's tiles.
     icon_t screen;
-    icon_t layout;
-    icon_t style;
     icon_t language;
     icon_t firmware;
     icon_t diagnostics;
     icon_t sensors;
-    icon_t history;
     icon_t card_line;
     icon_t network;
-    icon_t back;  // on the button that leads from a page to the one before it
-    icon_t on;    // at the end of a line that leads to one
+    icon_t history;  // on the card's page: the graphs, which need no card
+    icon_t back;     // on the arrows that turn over pages and times
+    icon_t on;
     // In the bar's corner: three stripes that open the menu, and there the way home.
     icon_t menu;
     icon_t house;

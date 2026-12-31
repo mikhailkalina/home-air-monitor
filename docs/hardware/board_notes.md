@@ -623,6 +623,8 @@ across the data transfer is inverted against this sequence.
   While a full refresh waits for the panel's minimum interval, partial ones go
   on, to 20 at most; the diagnostics screen's own redraws are not counted while
   it is up (ADR 0038).
+- **From page to page of the menu nothing counts them** (ADR 0034, amended): the owner saw no trace of the pages before in 85 partial refreshes in a row, by eye, on
+  2026-12-31. Home clears them with a full one.
 - **A partial refresh costs by its rows, never by its area**: about 0.24 s and
   1.8 ms a row. A full one takes about 1.8 s: the vendor's clear, 1.21 s, a
   difference pass of 0.11 and a draw from white of 0.43-0.46 (ADR 0035).
@@ -720,6 +722,7 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
   8,731 are left at the least, some 21 KB less: 6 for the task's stack, the rest the connection's and the radio's. The image itself lies in PSRAM meanwhile, 1.8 MB of 6.6 free.
 - **A flash that is written and a radio that receives do not go together**: no packet is taken while a sector is erased, some 50 ms, and TCP's waits grow over what is lost. 1.7 MB came at 6 to 22 KB/s beside the
   writing and at 330 to 366 without it (2026-12-31). What is large is fetched into PSRAM first.
+- **The menu in tiles** (ADR 0058, amended 2026-12-31) takes 1 KB more of it for good: 32,847 bytes are free with a session, 28,787 at the least (2026-12-31).
 - **"IRAM 100 % used" in `idf.py size` is not a shortage.** IRAM and DRAM are
   two views onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
@@ -939,23 +942,17 @@ its entry.
     read, so it is the owner's to see.
 - **The history of the readings** (ADR 0062), recorded since 2026-12-30, its graphs accepted by the owner that day ("The history of the
   readings" in the log); still to be seen:
-  - how long the glass takes from a tap: the simulator has 1.8 s for a graph that opens and 0.85 for another period, both by
-    the panel alone; a week's, which is 160 KB of flash, once there is a week, a month's, 690 KB, and a stretch far back, up to a megabyte;
-  - the event loop's stack once a graph has been drawn, 3,468 bytes being left without;
+  - how long the glass takes from a tap: 1.3 s for a graph that opens from the page "Sensors" and 1.9 from home, with a day of records (2026-12-31); a week's, which is 160 KB of flash, once there is a week, a month's, 690 KB, and a stretch far back, up to a megabyte;
   - a finger between two readings, and whether anybody finds without being told that a reading answers;
   - on a battery: a record for each wake that measured, and the ring's end after a sleep;
   - a sector's erasure, every four hours on USB: whether anything shows of the some tens of milliseconds.
 - **The languages** (ADR 0061), on the board since 2026-12-29 and working, by the owner ("The languages on the board"); one by one
   still to be seen:
   - the page of them: a tap on each, and the menu's globe told for what it is by whoever cannot read the word;
-  - the pictures before the menu's lines (ADR 0058, amended), accepted by the owner, but not yet asked of anybody who has
+  - the pictures on the menu's tiles (ADR 0058, amended), accepted by the owner while they stood before its lines, but not yet asked of anybody who has
     to guess them;
-  - the menu in sections (ADR 0058, amended): the page "Screen", the pictures before it and before the firmware;
   - the diagnostics as one table (ADR 0041, amended): its columns, the lines of the card and of the power, the clock at the end
     of the power's, "ejected" and "lent to a PC" in the card's;
-  - what leads somewhere in a frame (ADR 0058, amended): whether the house is told from the way back at a glance; whether
-    anybody taps a page's name, which opens nothing; the frame's 2 px in the grey of a line, whole and as
-    dark at the corners; the stripes grey in a dark frame while touch is asleep;
   - letters with uprights of one thickness, and the small rings of the percent and the degree (ADR 0057), by whoever saw them uneven;
   - the icons drawn for each of their sizes and the service screens in Roboto (ADR 0057 and 0060, amended 2026-12-29), on the board
     since that evening: whether the white between the gauge's marks, the thermometer's walls, a face's eyes and the drop's light
@@ -965,6 +962,15 @@ its entry.
   - the comma of the large numbers, raised by a twenty-fourth of their size, at a glance and close up;
   - Cyrillic and Lithuanian letters at the sizes of names and words, "ў", "ї" and "ė" above all, whose marks are thin;
   - the choice after a restart, an update and a deep sleep.
+- **The menu in tiles** (ADR 0058 and 0062, amended 2026-12-31), on the board since that day ("The menu in tiles" in the log); to be seen:
+  - quick taps, a second one before the first page stands: it goes by what the glass showed;
+  - whether a button that is off is told from one that is not at a glance, a grey frame from a dark one: the arrow at the last page, the stripes at home while touch is asleep;
+  - whether the way in the header is taken for one, and "Menu" tapped to go back; whether anybody taps the page's own name, which does nothing;
+  - whether the second page is found; and the firmware's tile with an offer, which nobody sees who does not turn to it. The home screen says nothing of an offer;
+  - the diagnostics' count over days: that it is "No errors" on an ordinary one and not a number that everybody learns to pass over;
+  - the six pictures, 156 px wide, and the stroke of the graph's three signs;
+  - the first tap after a boot on USB, which counts once the glass has the sign that touch works;
+  - the internal RAM left beside a phone and while an image is fetched.
 - **The date, the seconds and the card** (ADR 0023, 0057 and 0064), on the board since 2026-12-30, the card's page accepted by the owner that day
   ("The card on the screen" in the log); still to be seen:
   - by eye: the open arrow, whose lines are 4 px; the grey seconds at 28 px, which change with every redraw, and what they leave when USB goes; the card's

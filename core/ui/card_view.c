@@ -78,13 +78,12 @@ static void build_room(card_view_t *v, const card_facts_t *facts, const language
 typedef enum {
     ROOM_NOT_SHOWN = 0,
     ROOM_SHOWN,       // if it is known; else `instead`
-    ROOM_IS_AWAITED,  // ... else how far the count of it is; in the menu that it is counted
+    ROOM_IS_AWAITED,  // ... else how far the count of it is; and it is in the menu too
 } room_t;
 
 typedef struct {
     word_t title;
-    word_t what;   // the menu's, and ...
-    word_t means;  // ... what that means; WORD_COUNT for nothing
+    word_t in_short;  // the menu's
     word_t instead;
     word_t advice;
     card_button_t button;
@@ -92,61 +91,38 @@ typedef struct {
 } says_t;
 
 static const says_t k_says[CARD_STATUS_COUNT] = {
-    [CARD_SEARCHING] = {WORD_CARD_SEARCHING, WORD_CARD_SEARCHING, WORD_COUNT, WORD_NOT_KNOWN_YET,
+    [CARD_SEARCHING] = {WORD_CARD_SEARCHING, WORD_CARD_SEARCHING, WORD_NOT_KNOWN_YET,
                         WORD_ADVICE_SEARCHING, CARD_BUTTON_NONE, ROOM_NOT_SHOWN},
-    [CARD_UNAVAILABLE] = {WORD_CARD_FAILED, WORD_RECORDING_UNAVAILABLE, WORD_COUNT,
-                          WORD_RECORDING_UNAVAILABLE, WORD_ADVICE_UNAVAILABLE, CARD_BUTTON_NONE,
-                          ROOM_NOT_SHOWN},
-    [CARD_LENT] = {WORD_CARD_LENT, WORD_USB_DISK, WORD_RECORDING_PAUSED, WORD_RECORDING_PAUSED,
-                   WORD_ADVICE_LENT, CARD_BUTTON_NONE, ROOM_NOT_SHOWN},
-    [CARD_EJECTED] = {WORD_CARD_EJECTED, WORD_CARD_DISCONNECTED, WORD_MAY_BE_REMOVED,
-                      WORD_CARD_DISCONNECTED, WORD_ADVICE_EJECTED, CARD_BUTTON_USE, ROOM_NOT_SHOWN},
-    [CARD_LOST] = {WORD_CARD_LOST, WORD_CARD_LOST, WORD_COUNT, WORD_RECORDING_STOPPED,
-                   WORD_ADVICE_LOST, CARD_BUTTON_CHECK, ROOM_NOT_SHOWN},
-    [CARD_UNREADABLE] = {WORD_CARD_UNREADABLE, WORD_CARD_UNREADABLE, WORD_COUNT,
-                         WORD_RECORDING_UNAVAILABLE, WORD_ADVICE_UNREADABLE, CARD_BUTTON_CHECK,
-                         ROOM_NOT_SHOWN},
-    [CARD_ABSENT] = {WORD_CARD_ABSENT, WORD_CARD_ABSENT, WORD_COUNT, WORD_RECORDING_UNAVAILABLE,
+    [CARD_UNAVAILABLE] = {WORD_CARD_FAILED, WORD_RECORDING_UNAVAILABLE, WORD_RECORDING_UNAVAILABLE,
+                          WORD_ADVICE_UNAVAILABLE, CARD_BUTTON_NONE, ROOM_NOT_SHOWN},
+    [CARD_LENT] = {WORD_CARD_LENT, WORD_USB_DISK, WORD_RECORDING_PAUSED, WORD_ADVICE_LENT,
+                   CARD_BUTTON_NONE, ROOM_NOT_SHOWN},
+    [CARD_EJECTED] = {WORD_CARD_EJECTED, WORD_CARD_DISCONNECTED, WORD_CARD_DISCONNECTED,
+                      WORD_ADVICE_EJECTED, CARD_BUTTON_USE, ROOM_NOT_SHOWN},
+    [CARD_LOST] = {WORD_CARD_LOST, WORD_CARD_LOST, WORD_RECORDING_STOPPED, WORD_ADVICE_LOST,
+                   CARD_BUTTON_CHECK, ROOM_NOT_SHOWN},
+    [CARD_UNREADABLE] = {WORD_CARD_UNREADABLE, WORD_CARD_UNREADABLE, WORD_RECORDING_UNAVAILABLE,
+                         WORD_ADVICE_UNREADABLE, CARD_BUTTON_CHECK, ROOM_NOT_SHOWN},
+    [CARD_ABSENT] = {WORD_CARD_ABSENT, WORD_CARD_ABSENT, WORD_RECORDING_UNAVAILABLE,
                      WORD_ADVICE_ABSENT, CARD_BUTTON_CHECK, ROOM_NOT_SHOWN},
-    [CARD_FULL] = {WORD_CARD_FULL, WORD_CARD_FULL, WORD_RECORDING_STOPPED, WORD_RECORDING_STOPPED,
-                   WORD_ADVICE_FULL, CARD_BUTTON_EJECT, ROOM_SHOWN},
-    [CARD_FAILED] = {WORD_CARD_FAILED, WORD_CARD_FAILED, WORD_COUNT, WORD_RECORDING_STOPPED,
-                     WORD_ADVICE_FAILED, CARD_BUTTON_EJECT, ROOM_NOT_SHOWN},
-    [CARD_LOW] = {WORD_CARD_LOW, WORD_CARD_LOW, WORD_COUNT, WORD_COUNT, WORD_ADVICE_LOW,
-                  CARD_BUTTON_EJECT, ROOM_IS_AWAITED},
-    [CARD_RECORDING] = {WORD_CARD_RECORDING, WORD_CARD_RECORDING, WORD_COUNT, WORD_COUNT,
-                        WORD_ADVICE_RECORDING, CARD_BUTTON_EJECT, ROOM_IS_AWAITED},
-    [CARD_READY] = {WORD_CARD_READY, WORD_CARD_READY, WORD_WAITING_FOR_DATA, WORD_WAITING_FOR_DATA,
-                    WORD_ADVICE_READY, CARD_BUTTON_EJECT, ROOM_SHOWN},
+    [CARD_FULL] = {WORD_CARD_FULL, WORD_CARD_FULL, WORD_RECORDING_STOPPED, WORD_ADVICE_FULL,
+                   CARD_BUTTON_EJECT, ROOM_SHOWN},
+    [CARD_FAILED] = {WORD_CARD_FAILED, WORD_CARD_FAILED, WORD_RECORDING_STOPPED, WORD_ADVICE_FAILED,
+                     CARD_BUTTON_EJECT, ROOM_NOT_SHOWN},
+    [CARD_LOW] = {WORD_CARD_LOW, WORD_CARD_LOW, WORD_COUNT, WORD_ADVICE_LOW, CARD_BUTTON_EJECT,
+                  ROOM_IS_AWAITED},
+    [CARD_RECORDING] = {WORD_CARD_RECORDING, WORD_CARD_RECORDING, WORD_COUNT, WORD_ADVICE_RECORDING,
+                        CARD_BUTTON_EJECT, ROOM_IS_AWAITED},
+    [CARD_READY] = {WORD_CARD_READY, WORD_CARD_READY, WORD_WAITING_FOR_DATA, WORD_ADVICE_READY,
+                    CARD_BUTTON_EJECT, ROOM_SHOWN},
 };
 
-static const says_t k_ejecting = {
-    WORD_CARD_EJECTING,       WORD_CARD_EJECTING, WORD_COUNT,     WORD_DO_NOT_REMOVE,
-    WORD_RECORDING_WILL_STOP, CARD_BUTTON_NONE,   ROOM_NOT_SHOWN,
-};
+static const says_t k_ejecting = {WORD_CARD_EJECTING,       WORD_CARD_EJECTING, WORD_DO_NOT_REMOVE,
+                                  WORD_RECORDING_WILL_STOP, CARD_BUTTON_NONE,   ROOM_NOT_SHOWN};
 
 static word_t count_of_room(const card_facts_t *facts)
 {
     return (facts->space == CARD_SPACE_COUNTING) ? WORD_COUNTING_SPACE : WORD_SPACE_UNKNOWN;
-}
-
-// "Recording · 9.6 GB free", "The card is full · Recording stopped", "No card found".
-static void build_summary(card_view_t *v, const says_t *says, const card_facts_t *facts,
-                          const language_t *language)
-{
-    char means[CARD_VIEW_LINE_MAX] = "";
-    if (says->means != WORD_COUNT) {
-        (void)text_append_str(means, sizeof(means), 0u, language->words[says->means]);
-    } else if (says->room == ROOM_IS_AWAITED && card_room_known(facts)) {
-        fill_size(means, WORD_FREE_SPACE, facts->free_bytes, language);
-    } else if (says->room == ROOM_IS_AWAITED && facts->space == CARD_SPACE_COUNTING) {
-        (void)text_append_str(means, sizeof(means), 0u, language->words[WORD_COUNTING_SPACE]);
-    }
-    size_t len = text_append_str(v->summary, sizeof(v->summary), 0u, language->words[says->what]);
-    if (means[0] != '\0') {
-        len = text_append_str(v->summary, sizeof(v->summary), len, SEPARATOR);
-        (void)text_append_str(v->summary, sizeof(v->summary), len, means);
-    }
 }
 
 // When it was last looked at, for a status that a look can change.
@@ -179,7 +155,11 @@ void card_view_build(card_view_t *v, card_status_t status, const card_facts_t *f
     const says_t *says = ejecting ? &k_ejecting : &k_says[status];
     v->status = status;
     v->title = language->words[says->title];
-    build_summary(v, says, facts, language);
+    v->in_short = language->words[says->in_short];
+    if (says->room == ROOM_IS_AWAITED && card_room_known(facts)) {
+        card_view_size_text(v->free_in_short, sizeof(v->free_in_short), facts->free_bytes,
+                            language);
+    }
     v->button = says->button;
     const bool failed = facts->eject_failed && says->button == CARD_BUTTON_EJECT;
     v->advice = language->words[failed ? WORD_EJECT_FAILED : says->advice];
@@ -200,6 +180,6 @@ bool card_view_equal(const card_view_t *a, const card_view_t *b)
     return a->status == b->status && a->title == b->title && a->instead == b->instead &&
            a->free_unit == b->free_unit && a->used_permille == b->used_permille &&
            a->advice == b->advice && a->button == b->button &&
-           strcmp(a->summary, b->summary) == 0 && strcmp(a->free_number, b->free_number) == 0 &&
-           strcmp(a->used, b->used) == 0 && strcmp(a->total, b->total) == 0;
+           strcmp(a->free_number, b->free_number) == 0 && strcmp(a->used, b->used) == 0 &&
+           strcmp(a->total, b->total) == 0;
 }

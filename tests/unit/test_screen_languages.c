@@ -34,39 +34,28 @@ static menu_answer_t answer(uint16_t x, uint16_t y)
     return screen_languages_answer(&look, x, y);
 }
 
-static menu_answer_t answer_at(finger_at_t at)
-{
-    return answer(at.x, at.y);
-}
-
 static bool all(uint8_t gray, int32_t x0, int32_t y0, int32_t x1, int32_t y1)
 {
     return pixels_all(&g_fb, gray, x0, y0, x1, y1);
 }
 
-// Its frame alone, for that is what `on_language()` finds its middle by.
-static rect_t button_of(language_id_t language)
-{
-    const finger_at_t middle = on_language(language);
-    return (rect_t){.x = (uint16_t)(middle.x - SCREEN_LANGUAGES_BUTTON_W / 2),
-                    .y = (uint16_t)(middle.y - MENU_LINE_H / 2 + MENU_BUTTON_Y),
-                    .w = SCREEN_LANGUAGES_BUTTON_W,
-                    .h = MENU_BUTTON_H};
-}
-
 static void every_language_has_a_button_and_answers_all_over_it(void)
 {
     for (unsigned i = 0u; i < LANGUAGE_COUNT; ++i) {
-        HAC_CHECK(on_language((language_id_t)i).x != 0u);  // it is there
-        const rect_t r = button_of((language_id_t)i);
+        const rect_t r = screen_languages_place((language_id_t)i);
+        HAC_CHECK(r.w != 0u);  // it is there
         const uint16_t xs[] = {r.x, (uint16_t)(r.x + r.w - 1u)};
         const uint16_t ys[] = {r.y, (uint16_t)(r.y + r.h - 1u)};
         for (size_t corner = 0u; corner < 4u; ++corner) {
             const menu_answer_t a = answer(xs[corner % 2u], ys[corner / 2u]);
             HAC_CHECK_EQ_INT(a.action, MENU_CHOICE);
-            HAC_CHECK_EQ_INT(a.item, LOOK_LANGUAGE);
-            HAC_CHECK_EQ_INT(a.option, i);
+            HAC_CHECK_EQ_INT(a.choices.count, 1);
+            HAC_CHECK_EQ_INT(a.choices.of[0].item, LOOK_LANGUAGE);
+            HAC_CHECK_EQ_INT(a.choices.of[0].option, i);
         }
+        // The tests of the other layers tap where fingers.h says.
+        const finger_at_t at = on_language((language_id_t)i);
+        HAC_CHECK_EQ_INT(answer(at.x, at.y).choices.of[0].option, i);
     }
 }
 
@@ -77,7 +66,7 @@ static void the_chosen_one_alone_is_black_and_each_name_fits(void)
         look.chosen[LOOK_LANGUAGE] = chosen;
         screen_languages_render(&g_fb, &look);
         for (unsigned i = 0u; i < LANGUAGE_COUNT; ++i) {
-            const rect_t r = button_of((language_id_t)i);
+            const rect_t r = screen_languages_place((language_id_t)i);
             const uint8_t paper = (i == chosen) ? INK_PRIMARY : INK_BACKGROUND;
             const int32_t left = r.x + 2;
             const int32_t right = r.x + r.w - 2;
@@ -108,7 +97,7 @@ static void beside_the_buttons_is_nothing(void)
     HAC_CHECK_EQ_INT(answer(600u, 72u).action, MENU_NOTHING);
     HAC_CHECK_EQ_INT(answer(0u, 100u).action, MENU_NOTHING);
     HAC_CHECK_EQ_INT(answer(PANEL_W - 1, 100u).action, MENU_NOTHING);
-    HAC_CHECK_EQ_INT(answer_at(in_menu_line(SCREEN_LANGUAGES_ROWS, 300u)).action, MENU_NOTHING);
+    HAC_CHECK_EQ_INT(answer(300u, 73u + 5u * 77u).action, MENU_NOTHING);  // under the last row
     HAC_CHECK_EQ_INT(answer(300u, PANEL_H - 1).action, MENU_NOTHING);
 }
 

@@ -290,14 +290,6 @@ bool view_model_same_numbers(const air_sample_t *a, const air_sample_t *b, const
 
 // --- one quantity by itself ---------------------------------------------------
 
-static look_item_t choice_of_unit(quantity_t quantity)
-{
-    if (quantity == QUANTITY_TEMPERATURE) {
-        return LOOK_TEMPERATURE;
-    }
-    return (quantity == QUANTITY_PRESSURE) ? LOOK_PRESSURE : LOOK_ITEM_COUNT;
-}
-
 vm_quantity_t view_model_describe(quantity_t quantity, const look_t *look)
 {
     const language_t *language = language_of(look);
@@ -305,8 +297,7 @@ vm_quantity_t view_model_describe(quantity_t quantity, const look_t *look)
     return (vm_quantity_t){.name = said(&k_names[quantity].full, language),
                            .unit = said(&unit->name, language),
                            .scale = unit->scale,
-                           .offset = unit->offset,
-                           .chosen_by = choice_of_unit(quantity)};
+                           .offset = unit->offset};
 }
 
 void view_model_value_text(char *dst, size_t cap, quantity_t quantity, float value,
@@ -394,8 +385,7 @@ static size_t append_date(char *dst, size_t cap, size_t len, const civil_time_t 
     return len;
 }
 
-// Its places without its digits, for a time that is not known.
-static void dash_digits(char *text)
+void view_model_dash_digits(char *text)
 {
     for (char *p = text; *p != '\0'; ++p) {
         if (*p >= '0' && *p <= '9') {
@@ -470,8 +460,8 @@ static void build_updated(view_model_t *vm, uint64_t at_wall_ms, const time_zone
                             at.second);
     }
     if (at_wall_ms == 0u) {
-        dash_digits(vm->updated_text);
-        dash_digits(vm->updated_seconds);
+        view_model_dash_digits(vm->updated_text);
+        view_model_dash_digits(vm->updated_seconds);
     }
 }
 

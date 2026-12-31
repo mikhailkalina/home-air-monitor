@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // What there is to tap (core/ui/button.h): one outline with round corners on every screen, turned
-// over where it is chosen; and the corner's button, on the home screen and on the menu's pages the
-// same but for what is in it.
+// over where it is chosen and faint where it asks for nothing; and the corner's button, on the home
+// screen and on the menu's pages the same but for what is in it.
 
 #include "ui/button.h"
 
@@ -62,18 +62,38 @@ static void check_a_button(const rect_t *r, uint8_t line, uint8_t inside)
     HAC_CHECK(all(INK_BACKGROUND, right, r->y, right + 5, bottom));
 }
 
-static void a_button_is_an_outline_and_the_chosen_one_is_black(void)
+static void a_button_is_an_outline_black_if_chosen_and_faint_if_off(void)
 {
+    static const struct {
+        button_state_t state;
+        uint8_t line;
+        button_inks_t inks;
+    } k_cases[] = {
+        {BUTTON_AVAILABLE, INK_SECONDARY, {INK_PRIMARY, INK_SECONDARY, INK_BACKGROUND}},
+        {BUTTON_CHOSEN, INK_PRIMARY, {INK_BACKGROUND, INK_BACKGROUND, INK_PRIMARY}},
+        {BUTTON_OFF, INK_HOME_FAINT, {INK_HOME_FAINT, INK_HOME_FAINT, INK_BACKGROUND}},
+    };
     const rect_t place = {100u, 50u, 157u, 59u};
-    framebuffer_clear(&g_fb, INK_BACKGROUND);
-    button_inks_t inks = button_draw(&g_fb, &place, false);
-    HAC_CHECK(inks.ink == INK_PRIMARY && inks.paper == INK_BACKGROUND);
-    check_a_button(&place, INK_SECONDARY, INK_BACKGROUND);
+    for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
+        framebuffer_clear(&g_fb, INK_BACKGROUND);
+        const button_inks_t inks = button_draw(&g_fb, &place, k_cases[i].state);
+        HAC_CHECK_EQ_INT(inks.ink, k_cases[i].inks.ink);
+        HAC_CHECK_EQ_INT(inks.second, k_cases[i].inks.second);
+        HAC_CHECK_EQ_INT(inks.paper, k_cases[i].inks.paper);
+        check_a_button(&place, k_cases[i].line, k_cases[i].inks.paper);
+    }
+}
 
-    framebuffer_clear(&g_fb, INK_BACKGROUND);
-    inks = button_draw(&g_fb, &place, true);
-    HAC_CHECK(inks.ink == INK_BACKGROUND && inks.paper == INK_PRIMARY);
-    check_a_button(&place, INK_PRIMARY, INK_PRIMARY);
+// Its left and its upper edge are its own, and the others the next one's.
+static void two_buttons_side_by_side_share_no_column(void)
+{
+    const rect_t reach = {90u, 463u, 156u, 77u};
+    HAC_CHECK(button_reached(&reach, 90u, 463u));
+    HAC_CHECK(button_reached(&reach, 245u, 539u));
+    HAC_CHECK(!button_reached(&reach, 89u, 463u));
+    HAC_CHECK(!button_reached(&reach, 246u, 463u));
+    HAC_CHECK(!button_reached(&reach, 90u, 462u));
+    HAC_CHECK(!button_reached(&reach, 90u, 540u));
 }
 
 // `icon` in the middle of the corner's button on `fb`, to the pixel that a half may be off, and
@@ -100,17 +120,24 @@ static void check_the_corner(const framebuffer_t *fb, const icon_t *icon, uint8_
 
 // A finger that has opened the menu is on the way back from it: the two are one button, whose
 // outline stands still while what is in it turns from stripes into a house.
-static void the_corners_button_is_one_on_all_screens(void)
+static void draw_home(touch_status_t touch)
 {
     const look_t look = look_default();
     const time_zone_t zone = time_zone_eu(0);
     air_reading_t reading;
     air_reading_init(&reading);
-    reading.touch = TOUCH_WORKS;
+    reading.touch = touch;
     static view_model_t home;
     view_model_build(&home, &reading, 0u, &zone, &look);
     screen_home_render(&g_fb, &home, &look);
-    screen_menu_render(&g_menu, &look, "", "", "");
+}
+
+static void the_corners_button_is_one_on_all_screens(void)
+{
+    static const screen_menu_view_t k_nothing_to_say;
+    const look_t look = look_default();
+    draw_home(TOUCH_WORKS);
+    screen_menu_render(&g_menu, &look, &k_nothing_to_say);
 
     const rect_t button = {BUTTON_CORNER_X, BUTTON_BAR_Y, BUTTON_CORNER_W, BUTTON_BAR_H};
     HAC_CHECK(all(INK_SECONDARY, button.x + RADIUS, button.y, button.x + button.w - RADIUS,
@@ -122,6 +149,18 @@ static void the_corners_button_is_one_on_all_screens(void)
     const rect_t below = {0u, 53u, BUTTON_CORNER_REACH_W - 5u, 14u};
     HAC_CHECK_EQ_INT(pixels_that_differ(&g_fb, above, &g_menu, above), 0);
     HAC_CHECK_EQ_INT(pixels_that_differ(&g_fb, below, &g_menu, below), 0);
+}
+
+// Asleep the device answers no finger, and its one button in the bar says so, outline and all.
+static void the_corner_is_faint_while_no_touch_is_answered(void)
+{
+    draw_home(TOUCH_OFF);
+    const int32_t right = BUTTON_CORNER_X + BUTTON_CORNER_W;
+    HAC_CHECK(all(INK_HOME_FAINT, BUTTON_CORNER_X + RADIUS, BUTTON_BAR_Y, right - RADIUS,
+                  BUTTON_BAR_Y + LINE_PX));
+    HAC_CHECK(all(INK_HOME_FAINT, BUTTON_CORNER_X, BUTTON_BAR_Y + RADIUS, BUTTON_CORNER_X + LINE_PX,
+                  BUTTON_BAR_Y + BUTTON_BAR_H - RADIUS));
+    check_the_corner(&g_fb, &home_icons.menu, INK_HOME_FAINT);
 }
 
 static void a_finger_reaches_the_corner_past_its_outline(void)
@@ -142,8 +181,10 @@ int main(void)
 {
     framebuffer_init(&g_fb, g_pixels, sizeof(g_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
     framebuffer_init(&g_menu, g_menu_pixels, sizeof(g_menu_pixels), PANEL_W, PANEL_H, PIXFMT_GRAY4);
-    HAC_RUN(a_button_is_an_outline_and_the_chosen_one_is_black);
+    HAC_RUN(a_button_is_an_outline_black_if_chosen_and_faint_if_off);
+    HAC_RUN(two_buttons_side_by_side_share_no_column);
     HAC_RUN(the_corners_button_is_one_on_all_screens);
+    HAC_RUN(the_corner_is_faint_while_no_touch_is_answered);
     HAC_RUN(a_finger_reaches_the_corner_past_its_outline);
     return hac_test_summary();
 }

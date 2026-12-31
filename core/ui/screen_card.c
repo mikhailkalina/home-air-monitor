@@ -55,7 +55,7 @@ static const menu_foot_button_t k_actions[] = {
 };
 
 static const menu_foot_button_t k_question[] = {
-    {WORD_CANCEL, {.action = MENU_BACK}},
+    {WORD_CANCEL, {.action = MENU_CARD}},
     {WORD_EJECT, {.action = MENU_CARD_ASK, .work = CARD_WORK_EJECT}},
 };
 #define QUESTION_BUTTONS (sizeof(k_question) / sizeof(k_question[0]))
@@ -64,7 +64,7 @@ static const menu_foot_button_t k_question[] = {
 
 menu_answer_t screen_card_answer(const look_t *look, card_button_t button, uint16_t x, uint16_t y)
 {
-    if (menu_line_at(y) == MENU_NO_LINE) {
+    if (menu_on_header(y)) {
         const menu_header_t header = menu_header_of(language_of(look), WORD_CARD);
         return menu_header_answer(&header, x, y);
     }
@@ -135,13 +135,12 @@ void screen_card_render(framebuffer_t *fb, const look_t *look, const card_view_t
 
 static menu_header_t header_of_the_question(const language_t *language)
 {
-    return (menu_header_t){.back = language->words[WORD_CARD],
-                           .title = language->words[WORD_EJECTION]};
+    return menu_header_under(language, WORD_CARD, MENU_CARD, language->words[WORD_EJECTION]);
 }
 
 menu_answer_t screen_card_eject_answer(const look_t *look, uint16_t x, uint16_t y)
 {
-    if (menu_line_at(y) == MENU_NO_LINE) {
+    if (menu_on_header(y)) {
         const menu_header_t header = header_of_the_question(language_of(look));
         return menu_header_answer(&header, x, y);
     }

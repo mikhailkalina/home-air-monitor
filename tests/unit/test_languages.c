@@ -59,7 +59,7 @@ static bool is_filled(word_t word)
 {
     static const word_t k_filled[] = {
         WORD_WRITTEN,    WORD_FETCHED,    WORD_NO_MEASUREMENTS_SINCE,
-        WORD_FREE_SPACE, WORD_USED_SPACE, WORD_TOTAL_SPACE,
+        WORD_ERRORS,     WORD_USED_SPACE, WORD_TOTAL_SPACE,
         WORD_CHECKED_AT, WORD_CHECKED_ON, WORD_VERSION_AVAILABLE,
     };
     for (size_t i = 0u; i < sizeof(k_filled) / sizeof(k_filled[0]); ++i) {
@@ -113,37 +113,10 @@ static void the_airs_words_are_five(void)
     in_every_language(check_the_airs_words);
 }
 
-// Whether `holds` names `first`, as the page calls it, and `more` things after it.
-static void check_what_a_page_holds(const language_t *language, word_t holds, word_t first,
-                                    unsigned more)
-{
-    const char *said = language->words[holds];
-    const size_t length = strlen(language->words[first]);
-    check(strncmp(said, language->words[first], length) == 0, said, __LINE__);
-    check(said[length] == ',' && count_of(said, ", ") == more, said, __LINE__);
-}
-
-// The menu says in a few words what is behind a line of it, and calls the first line of the pages
-// "Screen" and "Sensors" as these do; what is behind a history begins with the graph.
-static void check_what_the_pages_hold(const language_t *language)
-{
-    check_what_a_page_holds(language, WORD_SCREEN_HOLDS, WORD_LAYOUT, 1u);
-    check_what_a_page_holds(language, WORD_SENSORS_HOLD, WORD_HISTORY, 1u);
-    check(count_of(language->words[WORD_HISTORY_HOLDS], ", ") == 3u, "a graph and three numbers",
-          __LINE__);
-    check(count_of(language->words[WORD_DIAGNOSTICS_HOLDS], ", ") == 2u, "three things", __LINE__);
-}
-
-static void the_pages_are_described_in_a_few_words(void)
-{
-    in_every_language(check_what_the_pages_hold);
-}
-
-// Five buttons side by side, and three numbers.
+// Five buttons side by side.
 static void check_the_historys_words(const language_t *language)
 {
-    static const word_t k_words[] = {WORD_HOUR,  WORD_8_HOURS, WORD_DAY,  WORD_WEEK,
-                                     WORD_MONTH, WORD_MIN,     WORD_MEAN, WORD_MAX};
+    static const word_t k_words[] = {WORD_HOUR, WORD_8_HOURS, WORD_DAY, WORD_WEEK, WORD_MONTH};
     for (size_t i = 0u; i < sizeof(k_words) / sizeof(k_words[0]); ++i) {
         for (size_t j = 0u; j < i; ++j) {
             check(strcmp(language->words[k_words[i]], language->words[k_words[j]]) != 0,
@@ -155,7 +128,7 @@ static void check_the_historys_words(const language_t *language)
     check(language->words[WORD_8_HOURS][0] == '8', "eight", __LINE__);
 }
 
-static void the_periods_and_the_numbers_are_told_apart(void)
+static void the_periods_are_told_apart(void)
 {
     in_every_language(check_the_historys_words);
 }
@@ -211,8 +184,7 @@ int main(void)
 {
     HAC_RUN(no_language_lacks_a_word);
     HAC_RUN(the_airs_words_are_five);
-    HAC_RUN(the_pages_are_described_in_a_few_words);
-    HAC_RUN(the_periods_and_the_numbers_are_told_apart);
+    HAC_RUN(the_periods_are_told_apart);
     HAC_RUN(numbers_and_dates_can_be_written);
     HAC_RUN(every_language_has_a_name_of_its_own);
     HAC_RUN(the_chosen_one_is_spoken);

@@ -22,7 +22,7 @@ extern const font_t font_roboto_text_38;
 extern const font_t font_roboto_text_40;
 extern const font_t font_roboto_text_42;
 
-// What a line of the menu says of the page behind it, and the firmware's version; the small lines
+// What a tile of the menu says under its name, and the firmware's version; the small lines
 // of an update's and an empty cell's screens; the names on the diagnostics screen.
 extern const font_t font_roboto_value_30;
 

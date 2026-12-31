@@ -43,42 +43,32 @@ typedef enum {
     WORD_KILOOHM,
     WORD_MEGAOHM,
     WORD_MMHG,
-    // The menu (ui/screen_menu.h) and its pages, and "Temperature" as above. Each of its lines is
+    // The menu (ui/screen_menu.h) and its pages, and "Temperature" as above. Each of its tiles is
     // named as the page that it opens.
     WORD_MENU,
     WORD_SCREEN,
-    WORD_SCREEN_HOLDS,  // what there is to choose on that page, beginning with WORD_LAYOUT
-    WORD_LAYOUT,
-    WORD_STYLE,
     WORD_PRESSURE,
     WORD_LANGUAGE,
     WORD_DIAGNOSTICS,
-    WORD_DIAGNOSTICS_HOLDS,  // what that screen tells of, in its order
+    WORD_NO_ERRORS,
+    WORD_ERRORS,  // {}: how many
     WORD_FIRMWARE,
     WORD_AIR,      // the layout with CO2 and IAQ large
     WORD_CLIMATE,  // ... with temperature and humidity
-    // The sensors (ui/screen_sensors.h), one of them (ui/screen_sensor.h) and its history
-    // (ui/screen_history.h).
+    // The sensors (ui/screen_sensors.h) and the history of one of them (ui/screen_history.h).
     WORD_SENSORS,
-    WORD_SENSORS_HOLD,  // WORD_HISTORY, and the units
-    WORD_HISTORY,
-    WORD_HISTORY_HOLDS,  // the graph, and the three numbers over it
-    WORD_UNITS,
     WORD_HOUR,  // how long a graph is
     WORD_8_HOURS,
     WORD_DAY,
     WORD_WEEK,
     WORD_MONTH,
-    WORD_MIN,
-    WORD_MEAN,
-    WORD_MAX,
     WORD_NO_DATA,
-    // The recordings' card: its line in the menu and its page (ui/screen_card.h). What it is about
+    // The recordings' card: its tile in the menu and its page (ui/screen_card.h). What it is about
     // (domain/measurement.h's card_status_t), but for CARD_UNAVAILABLE, which is CARD_FAILED's.
     WORD_CARD,
     WORD_CARD_SEARCHING,
     WORD_CARD_LENT,
-    WORD_USB_DISK,  // ... in the menu's line, which has no room for more
+    WORD_USB_DISK,  // ... on the menu's tile, which has no room for more
     WORD_CARD_EJECTED,
     WORD_CARD_LOST,
     WORD_CARD_UNREADABLE,
@@ -96,11 +86,9 @@ typedef enum {
     WORD_WAITING_FOR_DATA,
     WORD_NOT_KNOWN_YET,
     WORD_CARD_DISCONNECTED,
-    WORD_MAY_BE_REMOVED,
     WORD_DO_NOT_REMOVE,
     // Its room; a filled word's {} is a number with one of the two units.
     WORD_FREE,
-    WORD_FREE_SPACE,
     WORD_USED_SPACE,
     WORD_TOTAL_SPACE,
     WORD_COUNTING_SPACE,
@@ -135,7 +123,7 @@ typedef enum {
     WORD_EJECT_QUESTION,
     WORD_RECORDING_WILL_STOP,
     WORD_GRAPHS_STAY,
-    // The network: its line in the menu and its page (ui/screen_network.h). How the network is, or
+    // The network: its tile in the menu and its page (ui/screen_network.h). How the network is, or
     // the broker, or both.
     WORD_NETWORK,
     WORD_BROKER,
@@ -182,8 +170,8 @@ typedef enum {
     WORD_FAULT_BROKER,
     WORD_FAULT_USER,
     WORD_FAULT_NOT_KEPT,
-    // The firmware's page (ui/screen_firmware.h): the two versions, {} being one of them in the
-    // menu's line; its button; and two lines of what that brings about, or how a version comes.
+    // The firmware's page (ui/screen_firmware.h): the two versions, {} being one of them on the
+    // menu's tile; its button; and two lines of what that brings about, or how a version comes.
     WORD_INSTALLED_VERSION,
     WORD_NEW_VERSION,
     WORD_NO_NEW_VERSION,

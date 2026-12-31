@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The history's screen (core/ui/screen_history.h): the curve is where its values are, a period
-// answers where it is drawn, and in every language and unit what is written has room and no
-// character of it is missing. What is written is test_graph_view.c's, the header
-// test_menu_header.c's, and how it looks the golden frames' (tests/golden/).
+// The history's screen (core/ui/screen_history.h): the curve is where its values are, the periods
+// and the arrows beside them answer where they are drawn, and in every language and unit what is
+// written has room and no character of it is missing. What is written is test_graph_view.c's, the
+// header test_menu_header.c's, and how it looks the golden frames' (tests/golden/). Where things
+// stand is written here by numbers of this file's own.
 
 #include "ui/screen_history.h"
 
@@ -24,23 +25,44 @@
 #include "ui/ink.h"
 #include "ui/language.h"
 #include "ui/menu_parts.h"
-#include "ui/screen_sensors.h"
 #include "ui/view_model.h"
 
 #define PANEL_W 960
 #define PANEL_H 540
 #define NOW_S 1798554000u  // 2026-12-29T14:20:00Z
-#define GRAPH_X SCREEN_HISTORY_GRAPH_X
-#define GRAPH_Y SCREEN_HISTORY_GRAPH_Y
-#define GRAPH_RIGHT (GRAPH_X + (int32_t)SCREEN_HISTORY_COLUMNS)
-#define AXIS_Y (GRAPH_Y + SCREEN_HISTORY_GRAPH_H - 1)
+#define HEADER_H 73
+#define MARGIN 20
+#define RIGHT_EDGE 940
+#define GRAPH_X 100
+#define GRAPH_Y 162
+#define GRAPH_RIGHT 940  // the first column after it
+#define AXIS_Y 418
+#define RING_R 7
 #define RING_REACH 10  // from the middle of a ring to the end of the white around it
-#define NUMBERS_TOP 80
+// The three numbers: the first one's sign begins at the one, the next one's so much further.
+#define NUMBERS_X 156
+#define NUMBERS_STEP 280
+#define NUMBERS_TOP 92
 #define NUMBERS_BOTTOM 146
-#define NUMBERS_STEP 312
 #define NUMBERS_APART 10  // white between two of the three, at the least
-#define TIMES_APART 10    // ... and between two times
-#define LEVEL_FREE_PX 6   // a line nearer to the axis than this would be a part of it
+#define UNIT_X 10         // "mmHg", and five digits of CO2
+#define UNIT_END 90
+// What is written at the graph's side ends there too; the times are between these rows, and as far
+// from one another as that.
+#define TIMES_TOP 434
+#define TIMES_BOTTOM 462
+#define TIMES_APART 12
+// The row at the foot.
+#define FOOT_Y 472
+#define FOOT_END 531
+#define FOOT_REACH_Y 463
+#define PERIODS_REACH_X 90
+#define PERIOD_STEP 156
+#define PERIOD_W 146
+#define ARROW_W 65
+#define BACK_X 20
+#define ON_X 875
+#define ON_REACH_X 870
 
 static uint8_t g_pixels[PANEL_W / 2 * PANEL_H];
 static framebuffer_t g_fb;
@@ -86,19 +108,12 @@ static void draw(quantity_t quantity, graph_period_t period)
     screen_history_render(&g_fb, &g_look, quantity, &stretch, &g_series, &g_zone);
 }
 
-static menu_answer_t answer_at(uint16_t x, uint16_t y)
-{
-    const graph_stretch_t stretch = up_to_now(GRAPH_HOUR);
-    return screen_history_answer(&g_look, QUANTITY_CO2, &stretch, x, y);
-}
-
 // Where the curve has `value` of the quantity it was drawn of.
 static int32_t y_of(quantity_t quantity, graph_period_t period, int16_t value)
 {
     graph_view_t g;
     graph_view_build(&g, &g_series, quantity, period, &g_zone, &g_look);
-    return AXIS_Y -
-           (int32_t)lroundf(graph_view_height(&g, value) * (float)(SCREEN_HISTORY_GRAPH_H - 1));
+    return screen_history_y(&g, graph_view_height(&g, value));
 }
 
 static int32_t x_of(uint32_t before_now_s)
@@ -124,7 +139,7 @@ static void the_curve_is_where_its_values_are(void)
     draw(QUANTITY_CO2, GRAPH_HOUR);
     const int32_t low_y = y_of(QUANTITY_CO2, GRAPH_HOUR, 600);
     const int32_t high_y = y_of(QUANTITY_CO2, GRAPH_HOUR, 1400);
-    HAC_CHECK(high_y > GRAPH_Y && high_y < low_y && low_y < AXIS_Y);
+    HAC_CHECK(high_y > GRAPH_Y && high_y < low_y && low_y <= AXIS_Y - 2 * RING_REACH);
     for (int32_t x = x_of(3600u) + 20; x < x_of(1860u) - 5; ++x) {
         HAC_CHECK(black(x, low_y) && !black(x, high_y));
     }
@@ -209,154 +224,344 @@ static void one_value_is_a_ring_and_none_a_word(void)
     HAC_CHECK(memcmp(with_one, g_pixels, sizeof(with_one)) == 0);
 }
 
-// --- the periods ---------------------------------------------------------------------------
-
-static void a_period_answers_where_it_is_drawn(void)
+// However low the least of it is, its ring is clear of the axis, and the lowest number at the
+// graph's side of the times: for the air that a sensor finds level too, and the shortest of spans.
+static void the_least_stays_clear_of_the_axis(void)
 {
     setup();
-    begin(GRAPH_HOUR);
-    for (int i = 0; i < GRAPH_PERIOD_COUNT; ++i) {
-        const graph_period_t period = (graph_period_t)i;
-        const finger_at_t middle = on_period(period);
-        const uint16_t left = (uint16_t)(middle.x - SCREEN_HISTORY_PERIOD_W / 2);
-        const uint16_t xs[] = {left, middle.x, (uint16_t)(left + SCREEN_HISTORY_PERIOD_W - 1)};
-        const uint16_t ys[] = {SCREEN_HISTORY_PERIODS_Y, PANEL_H - 1};
-        for (size_t at = 0u; at < 6u; ++at) {
-            const menu_answer_t a = answer_at(xs[at % 3u], ys[at / 3u]);
-            HAC_CHECK_EQ_INT(a.action, MENU_PERIOD);
-            HAC_CHECK_EQ_INT(a.period, period);
-        }
-        draw(QUANTITY_CO2, period);
-        for (int other = 0; other < GRAPH_PERIOD_COUNT; ++other) {  // the chosen one is black
-            const finger_at_t at = on_period((graph_period_t)other);
-            const int32_t x = at.x - SCREEN_HISTORY_PERIOD_W / 2 + 6;
-            HAC_CHECK(pixels_all(&g_fb, (other == i) ? INK_PRIMARY : INK_BACKGROUND, x, at.y - 15,
-                                 x + 5, at.y + 15));
+    for (int32_t low = 0; low < 5000; low += 13) {
+        for (int32_t span = 0; low + span <= 5000; span = span * 3 / 2 + 1) {
+            begin(GRAPH_HOUR);
+            add(60u, (int16_t)low);
+            add(0u, (int16_t)(low + span));
+            graph_view_t g;
+            graph_view_build(&g, &g_series, QUANTITY_HUMIDITY, GRAPH_HOUR, &g_zone, &g_look);
+            const int32_t y = screen_history_y(&g, graph_view_height(&g, (float)low));
+            HAC_CHECK(y + RING_R + 20 <= AXIS_Y && y > GRAPH_Y);
+            HAC_CHECK(screen_history_y(&g, graph_view_height(&g, (float)(low + span))) >= GRAPH_Y);
+            HAC_CHECK(screen_history_y(&g, g.levels[0].at) + RING_REACH < TIMES_TOP);
         }
     }
 }
 
-static void beside_the_periods_there_is_nothing(void)
+// --- the row at the foot -------------------------------------------------------------------
+
+// What a tap at (x, y) under the header is to ask for.
+static menu_action_t asked_at(int32_t x, int32_t y, bool earlier, bool later)
 {
-    setup();
-    const uint16_t y = on_period(GRAPH_WEEK).y;
-    const uint16_t xs[] = {0u, PANEL_W - 1};
-    for (size_t i = 0u; i < 2u; ++i) {
-        HAC_CHECK_EQ_INT(answer_at(xs[i], y).action, MENU_NOTHING);
+    const int32_t in_periods = x - PERIODS_REACH_X;
+    if (y < FOOT_REACH_Y || x < 10 || x >= 950) {
+        return MENU_NOTHING;
     }
+    if (in_periods < 0) {
+        return earlier ? MENU_EARLIER : MENU_NOTHING;
+    }
+    if (in_periods < GRAPH_PERIOD_COUNT * PERIOD_STEP) {
+        return MENU_PERIOD;
+    }
+    return (later && x >= ON_REACH_X) ? MENU_LATER : MENU_NOTHING;
 }
 
-static void the_graph_and_the_numbers_are_nothing_to_tap(void)
+// Every point under the header.
+static void check_what_answers(const graph_stretch_t *stretch, bool earlier, bool later)
 {
-    setup();
-    for (int32_t y = MENU_FIRST_LINE_Y; y < SCREEN_HISTORY_PERIODS_Y; y += 10) {
-        for (uint16_t x = 0u; x < PANEL_W; x = (uint16_t)(x + 40u)) {
-            HAC_CHECK_EQ_INT(answer_at(x, (uint16_t)y).action, MENU_NOTHING);
+    unsigned wrong = 0u;
+    for (int32_t y = HEADER_H; y < PANEL_H; ++y) {
+        for (int32_t x = 0; x < PANEL_W; ++x) {
+            const menu_answer_t a =
+                screen_history_answer(&g_look, QUANTITY_CO2, stretch, (uint16_t)x, (uint16_t)y);
+            const menu_action_t asked = asked_at(x, y, earlier, later);
+            const bool right =
+                a.action == asked &&
+                (asked != MENU_PERIOD || (int32_t)a.period == (x - PERIODS_REACH_X) / PERIOD_STEP);
+            wrong += right ? 0u : 1u;
         }
     }
+    HAC_CHECK_EQ_INT(wrong, 0);
 }
 
-// --- a step back, and one forth ------------------------------------------------------------
-
-// The `x` of a step's button, and what it asks for.
-static void check_a_step(const graph_stretch_t *s, int32_t x, bool leads, menu_action_t action)
+// An arrow's button: its frame, and an angle in it, grey where it leads nowhere.
+static void check_an_arrow(int32_t x, bool leads)
 {
-    // In the same frame as the house, or none; the angle black, or grey.
-    HAC_CHECK(pixels_all(&g_fb, leads ? INK_SECONDARY : INK_BACKGROUND, x, 20, x + 2, 53));
-    HAC_CHECK(pixels_all(&g_fb, leads ? INK_SECONDARY : INK_BACKGROUND, x + 63, 20, x + 65, 53));
+    const uint8_t frame = leads ? INK_SECONDARY : INK_HOME_FAINT;
+    HAC_CHECK(pixels_all(&g_fb, frame, x + 10, FOOT_Y, x + ARROW_W - 10, FOOT_Y + 2));
+    HAC_CHECK(pixels_all(&g_fb, frame, x, FOOT_Y + 10, x + 2, FOOT_END - 10));
     unsigned angle = 0u;
-    for (int32_t at = x + 10; at < x + 55; ++at) {
-        for (int32_t y = 12; y < 62; ++y) {
+    for (int32_t at = x + 10; at < x + ARROW_W - 10; ++at) {
+        for (int32_t y = FOOT_Y + 5; y < FOOT_END - 5; ++y) {
             const uint8_t ink = framebuffer_get_pixel(&g_fb, at, y);
             HAC_CHECK(ink == INK_BACKGROUND || ink == (leads ? INK_PRIMARY : INK_HOME_FAINT));
             angle += (ink != INK_BACKGROUND) ? 1u : 0u;
         }
     }
     HAC_CHECK(angle > 100u);
-    const int32_t from = (x == SCREEN_HISTORY_EARLIER_X) ? SCREEN_HISTORY_STEP_REACH_X : x - 5;
-    const int32_t until = (x == SCREEN_HISTORY_EARLIER_X) ? x + 70 : PANEL_W;
-    for (int32_t at = from; at < until; ++at) {
-        for (int32_t y = 0; y < 80; y += 71) {
-            HAC_CHECK_EQ_INT(
-                screen_history_answer(&g_look, QUANTITY_CO2, s, (uint16_t)at, (uint16_t)y).action,
-                leads ? action : MENU_NOTHING);
-        }
-    }
-    HAC_CHECK_EQ_INT(
-        screen_history_answer(&g_look, QUANTITY_CO2, s, (uint16_t)(x + 30), 72u).action,
-        MENU_NOTHING);
 }
 
-static void a_step_leads_only_to_where_something_is(void)
+static void an_arrow_leads_only_to_where_something_is(void)
 {
     setup();
     const uint32_t hour_s = 3600u;
-    const graph_stretch_t k_cases[] = {
-        {GRAPH_HOUR, 0u, 0u, 0u},                                  // no clock
-        {GRAPH_HOUR, NOW_S, NOW_S, 0u},                            // no records
-        {GRAPH_HOUR, NOW_S, NOW_S, NOW_S - hour_s},                // all of them in it
-        {GRAPH_HOUR, NOW_S, NOW_S, NOW_S - hour_s - 1u},           // one before it
-        {GRAPH_HOUR, NOW_S - hour_s, NOW_S, NOW_S - 3u * hour_s},  // on either side
-        {GRAPH_HOUR, NOW_S - hour_s, NOW_S, NOW_S - 2u * hour_s},  // the first of them
+    const struct {
+        graph_stretch_t stretch;
+        bool earlier;
+        bool later;
+    } k_cases[] = {
+        {{GRAPH_HOUR, 0u, 0u, 0u}, false, false},                                 // no clock
+        {{GRAPH_HOUR, NOW_S, NOW_S, 0u}, false, false},                           // no records
+        {{GRAPH_HOUR, NOW_S, NOW_S, NOW_S - hour_s}, false, false},               // all in it
+        {{GRAPH_HOUR, NOW_S, NOW_S, NOW_S - hour_s - 1u}, true, false},           // one before it
+        {{GRAPH_HOUR, NOW_S - hour_s, NOW_S, NOW_S - 3u * hour_s}, true, true},   // on either side
+        {{GRAPH_HOUR, NOW_S - hour_s, NOW_S, NOW_S - 2u * hour_s}, false, true},  // the first
     };
-    static const bool k_earlier[] = {false, false, false, true, true, false};
-    static const bool k_later[] = {false, false, false, false, true, true};
     begin(GRAPH_HOUR);
     for (size_t i = 0u; i < sizeof(k_cases) / sizeof(k_cases[0]); ++i) {
-        screen_history_render(&g_fb, &g_look, QUANTITY_CO2, &k_cases[i], &g_series, &g_zone);
-        check_a_step(&k_cases[i], SCREEN_HISTORY_EARLIER_X, k_earlier[i], MENU_EARLIER);
-        check_a_step(&k_cases[i], SCREEN_HISTORY_LATER_X, k_later[i], MENU_LATER);
+        const graph_stretch_t *stretch = &k_cases[i].stretch;
+        screen_history_render(&g_fb, &g_look, QUANTITY_CO2, stretch, &g_series, &g_zone);
+        check_an_arrow(BACK_X, k_cases[i].earlier);
+        check_an_arrow(ON_X, k_cases[i].later);
+        check_what_answers(stretch, k_cases[i].earlier, k_cases[i].later);
     }
 }
 
-// Beside the longest name that leads back, and before the steps: when it was, in every language.
-static void when_it_was_has_room_in_the_header(void)
+static void the_period_that_is_shown_is_black(void)
 {
     setup();
     begin(GRAPH_HOUR);
-    for (int i = 0; i < LANGUAGE_COUNT * GRAPH_PERIOD_COUNT * SCREEN_SENSORS_LINE_COUNT; ++i) {
-        const quantity_t quantity = screen_sensors_lines[i % SCREEN_SENSORS_LINE_COUNT];
-        const int rest = i / SCREEN_SENSORS_LINE_COUNT;
-        const graph_period_t period = (graph_period_t)(rest % GRAPH_PERIOD_COUNT);
-        g_look.chosen[LOOK_LANGUAGE] = (uint8_t)(rest / GRAPH_PERIOD_COUNT);
-        const graph_stretch_t past = {period, NOW_S - 1u, NOW_S, 1u};
-        screen_history_render(&g_fb, &g_look, quantity, &past, &g_series, &g_zone);
-        const char *back = view_model_describe(quantity, &g_look).name;
-        const int32_t back_end =
-            MENU_BACK_X + 52 + gfx_text_ink(&font_roboto_text_32, back).width + 20;
-        HAC_CHECK(clear(back_end, 0, back_end + 24, 70));
-        char when[LANGUAGE_TEXT_MAX];
-        graph_view_when(when, sizeof(when), &past, &g_zone, language_of(&g_look));
-        const int32_t wide = gfx_text_ink(&font_roboto_text_32, when).width;
-        HAC_CHECK(back_end + 24 + wide <= SCREEN_HISTORY_STEP_REACH_X);
-        HAC_CHECK(!clear(back_end + 24, 0, back_end + 24 + wide, 70));
-        HAC_CHECK(clear(SCREEN_HISTORY_STEP_REACH_X, 0, SCREEN_HISTORY_EARLIER_X, 70));
-        HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
+    for (int i = 0; i < GRAPH_PERIOD_COUNT; ++i) {
+        draw(QUANTITY_CO2, (graph_period_t)i);
+        for (int other = 0; other < GRAPH_PERIOD_COUNT; ++other) {
+            const int32_t x = PERIODS_REACH_X + 5 + other * PERIOD_STEP;
+            const uint8_t paper = (other == i) ? INK_PRIMARY : INK_BACKGROUND;
+            HAC_CHECK(pixels_all(&g_fb, paper, x + 2, FOOT_Y + 10, x + 8, FOOT_END - 10));
+            HAC_CHECK(pixels_all(&g_fb, paper, x + PERIOD_W - 8, FOOT_Y + 10, x + PERIOD_W - 2,
+                                 FOOT_END - 10));
+        }
+    }
+}
+
+// The tests of the other layers tap where fingers.h says.
+static void fingers_find_them(void)
+{
+    setup();
+    const graph_stretch_t past = {GRAPH_HOUR, NOW_S - 3600u, NOW_S, 1u};
+    for (int i = 0; i < GRAPH_PERIOD_COUNT; ++i) {
+        const finger_at_t at = on_period((graph_period_t)i);
+        const menu_answer_t a = screen_history_answer(&g_look, QUANTITY_IAQ, &past, at.x, at.y);
+        HAC_CHECK_EQ_INT(a.action, MENU_PERIOD);
+        HAC_CHECK_EQ_INT(a.period, i);
+    }
+    const finger_at_t back = on_the_step_back();
+    const finger_at_t forth = on_the_step_forth();
+    HAC_CHECK_EQ_INT(screen_history_answer(&g_look, QUANTITY_IAQ, &past, back.x, back.y).action,
+                     MENU_EARLIER);
+    HAC_CHECK_EQ_INT(screen_history_answer(&g_look, QUANTITY_IAQ, &past, forth.x, forth.y).action,
+                     MENU_LATER);
+}
+
+// --- what is written over the graph and under it, by the owner's drawings --------------------
+
+#define MARKS_MAX 8
+
+// A stretch at UTC+2, in Russian: where the header's range begins, and each time under the graph
+// that is written.
+static const struct {
+    graph_period_t period;
+    uint32_t to_s;
+    uint16_t range_x;
+    struct {
+        uint16_t left;
+        uint16_t width;
+    } marks[MARKS_MAX];
+} k_drawn[] = {
+    {GRAPH_HOUR,
+     1798718400u,
+     612u,
+     {{67u, 67u}, {276u, 68u}, {487u, 67u}, {695u, 68u}}},  // 31.12 13:00 – 31.12 14:00
+    {GRAPH_8_HOURS,
+     1798718400u,
+     611u,
+     {{66u, 68u}, {276u, 68u}, {487u, 67u}, {696u, 67u}}},  // 31.12 06:00 – 31.12 14:00
+    {GRAPH_DAY,
+     1798718400u,
+     612u,
+     {{137u, 67u},
+      {276u, 68u},
+      {416u, 68u},
+      {555u, 68u},
+      {695u, 68u},
+      {836u, 67u}}},  // 30.12 14:00 – 31.12 14:00
+    {GRAPH_WEEK,
+     1798718400u,
+     612u,
+     {{65u, 70u},
+      {185u, 70u},
+      {305u, 70u},
+      {425u, 70u},
+      {544u, 70u},
+      {664u, 70u},
+      {784u, 70u}}},  // 24.12 14:00 – 31.12 14:00
+    {GRAPH_MONTH,
+     1798718400u,
+     612u,
+     {{65u, 70u},
+      {205u, 70u},
+      {346u, 69u},
+      {486u, 69u},
+      {624u, 70u},
+      {764u, 70u}}},  // 01.12 14:00 – 31.12 14:00
+    {GRAPH_HOUR,
+     1798671600u,
+     610u,
+     {{66u, 68u}, {276u, 69u}, {486u, 68u}, {695u, 69u}}},  // 31.12 00:00 – 31.12 01:00
+    {GRAPH_HOUR,
+     1798668000u,
+     610u,
+     {{66u, 68u}, {276u, 69u}, {486u, 68u}, {695u, 69u}}},  // 30.12 23:00 – 31.12 00:00
+    {GRAPH_HOUR,
+     1798664400u,
+     610u,
+     {{66u, 68u}, {276u, 69u}, {486u, 68u}, {695u, 69u}}},  // 30.12 22:00 – 30.12 23:00
+    {GRAPH_8_HOURS,
+     1798689600u,
+     610u,
+     {{66u, 68u}, {276u, 68u}, {486u, 68u}, {695u, 68u}}},  // 30.12 22:00 – 31.12 06:00
+    {GRAPH_8_HOURS,
+     1798660800u,
+     611u,
+     {{67u, 67u}, {277u, 67u}, {487u, 67u}, {695u, 68u}}},  // 30.12 14:00 – 30.12 22:00
+    {GRAPH_HOUR,
+     1799101140u,
+     620u,
+     {{220u, 68u}, {430u, 69u}, {639u, 68u}, {849u, 69u}}},  // 04.01 23:19 – 05.01 00:19
+    {GRAPH_8_HOURS,
+     1799101140u,
+     621u,
+     {{244u, 67u}, {452u, 68u}, {662u, 68u}, {872u, 68u}}},  // 04.01 16:19 – 05.01 00:19
+    {GRAPH_DAY,
+     1799101140u,
+     620u,
+     {{195u, 68u}, {335u, 68u}, {475u, 67u}, {615u, 67u}, {754u, 68u}}},  // 04.01 00:19 – 05.01
+                                                                          // 00:19
+    {GRAPH_WEEK,
+     1799101140u,
+     615u,
+     {{65u, 70u},
+      {185u, 70u},
+      {305u, 70u},
+      {428u, 65u},
+      {547u, 65u},
+      {667u, 65u},
+      {787u, 65u}}},  // 29.12 00:19 – 05.01 00:19
+    {GRAPH_MONTH,
+     1799101140u,
+     615u,
+     {{65u, 70u},
+      {206u, 69u},
+      {346u, 69u},
+      {485u, 70u},
+      {624u, 70u},
+      {764u, 70u}}},  // 06.12 00:19 – 05.01 00:19
+};
+
+static bool column_is_clear(int32_t x, int32_t top, int32_t bottom)
+{
+    return clear(x, top, x + 1, bottom);
+}
+
+// Whether what is written between these rows from `left` on is `width` wide, with white around it.
+static bool written_at(int32_t left, int32_t width, int32_t top, int32_t bottom)
+{
+    return column_is_clear(left - 1, top, bottom) && !column_is_clear(left, top, bottom) &&
+           !column_is_clear(left + width - 1, top, bottom) &&
+           column_is_clear(left + width, top, bottom);
+}
+
+static void what_is_written_stands_as_it_was_drawn(void)
+{
+    setup();
+    g_zone = time_zone_fixed(120);
+    g_look.chosen[LOOK_LANGUAGE] = LANGUAGE_RUSSIAN;
+    for (size_t i = 0u; i < sizeof(k_drawn) / sizeof(k_drawn[0]); ++i) {
+        const uint32_t to_s = k_drawn[i].to_s;
+        const graph_period_t period = k_drawn[i].period;
+        history_series_begin(&g_series, to_s - graph_period_s(period), to_s,
+                             SCREEN_HISTORY_COLUMNS);
+        history_series_add(&g_series, to_s, 700);
+        const graph_stretch_t stretch = {period, to_s, to_s, 1u};
+        screen_history_render(&g_fb, &g_look, QUANTITY_CO2, &stretch, &g_series, &g_zone);
+        HAC_CHECK(clear(k_drawn[i].range_x - 14, 0, k_drawn[i].range_x, HEADER_H - 3));
+        HAC_CHECK(!column_is_clear(k_drawn[i].range_x, 20, 50));
+        HAC_CHECK(!column_is_clear(RIGHT_EDGE - 1, 20, 50));
+        HAC_CHECK(clear(RIGHT_EDGE, 0, PANEL_W, HEADER_H - 3));
+        int32_t free_from = 0;
+        for (size_t m = 0u; m < MARKS_MAX && k_drawn[i].marks[m].width != 0u; ++m) {
+            const int32_t left = k_drawn[i].marks[m].left;
+            const int32_t width = k_drawn[i].marks[m].width;
+            HAC_CHECK(written_at(left, width, TIMES_TOP, TIMES_BOTTOM));
+            HAC_CHECK(clear(free_from, TIMES_TOP, left, TIMES_BOTTOM));
+            free_from = left + width;
+        }
+        HAC_CHECK(clear(free_from, TIMES_TOP, PANEL_W, TIMES_BOTTOM));
     }
 }
 
 // --- room, in every language and unit --------------------------------------------------------
 
-static void check_the_room(quantity_t quantity, graph_period_t period, int32_t left_margin)
+// Where the header's range begins, as wide as it is written.
+static int32_t range_left(const graph_stretch_t *stretch)
+{
+    graph_range_t r;
+    graph_view_range(&r, stretch, &g_zone, language_of(&g_look));
+    const char *const parts[] = {r.from.date, r.from.time, r.to.date, r.to.time};
+    int32_t left = RIGHT_EDGE - 10 - 34 - 10;  // what is between the four
+    for (size_t i = 0u; i < 4u; ++i) {
+        left -= gfx_text_ink(&font_roboto_unit_28, parts[i]).width;
+    }
+    return left;
+}
+
+static void check_the_room(quantity_t quantity, graph_period_t period)
 {
     draw(quantity, period);
-    // The three numbers, apart; whatever is written at the axes, within the margins and off the
-    // graph; the times off the buttons. A ring may stand on the graph's end, now.
-    for (int32_t i = 1; i < 3; ++i) {
-        const int32_t next = MENU_MARGIN + i * NUMBERS_STEP;
+    // The page's name ends before the range in the header begins.
+    const graph_stretch_t stretch = up_to_now(period);
+    const int32_t range_x = range_left(&stretch);
+    HAC_CHECK(clear(range_x - 14, 0, range_x, HEADER_H - 3) && !column_is_clear(range_x, 20, 50));
+    // The unit, and the three numbers, apart.
+    HAC_CHECK(clear(MARGIN, NUMBERS_TOP, UNIT_END, NUMBERS_BOTTOM) == (quantity == QUANTITY_IAQ));
+    for (int32_t i = 0; i < 3; ++i) {
+        const int32_t next = NUMBERS_X + i * NUMBERS_STEP;
         HAC_CHECK(clear(next - NUMBERS_APART, NUMBERS_TOP, next, NUMBERS_BOTTOM));
+        HAC_CHECK(!clear(next + 46, NUMBERS_TOP, next + 80, NUMBERS_BOTTOM));
     }
-    HAC_CHECK(clear(0, 0, left_margin, PANEL_H));
-    HAC_CHECK(clear(PANEL_W - MENU_MARGIN + RING_REACH, 0, PANEL_W, PANEL_H));
-    HAC_CHECK(clear(PANEL_W - MENU_MARGIN, 0, PANEL_W, GRAPH_Y));
-    HAC_CHECK(clear(PANEL_W - MENU_MARGIN, AXIS_Y, PANEL_W, PANEL_H));
-    HAC_CHECK(clear(GRAPH_X - 10, GRAPH_Y, GRAPH_X - 1, AXIS_Y));
-    HAC_CHECK(clear(0, SCREEN_HISTORY_PERIODS_Y - 1, PANEL_W, SCREEN_HISTORY_PERIODS_Y + 8));
+    // Whatever is written at the axes, within the margins and off the graph; the times off the
+    // buttons. A ring may stand on the graph's end, now.
+    HAC_CHECK(clear(0, HEADER_H, UNIT_X, PANEL_H) && clear(0, TIMES_TOP, MARGIN, PANEL_H));
+    HAC_CHECK(clear(RIGHT_EDGE + RING_REACH, HEADER_H, PANEL_W, PANEL_H));
+    HAC_CHECK(clear(RIGHT_EDGE, HEADER_H, PANEL_W, GRAPH_Y));
+    HAC_CHECK(clear(RIGHT_EDGE, AXIS_Y, PANEL_W, PANEL_H));
+    HAC_CHECK(clear(UNIT_END, GRAPH_Y, GRAPH_X - 1, AXIS_Y));
+    HAC_CHECK(clear(0, TIMES_BOTTOM, PANEL_W, FOOT_Y));
+    HAC_CHECK(clear(0, FOOT_END, PANEL_W, PANEL_H));
+}
+
+// A period's name, whichever size it is in, off the ends of its button.
+static void check_the_periods(void)
+{
+    for (int32_t i = 1; i < GRAPH_PERIOD_COUNT; ++i) {
+        const int32_t x = PERIODS_REACH_X + 5 + i * PERIOD_STEP;
+        HAC_CHECK(clear(x + 2, FOOT_Y + 10, x + 5, FOOT_END - 10));
+        HAC_CHECK(clear(x + PERIOD_W - 5, FOOT_Y + 10, x + PERIOD_W - 2, FOOT_END - 10));
+        HAC_CHECK(!clear(x + 6, FOOT_Y + 10, x + PERIOD_W - 6, FOOT_END - 10));
+    }
 }
 
 static void check_the_characters(void)
 {
     HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_unit_28, INK_PRIMARY, INK_BACKGROUND));
+    HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_unit_28, INK_SECONDARY, INK_BACKGROUND));
+    HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_unit_30, INK_SECONDARY, INK_BACKGROUND));
+    HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_unit_33, INK_SECONDARY, INK_BACKGROUND));
     HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_value_30, INK_PRIMARY, INK_BACKGROUND));
     HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_written_56, INK_PRIMARY, INK_BACKGROUND));
     HAC_CHECK(!has_an_empty_box(&g_fb, &font_roboto_text_32, INK_PRIMARY, INK_BACKGROUND));
@@ -369,8 +574,7 @@ static void check_with_values(quantity_t quantity, graph_period_t period, int16_
     begin(period);
     add(graph_period_s(period) / 2u, low);
     add(0u, high);
-    // Five digits, which CO2 has past any room's, are nearer to the panel's edge.
-    check_the_room(quantity, period, (quantity == QUANTITY_CO2 && high > 9999) ? 5 : MENU_MARGIN);
+    check_the_room(quantity, period);
 }
 
 // The widest numbers that a room, or the sensor, may come to.
@@ -402,62 +606,52 @@ static void what_is_written_has_room_in_every_language(void)
         g_look.chosen[LOOK_LANGUAGE] = language;
         check_the_widest();
         begin(GRAPH_HOUR);  // and the word that there is nothing
-        check_the_room(QUANTITY_CO2, GRAPH_HOUR, MENU_MARGIN);
+        check_the_room(QUANTITY_CO2, GRAPH_HOUR);
+        check_the_periods();
         check_the_characters();
     }
 }
 
-// Two texts under the graph, about their lines, do not meet: at any quarter of an hour of the week
-// in which the clocks are set back, when an hour of the day comes twice.
-static void two_times_are_apart_at_any_hour(void)
+// How many texts there are under the graph, each as far as it has to be from the next one.
+static size_t texts_under_the_graph(void)
+{
+    size_t texts = 0u;
+    int32_t white = TIMES_APART;
+    for (int32_t x = 0; x < PANEL_W; ++x) {
+        if (column_is_clear(x, TIMES_TOP, TIMES_BOTTOM)) {
+            ++white;
+            continue;
+        }
+        texts += (white >= TIMES_APART) ? 1u : 0u;
+        white = 0;
+    }
+    return texts;
+}
+
+// None but one at an end of the graph has no room, whatever the hour is: at any of the week in
+// which the clocks are set back, when an hour of the day comes twice.
+static void a_time_is_left_out_only_at_an_end(void)
 {
     setup();
     const uint32_t from_s = 1792713600u;  // 2026-10-23T00:00:00Z
-    for (uint32_t quarter = 0u; quarter < 7u * 24u * 4u; ++quarter) {
-        const uint32_t now_s = from_s + quarter * 900u;
-        for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
-            g_look.chosen[LOOK_LANGUAGE] = language;
-            for (int p = 0; p < GRAPH_PERIOD_COUNT; ++p) {
-                const graph_period_t period = (graph_period_t)p;
-                history_series_begin(&g_series, now_s - graph_period_s(period), now_s,
-                                     SCREEN_HISTORY_COLUMNS);
-                history_series_add(&g_series, now_s, 600);
-                graph_view_t g;
-                graph_view_build(&g, &g_series, QUANTITY_CO2, period, &g_zone, &g_look);
-                float free_from = 0.0f;
-                for (size_t i = 0u; i < g.time_count; ++i) {
-                    const float half =
-                        (float)gfx_text_ink(&font_roboto_unit_28, g.times[i].text).width / 2.0f;
-                    const float x =
-                        (float)GRAPH_X + g.times[i].at * (float)(SCREEN_HISTORY_COLUMNS - 1u);
-                    HAC_CHECK(x - half >= free_from);
-                    free_from = x + half + TIMES_APART;
-                }
+    for (uint32_t i = 0u; i < 7u * 24u * 4u; i += 3u) {
+        const uint32_t now_s = from_s + i * 900u;
+        g_look.chosen[LOOK_LANGUAGE] = (uint8_t)(i % LANGUAGE_COUNT);
+        for (int p = 0; p < GRAPH_PERIOD_COUNT; ++p) {
+            const graph_stretch_t stretch = {(graph_period_t)p, now_s, now_s, 1u};
+            history_series_begin(&g_series, now_s - graph_period_s(stretch.period), now_s,
+                                 SCREEN_HISTORY_COLUMNS);
+            history_series_add(&g_series, now_s, 600);
+            screen_history_render(&g_fb, &g_look, QUANTITY_CO2, &stretch, &g_series, &g_zone);
+            graph_view_t g;
+            graph_view_build(&g, &g_series, QUANTITY_CO2, stretch.period, &g_zone, &g_look);
+            size_t with_room = 0u;
+            for (size_t m = 0u; m < g.time_count; ++m) {
+                with_room += (g.times[m].at <= 0.96f) ? 1u : 0u;
             }
+            HAC_CHECK_EQ_U64(texts_under_the_graph(), with_room);
         }
     }
-}
-
-// Whose number is written all the same.
-static void no_line_is_drawn_at_the_axis(void)
-{
-    setup();
-    unsigned seen = 0u;
-    for (int16_t humidity = 3000; humidity < 3500 && seen < 5u; humidity += 7) {
-        begin(GRAPH_HOUR);
-        add(0u, humidity);
-        graph_view_t g;
-        graph_view_build(&g, &g_series, QUANTITY_HUMIDITY, GRAPH_HOUR, &g_zone, &g_look);
-        const int32_t up = (int32_t)lroundf(g.levels[0].at * (float)(SCREEN_HISTORY_GRAPH_H - 1));
-        if (up == 0 || up > LEVEL_FREE_PX) {
-            continue;
-        }
-        ++seen;
-        draw(QUANTITY_HUMIDITY, GRAPH_HOUR);
-        HAC_CHECK(framebuffer_get_pixel(&g_fb, GRAPH_X + 1, AXIS_Y - up) == INK_BACKGROUND);
-        HAC_CHECK(!clear(MENU_MARGIN, AXIS_Y - up - 10, GRAPH_X - 10, AXIS_Y - up + 10));
-    }
-    HAC_CHECK(seen > 0u);
 }
 
 int main(void)
@@ -467,13 +661,12 @@ int main(void)
     HAC_RUN(a_short_peak_is_in_a_weeks_graph);
     HAC_RUN(a_gap_has_no_curve);
     HAC_RUN(one_value_is_a_ring_and_none_a_word);
-    HAC_RUN(a_period_answers_where_it_is_drawn);
-    HAC_RUN(beside_the_periods_there_is_nothing);
-    HAC_RUN(the_graph_and_the_numbers_are_nothing_to_tap);
-    HAC_RUN(a_step_leads_only_to_where_something_is);
-    HAC_RUN(when_it_was_has_room_in_the_header);
+    HAC_RUN(the_least_stays_clear_of_the_axis);
+    HAC_RUN(an_arrow_leads_only_to_where_something_is);
+    HAC_RUN(the_period_that_is_shown_is_black);
+    HAC_RUN(fingers_find_them);
+    HAC_RUN(what_is_written_stands_as_it_was_drawn);
     HAC_RUN(what_is_written_has_room_in_every_language);
-    HAC_RUN(two_times_are_apart_at_any_hour);
-    HAC_RUN(no_line_is_drawn_at_the_axis);
+    HAC_RUN(a_time_is_left_out_only_at_an_end);
     return hac_test_summary();
 }
