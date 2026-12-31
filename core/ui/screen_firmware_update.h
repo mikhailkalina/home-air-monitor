@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// A modal firmware update: actual bytes written, not an estimated total time.
+// A modal firmware update: actual bytes fetched or written, not an estimated total time.
 // The application reports stages; the screen controller owns touch locking.
 #ifndef HAC_CORE_UI_SCREEN_FIRMWARE_UPDATE_H
 #define HAC_CORE_UI_SCREEN_FIRMWARE_UPDATE_H
@@ -28,7 +28,7 @@ typedef enum {
 
 typedef struct {
     firmware_update_stage_t stage;
-    uint64_t written_bytes;
+    uint64_t done_bytes;  // of the stage's: fetched while it fetches, written from then on
     uint64_t total_bytes;
 } firmware_update_progress_t;
 

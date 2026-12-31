@@ -91,8 +91,12 @@ typedef struct {
 // whether the other slot holds an image the bootloader rolled back.
 void fw_update_boot(const port_log_t *log);
 
-// Runs on the task that installs, at every stage and every tenth of the writing; the
-// update goes on when it returns. Must not access the card.
+// CHOICE: how much further the fetching and the writing each are when the screen says so again: ten
+// redraws of each at the most, beside those of the stages.
+#define FW_UPDATE_PROGRESS_STEP_PERCENT 10u
+
+// Runs on the task that installs, at every stage and every step of the fetching and the writing;
+// the update goes on when it returns. Must not access the card.
 typedef void (*fw_update_progress_fn)(void *ctx, const firmware_update_progress_t *progress);
 
 // Taken by whoever is about to install, and given back once that has failed. False: somebody

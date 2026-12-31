@@ -94,7 +94,7 @@ void screen_controller_firmware_update(screen_controller_t *sc, update_policy_t 
         switch_to(sc, policy, SCREEN_FIRMWARE_UPDATE, SCREEN_BY_FIRMWARE, now_ms);
     }
     sc->update_changed = sc->update_changed || sc->update.stage != progress->stage ||
-                         sc->update.written_bytes != progress->written_bytes ||
+                         sc->update.done_bytes != progress->done_bytes ||
                          sc->update.total_bytes != progress->total_bytes;
     sc->update = *progress;
     sc->update_error_since_ms = now_ms;

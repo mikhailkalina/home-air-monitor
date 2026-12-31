@@ -23,7 +23,9 @@
 #define OTHER_KEEPALIVE_S 60u
 
 // MEASURED on the board, 2026-12-31 (docs/hardware/board_log.md, "Firmware over the network"): the
-// screen's first frame, the signature and 1.7 MB fetched; written; read back.
+// screen's first frame and the signature; 1.7 MB fetched, with the redraws that say how far it is,
+// five on the board; written; read back.
+#define FIRST_FRAME_MS 2000u
 #define FETCHING_MS 8000u
 #define WRITING_MS 28000u
 #define VERIFYING_MS 1000u
@@ -103,15 +105,22 @@ void sim_firmware_script(sim_firmware_t *f, uint64_t now_ms)
 typedef struct {
     firmware_update_stage_t stage;
     uint32_t after_ms;  // from the beginning
-    uint32_t percent;   // written
+    uint32_t percent;   // of it
 } stage_t;
 
+#define FETCHED(tenths) \
+    {FIRMWARE_UPDATE_FETCHING, FIRST_FRAME_MS + (tenths) * (FETCHING_MS / 10u), (tenths) * 10u}
+#define FETCHED_MS (FIRST_FRAME_MS + FETCHING_MS)
 #define WRITTEN(tenths) \
-    {FIRMWARE_UPDATE_WRITING, FETCHING_MS + (tenths) * (WRITING_MS / 10u), (tenths) * 10u}
+    {FIRMWARE_UPDATE_WRITING, FETCHED_MS + (tenths) * (WRITING_MS / 10u), (tenths) * 10u}
 
-// The board tells of each tenth (apps/firmware_esp32/main/fw_update.c). The fetching, before these,
-// the core shows by itself.
+// The board tells of each tenth written and, a second apart, of the tenths fetched
+// (apps/firmware_esp32/main/fw_update.c, fw_fetch.c). That it fetches the core shows by itself.
 static const stage_t k_stages[] = {
+    FETCHED(2u),
+    FETCHED(4u),
+    FETCHED(6u),
+    FETCHED(8u),
     WRITTEN(0u),
     WRITTEN(1u),
     WRITTEN(2u),
@@ -122,8 +131,8 @@ static const stage_t k_stages[] = {
     WRITTEN(7u),
     WRITTEN(8u),
     WRITTEN(9u),
-    {FIRMWARE_UPDATE_VERIFYING, FETCHING_MS + WRITING_MS, 100u},
-    {FIRMWARE_UPDATE_RESTARTING, FETCHING_MS + WRITING_MS + VERIFYING_MS, 100u},
+    {FIRMWARE_UPDATE_VERIFYING, FETCHED_MS + WRITING_MS, 100u},
+    {FIRMWARE_UPDATE_RESTARTING, FETCHED_MS + WRITING_MS + VERIFYING_MS, 100u},
 };
 
 static void say(const sim_firmware_t *f, const char *what, uint64_t now_ms)
@@ -149,11 +158,12 @@ void sim_firmware_at(sim_firmware_t *f, app_core_t *core, uint64_t now_ms)
     const stage_t *s = &k_stages[f->stage++];
     firmware_update_progress_t p = {
         .stage = s->stage,
-        .written_bytes = (uint64_t)f->offer.bytes * s->percent / 100u,
+        .done_bytes = (uint64_t)f->offer.bytes * s->percent / 100u,
         .total_bytes = f->offer.bytes,
     };
     if (f->broken) {  // at the first of them, before a byte is written
         p.stage = FIRMWARE_UPDATE_FAILED;
+        p.done_bytes = 0u;
         say(f, "failed: its server broke off", now_ms);
     }
     f->restarts = (p.stage == FIRMWARE_UPDATE_RESTARTING);

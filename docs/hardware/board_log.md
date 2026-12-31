@@ -5365,4 +5365,13 @@ owner. The board runs it, `valid`, with the build before it in the other slot; i
 - *The screen's stages*, seen by the owner: "Checking image" and "Downloading firmware" were both 1 / 4. Since then the fetching alone is an update's first step over the network, from the first frame on. Not on the board yet.
 - *The offer is still at the broker*, and nothing of it shows: a board that runs `v0.6.2` has no use for it, as v0.6.91's had none in the afternoon's session after its installation.
 
+**The second release**, by 15:53 UTC: `v0.6.3` (ELF `f433b0981`, 1,776,048 bytes, BSEC) runs, `valid`, `v0.6.2` in the other slot; a session at the first attempt, 24 messages acknowledged, none refused. Over the network, on USB, by the owner.
+
+**The fetching with a bar of its own**, 16:06 UTC: `v0.6.4` (ELF `7533591fe`, 1,778,480 bytes, BSEC) fetched and installed by the branch's build `84d79d07e`, flashed over USB before, since the screen of an update is the older firmware's. By the owner's tap.
+- *The bar*, seen by the owner: five steps of the fetching, one every 1.52 s, some 0.52 of it the redraw, during which nothing is fetched. Nothing was drawn between the screen's first frame and the first of them, so the
+  fetching is the stage from the beginning, and no checking comes before it.
+- *What it costs*: 8.2 s for the image, 5.6 of them without the redraws, so 4 KB at a time are as fast as all in one call was. 41 s from the tap to the restart, where it was 39.
+- *Memory*: 10,335 bytes of internal RAM free at the least, where the whole images before it had left 8,731 to 10,179; the task's stack 2,748.
+- Confirmed at its first frame, 2.8 s after the restart, and in the next session `no newer firmware is offered`.
+
 *Not seen yet*: an update on a battery.

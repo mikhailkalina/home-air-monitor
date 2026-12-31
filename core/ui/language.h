@@ -200,6 +200,7 @@ typedef enum {
     WORD_VERIFYING_IMAGE,
     WORD_PREPARING_RESTART,
     WORD_WRITTEN,  // {}: how many percent
+    WORD_FETCHED,  // {}: the same
     WORD_KEEP_POWER_ON,
     WORD_RESTARTING,
     WORD_UPDATE_FAILED,

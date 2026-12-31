@@ -20,7 +20,8 @@
 #include "image_signature.h"
 
 #define URL "http://192.168.1.10:8070/v0.6.2.bin"
-#define IMAGE_BYTES 9000u
+#define IMAGE_BYTES 90000u
+#define PIECE_BYTES 1000u
 #define CHUNK_BYTES 4096u
 
 // --- what the board is made of -----------------------------------------------------------------
@@ -43,7 +44,7 @@ static struct {
     uint32_t served;
     uint32_t breaks_at;  // the server goes away there; 0 for never
     uint32_t silent_at;  // or says nothing more
-    uint32_t piece_ms;   // each read takes as long
+    uint32_t piece_ms;   // each PIECE_BYTES take as long
     uint32_t clients;    // open
     uint32_t requests;
 
@@ -54,6 +55,12 @@ static struct {
     fw_update_result_t result;
     esp_err_t err;
     uint32_t restarts;
+
+    uint32_t drawing_ms;   // each frame of the fetching takes as long
+    uint64_t drawn_ms;     // the last one was over
+    uint64_t shortest_ms;  // between one's end and the next one's beginning
+    uint64_t shown_bytes;
+    uint32_t steps;
 } g;
 
 struct esp_http_client {
@@ -98,7 +105,7 @@ static firmware_offer_t an_offer(void)
 bool image_signature_ok(const uint8_t key[IMAGE_SIGNATURE_KEY_BYTES], const char *text, size_t len,
                         const uint8_t signature[FIRMWARE_SIGNATURE_BYTES])
 {
-    static const char k_text[] = "firmware v0.6.2 9000 "
+    static const char k_text[] = "firmware v0.6.2 90000 "
                                  "abababababababababababababababab"
                                  "abababababababababababababababab";
     HAC_CHECK(key == g.key);
@@ -144,22 +151,24 @@ int esp_http_client_get_status_code(esp_http_client_handle_t client)
     return g.status;
 }
 
+// As ESP-IDF 5.5's: it comes back with all of `len`, and with less only once the server has broken
+// off or said nothing for the client's timeout; with nothing at all, that is an error.
 int esp_http_client_read(esp_http_client_handle_t client, char *buffer, int len)
 {
     HAC_CHECK(client == &s_client);
     HAC_CHECK(len > 0);
-    if (g.silent_at > 0u && g.served >= g.silent_at) {
-        vTaskDelay(pdMS_TO_TICKS(FW_FETCH_SILENCE_MS));
-        return -ESP_ERR_HTTP_EAGAIN;
-    }
-    if (g.breaks_at > 0u && g.served >= g.breaks_at) {
-        return 0;
-    }
-    if (g.piece_ms > 0u) {
-        vTaskDelay(pdMS_TO_TICKS(g.piece_ms));
-    }
     int n = 0;
-    while (n < len && n < 1000 && g.served < IMAGE_BYTES) {
+    while (n < len && g.served < IMAGE_BYTES) {
+        if (g.silent_at > 0u && g.served >= g.silent_at) {
+            vTaskDelay(pdMS_TO_TICKS(FW_FETCH_SILENCE_MS));
+            return (n > 0) ? n : -ESP_ERR_HTTP_EAGAIN;
+        }
+        if (g.breaks_at > 0u && g.served >= g.breaks_at) {
+            return n;
+        }
+        if (g.piece_ms > 0u && g.served % PIECE_BYTES == 0u) {
+            vTaskDelay(pdMS_TO_TICKS(g.piece_ms));
+        }
         buffer[n++] = (char)byte_at(g.served++);
     }
     return n;
@@ -237,7 +246,19 @@ static void show(void *ctx, const firmware_update_progress_t *progress)
 {
     HAC_CHECK(ctx == &s_shown);
     HAC_CHECK_EQ_INT(progress->stage, FIRMWARE_UPDATE_FETCHING);
-    s_shown++;
+    if (progress->done_bytes == 0u) {
+        s_shown++;
+        return;
+    }
+    HAC_CHECK(progress->done_bytes == g.served && g.served < IMAGE_BYTES);
+    HAC_CHECK_EQ_U64(progress->total_bytes, IMAGE_BYTES);
+    HAC_CHECK(firmware_update_percent(progress) / 10u > g.shown_bytes * 10u / IMAGE_BYTES);
+    const uint64_t since_ms = g.clock.now_ms - g.drawn_ms;
+    g.shortest_ms = (g.steps == 0u || since_ms < g.shortest_ms) ? since_ms : g.shortest_ms;
+    vTaskDelay(pdMS_TO_TICKS(g.drawing_ms));
+    g.drawn_ms = g.clock.now_ms;
+    g.shown_bytes = progress->done_bytes;
+    g.steps++;
 }
 
 static void restart(void *ctx)
@@ -310,6 +331,30 @@ static void what_is_offered_is_fetched_and_the_board_restarts(void)
     fake_rtos_stop();
 }
 
+// Every tenth of a slow one, for whoever looks at it; of a fast one no more than it has time for.
+static void the_screen_says_how_far_it_is(void)
+{
+    fresh();
+    g.piece_ms = 500u;
+    g.drawing_ms = 600u;
+    fetch(60000u, FW_UPDATE_RESULT_INSTALLED);
+    HAC_CHECK_EQ_U64(g.steps, 9u);
+    fake_rtos_stop();
+
+    fresh();
+    g.piece_ms = 60u;  // 5.4 s for all of it, and the drawing on top
+    g.drawing_ms = 600u;
+    fetch(10000u, FW_UPDATE_RESULT_INSTALLED);
+    HAC_CHECK(g.steps >= 4u && g.steps <= 5u);
+    HAC_CHECK(g.shortest_ms >= 1000u);
+    fake_rtos_stop();
+
+    fresh();  // in no time
+    fetch(1000u, FW_UPDATE_RESULT_INSTALLED);
+    HAC_CHECK_EQ_U64(g.steps, 0u);
+    fake_rtos_stop();
+}
+
 static void what_the_owner_has_not_signed_is_not_asked_for(void)
 {
     fresh();
@@ -376,8 +421,12 @@ static void a_server_that_breaks_off_is_a_failure(void)
     fresh();
     g.breaks_at = 5000u;
     check_failure(ESP_ERR_INVALID_SIZE);
+    // Its silence is waited for once, wherever in the image it begins.
     fresh();
     g.silent_at = 5000u;
+    check_failure(ESP_ERR_INVALID_SIZE);
+    fresh();
+    g.silent_at = CHUNK_BYTES;
     check_failure(ESP_ERR_TIMEOUT);
 }
 
@@ -385,8 +434,8 @@ static void a_server_that_breaks_off_is_a_failure(void)
 static void a_server_that_takes_too_long_is_given_up_on(void)
 {
     fresh();
-    g.piece_ms = 40000u;
-    fetch(FW_FETCH_LONGEST_MS + 41000u, FW_UPDATE_RESULT_FAILED);
+    g.piece_ms = 2000u;  // three minutes for all of it
+    fetch(FW_FETCH_LONGEST_MS + 10000u, FW_UPDATE_RESULT_FAILED);
     HAC_CHECK_EQ_INT(g.err, ESP_ERR_TIMEOUT);
     fake_rtos_stop();
 }
@@ -400,7 +449,26 @@ static void after_a_failure_it_can_be_tried_again(void)
     g.installs = 0u;
     g.signatures = 0u;
     s_shown = 0u;
-    fetch(1000u, FW_UPDATE_RESULT_INSTALLED);
+    g.piece_ms = 500u;
+    fetch(60000u, FW_UPDATE_RESULT_INSTALLED);
+    HAC_CHECK_EQ_U64(g.steps, 9u);
+    fake_rtos_stop();
+
+    // Broken off half way, and said from the beginning again.
+    fresh();
+    g.piece_ms = 500u;
+    g.breaks_at = IMAGE_BYTES / 2u;
+    fetch(60000u, FW_UPDATE_RESULT_FAILED);
+    HAC_CHECK_EQ_U64(g.steps, 4u);
+    g.breaks_at = 0u;
+    g.served = 0u;
+    g.installs = 0u;
+    g.signatures = 0u;
+    g.shown_bytes = 0u;
+    g.steps = 0u;
+    s_shown = 0u;
+    fetch(60000u, FW_UPDATE_RESULT_INSTALLED);
+    HAC_CHECK_EQ_U64(g.steps, 9u);
     fake_rtos_stop();
 }
 
@@ -436,6 +504,7 @@ static void without_room_for_the_image_it_fails(void)
 int main(void)
 {
     HAC_RUN(what_is_offered_is_fetched_and_the_board_restarts);
+    HAC_RUN(the_screen_says_how_far_it_is);
     HAC_RUN(what_the_owner_has_not_signed_is_not_asked_for);
     HAC_RUN(it_waits_for_the_network_but_not_for_ever);
     HAC_RUN(a_server_without_the_image_is_a_failure);

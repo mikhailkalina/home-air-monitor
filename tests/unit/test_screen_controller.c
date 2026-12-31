@@ -322,7 +322,7 @@ static void firmware_update_locks_touch_and_shows_each_stage_without_waiting_for
                                               FIRMWARE_UPDATE_RESTARTING};
     for (size_t i = 0u; i < sizeof(stages) / sizeof(stages[0]); ++i) {
         progress.stage = stages[i];
-        progress.written_bytes = i == 0u ? 500000u : progress.total_bytes;
+        progress.done_bytes = i == 0u ? 500000u : progress.total_bytes;
         screen_controller_firmware_update(&g_sc, &g_policy, &progress, g_clock.now_ms);
         d = pass(0u, &note);
         HAC_CHECK_EQ_INT(d.action, UPDATE_PARTIAL);
@@ -382,7 +382,7 @@ static void firmware_update_failure_times_out_and_full_only_panels_show_progress
     screen_controller_firmware_update(&g_sc, &g_policy, &progress, g_clock.now_ms);
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_FULL);
     progress.stage = FIRMWARE_UPDATE_WRITING;
-    progress.written_bytes = 50u;
+    progress.done_bytes = 50u;
     screen_controller_firmware_update(&g_sc, &g_policy, &progress, g_clock.now_ms);
     HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_FULL);
     progress.stage = FIRMWARE_UPDATE_FAILED;

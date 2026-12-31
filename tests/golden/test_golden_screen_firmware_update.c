@@ -18,7 +18,7 @@ static void render_in(language_id_t language, firmware_update_stage_t stage, uin
     framebuffer_t fb;
     framebuffer_init(&fb, g_pixels, sizeof(g_pixels), PANEL_WIDTH, PANEL_HEIGHT, PIXFMT_GRAY4);
     const firmware_update_progress_t p = {
-        .stage = stage, .written_bytes = written, .total_bytes = 1450256u};
+        .stage = stage, .done_bytes = written, .total_bytes = 1450256u};
     screen_firmware_update_render(&fb, &p, &languages[language]);
     HAC_CHECK(golden_check_framebuffer(&fb, HAC_GOLDEN_DIR, HAC_DUMP_DIR, name));
 }
@@ -43,7 +43,8 @@ static void in_the_language_that_is_chosen(void)
 {
     render_in(LANGUAGE_BELARUSIAN, FIRMWARE_UPDATE_WRITING, 725128u,
               "screen_update_writing_belarusian");
-    render_in(LANGUAGE_RUSSIAN, FIRMWARE_UPDATE_FETCHING, 0u, "screen_update_fetching_russian");
+    render_in(LANGUAGE_RUSSIAN, FIRMWARE_UPDATE_FETCHING, 580103u,
+              "screen_update_fetching_russian");
 }
 
 int main(void)

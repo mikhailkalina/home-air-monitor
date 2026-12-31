@@ -48,7 +48,8 @@ as it came, 1.7 MB went at 6 to 22 KB/s with silences of up to 7.7 s, and the fi
 breaks off is found before the slot is touched, so the older version stays in it. The internal RAM that the connection takes is given back before the writing begins. Not chosen: a file on the card, which may be out, full or lent.
 
 **The network's part runs on a task that lives as long** (`fw_fetch.c`): a flash is written from a stack in internal RAM, 6 KB that nobody can spare for good. Every wait in it ends: 30 s for
-the network, 10 s of a server's silence, 2 minutes for all of it. A failure is not tried again by itself. The screen says so, as after the card's (ADR 0039), and the offer still stands.
+the network, 10 s of a server's silence, 2 minutes for all of it. (The last held in no build up to `v0.6.3`: the image was asked for in one call, which
+ESP-IDF's client comes back from only with all of it. It is asked for 4 KB at a time since, which is also how the screen comes to know how far it is.) A failure is not tried again by itself. The screen says so, as after the card's (ADR 0039), and the offer still stands.
 
 **One button does both**, the owner's choice: the update's screen has the fetching as its first stage, where the card's has the checking. A button to fetch and another to install, as a telephone has them, were weighed while fetching took minutes; for six seconds they are one tap more, and what lies in PSRAM is gone
 with the next deep sleep.
