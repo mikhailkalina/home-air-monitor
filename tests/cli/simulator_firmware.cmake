@@ -60,12 +60,13 @@ expect_in_order("${out}"
     "\\[policy\\] partial  reason=status"
     "\\[broker\\] homeair/simulator/firmware/install: 2 messages, nothing kept")
 
-# What is fetched, the ten tenths, the check and the restart, a redraw each, and nothing after them.
+# The ten tenths, the check and the restart, a redraw each, and nothing after them: the fetching is
+# the first frame, the full one.
 string(REGEX REPLACE "^.*\\[screen\\] firmware_update" "" installing "${out}")
 string(REGEX MATCHALL "\\[policy\\] partial  reason=status" stages "${installing}")
 list(LENGTH stages count)
-if(NOT count EQUAL 13 OR installing MATCHES "\\[policy\\] (full|partial +reason=[^s])")
-    message(FATAL_ERROR "the stages of the installation took ${count} redraws, not 13:\n${out}")
+if(NOT count EQUAL 12 OR installing MATCHES "\\[policy\\] (full|partial +reason=[^s])")
+    message(FATAL_ERROR "the stages of the installation took ${count} redraws, not 12:\n${out}")
 endif()
 
 # --- somebody at the screen ----------------------------------------------------------------

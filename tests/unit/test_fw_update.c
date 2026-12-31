@@ -567,6 +567,7 @@ static void fresh_source(void)
     HAC_CHECK_EQ_INT(mbedtls_sha256_finish(&hash, g_source.sha256), 0);
     g_source.source = (fw_source_t){
         .name = "test",
+        .first_stage = FIRMWARE_UPDATE_FETCHING,
         .bytes = IMAGE_BYTES,
         .sha256 = g_source.sha256,
         .ctx = &g_source,
@@ -601,6 +602,10 @@ static void what_comes_in_pieces_is_put_together(void)
     HAC_CHECK_EQ_U64(g_flash.written, IMAGE_BYTES);
     HAC_CHECK(memcmp(g_flash.slot, g_image, IMAGE_BYTES) == 0);
     HAC_CHECK(strcmp(a.image.version, "new") == 0);
+    // Its own first stage, and the writing right after it.
+    HAC_CHECK_EQ_INT(g_screen.seen[0].stage, FIRMWARE_UPDATE_FETCHING);
+    HAC_CHECK_EQ_U64(g_screen.seen[0].total_bytes, IMAGE_BYTES);
+    HAC_CHECK_EQ_INT(g_screen.seen[1].stage, FIRMWARE_UPDATE_WRITING);
     HAC_CHECK_EQ_INT(last_stage(), FIRMWARE_UPDATE_RESTARTING);
 }
 

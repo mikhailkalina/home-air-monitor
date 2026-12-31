@@ -54,7 +54,6 @@ static struct {
     fw_update_result_t result;
     esp_err_t err;
     uint32_t restarts;
-    uint32_t fetching_shown;
 } g;
 
 struct esp_http_client {
@@ -128,7 +127,7 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_len)
     HAC_CHECK(client == &s_client);
     HAC_CHECK_EQ_INT(write_len, 0);
     HAC_CHECK(g.net.state(&g.net) == NET_UP);
-    HAC_CHECK_EQ_U64(g.fetching_shown, 1u);
+    HAC_CHECK_EQ_U64(g.signatures, 1u);
     g.requests++;
     return g.refuses;
 }
@@ -217,7 +216,7 @@ fw_update_result_t fw_update_install(const fw_source_t *source, fw_update_progre
     HAC_CHECK_EQ_U64(source->bytes, IMAGE_BYTES);
     HAC_CHECK(source->sha256 != NULL && source->sha256[0] == 0xABu);
     HAC_CHECK(source->spent == NULL);
-    const firmware_update_progress_t p = {.stage = FIRMWARE_UPDATE_CHECKING};
+    const firmware_update_progress_t p = {.stage = source->first_stage};
     progress(progress_ctx, &p);
     g.installs++;
     g.result = FW_UPDATE_RESULT_REFUSED;
@@ -237,14 +236,7 @@ static uint32_t s_shown;
 static void show(void *ctx, const firmware_update_progress_t *progress)
 {
     HAC_CHECK(ctx == &s_shown);
-    if (progress->stage == FIRMWARE_UPDATE_FETCHING) {
-        HAC_CHECK_EQ_U64(g.signatures, 1u);
-        HAC_CHECK_EQ_U64(progress->total_bytes, IMAGE_BYTES);
-        HAC_CHECK_EQ_U64(progress->written_bytes, 0u);
-        g.fetching_shown++;
-        return;
-    }
-    HAC_CHECK_EQ_INT(progress->stage, FIRMWARE_UPDATE_CHECKING);
+    HAC_CHECK_EQ_INT(progress->stage, FIRMWARE_UPDATE_FETCHING);
     s_shown++;
 }
 
@@ -324,7 +316,6 @@ static void what_the_owner_has_not_signed_is_not_asked_for(void)
     g.forged = true;
     fetch(1000u, FW_UPDATE_RESULT_REFUSED);
     HAC_CHECK_EQ_U64(g.requests, 0u);
-    HAC_CHECK_EQ_U64(g.fetching_shown, 0u);
     fake_rtos_stop();
 }
 
@@ -408,7 +399,6 @@ static void after_a_failure_it_can_be_tried_again(void)
     g.status = 200;
     g.installs = 0u;
     g.signatures = 0u;
-    g.fetching_shown = 0u;
     s_shown = 0u;
     fetch(1000u, FW_UPDATE_RESULT_INSTALLED);
     fake_rtos_stop();

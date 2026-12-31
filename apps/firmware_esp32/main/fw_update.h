@@ -58,8 +58,9 @@ typedef enum {
 // Where an image comes from. The calls are made in this order, each once but
 // for read(), and all from fw_update_install(). Each wait in them ends.
 typedef struct {
-    const char *name;       // "card", "network": for the log
-    uint64_t bytes;         // how long the image is
+    const char *name;                     // "card", "network": for the log
+    firmware_update_stage_t first_stage;  // what the screen says until the writing
+    uint64_t bytes;                       // how long the image is
     const uint8_t *sha256;  // what its bytes must come to, 32 of them; NULL: nobody has said
     void *ctx;
 

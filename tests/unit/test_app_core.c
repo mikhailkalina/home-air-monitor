@@ -2454,7 +2454,7 @@ static void check_it_began(void)
     HAC_CHECK(strcmp(g_told.offer.url, "http://pi/v0.6.2.bin") == 0);
     HAC_CHECK_EQ_INT(screen(), SCREEN_FIRMWARE_UPDATE);
     HAC_CHECK(screen_controller_updating(&g_core.screens));
-    HAC_CHECK_EQ_INT(g_core.screens.update.stage, FIRMWARE_UPDATE_CHECKING);
+    HAC_CHECK_EQ_INT(g_core.screens.update.stage, FIRMWARE_UPDATE_FETCHING);
     HAC_CHECK_EQ_U64(g_core.screens.update.total_bytes, OFFER_BYTES);
 }
 

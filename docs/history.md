@@ -1785,4 +1785,7 @@ is now fetched into PSRAM in six seconds and installed from there as the card's 
 cannot be cleared yet, one taken back while the session was away, an offer that comes with the broker's last answer, one heard in a report that failed, which the next report has to say, and an offer
 cut short, read past its end, which the address sanitizer alone finds.
 
+**`v0.6.2` was the first release to come over the network**, the same day. Its screen numbered both the checking and the fetching 1 / 4, which the owner noticed: an update over the network now begins with the fetching, and the
+checking is the card's alone. The source of an image says which of the two is its first stage.
+
 The image is 27 KB larger with BSEC, 1.78 MB, and takes 1.4 KB more of the internal RAM.

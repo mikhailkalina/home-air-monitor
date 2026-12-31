@@ -174,7 +174,7 @@ static bool install_firmware(app_core_t *c)
     }
     c->installing = h->firmware_install(h->ctx, offer);
     const firmware_update_progress_t progress = {
-        .stage = c->installing ? FIRMWARE_UPDATE_CHECKING : FIRMWARE_UPDATE_FAILED,
+        .stage = c->installing ? FIRMWARE_UPDATE_FETCHING : FIRMWARE_UPDATE_FAILED,
         .total_bytes = offer->bytes,
     };
     show_update(c, &progress);

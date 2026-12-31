@@ -5360,4 +5360,9 @@ of internal RAM free at the least, the task's stack 2,696. So the ACL lets Home 
 
 **The build that stays**, 14:15 UTC: `74e99d2ae` (1,776,064 bytes), with that stage and one line less in the log. 34,307 bytes free with a session, 28,599 at the least.
 
-*Not seen yet*: an update on a battery; the stage "Downloading firmware", which came after the runs.
+**The first release over the network**, by 15:14 UTC: `v0.6.2` (ELF `86adf473c`, 1,776,064 bytes, BSEC), built from its tag, put on the Pi's web server, which is a service there since, and offered by the
+owner. The board runs it, `valid`, with the build before it in the other slot; its session began at the first attempt, 18 messages acknowledged and none refused.
+- *The screen's stages*, seen by the owner: "Checking image" and "Downloading firmware" were both 1 / 4. Since then the fetching alone is an update's first step over the network, from the first frame on. Not on the board yet.
+- *The offer is still at the broker*, and nothing of it shows: a board that runs `v0.6.2` has no use for it, as v0.6.91's had none in the afternoon's session after its installation.
+
+*Not seen yet*: an update on a battery.

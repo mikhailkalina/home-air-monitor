@@ -15,7 +15,9 @@ the board or in Home Assistant (docs/adr/0067-firmware-over-the-network.md).
       http://... it lies there already, for good; that it does is checked first.
 
   offer_firmware.py withdraw --broker mqtt://<host>[:1883] --user <user>
-      Takes the offer back.
+      Takes the offer back: for a release that nobody else is to install. Once the boards have it
+      there is no need: an offer counts only while it is newer than what runs, and the next takes
+      its place. An image has to lie at its --url for as long as its offer stands.
 
 The boards are those that the broker knows by their homeair/<id>/status, but for a simulator, or
 those named with --board. The password is $HAC_MQTT_PASSWORD, or is asked for: never an argument.

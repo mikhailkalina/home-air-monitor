@@ -23,9 +23,8 @@
 #define OTHER_KEEPALIVE_S 60u
 
 // MEASURED on the board, 2026-12-31 (docs/hardware/board_log.md, "Firmware over the network"): the
-// signature, with its frame; 1.7 MB fetched; written; read back.
-#define CHECKING_MS 2000u
-#define FETCHING_MS 6000u
+// screen's first frame, the signature and 1.7 MB fetched; written; read back.
+#define FETCHING_MS 8000u
 #define WRITING_MS 28000u
 #define VERIFYING_MS 1000u
 
@@ -107,14 +106,12 @@ typedef struct {
     uint32_t percent;   // written
 } stage_t;
 
-#define FETCHED_MS (CHECKING_MS + FETCHING_MS)
 #define WRITTEN(tenths) \
-    {FIRMWARE_UPDATE_WRITING, FETCHED_MS + (tenths) * (WRITING_MS / 10u), (tenths) * 10u}
+    {FIRMWARE_UPDATE_WRITING, FETCHING_MS + (tenths) * (WRITING_MS / 10u), (tenths) * 10u}
 
-// The board tells of each tenth (apps/firmware_esp32/main/fw_update.c). The stage before these is
-// the core's own.
+// The board tells of each tenth (apps/firmware_esp32/main/fw_update.c). The fetching, before these,
+// the core shows by itself.
 static const stage_t k_stages[] = {
-    {FIRMWARE_UPDATE_FETCHING, CHECKING_MS, 0u},
     WRITTEN(0u),
     WRITTEN(1u),
     WRITTEN(2u),
@@ -125,8 +122,8 @@ static const stage_t k_stages[] = {
     WRITTEN(7u),
     WRITTEN(8u),
     WRITTEN(9u),
-    {FIRMWARE_UPDATE_VERIFYING, FETCHED_MS + WRITING_MS, 100u},
-    {FIRMWARE_UPDATE_RESTARTING, FETCHED_MS + WRITING_MS + VERIFYING_MS, 100u},
+    {FIRMWARE_UPDATE_VERIFYING, FETCHING_MS + WRITING_MS, 100u},
+    {FIRMWARE_UPDATE_RESTARTING, FETCHING_MS + WRITING_MS + VERIFYING_MS, 100u},
 };
 
 static void say(const sim_firmware_t *f, const char *what, uint64_t now_ms)
@@ -155,7 +152,7 @@ void sim_firmware_at(sim_firmware_t *f, app_core_t *core, uint64_t now_ms)
         .written_bytes = (uint64_t)f->offer.bytes * s->percent / 100u,
         .total_bytes = f->offer.bytes,
     };
-    if (f->broken && s->stage != FIRMWARE_UPDATE_FETCHING) {  // before a byte is written
+    if (f->broken) {  // at the first of them, before a byte is written
         p.stage = FIRMWARE_UPDATE_FAILED;
         say(f, "failed: its server broke off", now_ms);
     }

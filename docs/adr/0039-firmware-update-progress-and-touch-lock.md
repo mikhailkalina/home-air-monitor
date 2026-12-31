@@ -72,7 +72,9 @@ panels without partial mode. `test_firmware_update_progress` covers empty,
 partial, complete and extreme-size byte counts without overflow. Seven
 golden frames document the stages and both error outcomes at 960x540.
 
-Amended 2026-12-31 (ADR 0067): an update over the network has a stage of its own, the fetching, in the first step's place.
+Amended 2026-12-31 (ADR 0067): an update over the network has a stage of its own, the fetching, as its first of the four, in the place of the
+card's checking. What is checked before it, the owner's signature, takes 0.3 s and is no step of its own: a build that showed both numbered both 1 / 4, and the
+owner did not like it.
 
 The first installation of this feature still runs the old updater, so it
 cannot show this screen. After installing the new firmware, copy an image

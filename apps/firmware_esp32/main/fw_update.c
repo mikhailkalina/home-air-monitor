@@ -497,7 +497,7 @@ fw_update_result_t fw_update_install(const fw_source_t *source, fw_update_progre
     const int64_t start = esp_timer_get_time();
     begin_attempt(source, progress, progress_ctx);
     // The screen and its touch lock come before any flash erase.
-    show_progress(FIRMWARE_UPDATE_CHECKING);
+    show_progress(source->first_stage);
 
     install_t in = {.source = source};
     mbedtls_sha256_init(&in.hash);
@@ -575,6 +575,7 @@ fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progre
     }
     const fw_source_t source = {
         .name = "card",
+        .first_stage = FIRMWARE_UPDATE_CHECKING,
         .bytes = (uint64_t)st.st_size,
         .ctx = &card,
         .open = open_file,

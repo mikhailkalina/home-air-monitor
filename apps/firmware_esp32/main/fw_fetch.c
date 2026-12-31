@@ -151,9 +151,6 @@ static esp_err_t fetch_image(void)
 static esp_err_t open_image(void *ctx)
 {
     (void)ctx;
-    const firmware_update_progress_t progress = {.stage = FIRMWARE_UPDATE_FETCHING,
-                                                 .total_bytes = s_f.offer.bytes};
-    s_f.cfg.progress(s_f.cfg.ctx, &progress);
     s_f.fetched = 0u;
     s_f.given = 0u;
     s_f.image = heap_caps_malloc(s_f.offer.bytes, MALLOC_CAP_SPIRAM);
@@ -198,6 +195,7 @@ static void fetch_task(void *arg)
     (void)arg;
     const fw_source_t source = {
         .name = "network",
+        .first_stage = FIRMWARE_UPDATE_FETCHING,
         .bytes = s_f.offer.bytes,
         .sha256 = s_f.offer.sha256,
         .allowed = signed_by_the_owner,
