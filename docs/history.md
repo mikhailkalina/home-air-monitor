@@ -1798,4 +1798,6 @@ word more in each language, and the writing begins its own.
 **It could not have had one before**: the image was asked for in one call, and ESP-IDF's client comes back only with all that it is asked for. So the limit of two minutes had never held on the board either, and a server that gave a little every
 few seconds would have kept the update's screen for as long as it liked. The model of the client in the tests gave whatever it had, as a socket does; it now does as the client's source says, and the test of the limit failed until the code was mended.
 
+On the board the same day: `v0.6.4` came with five steps of the bar, which cost 2.6 s beside the 5.6 of the fetching.
+
 **The fonts' generator had been broken by the step before**, which gave it no group for a new word, and nobody had run it, for the word needed no new character. It has the word now.

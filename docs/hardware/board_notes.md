@@ -900,9 +900,8 @@ its entry.
   on a battery --, its throughput, and a second session in one boot. ("The card
   as a USB disk on the board")
 - **A crash's report** (ADR 0063): a board whose partition table is older, and one that nobody provoked. ("The report of a crash")
-- **Firmware over the network** (ADR 0067): an image fetched, installed and confirmed, 39 s from a tap and 41 from Home Assistant's button, a forged signature, a wrong hash, a server that breaks off and one that does not answer are seen; and so is a release from
-  the Pi, `v0.6.2`; still to be seen are one on a battery, from a lean wake, the fetching as the first of the four steps, and its bar: what it adds to the
-  six seconds, and to the least internal RAM. ("Firmware over the network")
+- **Firmware over the network** (ADR 0067): an image fetched, installed and confirmed, 39 s from a tap and 41 from Home Assistant's button, a forged signature, a wrong hash, a server that breaks off and one that does not answer are seen; and so are three releases from
+  the Pi, `v0.6.2` to `v0.6.4`, the last with the fetching's bar; still to be seen is one on a battery, from a lean wake. ("Firmware over the network")
 - **A second board**, the owner's, not assembled yet: the image is built for this unit's two modifications ("Identification"), and `scripts/offer_firmware.py`
   offers it to every board that the broker knows. A board as sold would reset as its switched rail rises and take a floating IO10 for the USB sense. So
   either it gets both modifications before it gets this firmware, or the two facts become the board's own instead of the image's; until then `--board` names who is offered one.

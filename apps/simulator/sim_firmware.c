@@ -23,8 +23,8 @@
 #define OTHER_KEEPALIVE_S 60u
 
 // MEASURED on the board, 2026-12-31 (docs/hardware/board_log.md, "Firmware over the network"): the
-// screen's first frame and the signature; written; read back. ESTIMATE: 1.7 MB fetched, which took
-// 6 s before the screen said how far it is, and is to be measured with it.
+// screen's first frame and the signature; 1.7 MB fetched, with the redraws that say how far it is,
+// five on the board; written; read back.
 #define FIRST_FRAME_MS 2000u
 #define FETCHING_MS 8000u
 #define WRITING_MS 28000u
