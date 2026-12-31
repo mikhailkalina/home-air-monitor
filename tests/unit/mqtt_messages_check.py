@@ -10,6 +10,8 @@ it checks what a parser that is not ours can see and the C tests cannot:
   - every state message has the same keys in the same order, a value only
     beside "ok", a battery's charge never on USB, and only the status, accuracy
     and power source words the ADRs list;
+  - every firmware message has the three members that Home Assistant's update
+    entity reads, the version that runs being the device's;
   - every config's "~" expands to the topics its device publishes, each
     template names only keys the state message has, its topic and unique id
     agree with its object id, and it stays under 1024 bytes;
@@ -32,7 +34,8 @@ CONFIG_MAX = 1024
 # mqtt_messages_dump.c's ESCAPING_NAME.
 ESCAPING_NAME = 'Air "monitor" \\ tab\t nl\n bell\x07 é'
 LABELS = {"bsec", "plain", "statuses", "escaping", "longest"}
-ENTITIES = 12
+ENTITIES = 13
+FIRMWARE_KEYS = ["installed_version", "latest_version", "in_progress"]
 
 failures = []
 
@@ -108,11 +111,52 @@ def check_state(label, topic, payload, state_keys):
         fail(f"{where}: uptime is {data.get('uptime')!r}")
 
 
-def check_config(label, topic, payload, state_topic, state_key_set, unique_ids):
+def check_firmware(label, topic, payload):
+    where = f"firmware {label} {topic}"
+    data = parse(payload, where)
+    if not isinstance(data, dict) or list(data) != FIRMWARE_KEYS:
+        fail(f"{where}: {payload!r} has not {FIRMWARE_KEYS}")
+        return None
+    if not isinstance(data["latest_version"], str) or not isinstance(data["in_progress"], bool):
+        fail(f"{where}: {payload!r}")
+    return data["installed_version"]
+
+
+def check_sensor(where, config, object_id, state_topic, state_key_set):
+    if expand(config, config.get("state_topic")) != state_topic:
+        fail(f"{where}: state_topic expands to {expand(config, config.get('state_topic'))!r}")
+    if "json_attributes_topic" in config and expand(config, config["json_attributes_topic"]) != state_topic:
+        fail(f"{where}: json_attributes_topic is not the state topic")
+    for key in ("value_template", "json_attributes_template"):
+        for name in re.findall(r"value_json\.([A-Za-z_][A-Za-z0-9_]*)", config.get(key, "")):
+            if name not in state_key_set:
+                fail(f"{where}: {key} names {name}, which the state message lacks")
+    if config.get("value_template") != "{{ value_json.%s }}" % object_id:
+        fail(f"{where}: value_template {config.get('value_template')!r}")
+    if not isinstance(config.get("expire_after"), int) or config["expire_after"] <= 0:
+        fail(f"{where}: expire_after {config.get('expire_after')!r}")
+
+
+def check_update(where, config, firmware):
+    topic, running = firmware
+    if expand(config, config.get("state_topic")) != topic:
+        fail(f"{where}: state_topic is not {topic}")
+    if expand(config, config.get("command_topic")) != topic[: -len("state")] + "install":
+        fail(f"{where}: command_topic {config.get('command_topic')!r}")
+    if config.get("retain") is not True or config.get("payload_install") != "install":
+        fail(f"{where}: a command that a sleeping device would miss, or not know")
+    if "expire_after" in config or "value_template" in config:
+        fail(f"{where}: expire_after or a template, which it is not to have")
+    if config.get("device", {}).get("sw_version") != running:
+        fail(f"{where}: {running!r} runs, and the device says otherwise")
+
+
+def check_config(label, topic, payload, state_topic, firmware, state_key_set, unique_ids):
     where = f"config {label} {topic}"
     levels = topic.split("/")
-    if len(levels) < 5 or levels[-1] != "config" or levels[-4] != "sensor":
-        fail(f"{where}: not <prefix>/sensor/<id>/<object>/config")
+    component = "update" if levels[-2:-1] == ["firmware"] else "sensor"
+    if len(levels) < 5 or levels[-1] != "config" or levels[-4] != component:
+        fail(f"{where}: not <prefix>/{component}/<id>/<object>/config")
         return
     device_id, object_id = levels[-3], levels[-2]
     if payload == "":
@@ -123,19 +167,13 @@ def check_config(label, topic, payload, state_topic, state_key_set, unique_ids):
     if not isinstance(config, dict):
         fail(f"{where}: not an object")
         return
-    if expand(config, config.get("state_topic")) != state_topic:
-        fail(f"{where}: state_topic expands to {expand(config, config.get('state_topic'))!r}")
-    if "json_attributes_topic" in config and expand(config, config["json_attributes_topic"]) != state_topic:
-        fail(f"{where}: json_attributes_topic is not the state topic")
+    if component == "update":
+        check_update(where, config, firmware)
+    else:
+        check_sensor(where, config, object_id, state_topic, state_key_set)
     status_topic = state_topic[: -len("state")] + "status"
     if expand(config, config.get("availability_topic")) != status_topic:
         fail(f"{where}: availability_topic is not {status_topic}")
-    for key in ("value_template", "json_attributes_template"):
-        for name in re.findall(r"value_json\.([A-Za-z_][A-Za-z0-9_]*)", config.get(key, "")):
-            if name not in state_key_set:
-                fail(f"{where}: {key} names {name}, which the state message lacks")
-    if config.get("value_template") != "{{ value_json.%s }}" % object_id:
-        fail(f"{where}: value_template {config.get('value_template')!r}")
     unique_id = config.get("unique_id")
     if unique_id != f"{device_id}_{object_id}":
         fail(f"{where}: unique_id {unique_id!r}")
@@ -145,8 +183,6 @@ def check_config(label, topic, payload, state_topic, state_key_set, unique_ids):
     device = config.get("device", {})
     if device.get("identifiers") != [device_id]:
         fail(f"{where}: identifiers {device.get('identifiers')!r}")
-    if not isinstance(config.get("expire_after"), int) or config["expire_after"] <= 0:
-        fail(f"{where}: expire_after {config.get('expire_after')!r}")
     if "object_id" in config or "default_entity_id" in config:
         fail(f"{where}: sets the entity id")
     if config.get("options") != OPTIONS.get(object_id) or (
@@ -176,34 +212,40 @@ def main():
     if lines and lines[-1] == "":
         lines.pop()
 
+    parsed = 0
     states = {}  # label -> (topic, [payload])
+    firmwares = {}  # label -> (topic, the version that runs)
     configs = {}  # label -> [(topic, payload)]
     for number, line in enumerate(lines, 1):
         fields = line.split("\t")
-        if len(fields) != 4 or fields[0] not in ("state", "config"):
+        if len(fields) != 4 or fields[0] not in ("state", "firmware", "config"):
             fail(f"line {number}: not <kind>\\t<label>\\t<topic>\\t<payload>: {line!r}")
             continue
         kind, label, topic, payload = fields
         if kind == "state":
             states.setdefault(label, (topic, []))[1].append(payload)
+        elif kind == "firmware":
+            firmwares[label] = (topic, check_firmware(label, topic, payload))
+            parsed += 1
         else:
             configs.setdefault(label, []).append((topic, payload))
 
-    if set(states) != LABELS or set(configs) != LABELS:
-        fail(f"labels {sorted(states)} and {sorted(configs)}, expected {sorted(LABELS)}")
+    if not set(states) == set(firmwares) == set(configs) == LABELS:
+        fail(f"labels {sorted(states)}, {sorted(firmwares)} and {sorted(configs)}, expected {sorted(LABELS)}")
     state_keys = []
     for label, (topic, payloads) in sorted(states.items()):
         for payload in payloads:
             check_state(label, topic, payload, state_keys)
     state_key_set = set(state_keys[0]) if state_keys else set()
-    parsed = sum(len(p) for _, p in states.values())
+    parsed += sum(len(p) for _, p in states.values())
     for label, items in sorted(configs.items()):
         if len(items) != ENTITIES:
             fail(f"config {label}: {len(items)} entities, expected {ENTITIES}")
         unique_ids = set()
         state_topic = states.get(label, ("", []))[0]
         for topic, payload in items:
-            check_config(label, topic, payload, state_topic, state_key_set, unique_ids)
+            firmware = firmwares.get(label, ("", None))
+            check_config(label, topic, payload, state_topic, firmware, state_key_set, unique_ids)
             parsed += 1 if payload else 0
 
     for message in failures:

@@ -47,6 +47,7 @@ static ha_discovery_t discovery(sensor_caps_t caps)
         .has_rssi = true,
         .has_battery = true,
         .has_power_source = true,
+        .takes_firmware = true,
         .heartbeat_s = HEARTBEAT_S,
     };
 }
@@ -165,6 +166,34 @@ static void the_supply(void)
                             "\"entity_category\":\"diagnostic\",\"device\""));
 }
 
+// Which one runs and which is offered, and a button that leaves its press with the broker for a
+// device that is asleep: Home Assistant's `update`, which is under its own component.
+static void the_firmware_byte_for_byte(void)
+{
+    ha_discovery_t d = discovery(BSEC_CAPS);
+    char buf[HA_DISCOVERY_CONFIG_MAX];
+    size_t len = 0u;
+    HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, HA_ENTITY_FIRMWARE, &len));
+    const char *expected =
+        "{\"~\":\"homeair/hac-a1b2c3d4e5f6\",\"name\":\"Firmware\","
+        "\"unique_id\":\"hac-a1b2c3d4e5f6_firmware\",\"state_topic\":\"~/firmware/state\","
+        "\"command_topic\":\"~/firmware/install\",\"payload_install\":\"install\","
+        "\"retain\":true,\"qos\":1,\"availability_topic\":\"~/status\","
+        "\"device_class\":\"firmware\",\"entity_category\":\"config\","
+        "\"device\":{\"identifiers\":[\"hac-a1b2c3d4e5f6\"],\"name\":\"Home Air Monitor\","
+        "\"model\":\"T5 4.7\\\" e-Paper S3\",\"hw_version\":\"Screen-4.7-S3 v2.4\","
+        "\"sw_version\":\"4a-test\"},"
+        "\"origin\":{\"name\":\"home-air-monitor\",\"sw_version\":\"4a-test\","
+        "\"support_url\":\"https://example.org/hac\"}}";
+    HAC_CHECK_EQ_U64(len, strlen(expected));
+    HAC_CHECK(strcmp(buf, expected) == 0);
+
+    d.takes_firmware = false;
+    HAC_CHECK(!ha_discovery_provides(&d, HA_ENTITY_FIRMWARE));
+    HAC_CHECK(ha_discovery_config(buf, sizeof(buf), &d, HA_ENTITY_FIRMWARE, &len));
+    HAC_CHECK_EQ_U64(len, 0u);
+}
+
 // A battery that is read and a source that is not told, as on a board without the sense
 // line; and neither.
 static void what_the_device_cannot_tell_is_not_there(void)
@@ -189,23 +218,25 @@ static void a_build_provides_what_its_sources_measure(void)
         bool on_wifi_with_a_battery;
         bool provided[HA_ENTITY_COUNT];
     } BUILDS[] = {
-        // SCD41 and BSEC, on Wi-Fi, with a battery: everything.
-        {(sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS), true, {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
+        // SCD41 and BSEC, on Wi-Fi, which brings a newer firmware too, with a battery:
+        // everything.
+        {(sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS), true, {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
         // SCD41 and the plain BME68x source: no IAQ, no IAQ accuracy.
-        {(sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS), true, {1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1}},
+        {(sensor_caps_t)(SCD4X_CAPS | BME68X_CAPS), true, {1, 1, 1, 1, 0, 1, 0, 1, 1, 1, 1, 1, 1}},
         // BSEC without the SCD41: no CO2 -- BSEC's own estimate is never one.
-        {BSEC_CAPS, true, {1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1}},
+        {BSEC_CAPS, true, {1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1}},
         // The SCD41 alone, no network signal and no battery: CO2, temperature,
         // humidity, uptime.
-        {SCD4X_CAPS, false, {1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0}},
+        {SCD4X_CAPS, false, {1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0}},
         // Nothing at all: uptime still.
-        {(sensor_caps_t)0, false, {0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
+        {(sensor_caps_t)0, false, {0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0}},
     };
     for (size_t b = 0u; b < sizeof(BUILDS) / sizeof(BUILDS[0]); ++b) {
         ha_discovery_t d = discovery(BUILDS[b].caps);
         d.has_rssi = BUILDS[b].on_wifi_with_a_battery;
         d.has_battery = BUILDS[b].on_wifi_with_a_battery;
         d.has_power_source = BUILDS[b].on_wifi_with_a_battery;
+        d.takes_firmware = BUILDS[b].on_wifi_with_a_battery;
         for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
             char buf[HA_DISCOVERY_CONFIG_MAX];
             size_t len = 99u;
@@ -225,8 +256,9 @@ static void every_entity_has_its_topic_and_a_distinct_unique_id(void)
 {
     const ha_discovery_t d = discovery((sensor_caps_t)(SCD4X_CAPS | BSEC_CAPS));
     static const char *const OBJECT_IDS[] = {
-        "temperature",  "humidity", "pressure", "co2",     "iaq",        "gas_resistance",
-        "iaq_accuracy", "rssi",     "uptime",   "battery", "battery_mv", "power_source",
+        "temperature",    "humidity",     "pressure", "co2",    "iaq",
+        "gas_resistance", "iaq_accuracy", "rssi",     "uptime", "battery",
+        "battery_mv",     "power_source", "firmware",
     };
     _Static_assert(sizeof(OBJECT_IDS) / sizeof(OBJECT_IDS[0]) == (size_t)HA_ENTITY_COUNT,
                    "an entity whose object id is not written down here");
@@ -234,7 +266,9 @@ static void every_entity_has_its_topic_and_a_distinct_unique_id(void)
         HAC_CHECK(strcmp(ha_entity_object_id((ha_entity_t)e), OBJECT_IDS[e]) == 0);
         char topic[MQTT_TOPIC_MAX];
         char expected[MQTT_TOPIC_MAX];
-        strcpy(expected, "homeassistant/sensor/hac-a1b2c3d4e5f6/");
+        strcpy(expected, "homeassistant/");
+        strcat(expected, ((ha_entity_t)e == HA_ENTITY_FIRMWARE) ? "update" : "sensor");
+        strcat(expected, "/hac-a1b2c3d4e5f6/");
         strcat(expected, OBJECT_IDS[e]);
         strcat(expected, "/config");
         HAC_CHECK_EQ_U64(ha_discovery_topic(topic, sizeof(topic), &d, (ha_entity_t)e),
@@ -412,6 +446,7 @@ static void the_longest_messages_fit(void)
         .has_rssi = true,
         .has_battery = true,
         .has_power_source = true,
+        .takes_firmware = true,
         .heartbeat_s = HA_DISCOVERY_HEARTBEAT_MAX_S,
     };
     size_t longest = 0u;
@@ -482,6 +517,7 @@ int main(void)
     HAC_RUN(the_iaq_and_its_accuracy);
     HAC_RUN(the_diagnostics);
     HAC_RUN(the_supply);
+    HAC_RUN(the_firmware_byte_for_byte);
     HAC_RUN(what_the_device_cannot_tell_is_not_there);
     HAC_RUN(a_build_provides_what_its_sources_measure);
     HAC_RUN(every_entity_has_its_topic_and_a_distinct_unique_id);

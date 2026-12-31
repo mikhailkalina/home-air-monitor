@@ -12,7 +12,7 @@
 typedef struct {
     const icon_t *icon;
     word_t name;
-    menu_action_t opens;  // MENU_NOTHING: it only says something
+    menu_action_t opens;
 } line_t;
 
 static const line_t k_lines[SCREEN_MENU_LINE_COUNT] = {
@@ -22,7 +22,7 @@ static const line_t k_lines[SCREEN_MENU_LINE_COUNT] = {
     [SCREEN_MENU_CARD] = {&home_icons.card_line, WORD_CARD, MENU_CARD},
     [SCREEN_MENU_NETWORK] = {&home_icons.network, WORD_NETWORK, MENU_NETWORK},
     [SCREEN_MENU_DIAGNOSTICS] = {&home_icons.diagnostics, WORD_DIAGNOSTICS, MENU_DIAGNOSTICS},
-    [SCREEN_MENU_FIRMWARE] = {&home_icons.firmware, WORD_FIRMWARE, MENU_NOTHING},
+    [SCREEN_MENU_FIRMWARE] = {&home_icons.firmware, WORD_FIRMWARE, MENU_FIRMWARE},
 };
 _Static_assert(SCREEN_MENU_FIRMWARE == SCREEN_MENU_LINE_COUNT - 1,
                "the firmware's line is the menu's last one (ADR 0058)");
@@ -40,7 +40,7 @@ menu_answer_t screen_menu_answer(const look_t *look, uint16_t x, uint16_t y)
 
 // What stands beside the name of `line`.
 static const char *value_of(screen_menu_line_t line, const language_t *language, const char *card,
-                            const char *network, const char *version)
+                            const char *network, const char *firmware)
 {
     switch (line) {
         case SCREEN_MENU_LOOK:
@@ -56,7 +56,7 @@ static const char *value_of(screen_menu_line_t line, const language_t *language,
         case SCREEN_MENU_DIAGNOSTICS:
             return language->words[WORD_DIAGNOSTICS_HOLDS];
         case SCREEN_MENU_FIRMWARE:
-            return (version != NULL) ? version : "";
+            return firmware;
         case SCREEN_MENU_LINE_COUNT:
         default:
             return "";
@@ -64,7 +64,7 @@ static const char *value_of(screen_menu_line_t line, const language_t *language,
 }
 
 void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *card,
-                        const char *network, const char *version)
+                        const char *network, const char *firmware)
 {
     const language_t *language = language_of(look);
     const menu_header_t header = menu_header_of(language, WORD_MENU);
@@ -73,8 +73,7 @@ void screen_menu_render(framebuffer_t *fb, const look_t *look, const char *card,
         lines[i] = (menu_line_t){
             .icon = k_lines[i].icon,
             .name = language->words[k_lines[i].name],
-            .value = value_of((screen_menu_line_t)i, language, card, network, version),
-            .leads_on = k_lines[i].opens != MENU_NOTHING};
+            .value = value_of((screen_menu_line_t)i, language, card, network, firmware)};
     }
     menu_draw_page(fb, &header);
     menu_draw_lines(fb, lines, SCREEN_MENU_LINE_COUNT, SCREEN_MENU_LINE_H, MENU_WAY_ON_X);

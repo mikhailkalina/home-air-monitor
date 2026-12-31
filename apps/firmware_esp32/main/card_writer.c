@@ -462,10 +462,11 @@ static void say_usb_disk(bool is_one)
 // The card made ready for a host: the log's lines onto it first, every file
 // closed, the filesystem unmounted, the card brought up for its sectors. The
 // PHY's switch comes USB_DISK_SWITCH_DELAY_MS later, so that the console's
-// answer still reaches the terminal.
+// answer still reaches the terminal. Not while a firmware is installed from the
+// network: the restart after it would pull the disk out.
 static hal_status_t prepare_lend(uint64_t now, const char *by)
 {
-    if (lent_or_pending()) {
+    if (lent_or_pending() || fw_update_claimed()) {
         return HAL_ERR_BUSY;
     }
     s_w.lent = 1u;

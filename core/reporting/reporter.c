@@ -15,9 +15,16 @@ _Static_assert(HA_DISCOVERY_CONFIG_MAX <= PORT_TELEMETRY_PAYLOAD_MAX,
                "a discovery config the port cannot take");
 _Static_assert(MQTT_PAYLOAD_STATE_MAX <= HA_DISCOVERY_CONFIG_MAX,
                "the state message must fit the reporter's buffer");
-_Static_assert((unsigned)HA_ENTITY_COUNT <= 32u, "need_discovery has a bit per entity");
+_Static_assert(MQTT_PAYLOAD_FIRMWARE_MAX <= HA_DISCOVERY_CONFIG_MAX,
+               "the firmware's message must fit the reporter's buffer");
+_Static_assert(FIRMWARE_OFFER_TEXT_MAX <= PORT_TELEMETRY_RX_PAYLOAD_MAX,
+               "an offer that the port would cut");
+_Static_assert((unsigned)HA_ENTITY_COUNT < 32u, "need_discovery has a bit more than entities");
 
-#define ALL_DISCOVERY ((uint32_t)((1ull << (unsigned)HA_ENTITY_COUNT) - 1ull))
+// need_discovery's: a config for each entity, and the message of the firmware, which is owed and
+// kept as they are.
+#define ALL_CONFIGS ((uint32_t)((1ull << (unsigned)HA_ENTITY_COUNT) - 1ull))
+#define FIRMWARE_MESSAGE ((uint32_t)(1u << (unsigned)HA_ENTITY_COUNT))
 
 #define MS_PER_S 1000u
 
@@ -45,6 +52,11 @@ reporter_config_t reporter_config_default(void)
     cfg.reports.retry_max_ms = REPORT_BATTERY_RETRY_MAX_MS;
     cfg.reports.discovery_ms = REPORT_BATTERY_DISCOVERY_MS;
     return cfg;
+}
+
+static uint32_t all_discovery(const reporter_t *r)
+{
+    return r->discovery.takes_firmware ? (ALL_CONFIGS | FIRMWARE_MESSAGE) : ALL_CONFIGS;
 }
 
 static bool heartbeat_ok(const publish_policy_config_t *p)
@@ -90,7 +102,8 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps, const rep
 {
     memset(r, 0, sizeof(*r));
     if (deps == NULL || cfg == NULL || deps->telemetry == NULL || deps->topics == NULL ||
-        !heartbeat_ok(&cfg->policy) || !heartbeat_ok(&cfg->reports.policy)) {
+        !heartbeat_ok(&cfg->policy) || !heartbeat_ok(&cfg->reports.policy) ||
+        (deps->discovery.takes_firmware && deps->discovery.device.sw_version == NULL)) {
         return HAL_ERR_INVALID_ARG;
     }
     r->telemetry = deps->telemetry;
@@ -101,9 +114,10 @@ hal_status_t reporter_init(reporter_t *r, const reporter_deps_t *deps, const rep
     r->discovery = deps->discovery;
     r->discovery.topics = deps->topics;
     publish_policy_init(&r->policy, &cfg->policy);
+    firmware_offers_init(&r->offers, deps->discovery.device.sw_version);
     r->state = REPORTER_OFFLINE;
     r->outcome = LINK_UNKNOWN;
-    r->owed_discovery = ALL_DISCOVERY;
+    r->owed_discovery = all_discovery(r);
     r->pace = REPORTER_ON_CHANGE;
     take_pace_numbers(r);
     const bool per_report = every_config_builds(r);
@@ -138,9 +152,86 @@ static bool payload_is(const telemetry_message_t *m, const char *word)
     return !m->truncated && m->len == n && memcmp(m->payload, word, n) == 0;
 }
 
-// Everything the adapter holds. Only Home Assistant's birth means anything:
-// sent live, not from the broker's store -- a retained "online" says HA was
-// up before this session, which the session's own discovery already covers.
+// Home Assistant's status. Only its birth means anything: sent live, not from the
+// broker's store -- a retained "online" says HA was up before this session, which the
+// session's own discovery already covers.
+static void take_ha_status(reporter_t *r, reporter_note_t *note)
+{
+    if (r->rx.retained || !payload_is(&r->rx, MQTT_STATUS_ONLINE)) {
+        return;
+    }
+    r->births++;
+    note->birth = true;
+    if (r->state == REPORTER_ONLINE) {
+        r->need_discovery = all_discovery(r);
+    }
+    const log_field_t fields[] = {log_u64("session", r->sessions)};
+    port_log_write(r->log, LOG_LEVEL_INFO, REPORTER_TAG, "home assistant started: discovery again",
+                   fields, 1u);
+}
+
+// Home Assistant is to be told anew what runs and what is offered, in this session or the next.
+static void owe_firmware_message(reporter_t *r)
+{
+    r->owed_discovery |= FIRMWARE_MESSAGE;
+    if (r->state == REPORTER_ONLINE) {
+        r->need_discovery |= FIRMWARE_MESSAGE;
+    }
+}
+
+static void log_offers(const reporter_t *r)
+{
+    const firmware_offer_t *offer = firmware_offers_standing(&r->offers);
+    const log_field_t fields[] = {
+        log_str("version", (offer != NULL) ? offer->version : "-"),
+        log_u64("bytes", (offer != NULL) ? offer->bytes : 0u),
+        log_str("running", r->offers.running),
+    };
+    port_log_write(r->log, LOG_LEVEL_INFO, REPORTER_TAG,
+                   (offer != NULL) ? "a newer firmware is offered" : "no newer firmware is offered",
+                   fields, sizeof(fields) / sizeof(fields[0]));
+}
+
+static void take_offer(reporter_t *r)
+{
+    // One that was cut is longer than any offer, and no offer as it stands.
+    const firmware_heard_t heard =
+        firmware_offers_hear(&r->offers, (const char *)r->rx.payload, r->rx.len);
+    if (heard == FIRMWARE_HEARD_SAME) {
+        return;
+    }
+    owe_firmware_message(r);
+    if (heard == FIRMWARE_HEARD_NONSENSE) {
+        const log_field_t fields[] = {log_u64("bytes", r->rx.len)};
+        port_log_write(r->log, LOG_LEVEL_WARN, REPORTER_TAG, "an offer of firmware that is none",
+                       fields, 1u);
+        return;
+    }
+    log_offers(r);
+}
+
+static void take_command(reporter_t *r)
+{
+    if (r->rx.len == 0u) {
+        return;  // cleared, by this device as a rule
+    }
+    r->need_clear = true;
+    r->install_asked = payload_is(&r->rx, MQTT_FIRMWARE_INSTALL_WORD);
+    const log_field_t fields[] = {
+        log_bool("understood", r->install_asked),
+        log_bool("kept", r->rx.retained),
+    };
+    port_log_write(r->log, r->install_asked ? LOG_LEVEL_INFO : LOG_LEVEL_WARN, REPORTER_TAG,
+                   "asked to install the firmware", fields, sizeof(fields) / sizeof(fields[0]));
+}
+
+static bool is_from(reporter_t *r, const char *member)
+{
+    return mqtt_topics_member(r->topics, member, r->topic, sizeof(r->topic)) > 0u &&
+           strcmp(r->rx.topic, r->topic) == 0;
+}
+
+// Everything the adapter holds.
 static void drain(reporter_t *r, reporter_note_t *note)
 {
     // Bounded: an adapter that never runs dry must not hold the loop.
@@ -148,18 +239,13 @@ static void drain(reporter_t *r, reporter_note_t *note)
         if (!r->telemetry->poll(r->telemetry, &r->rx)) {
             return;
         }
-        if (strcmp(r->rx.topic, r->topics->ha_status) != 0 || r->rx.retained ||
-            !payload_is(&r->rx, MQTT_STATUS_ONLINE)) {
-            continue;
+        if (strcmp(r->rx.topic, r->topics->ha_status) == 0) {
+            take_ha_status(r, note);
+        } else if (is_from(r, MQTT_TOPIC_FIRMWARE_OFFER)) {
+            take_offer(r);
+        } else if (is_from(r, MQTT_TOPIC_FIRMWARE_INSTALL)) {
+            take_command(r);
         }
-        r->births++;
-        note->birth = true;
-        if (r->state == REPORTER_ONLINE) {
-            r->need_discovery = ALL_DISCOVERY;
-        }
-        const log_field_t fields[] = {log_u64("session", r->sessions)};
-        port_log_write(r->log, LOG_LEVEL_INFO, REPORTER_TAG,
-                       "home assistant started: discovery again", fields, 1u);
     }
 }
 
@@ -169,9 +255,14 @@ static void drain(reporter_t *r, reporter_note_t *note)
 static void owe_the_start(reporter_t *r)
 {
     const bool kept = r->pace == REPORTER_CONTINUOUS;
-    r->need_subscribe = kept;
+    r->need_ha_status = kept;
+    r->need_offers = r->discovery.takes_firmware;
     r->need_online = true;
-    r->need_discovery = kept ? ALL_DISCOVERY : r->owed_discovery;
+    r->need_discovery = kept ? all_discovery(r) : r->owed_discovery;
+    r->need_clear = false;
+    r->install_asked = false;
+    r->heard_out = !r->discovery.takes_firmware;
+    firmware_offers_begin(&r->offers);
     r->retry_publish_at_ms = 0u;
     r->refusal_logged = false;
     if (kept) {
@@ -328,7 +419,7 @@ static void begin_report(reporter_t *r, publish_reason_t why, uint64_t now_ms,
     r->state_sent = false;
     r->saying_goodbye = false;
     if (now_ms - r->discovery_at_ms >= r->cfg.reports.discovery_ms) {
-        r->owed_discovery = ALL_DISCOVERY;
+        r->owed_discovery = all_discovery(r);
     }
     r->report_attempts = 0u;
     if (r->state == REPORTER_ONLINE) {  // the session that was kept until now
@@ -398,10 +489,10 @@ static void end_report(reporter_t *r, link_status_t outcome, uint64_t now_ms, re
 // All of it has reached the broker: only the goodbye is left.
 static void say_goodbye(reporter_t *r, uint64_t now_ms)
 {
-    if (r->owed_discovery != 0u) {
-        r->owed_discovery = 0u;
+    if ((r->owed_discovery & ALL_CONFIGS) != 0u) {
         r->discovery_at_ms = now_ms;
     }
+    r->owed_discovery = 0u;
     (void)r->telemetry->disconnect(r->telemetry);
     r->state = REPORTER_OFFLINE;
     r->saying_goodbye = true;
@@ -452,9 +543,45 @@ static ha_entity_t next_discovery(uint32_t owed)
     return (ha_entity_t)e;
 }
 
-static bool send_discovery(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+static bool subscribe(reporter_t *r, const char *filter, uint8_t qos, uint64_t now_ms,
+                      reporter_note_t *note)
 {
-    while (r->need_discovery != 0u) {
+    const hal_status_t st = r->telemetry->subscribe(r->telemetry, filter, qos);
+    if (st != HAL_OK) {
+        refused(r, st, now_ms, note);
+    }
+    return st == HAL_OK;
+}
+
+static bool subscribe_to_own(reporter_t *r, const char *member, uint64_t now_ms,
+                             reporter_note_t *note)
+{
+    (void)mqtt_topics_member(r->topics, member, r->topic, sizeof(r->topic));
+    return subscribe(r, r->topic, (uint8_t)MQTT_FIRMWARE_QOS, now_ms, note);
+}
+
+// The offers before the command, which is of use only beside one.
+static bool send_subscriptions(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    if (r->need_ha_status) {
+        if (!subscribe(r, r->topics->ha_status, (uint8_t)MQTT_STATUS_QOS, now_ms, note)) {
+            return false;
+        }
+        r->need_ha_status = false;
+    }
+    if (r->need_offers) {
+        if (!subscribe_to_own(r, MQTT_TOPIC_FIRMWARE_OFFER, now_ms, note) ||
+            !subscribe_to_own(r, MQTT_TOPIC_FIRMWARE_INSTALL, now_ms, note)) {
+            return false;
+        }
+        r->need_offers = false;
+    }
+    return true;
+}
+
+static bool send_configs(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    while ((r->need_discovery & ALL_CONFIGS) != 0u) {
         const ha_entity_t e = next_discovery(r->need_discovery);
         size_t len = 0u;
         if (ha_discovery_topic(r->topic, sizeof(r->topic), &r->discovery, e) == 0u ||
@@ -475,6 +602,39 @@ static bool send_discovery(reporter_t *r, uint64_t now_ms, reporter_note_t *note
         r->discovery_messages++;
         note->discovery_published++;
     }
+    return true;
+}
+
+// Which firmware runs, which is offered, and the command off the broker, once the broker has been
+// heard out: said sooner, Home Assistant would see an offer go and come at every session.
+static bool send_firmware(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    if (r->need_clear) {
+        (void)mqtt_topics_member(r->topics, MQTT_TOPIC_FIRMWARE_INSTALL, r->topic,
+                                 sizeof(r->topic));
+        const hal_status_t st =
+            publish(r, r->topic, "", 0u, (uint8_t)MQTT_FIRMWARE_QOS, MQTT_FIRMWARE_RETAIN);
+        if (st != HAL_OK) {
+            refused(r, st, now_ms, note);
+            return false;
+        }
+        r->need_clear = false;
+    }
+    if (!r->heard_out || (r->need_discovery & FIRMWARE_MESSAGE) == 0u) {
+        return true;
+    }
+    const firmware_offer_t *offer = firmware_offers_standing(&r->offers);
+    const size_t len =
+        mqtt_payload_firmware(r->buf, sizeof(r->buf), r->offers.running,
+                              (offer != NULL) ? offer->version : NULL, r->installing);
+    (void)mqtt_topics_member(r->topics, MQTT_TOPIC_FIRMWARE_STATE, r->topic, sizeof(r->topic));
+    const hal_status_t st =
+        publish(r, r->topic, r->buf, len, (uint8_t)MQTT_FIRMWARE_QOS, MQTT_FIRMWARE_RETAIN);
+    if (st != HAL_OK) {
+        refused(r, st, now_ms, note);
+        return false;
+    }
+    r->need_discovery &= ~FIRMWARE_MESSAGE;
     return true;
 }
 
@@ -524,14 +684,8 @@ static void work(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
     if (now_ms < r->retry_publish_at_ms) {
         return;
     }
-    if (r->need_subscribe) {
-        const hal_status_t st =
-            r->telemetry->subscribe(r->telemetry, r->topics->ha_status, (uint8_t)MQTT_STATUS_QOS);
-        if (st != HAL_OK) {
-            refused(r, st, now_ms, note);
-            return;
-        }
-        r->need_subscribe = false;
+    if (!send_subscriptions(r, now_ms, note)) {
+        return;
     }
     if (r->need_online) {
         const hal_status_t st =
@@ -544,10 +698,59 @@ static void work(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
         r->need_online = false;
         note->online_published = true;
     }
-    if (!send_discovery(r, now_ms, note)) {
+    if (!send_configs(r, now_ms, note) || !send_firmware(r, now_ms, note)) {
         return;
     }
     send_state(r, now_ms, note);
+}
+
+// Whether anything is owed that waits for no reading, no time and no answer.
+static bool owes(const reporter_t *r)
+{
+    const uint32_t waits = r->heard_out ? 0u : FIRMWARE_MESSAGE;
+    return r->need_ha_status || r->need_offers || r->need_online || r->need_clear ||
+           (r->need_discovery & ~waits) != 0u;
+}
+
+// Whatever the broker had kept for the subscriptions has come once something published after
+// them is acknowledged (port_telemetry.h, settled()).
+static void hear_the_broker_out(reporter_t *r, reporter_note_t *note)
+{
+    if (r->heard_out || r->need_offers || r->need_online || !r->telemetry->settled(r->telemetry)) {
+        return;
+    }
+    drain(r, note);
+    r->heard_out = true;
+    if (firmware_offers_heard_out(&r->offers)) {
+        owe_firmware_message(r);
+        if (firmware_offers_standing(&r->offers) == NULL) {  // one that stands was logged as heard
+            log_offers(r);
+        }
+    }
+}
+
+// The command, once it is off the broker and the offer is known that it is for.
+static void pass_the_command_on(reporter_t *r, reporter_note_t *note)
+{
+    if (!r->install_asked || !r->heard_out || r->need_clear) {
+        return;
+    }
+    r->install_asked = false;
+    note->install = firmware_offers_standing(&r->offers) != NULL;
+    if (!note->install) {
+        port_log_write(r->log, LOG_LEVEL_WARN, REPORTER_TAG,
+                       "asked to install the firmware, and none is offered", NULL, 0u);
+    }
+}
+
+// What a session has to do in one step.
+static void step_session(reporter_t *r, uint64_t now_ms, reporter_note_t *note)
+{
+    hear_the_broker_out(r, note);
+    work(r, now_ms, note);
+    if (r->state == REPORTER_ONLINE) {
+        pass_the_command_on(r, note);
+    }
 }
 
 static uint64_t next_deadline(const reporter_t *r, uint64_t now_ms)
@@ -561,7 +764,7 @@ static uint64_t next_deadline(const reporter_t *r, uint64_t now_ms)
         case REPORTER_ONLINE:
             break;
     }
-    if (r->need_subscribe || r->need_online || r->need_discovery != 0u) {
+    if (owes(r)) {
         return (r->retry_publish_at_ms > now_ms) ? r->retry_publish_at_ms : now_ms;
     }
     publish_decision_t d;
@@ -569,7 +772,9 @@ static uint64_t next_deadline(const reporter_t *r, uint64_t now_ms)
     if (d.due && r->retry_publish_at_ms > now_ms) {
         return r->retry_publish_at_ms;
     }
-    return d.next_deadline_ms;
+    // No event tells that the broker has taken everything.
+    const uint64_t look_ms = r->heard_out ? REPORTER_NO_DEADLINE : now_ms + REPORT_SETTLE_POLL_MS;
+    return (d.next_deadline_ms < look_ms) ? d.next_deadline_ms : look_ms;
 }
 
 // The broker has not answered: it is asked again over the same network, or that is as far as
@@ -634,8 +839,10 @@ static void advance_report(reporter_t *r, uint64_t now_ms, reporter_note_t *note
     if (r->state != REPORTER_ONLINE) {
         return;
     }
-    work(r, now_ms, note);
-    if (r->reporting && r->state_sent && r->telemetry->settled(r->telemetry)) {
+    step_session(r, now_ms, note);
+    // With a command passed on the session waits for the pace that goes with it.
+    if (r->reporting && r->state_sent && r->heard_out && !owes(r) && !note->install &&
+        r->telemetry->settled(r->telemetry)) {
         say_goodbye(r, now_ms);
     }
 }
@@ -701,7 +908,7 @@ void reporter_set_pace(reporter_t *r, reporter_pace_t pace, uint64_t now_ms)
     if (!from_kept && pace != REPORTER_CONTINUOUS) {
         return;
     }
-    r->owed_discovery = ALL_DISCOVERY;
+    r->owed_discovery = all_discovery(r);
     r->reporting = false;
     r->saying_goodbye = false;
     r->outcome = LINK_UNKNOWN;
@@ -736,6 +943,31 @@ const air_sample_t *reporter_last_sent(const reporter_t *r)
     return (r != NULL && r->policy.kept.have_last) ? &r->policy.kept.last : NULL;
 }
 
+firmware_news_t reporter_firmware_news(const reporter_t *r)
+{
+    if (r == NULL || r->telemetry == NULL) {
+        return FIRMWARE_NEWS_UNKNOWN;
+    }
+    if (firmware_offers_standing(&r->offers) != NULL) {
+        return FIRMWARE_NEWS_OFFER;
+    }
+    return r->offers.known ? FIRMWARE_NEWS_NONE : FIRMWARE_NEWS_UNKNOWN;
+}
+
+const firmware_offer_t *reporter_offer(const reporter_t *r)
+{
+    return (reporter_firmware_news(r) == FIRMWARE_NEWS_OFFER) ? firmware_offers_standing(&r->offers)
+                                                              : NULL;
+}
+
+void reporter_set_installing(reporter_t *r, bool installing)
+{
+    if (r != NULL && r->discovery.takes_firmware && r->installing != installing) {
+        r->installing = installing;
+        owe_firmware_message(r);
+    }
+}
+
 bool reporter_busy(const reporter_t *r)
 {
     return r != NULL && r->reporting;
@@ -757,6 +989,8 @@ void reporter_keep(const reporter_t *r, reporter_kept_t *out)
     out->published = r->published;
     out->last_published_ms = r->last_published_ms;
     out->last_rssi_dbm = r->last_rssi_dbm;
+    out->offers_known = r->offers.known;
+    out->offer = r->offers.offer;
 }
 
 void reporter_resume(reporter_t *r, const reporter_kept_t *kept)
@@ -775,6 +1009,8 @@ void reporter_resume(reporter_t *r, const reporter_kept_t *kept)
     r->published = kept->published;
     r->last_published_ms = kept->last_published_ms;
     r->last_rssi_dbm = kept->last_rssi_dbm;
+    r->offers.known = kept->offers_known;
+    r->offers.offer = kept->offer;
 }
 
 uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now_ms,
@@ -807,7 +1043,7 @@ uint64_t reporter_step(reporter_t *r, const air_reading_t *reading, uint64_t now
     if (r->pace == REPORTER_CONTINUOUS) {
         advance_session(r, now_ms, note);
         if (r->state == REPORTER_ONLINE) {
-            work(r, now_ms, note);
+            step_session(r, now_ms, note);
         }
         due = next_deadline(r, now_ms);
     } else {

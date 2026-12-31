@@ -47,6 +47,7 @@ typedef struct {
     const char *broker_host;  // of a real one
     sensor_caps_t caps;       // what the sources can measure
     bool has_power;           // --power: there is a supply to tell of
+    const char *running;      // the version of the firmware
     loopback_broker_t broker;
     adp_telemetry_loopback_t client;
 #ifdef HAC_SIM_MQTT
@@ -67,9 +68,10 @@ typedef struct {
 } sim_telemetry_t;
 
 // Brings the network up and sets up the reporter, for sources that can measure
-// `caps`; false, having said why, when it cannot.
+// `caps` and a firmware that calls itself `running`, which is borrowed; false, having said why,
+// when it cannot.
 bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps_t caps,
-                         const port_clock_t *clock, const port_log_t *log);
+                         const char *running, const port_clock_t *clock, const port_log_t *log);
 
 // The chip goes off at `now_ms`: what the reporter had in its RAM is lost. The client
 // keeps nothing between two sessions. And it has just booted: the reporter set up again,

@@ -17,6 +17,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/domain/air_quality.c
     ${HAC_ROOT}/core/domain/civil_time.c
     ${HAC_ROOT}/core/domain/crc32.c
+    ${HAC_ROOT}/core/domain/firmware.c
     ${HAC_ROOT}/core/domain/measurement.c
     ${HAC_ROOT}/core/app/app_core.c
     ${HAC_ROOT}/core/app/battery_gauge.c
@@ -40,6 +41,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/recording/record_format.c
     ${HAC_ROOT}/core/recording/record_writer.c
     ${HAC_ROOT}/core/recording/recorder.c
+    ${HAC_ROOT}/core/reporting/firmware_offers.c
     ${HAC_ROOT}/core/reporting/ha_discovery.c
     ${HAC_ROOT}/core/reporting/json_writer.c
     ${HAC_ROOT}/core/reporting/mqtt_payload.c
@@ -53,6 +55,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/button.c
     ${HAC_ROOT}/core/ui/card_view.c
     ${HAC_ROOT}/core/ui/diagnostics_view.c
+    ${HAC_ROOT}/core/ui/firmware_view.c
     ${HAC_ROOT}/core/ui/gfx.c
     ${HAC_ROOT}/core/ui/home_layouts.c
     ${HAC_ROOT}/core/ui/icon.c
@@ -68,6 +71,7 @@ set(HAC_CORE_SOURCES
     ${HAC_ROOT}/core/ui/screen_battery_empty.c
     ${HAC_ROOT}/core/ui/screen_card.c
     ${HAC_ROOT}/core/ui/screen_diagnostics.c
+    ${HAC_ROOT}/core/ui/screen_firmware.c
     ${HAC_ROOT}/core/ui/screen_firmware_update.c
     ${HAC_ROOT}/core/ui/screen_home.c
     ${HAC_ROOT}/core/ui/screen_languages.c

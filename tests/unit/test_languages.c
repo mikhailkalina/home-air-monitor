@@ -60,7 +60,7 @@ static bool is_filled(word_t word)
     static const word_t k_filled[] = {
         WORD_WRITTEN,    WORD_NO_MEASUREMENTS_SINCE, WORD_FREE_SPACE,
         WORD_USED_SPACE, WORD_TOTAL_SPACE,           WORD_CHECKED_AT,
-        WORD_CHECKED_ON,
+        WORD_CHECKED_ON, WORD_VERSION_AVAILABLE,
     };
     for (size_t i = 0u; i < sizeof(k_filled) / sizeof(k_filled[0]); ++i) {
         if (k_filled[i] == word) {

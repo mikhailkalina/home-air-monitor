@@ -16,7 +16,8 @@ extern "C" {
 #endif
 
 typedef enum {
-    FIRMWARE_UPDATE_CHECKING = 0,
+    FIRMWARE_UPDATE_CHECKING = 0,  // from the card
+    FIRMWARE_UPDATE_FETCHING,      // over the network, in the checking's place
     FIRMWARE_UPDATE_WRITING,
     FIRMWARE_UPDATE_VERIFYING,
     FIRMWARE_UPDATE_FINALIZING,

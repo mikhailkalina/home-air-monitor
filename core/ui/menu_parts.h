@@ -2,7 +2,7 @@
 //
 // What the menu (ui/screen_menu.h) and the pages under it (ui/screen_look.h, ui/screen_sensors.h,
 // ui/screen_sensor.h, ui/screen_history.h, ui/screen_languages.h, ui/screen_card.h,
-// ui/screen_network.h, ui/screen_diagnostics.h) have in common
+// ui/screen_network.h, ui/screen_diagnostics.h, ui/screen_firmware.h) have in common
 // (docs/adr/0058-the-menu-and-the-look.md): the header, which says in its middle where one is, with
 // a house in the corner that leads home from every one of them and beside it, on a page, the button
 // that leads one level up; lines of one height, a button that turns over when it is chosen, one
@@ -47,11 +47,13 @@ typedef enum {
     MENU_PERIOD,   // the graph is to be of `period`
     MENU_EARLIER,  // ... of as long a time before the one it is of
     MENU_LATER,
-    MENU_CARD,           // the page of the recordings' card
-    MENU_CARD_EJECT,     // ... that asks before it is given up
-    MENU_CARD_ASK,       // `work` is to be done on it
-    MENU_NETWORK,        // the page of the network
-    MENU_NETWORK_SETUP,  // ... and of its setup from a phone, which is open while that is up
+    MENU_CARD,              // the page of the recordings' card
+    MENU_CARD_EJECT,        // ... that asks before it is given up
+    MENU_CARD_ASK,          // `work` is to be done on it
+    MENU_NETWORK,           // the page of the network
+    MENU_NETWORK_SETUP,     // ... and of its setup from a phone, which is open while that is up
+    MENU_FIRMWARE,          // the page of the firmware
+    MENU_FIRMWARE_INSTALL,  // the version that is offered there is to be installed
 } menu_action_t;
 
 typedef struct {
@@ -134,12 +136,11 @@ menu_answer_t menu_option_at(look_item_t item, uint16_t x);
 int32_t menu_draw_option(framebuffer_t *fb, int32_t line_y, uint8_t option, bool chosen,
                          button_inks_t *inks);
 
-// A line that leads on, or only says something.
+// A line that leads on, by its button.
 typedef struct {
     const icon_t *icon;
     const char *name;
     const char *value;  // what is found there; cut where it is too long
-    bool leads_on;      // it has a button
 } menu_line_t;
 
 // The `count` first lines of a page, `line_h` high, their buttons one under the other from `x` on,

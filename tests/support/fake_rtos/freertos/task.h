@@ -18,6 +18,9 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t entry, const char *name, uint3
                                    BaseType_t core);
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task);
 
+// The task's own end, with NULL alone. The next one can be made then.
+void vTaskDelete(TaskHandle_t task);
+
 // The task's alone: the test waits with fake_rtos_run_until().
 void vTaskDelay(TickType_t ticks);
 

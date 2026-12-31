@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "app/diagnostics_facts.h"
+#include "text/text_append.h"
 #include "ui/home_layout.h"
 #include "ui/language.h"
 #include "ui/menu_parts.h"
@@ -12,6 +13,7 @@
 #include "ui/screen_battery_empty.h"
 #include "ui/screen_card.h"
 #include "ui/screen_diagnostics.h"
+#include "ui/screen_firmware.h"
 #include "ui/screen_history.h"
 #include "ui/screen_home.h"
 #include "ui/screen_languages.h"
@@ -101,10 +103,8 @@ void screen_controller_firmware_update(screen_controller_t *sc, update_policy_t 
 // Whether the screen on the glass answers a touch that was made at `at_ms`.
 static bool answers_touch(const screen_controller_t *sc, uint64_t at_ms)
 {
-    if (sc->change_pending || at_ms < sc->input_from_ms || sc->screen == SCREEN_BATTERY_EMPTY) {
-        return false;
-    }
-    return sc->screen != SCREEN_FIRMWARE_UPDATE || !firmware_update_active(&sc->update);
+    return !sc->change_pending && at_ms >= sc->input_from_ms &&
+           sc->screen != SCREEN_BATTERY_EMPTY && !screen_controller_updating(sc);
 }
 
 // What a tap asks for of the screen that is up, as it is on the glass.
@@ -137,6 +137,9 @@ static menu_answer_t answer_to(const screen_controller_t *sc, const tap_event_t 
             return screen_network_setup_answer(glass, sc->shown_network.setup, tap->x, tap->y);
         case SCREEN_DIAGNOSTICS:
             return screen_diagnostics_answer(language_of(glass), tap->x, tap->y);
+        case SCREEN_FIRMWARE:
+            return screen_firmware_answer(glass, sc->shown_firmware.version[0] != '\0', tap->x,
+                                          tap->y);
         case SCREEN_FIRMWARE_UPDATE:  // its error, and anywhere on it
             return (menu_answer_t){.action = MENU_HOME};
         case SCREEN_BATTERY_EMPTY:
@@ -193,6 +196,9 @@ static screen_id_t next_screen(const screen_controller_t *sc, menu_action_t acti
             return SCREEN_NETWORK;
         case MENU_NETWORK_SETUP:
             return SCREEN_NETWORK_SETUP;
+        case MENU_FIRMWARE:
+            return SCREEN_FIRMWARE;
+        case MENU_FIRMWARE_INSTALL:  // whose first progress brings its screen
         case MENU_CHOICE:
         case MENU_PERIOD:
         case MENU_EARLIER:
@@ -256,6 +262,9 @@ screen_tap_t screen_controller_input(screen_controller_t *sc, update_policy_t *p
         return (screen_tap_t){
             .kind = SCREEN_TAP_CHOOSES, .item = answer.item, .option = answer.option};
     }
+    if (answer.action == MENU_FIRMWARE_INSTALL) {
+        return (screen_tap_t){.kind = SCREEN_TAP_INSTALLS, .version = sc->shown_firmware.version};
+    }
     if (go_to_graph(sc, &answer)) {
         return (screen_tap_t){.kind = SCREEN_TAP_CHANGES};
     }
@@ -294,6 +303,7 @@ static uint64_t home_at(const screen_controller_t *sc)
         case SCREEN_CARD:
         case SCREEN_CARD_EJECT:
         case SCREEN_NETWORK:
+        case SCREEN_FIRMWARE:
             return untouched_for(sc, sc->cfg.menu_timeout_ms);
         case SCREEN_NETWORK_SETUP:
             return untouched_for(sc, sc->cfg.setup_timeout_ms);
@@ -302,7 +312,7 @@ static uint64_t home_at(const screen_controller_t *sc)
         case SCREEN_DIAGNOSTICS:
             return untouched_for(sc, sc->cfg.diagnostics_timeout_ms);
         case SCREEN_FIRMWARE_UPDATE:
-            return firmware_update_active(&sc->update)
+            return screen_controller_updating(sc)
                        ? SCREEN_CONTROLLER_NO_DEADLINE
                        : sc->update_error_since_ms + SCREEN_CONTROLLER_UPDATE_ERROR_TIMEOUT_MS;
         case SCREEN_HOME:
@@ -317,7 +327,7 @@ static bool looks_by_itself(screen_id_t screen)
 {
     return screen == SCREEN_DIAGNOSTICS || screen == SCREEN_MENU || screen == SCREEN_CARD ||
            screen == SCREEN_CARD_EJECT || screen == SCREEN_NETWORK ||
-           screen == SCREEN_NETWORK_SETUP;
+           screen == SCREEN_NETWORK_SETUP || screen == SCREEN_FIRMWARE;
 }
 
 uint64_t screen_controller_tick(screen_controller_t *sc, update_policy_t *policy, uint64_t now_ms)
@@ -400,6 +410,28 @@ static bool network_changed(screen_controller_t *sc, const screen_inputs_t *in)
     }
 }
 
+// What there is to say of a newer firmware now, into sc->pending_firmware.
+static void look_at_the_firmware(screen_controller_t *sc, const screen_inputs_t *in)
+{
+    screen_firmware_state_t *now = &sc->pending_firmware;
+    const firmware_offer_t *offer = in->firmware.offer;
+    memset(now, 0, sizeof(*now));
+    now->news = in->firmware.news;
+    (void)text_append_str(now->version, sizeof(now->version), 0u,
+                          (offer != NULL) ? offer->version : "");
+}
+
+static bool firmware_changed(screen_controller_t *sc, const screen_inputs_t *in)
+{
+    if (sc->screen != SCREEN_MENU && sc->screen != SCREEN_FIRMWARE) {
+        return false;
+    }
+    look_at_the_firmware(sc, in);
+    const screen_firmware_state_t *now = &sc->pending_firmware;
+    const screen_firmware_state_t *shown = &sc->shown_firmware;
+    return now->news != shown->news || strcmp(now->version, shown->version) != 0;
+}
+
 // Whether the graph that is asked for is another than the one on the glass. One that is past gets
 // nothing new.
 static bool graph_changed(const screen_controller_t *sc, const screen_inputs_t *in)
@@ -422,7 +454,8 @@ static bool content_changed(screen_controller_t *sc, const screen_inputs_t *in)
         build_diagnostics(sc, in);
         return !sc->have_shown_diag || !diag_view_equal(&sc->pending_diag, &sc->shown_diag);
     }
-    if ((sc->screen == SCREEN_HISTORY && graph_changed(sc, in)) || network_changed(sc, in)) {
+    if ((sc->screen == SCREEN_HISTORY && graph_changed(sc, in)) || network_changed(sc, in) ||
+        firmware_changed(sc, in)) {
         return true;
     }
     if (sc->screen == SCREEN_MENU || sc->screen == SCREEN_CARD) {
@@ -494,7 +527,16 @@ static void render_the_menu(screen_controller_t *sc, framebuffer_t *fb, const sc
 {
     build_card(sc, in);
     const network_view_t network = network_now(sc, in);
-    screen_menu_render(fb, in->look, sc->pending_card.summary, network.summary, in->version);
+    firmware_view_t firmware;
+    firmware_view_build(&firmware, &in->firmware, language_of(in->look));
+    screen_menu_render(fb, in->look, sc->pending_card.summary, network.summary, firmware.summary);
+}
+
+static void render_firmware(framebuffer_t *fb, const screen_inputs_t *in)
+{
+    firmware_view_t firmware;
+    firmware_view_build(&firmware, &in->firmware, language_of(in->look));
+    screen_firmware_render(fb, in->look, &firmware);
 }
 
 static void render_network(const screen_controller_t *sc, framebuffer_t *fb,
@@ -508,6 +550,7 @@ static void render_network(const screen_controller_t *sc, framebuffer_t *fb,
 static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen_inputs_t *in)
 {
     look_at_the_network(sc, in);
+    look_at_the_firmware(sc, in);
     switch (sc->screen) {
         case SCREEN_MENU:
             render_the_menu(sc, fb, in);
@@ -544,6 +587,9 @@ static void render_menu(screen_controller_t *sc, framebuffer_t *fb, const screen
         case SCREEN_DIAGNOSTICS:
             build_diagnostics(sc, in);
             screen_diagnostics_render(fb, &sc->pending_diag, language_of(in->look));
+            return;
+        case SCREEN_FIRMWARE:
+            render_firmware(fb, in);
             return;
         case SCREEN_HOME:
         case SCREEN_FIRMWARE_UPDATE:
@@ -589,6 +635,7 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
     sc->shown_graph = sc->pending_graph;
     sc->shown_card = sc->pending_card;
     sc->shown_network = sc->pending_network;
+    sc->shown_firmware = sc->pending_firmware;
     if (!sc->change_pending) {
         return;
     }
@@ -602,6 +649,11 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
 screen_id_t screen_controller_screen(const screen_controller_t *sc)
 {
     return sc->screen;
+}
+
+bool screen_controller_updating(const screen_controller_t *sc)
+{
+    return sc->screen == SCREEN_FIRMWARE_UPDATE && firmware_update_active(&sc->update);
 }
 
 bool screen_controller_setup_shown(const screen_controller_t *sc)
@@ -641,6 +693,8 @@ const char *screen_controller_screen_name(screen_id_t screen)
             return "network_setup";
         case SCREEN_DIAGNOSTICS:
             return "diagnostics";
+        case SCREEN_FIRMWARE:
+            return "firmware";
         case SCREEN_FIRMWARE_UPDATE:
             return "firmware_update";
         case SCREEN_BATTERY_EMPTY:

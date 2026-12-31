@@ -57,8 +57,9 @@ extern "C" {
 #define PORT_TELEMETRY_PAYLOAD_MAX 1024u
 
 // A received message's payload kept by poll(); longer ones are cut and
-// marked. What the core subscribes to is a word ("online").
-#define PORT_TELEMETRY_RX_PAYLOAD_MAX 256u
+// marked. Room for the longest offer of a newer firmware
+// (core/reporting/firmware_offers.h); the rest that the core subscribes to is a word.
+#define PORT_TELEMETRY_RX_PAYLOAD_MAX 512u
 
 // A client id's length, without the terminator.
 #define PORT_TELEMETRY_CLIENT_ID_MAX 32u
@@ -143,7 +144,9 @@ struct port_telemetry_s {
     // True when nothing is on its way, so that what comes next loses nothing. In a
     // session: the broker has acknowledged every message with a QoS above 0, and
     // disconnect() may follow; a message of QoS 0 is never acknowledged, and this says
-    // nothing of one. After disconnect(): the broker has been told, and the network may
+    // nothing of one. What the broker kept for a subscription made before the last of those
+    // messages can be polled by then: MQTT leaves the order to the broker, and mosquitto
+    // sends it first. After disconnect(): the broker has been told, and the network may
     // go without its publishing the will. A dropped session leaves nothing on its way.
     bool (*settled)(const port_telemetry_t *self);
 

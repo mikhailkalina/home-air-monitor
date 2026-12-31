@@ -48,7 +48,7 @@ static const struct {
     [SCREEN_MENU_CARD] = {MENU_CARD, WORD_CARD},
     [SCREEN_MENU_NETWORK] = {MENU_NETWORK, WORD_NETWORK},
     [SCREEN_MENU_DIAGNOSTICS] = {MENU_DIAGNOSTICS, WORD_DIAGNOSTICS},
-    [SCREEN_MENU_FIRMWARE] = {MENU_NOTHING, WORD_FIRMWARE},
+    [SCREEN_MENU_FIRMWARE] = {MENU_FIRMWARE, WORD_FIRMWARE},
 };
 
 static bool clear(int32_t x0, int32_t y0, int32_t x1, int32_t y1)
@@ -100,7 +100,7 @@ static void fingers_find_the_lines(void)
     } taps[] = {{on_the_look(), MENU_LOOK},           {on_the_sensors(), MENU_SENSORS},
                 {on_the_languages(), MENU_LANGUAGES}, {on_the_card(), MENU_CARD},
                 {on_the_network(), MENU_NETWORK},     {on_diagnostics(), MENU_DIAGNOSTICS},
-                {on_a_reading(), MENU_NOTHING}};
+                {on_the_firmware(), MENU_FIRMWARE},   {on_a_reading(), MENU_NOTHING}};
     for (size_t i = 0u; i < sizeof(taps) / sizeof(taps[0]); ++i) {
         HAC_CHECK_EQ_INT(screen_menu_answer(&look, taps[i].at.x, taps[i].at.y).action,
                          taps[i].action);
@@ -136,15 +136,10 @@ static void check_what_is_written(const look_t *look)
         HAC_CHECK(!clear(MENU_NAME_X, y, end, bottom));
         HAC_CHECK(clear(end, y, x, bottom));
         HAC_CHECK(clear(0, y, PANEL_W, y + 6) && clear(0, bottom - 6, PANEL_W, bottom));
-        if (k_lines[line].opens != MENU_NOTHING) {
-            HAC_CHECK_EQ_INT(button_x(line), x);
-            HAC_CHECK(pixels_all(&g_one, INK_SECONDARY, right - 2, y + 20, right, y + 50));
-            HAC_CHECK(pixels_all(&g_one, INK_SECONDARY, x + 20, y + 6, right - 20, y + 8));
-            HAC_CHECK(
-                pixels_all(&g_one, INK_SECONDARY, x + 20, bottom - 8, right - 20, bottom - 6));
-        } else {
-            HAC_CHECK_EQ_INT(button_x(line), -1);
-        }
+        HAC_CHECK_EQ_INT(button_x(line), x);
+        HAC_CHECK(pixels_all(&g_one, INK_SECONDARY, right - 2, y + 20, right, y + 50));
+        HAC_CHECK(pixels_all(&g_one, INK_SECONDARY, x + 20, y + 6, right - 20, y + 8));
+        HAC_CHECK(pixels_all(&g_one, INK_SECONDARY, x + 20, bottom - 8, right - 20, bottom - 6));
     }
     HAC_CHECK_EQ_INT(x, (longest + 10 > 278) ? longest + 10 : 278);
     HAC_CHECK(clear(0, top_of(0), MENU_MARGIN, PANEL_H));
@@ -183,8 +178,8 @@ static void check_the_pictures(const look_t *look)
 static void each_line_begins_with_a_picture_of_its_own(void)
 {
     const look_t english = look_default();
-    screen_menu_render(&g_one, &english, CARD, NETWORK, NULL);
-    screen_menu_render(&g_other, &english, CARD, NETWORK, NULL);
+    screen_menu_render(&g_one, &english, CARD, NETWORK, "");
+    screen_menu_render(&g_other, &english, CARD, NETWORK, "");
     for (unsigned line = 0u; line < SCREEN_MENU_LINE_COUNT; ++line) {
         const rect_t picture = before_the_name(line);
         HAC_CHECK(!clear(picture.x, picture.y, picture.x + picture.w, picture.y + picture.h));
@@ -228,9 +223,6 @@ static void check_the_values(const look_t *look)
 static void beside_a_name_stands_what_the_line_is_for(void)
 {
     in_every_language(check_the_values);
-    const look_t look = look_default();
-    screen_menu_render(&g_one, &look, CARD, NETWORK, NULL);
-    HAC_CHECK(says(SCREEN_MENU_FIRMWARE, ""));
 }
 
 // Whatever a tag is called: nobody asks the font first.
@@ -254,23 +246,19 @@ static void a_version_too_long_for_its_line_is_cut(void)
     const int32_t end = ANGLE_X - BUTTON_PAD;
     const int32_t top = top_of(SCREEN_MENU_FIRMWARE);
     HAC_CHECK(!clear(end - 60, top, end, top + SCREEN_MENU_LINE_H));
-    HAC_CHECK(clear(end, top, PANEL_W, top + SCREEN_MENU_LINE_H));
+    HAC_CHECK(clear(end, top + 9, ANGLE_X, top + SCREEN_MENU_LINE_H - 9));
 }
 
-// An angle ends the lines that lead on, the way back's turned over and as far from its button's
-// end as from its top; the firmware's has none.
+// An angle ends each line, the way back's turned over and as far from its button's end as from its
+// top.
 static void the_angle_on_is_the_angle_back_turned_over(void)
 {
     const look_t look = look_default();
-    screen_menu_render(&g_one, &look, CARD, NETWORK, NULL);
+    screen_menu_render(&g_one, &look, CARD, NETWORK, "");
     screen_look_render(&g_other, &look);
     const icon_t *back = &home_icons.back;
     for (unsigned line = 0u; line < SCREEN_MENU_LINE_COUNT; ++line) {
         const int32_t top = top_of(line) + (SCREEN_MENU_LINE_H - back->height) / 2;
-        if (k_lines[line].opens == MENU_NOTHING) {
-            HAC_CHECK(clear(ANGLE_X, top_of(line), PANEL_W, top_of(line + 1u)));
-            continue;
-        }
         unsigned ink = 0u;
         for (int32_t y = 0; y < back->height; ++y) {
             for (int32_t x = 0; x < back->width; ++x) {

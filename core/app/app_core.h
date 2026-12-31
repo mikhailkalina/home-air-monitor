@@ -128,9 +128,10 @@ typedef struct {
 
     // What the screens show that only the composition knows: the touch controller,
     // the USB cable's other end, and the recorder's state and its card, which are signs on the
-    // home screen; the firmware's version for the menu; the network and the broker that somebody
-    // gave, for theirs; and for the diagnostics where the wall clock came from and the RTC. Fills
-    // those fields of `in`; the rest are set already. Every step, and at every redraw.
+    // home screen; the version of the firmware that runs, for the menu; the network and the broker
+    // that somebody gave, for theirs; and for the diagnostics where the wall clock came from and
+    // the RTC. Fills those fields of `in`; the rest are set already. Every step, and at every
+    // redraw.
     void (*facts)(void *ctx, screen_inputs_t *in);
 
     // Somebody asks for `work` on the card. How far it is and what came of it is said by `facts`,
@@ -142,6 +143,13 @@ typedef struct {
     // said by `facts`. It comes once the page is on the glass, and the panel idle. On a battery no
     // report begins while it is open, and the device does not sleep.
     void (*network_setup)(void *ctx, bool open);
+
+    // The firmware `offer`, which is copied, is to be fetched and installed: somebody asks for it
+    // at the screen or in Home Assistant (docs/adr/0067-firmware-over-the-network.md). True: it has
+    // begun, and app_core_firmware_update() says how far it is, a failure included. Until then the
+    // network is kept, and the device does not sleep. False: it cannot begin, which the screen
+    // says as a failure. NULL: this device takes none.
+    bool (*firmware_install)(void *ctx, const firmware_offer_t *offer);
 
     // Work of the composition's that has to be done on this thread, in short
     // steps, with a deadline of its own, which it returns; APP_CORE_NO_DEADLINE
@@ -259,6 +267,7 @@ typedef struct {
                                // nobody closed the last screen
     uint64_t person_until_ms;  // somebody has just closed one, and may want it back
     bool setup_open;           // hooks.network_setup said so
+    bool installing;           // hooks.firmware_install has begun, and it is not over
     bool pc_gone;              // the glass still says that there is one
     uint64_t pc_gone_since_ms;
 
@@ -296,7 +305,8 @@ bool app_core_take_input(app_core_t *c);
 
 // A firmware update has got to `progress`: the next step tries to show it, past
 // any backoff, and what was touched before it counts for nothing
-// (docs/adr/0039-firmware-update-progress-and-touch-lock.md).
+// (docs/adr/0039-firmware-update-progress-and-touch-lock.md). A failure ends what
+// hooks.firmware_install began.
 void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *progress);
 
 // Does what is due, and returns when to step again on the clock's now_ms():

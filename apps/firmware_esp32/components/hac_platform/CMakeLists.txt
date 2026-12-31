@@ -59,6 +59,8 @@ idf_component_register(
         ${HAC_ROOT}/platform/esp32_t5s3/adp_storage.c
         # port_flash over a data partition (docs/adr/0062).
         ${HAC_ROOT}/platform/esp32_t5s3/adp_flash.c
+        # Whether the board's owner has signed a firmware (docs/adr/0067).
+        ${HAC_ROOT}/platform/esp32_t5s3/image_signature.c
     INCLUDE_DIRS
         ${HAC_ROOT}/platform/esp32_t5s3
     PRIV_INCLUDE_DIRS
@@ -91,6 +93,8 @@ idf_component_register(
         # The MQTT client (adp_mqtt.c): esp-mqtt, bundled with ESP-IDF
         # (THIRD_PARTY_NOTICES.md).
         mqtt
+        # The arithmetic of image_signature.c: mbed TLS, bundled with ESP-IDF too.
+        mbedtls
         # The USB disk (usb_disk.c): TinyUSB, a managed component (MIT,
         # THIRD_PARTY_NOTICES.md, pinned in idf_component.yml), and ESP-IDF's
         # usb component for the PHY's switch between its two controllers.

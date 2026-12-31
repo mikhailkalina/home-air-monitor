@@ -678,8 +678,9 @@ model made of these).
 
 The Pi's `/etc/mosquitto/acl` gives the boards' user, `hac-board`, `pattern
 readwrite homeair/%c/#` and `homeassistant/+/%c/#`, `%c` being the client id,
-which is the device id. The firmware needs `homeassistant/sensor/%c/#` of the second and no
-more since ADR 0059. **A config outside the ACL is lost in silence**: mosquitto drops it and
+which is the device id. The firmware needs all of the second since 2026-12-31: its own entity in Home
+Assistant is an `update`, no sensor (ADR 0067). Whoever offers it a firmware needs a user of their own, `topic write
+homeair/+/firmware/offer` (`scripts/offer_firmware.py`). Home Assistant's own writes `homeair/+/firmware/install`, which this ACL lets it (seen 2026-12-31). **A config outside the ACL is lost in silence**: mosquitto drops it and
 acknowledges it all the same (seen 2026-12-27). **So a new board needs nothing at the broker**: the same
 image, the same user, topics of its own. mosquitto applies a `pattern` to every
 user, so any of them could write a board's topics by connecting with its id.
@@ -715,6 +716,10 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
 - **Since 2026-12-31 the Wi-Fi driver has the fewest buffers** that Espressif names for this chip (ADR 0032, amended; ADR 0066), and a session leaves 35,227 bytes
   free, 31,135 at the least. The least of all is beside a phone on the board's own access point, while it is sent a page: 11,827. Under the buffers of before it was 267, and the card could
   not be written.
+- **Firmware over the network** (ADR 0067) costs 1.4 KB of it for good: 33,823 bytes free with a session, 29,955 at the least. While an image comes in
+  8,731 are left at the least, some 21 KB less: 6 for the task's stack, the rest the connection's and the radio's. The image itself lies in PSRAM meanwhile, 1.8 MB of 6.6 free.
+- **A flash that is written and a radio that receives do not go together**: no packet is taken while a sector is erased, some 50 ms, and TCP's waits grow over what is lost. 1.7 MB came at 6 to 22 KB/s beside the
+  writing and at 330 to 366 without it (2026-12-31). What is large is fetched into PSRAM first.
 - **"IRAM 100 % used" in `idf.py size` is not a shortage.** IRAM and DRAM are
   two views onto the same DIRAM pool on the ESP32-S3: whatever IRAM does not
   claim becomes ordinary heap. The DIRAM left free is the number to watch.
@@ -727,8 +732,8 @@ its own log lines. The image is 1.46 MB of the 4 MB app partition.
 Matter will claim its share of both: measure again when it lands (phase 7).
 
 **The flash**, 16 MB (`apps/firmware_esp32/partitions.csv`): two app slots of 4 MB; then, since 2026-12-30, 1 MB of the readings' history,
-1 MB for a crash's dump, of which one takes 30 KB (ADR 0063), and 5.9 MB unused. A table comes over USB alone, never with an update
-from the card (ADR 0062). This board has the present one.
+1 MB for a crash's dump, of which one takes 30 KB (ADR 0063), and 5.9 MB unused. A table comes over USB alone, never with an
+update (ADR 0062). This board has the present one.
 
 ## Open items
 
@@ -895,6 +900,11 @@ its entry.
   on a battery --, its throughput, and a second session in one boot. ("The card
   as a USB disk on the board")
 - **A crash's report** (ADR 0063): a board whose partition table is older, and one that nobody provoked. ("The report of a crash")
+- **Firmware over the network** (ADR 0067): an image fetched, installed and confirmed, 39 s from a tap and 41 from Home Assistant's button, a forged signature, a wrong hash, a server that breaks off and one that does not answer are seen; and so is a release from
+  the Pi, `v0.6.2`; still to be seen are one on a battery, from a lean wake, and the fetching as the first of the four steps. ("Firmware over the network")
+- **A second board**, the owner's, not assembled yet: the image is built for this unit's two modifications ("Identification"), and `scripts/offer_firmware.py`
+  offers it to every board that the broker knows. A board as sold would reset as its switched rail rises and take a floating IO10 for the USB sense. So
+  either it gets both modifications before it gets this firmware, or the two facts become the board's own instead of the image's; until then `--board` names who is offered one.
 - **Firmware from the card**: an older image back, and the version in Home
   Assistant after it. ("Firmware from the card on the board")
 

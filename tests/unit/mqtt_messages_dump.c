@@ -5,7 +5,7 @@
 //
 //   <kind>\t<label>\t<topic>\t<payload>
 //
-// kind is "state" or "config"; label names a build or a case, and groups a
+// kind is "state", "firmware" or "config"; label names a build or a case, and groups a
 // state message with the configs that describe it. A payload holds no raw
 // tab or newline: the writer emits no whitespace and escapes every control
 // character inside a string. An empty payload is a config that removes its
@@ -69,8 +69,25 @@ static void state(const char *label, const mqtt_topics_t *t, const mqtt_state_t 
     print_message("state", label, t->state, payload);
 }
 
+static void firmware(const char *label, const ha_discovery_t *d, const char *offered,
+                     bool installing)
+{
+    char topic[MQTT_TOPIC_MAX];
+    char payload[MQTT_PAYLOAD_FIRMWARE_MAX];
+    if (mqtt_topics_member(d->topics, MQTT_TOPIC_FIRMWARE_STATE, topic, sizeof(topic)) == 0u ||
+        mqtt_payload_firmware(payload, sizeof(payload), d->device.sw_version, offered,
+                              installing) == 0u) {
+        fprintf(stderr, "firmware %s did not fit\n", label);
+        g_failures++;
+        return;
+    }
+    print_message("firmware", label, topic, payload);
+}
+
 static void configs(const char *label, const ha_discovery_t *d)
 {
+    firmware(label, d, NULL, false);
+    firmware(label, d, "v65535.65535.65535", true);
     for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
         char topic[MQTT_TOPIC_MAX];
         char payload[HA_DISCOVERY_CONFIG_MAX];
@@ -101,6 +118,7 @@ static ha_discovery_t discovery_for(const mqtt_topics_t *t, sensor_caps_t caps)
         .has_rssi = true,
         .has_battery = true,
         .has_power_source = true,
+        .takes_firmware = true,
         .heartbeat_s = HEARTBEAT_S,
     };
 }

@@ -65,11 +65,12 @@ typedef struct {
     const char *card_script;  // --card-script, unparsed
     const char *taps;         // --taps, unparsed
     sim_telemetry_mode_t telemetry;
-    const char *device_id;   // --device-id, or the simulator's own
-    const char *net_script;  // --net-script, unparsed
-    const char *broker;      // --broker, as given
-    const char *mqtt_user;   // --mqtt-user
-    const char *power;       // --power, unparsed
+    const char *device_id;        // --device-id, or the simulator's own
+    const char *net_script;       // --net-script, unparsed
+    const char *firmware_script;  // --firmware-script, unparsed
+    const char *broker;           // --broker, as given
+    const char *mqtt_user;        // --mqtt-user
+    const char *power;            // --power, unparsed
 #ifdef HAC_SIM_MQTT
     adp_telemetry_mqtt_url_t broker_url;  // --broker, parsed
 #endif

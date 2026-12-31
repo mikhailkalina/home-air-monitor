@@ -86,6 +86,17 @@ static void put_supply(json_writer_t *w, const mqtt_state_t *state)
     }
 }
 
+// Closes the message; its length, or 0 and nothing usable.
+static size_t finish(json_writer_t *w)
+{
+    json_object_close(w);
+    const size_t len = json_end(w);
+    if (len == 0u && w->cap > 0u) {
+        w->buf[0] = '\0';
+    }
+    return len;
+}
+
 size_t mqtt_payload_state(char *dst, size_t cap, const mqtt_state_t *state)
 {
     json_writer_t w;
@@ -107,11 +118,17 @@ size_t mqtt_payload_state(char *dst, size_t cap, const mqtt_state_t *state)
         json_member_null(&w, MQTT_PAYLOAD_RSSI_KEY);
     }
     json_member_u64(&w, MQTT_PAYLOAD_UPTIME_KEY, state->uptime_s);
-    json_object_close(&w);
+    return finish(&w);
+}
 
-    const size_t len = json_end(&w);
-    if (len == 0u && cap > 0u) {
-        dst[0] = '\0';
-    }
-    return len;
+size_t mqtt_payload_firmware(char *dst, size_t cap, const char *running, const char *offered,
+                             bool installing)
+{
+    json_writer_t w;
+    json_begin(&w, dst, cap);
+    json_object_open(&w);
+    json_member_string(&w, "installed_version", running);
+    json_member_string(&w, "latest_version", (offered != NULL) ? offered : running);
+    json_member_bool(&w, "in_progress", installing);
+    return finish(&w);
 }

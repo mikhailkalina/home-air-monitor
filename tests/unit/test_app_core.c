@@ -34,6 +34,7 @@
 #include "app/screen_controller.h"
 #include "app/update_policy.h"
 #include "domain/civil_time.h"
+#include "domain/firmware.h"
 #include "domain/measurement.h"
 #include "fake_clock.h"
 #include "fake_device.h"
@@ -122,6 +123,8 @@ static struct {
     uint32_t setups;  // how often the network's setup was opened or closed, and what it is now
     bool setup_open;
     uint32_t flushes_at_setup;
+    uint32_t installs;  // how often a firmware was to be installed, and which the last time
+    firmware_offer_t offer;
 } g_told;
 
 static void note_hook(hook_t *h)
@@ -284,6 +287,16 @@ static void network_setup(void *ctx, bool open)
     g_told.flushes_at_setup = g_panel.flushes;
 }
 
+static bool g_can_install;  // what the composition answers
+
+static bool firmware_install(void *ctx, const firmware_offer_t *offer)
+{
+    HAC_CHECK(ctx == &g_panel);
+    g_told.installs++;
+    g_told.offer = *offer;
+    return g_can_install;
+}
+
 static uint64_t work(void *ctx, uint64_t now_ms)
 {
     (void)ctx;
@@ -305,6 +318,7 @@ static void make_device_with(bool a_sensor)
     g_usb = USB_LINK_NONE;
     g_card = (card_facts_t){0};
     g_recorder = RECORDER_WAITING;
+    g_can_install = true;
     fake_clock_init(&g_clock);
     fake_panel_init(&g_panel, &g_clock);
     fake_room_init(&g_room, &g_clock);
@@ -340,6 +354,7 @@ static app_core_deps_t usual_deps(void)
                 .facts = facts,
                 .card = ask_of_the_card,
                 .network_setup = network_setup,
+                .firmware_install = firmware_install,
                 .around_redraw = fake_panel_supply,
                 .first_frame_shown = first_frame_shown,
                 .first_redraw_over = first_redraw_over,
@@ -777,6 +792,8 @@ static void make_reporter(void)
         .topics = &g_topics,
     };
     deps.discovery.device.name = "Test Monitor";
+    deps.discovery.device.sw_version = "v0.6.1";
+    deps.discovery.takes_firmware = true;
     deps.discovery.caps = g_room.port.caps;
     deps.discovery.has_rssi = true;
     const reporter_config_t cfg = reporter_config_default();
@@ -2352,6 +2369,259 @@ static void on_a_battery_no_report_begins_while_the_setup_is_up(void)
     HAC_CHECK_EQ_INT(g_told.states, 2);
 }
 
+// The mode as the policy leaves it, without the half hour that leads there.
+static void the_cell_is_empty_now(void)
+{
+    g_core.duty.policy.kept.mode = POWER_MODE_CRITICAL;
+}
+
+// --- a firmware from the network (docs/adr/0067-firmware-over-the-network.md) -------------
+
+#define HEX64 "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+#define OFFER_OF(version) version " 1748336 " HEX64 " " HEX64 HEX64 " http://pi/" version ".bin"
+#define OFFER_BYTES 1748336u
+
+// Whoever puts an offer out, or Home Assistant: another client of the broker, which keeps what it
+// says.
+static adp_telemetry_loopback_t g_other;
+
+static void the_broker_keeps(const char *topic, const char *payload)
+{
+    static const char k_id[] = "the-owner";
+    port_telemetry_t *t = &g_other.port;
+    if (g_other.broker != &g_broker || !t->is_connected(t)) {
+        HAC_CHECK_EQ_INT(adp_telemetry_loopback_init(&g_other, &g_broker), HAL_OK);
+        const telemetry_session_t s = {.client_id = k_id, .keepalive_s = 60u};
+        HAC_CHECK_EQ_INT(t->connect(t, &s), HAL_OK);
+    }
+    HAC_CHECK_EQ_INT(t->publish(t, topic, (const uint8_t *)payload, strlen(payload), 1u, true),
+                     HAL_OK);
+}
+
+static void somebody_offers(const char *offer)
+{
+    the_broker_keeps("homeair/test/firmware/offer", offer);
+}
+
+static void home_assistant_asks_for_it(void)
+{
+    the_broker_keeps("homeair/test/firmware/install", "install");
+}
+
+// What Home Assistant has been told last.
+static bool said_to_install(bool installing)
+{
+    const char *text = installing ? "\"in_progress\":true}" : "\"in_progress\":false}";
+    const loopback_message_t *m =
+        loopback_broker_retained(&g_broker, "homeair/test/firmware/state");
+    const size_t len = strlen(text);
+    return m != NULL && m->len > len && memcmp(m->payload + m->len - len, text, len) == 0;
+}
+
+static void start_with_an_offer(const app_core_deps_t *with)
+{
+    make_device();
+    make_reporter();
+    memset(&g_other, 0, sizeof(g_other));
+    somebody_offers(OFFER_OF("v0.6.2"));
+    join();
+    app_core_deps_t deps = *with;
+    deps.reporter = &g_reporter;
+    init_core(&deps);
+    run_until(30u * SECOND_MS);
+    HAC_CHECK(said_to_install(false));
+}
+
+static void go_to_the_firmware(void)
+{
+    tap_and_look(on_the_corner());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    tap_and_look(on_the_firmware());
+    fake_clock_advance(&g_clock, SECOND_MS);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_FIRMWARE);
+}
+
+static void it_gets_to(firmware_update_stage_t stage)
+{
+    const firmware_update_progress_t progress = {.stage = stage, .total_bytes = OFFER_BYTES};
+    app_core_firmware_update(&g_core, &progress);
+}
+
+static void check_it_began(void)
+{
+    HAC_CHECK_EQ_INT(g_told.installs, 1);
+    HAC_CHECK(strcmp(g_told.offer.version, "v0.6.2") == 0);
+    HAC_CHECK(strcmp(g_told.offer.url, "http://pi/v0.6.2.bin") == 0);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_FIRMWARE_UPDATE);
+    HAC_CHECK(screen_controller_updating(&g_core.screens));
+    HAC_CHECK_EQ_INT(g_core.screens.update.stage, FIRMWARE_UPDATE_FETCHING);
+    HAC_CHECK_EQ_U64(g_core.screens.update.total_bytes, OFFER_BYTES);
+}
+
+// The screen and Home Assistant say so at once, and again when nothing came of it; meanwhile it is
+// asked for only once, whoever asks.
+static void a_tap_installs_what_is_offered(void)
+{
+    const app_core_deps_t deps = usual_deps();
+    start_with_an_offer(&deps);
+    go_to_the_firmware();
+    HAC_CHECK_EQ_INT(g_told.installs, 0);
+    const uint32_t fulls = g_panel.fulls;
+    tap_and_look(on_the_foot());
+    check_it_began();
+    HAC_CHECK_EQ_INT(g_told.tapped_to, SCREEN_FIRMWARE_UPDATE);
+    HAC_CHECK_EQ_INT(g_panel.fulls, fulls + 1u);
+    HAC_CHECK(said_to_install(true));
+
+    it_gets_to(FIRMWARE_UPDATE_WRITING);
+    home_assistant_asks_for_it();
+    run_until(g_clock.now_ms + 5u * SECOND_MS);
+    HAC_CHECK_EQ_INT(g_told.installs, 1);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_FIRMWARE_UPDATE);
+    HAC_CHECK(said_to_install(true));
+
+    it_gets_to(FIRMWARE_UPDATE_FAILED);
+    run_until(g_clock.now_ms + SECOND_MS);
+    HAC_CHECK(said_to_install(false));
+    HAC_CHECK_EQ_INT(screen(), SCREEN_FIRMWARE_UPDATE);  // for whoever is there to read it
+    run_until(g_clock.now_ms + SCREEN_CONTROLLER_UPDATE_ERROR_TIMEOUT_MS);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
+}
+
+// What a finger meant is what it saw.
+static void an_offer_that_changed_under_the_finger_is_not_installed(void)
+{
+    const app_core_deps_t deps = usual_deps();
+    start_with_an_offer(&deps);
+    go_to_the_firmware();
+    g_panel.failures_left = 1u;  // the glass goes on saying v0.6.2
+    somebody_offers(OFFER_OF("v0.6.3"));
+    (void)app_core_step(&g_core);
+    const uint32_t taps = g_told.taps;
+    fake_finger_tap(&g_finger, on_the_foot(), g_clock.now_ms);
+    HAC_CHECK(!app_core_take_input(&g_core));
+    HAC_CHECK_EQ_INT(g_told.installs, 0);
+    HAC_CHECK_EQ_INT(g_told.taps, taps);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_FIRMWARE);
+}
+
+static void home_assistant_installs_it_as_a_tap_does(void)
+{
+    const app_core_deps_t deps = usual_deps();
+    start_with_an_offer(&deps);
+    home_assistant_asks_for_it();
+    (void)app_core_step(&g_core);
+    check_it_began();
+    HAC_CHECK(fake_panel_shows_the_last_frame(&g_panel));
+    run_until(g_clock.now_ms + SECOND_MS);
+    HAC_CHECK(said_to_install(true));
+    HAC_CHECK(loopback_broker_retained(&g_broker, "homeair/test/firmware/install") == NULL);
+}
+
+static void what_cannot_begin_is_a_failure_on_the_screen(void)
+{
+    const app_core_deps_t deps = usual_deps();
+    start_with_an_offer(&deps);
+    g_can_install = false;
+    go_to_the_firmware();
+    tap_and_look(on_the_foot());
+    HAC_CHECK_EQ_INT(g_told.installs, 1);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_FIRMWARE_UPDATE);
+    HAC_CHECK_EQ_INT(g_core.screens.update.stage, FIRMWARE_UPDATE_FAILED);
+    run_until(g_clock.now_ms + SECOND_MS);
+    HAC_CHECK(said_to_install(false));
+}
+
+static void without_a_hook_nothing_is_installed(void)
+{
+    app_core_deps_t deps = usual_deps();
+    deps.hooks.firmware_install = NULL;
+    start_with_an_offer(&deps);
+    go_to_the_firmware();
+    tap_and_look(on_the_foot());
+    HAC_CHECK_EQ_INT(screen(), SCREEN_FIRMWARE);
+    HAC_CHECK(said_to_install(false));
+}
+
+static void start_on_battery_with_an_offer(void)
+{
+    start_reporting_on_battery();
+    memset(&g_other, 0, sizeof(g_other));
+    somebody_offers(OFFER_OF("v0.6.2"));
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK(said_to_install(false));
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+}
+
+// For as long as it takes the device stays awake and on its network, which a report would have
+// left; and once it has come to nothing, it reports and sleeps as before.
+static void check_it_is_fetched_and_given_up_on_a_battery(void)
+{
+    uint64_t wake_ms = 0u;
+    check_it_began();
+    const uint64_t until_ms = g_clock.now_ms + 4u * MINUTE_MS;
+    bool up = false;
+    while (g_clock.now_ms < until_ms) {
+        (void)app_core_step(&g_core);
+        HAC_CHECK(app_core_prepare_sleep(&g_core, &wake_ms) != APP_SLEEP_READY);
+        up = up || network() == NET_UP;
+        HAC_CHECK(!up || network() == NET_UP);
+        fake_clock_advance(&g_clock, SECOND_MS / 2u);
+    }
+    HAC_CHECK(up);
+    HAC_CHECK(said_to_install(true));
+    it_gets_to(FIRMWARE_UPDATE_FAILED);
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK(said_to_install(false));
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_HOME);
+    HAC_CHECK_EQ_INT(g_told.installs, 1);
+    HAC_CHECK_EQ_INT(g_broker.wills_published, 0);
+}
+
+static void on_a_battery_a_tap_brings_the_network_up_and_keeps_it(void)
+{
+    start_on_battery_with_an_offer();
+    g_touch = DIAG_DEVICE_RUNNING;
+    go_to_the_firmware();
+    tap_and_look(on_the_foot());
+    check_it_is_fetched_and_given_up_on_a_battery();
+}
+
+// Home Assistant's command waits at the broker for the next report.
+static void on_a_battery_a_report_that_finds_the_command_goes_on(void)
+{
+    start_on_battery_with_an_offer();
+    home_assistant_asks_for_it();
+    g_room.co2_ppm += 400.0f;
+    fake_clock_advance(&g_clock, SLOW_CYCLE_MS);
+    uint64_t due_ms = APP_CORE_NO_DEADLINE;
+    for (unsigned i = 0u; i < 200u && g_told.installs == 0u; ++i) {
+        fake_clock_advance(&g_clock, 50u);
+        due_ms = app_core_step(&g_core);
+    }
+    HAC_CHECK(due_ms <= g_clock.now_ms);  // its screen, after the redraw that came first
+    check_it_is_fetched_and_given_up_on_a_battery();
+}
+
+// The cell that its writing takes is the one that is to last until USB comes.
+static void nothing_is_installed_from_an_empty_cell(void)
+{
+    start_on_battery_with_an_offer();
+    home_assistant_asks_for_it();
+    g_room.co2_ppm += 400.0f;
+    fake_clock_advance(&g_clock, SLOW_CYCLE_MS);
+    (void)app_core_step(&g_core);
+    HAC_CHECK(reporter_busy(&g_reporter));
+    the_cell_is_empty_now();
+    uint64_t wake_ms = 0u;
+    (void)awake_until_it_may_sleep(&wake_ms);
+    HAC_CHECK_EQ_INT(g_told.installs, 0);
+    HAC_CHECK_EQ_INT(screen(), SCREEN_BATTERY_EMPTY);
+    HAC_CHECK_EQ_INT(network(), NET_DOWN);
+}
+
 // --- a panel that keeps failing, on a battery (docs/adr/0044, amendment) ----------------
 
 // Wake after wake, up to the boot of the first one from `end_ms` on.
@@ -2910,12 +3180,6 @@ static void the_last_frame_has_tries_of_its_own(void)
     HAC_CHECK_EQ_INT(g_panel.flushes, before + APP_CORE_FRAME_TRIES);
 }
 
-// The mode as the policy leaves it, without the half hour that leads there.
-static void the_cell_is_empty_now(void)
-{
-    g_core.duty.policy.kept.mode = POWER_MODE_CRITICAL;
-}
-
 // Nothing is cut short: the measurement is collected, the session closed with its goodbye,
 // and only then is the panel driven.
 static void what_was_under_way_ends_before_the_last_frame(void)
@@ -3063,6 +3327,14 @@ int main(void)
     HAC_RUN(a_firmware_update_ends_the_setup);
     HAC_RUN(without_a_hook_nothing_is_set_up);
     HAC_RUN(on_a_battery_no_report_begins_while_the_setup_is_up);
+    HAC_RUN(a_tap_installs_what_is_offered);
+    HAC_RUN(an_offer_that_changed_under_the_finger_is_not_installed);
+    HAC_RUN(home_assistant_installs_it_as_a_tap_does);
+    HAC_RUN(what_cannot_begin_is_a_failure_on_the_screen);
+    HAC_RUN(without_a_hook_nothing_is_installed);
+    HAC_RUN(on_a_battery_a_tap_brings_the_network_up_and_keeps_it);
+    HAC_RUN(on_a_battery_a_report_that_finds_the_command_goes_on);
+    HAC_RUN(nothing_is_installed_from_an_empty_cell);
     HAC_RUN(a_dead_panel_is_tried_once_an_hour);
     HAC_RUN(the_first_frame_may_come_after_sleeps);
     HAC_RUN(a_supply_or_a_person_that_comes_has_it_tried_at_once);

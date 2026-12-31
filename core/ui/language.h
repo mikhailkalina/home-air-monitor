@@ -182,9 +182,20 @@ typedef enum {
     WORD_FAULT_BROKER,
     WORD_FAULT_USER,
     WORD_FAULT_NOT_KEPT,
-    // An update from the card (ui/screen_firmware_update.h).
+    // The firmware's page (ui/screen_firmware.h): the two versions, {} being one of them in the
+    // menu's line; its button; and two lines of what that brings about, or how a version comes.
+    WORD_INSTALLED_VERSION,
+    WORD_NEW_VERSION,
+    WORD_NO_NEW_VERSION,
+    WORD_VERSION_AVAILABLE,
+    WORD_INSTALL,
+    WORD_UPDATE_TAKES,
+    WORD_UPDATE_KEEPS,
+    WORD_VERSIONS_COME,
+    // An update (ui/screen_firmware_update.h).
     WORD_FIRMWARE_UPDATE,
     WORD_CHECKING_IMAGE,
+    WORD_FETCHING_FIRMWARE,
     WORD_WRITING_FIRMWARE,
     WORD_VERIFYING_IMAGE,
     WORD_PREPARING_RESTART,

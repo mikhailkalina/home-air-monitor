@@ -152,6 +152,60 @@ static void tell_tapped(const app_core_t *c, const input_event_t *up)
     }
 }
 
+// An update has got to `progress`, or could not begin: to the screen, and to Home Assistant.
+static void show_update(app_core_t *c, const firmware_update_progress_t *progress)
+{
+    screen_controller_firmware_update(&c->screens, &c->policy, progress,
+                                      c->deps.clock->now_ms(c->deps.clock));
+    c->update_pending = true;
+    c->installing = c->installing && firmware_update_active(progress);
+    reporter_set_installing(c->deps.reporter, c->installing);
+}
+
+// Somebody wants the firmware that is offered. False if nothing comes of it: there is none, an
+// update is under way, or the cell is empty.
+static bool install_firmware(app_core_t *c)
+{
+    const app_hooks_t *h = &c->deps.hooks;
+    const firmware_offer_t *offer = reporter_offer(c->deps.reporter);
+    if (offer == NULL || h->firmware_install == NULL || on_an_empty_cell(c) ||
+        screen_controller_updating(&c->screens)) {
+        return false;
+    }
+    c->installing = h->firmware_install(h->ctx, offer);
+    const firmware_update_progress_t progress = {
+        .stage = c->installing ? FIRMWARE_UPDATE_FETCHING : FIRMWARE_UPDATE_FAILED,
+        .total_bytes = offer->bytes,
+    };
+    show_update(c, &progress);
+    return true;
+}
+
+// A tap on the offer that the glass shows, which may be another one by now: then nothing.
+static bool install_what_was_shown(app_core_t *c, const char *version)
+{
+    const firmware_offer_t *offer = reporter_offer(c->deps.reporter);
+    return offer != NULL && strcmp(offer->version, version) == 0 && install_firmware(c);
+}
+
+// What a tap asks for. True if it has made a redraw due.
+static bool answer_tap(app_core_t *c, const screen_tap_t *tap, const input_event_t *up)
+{
+    if (tap->kind == SCREEN_TAP_CHOOSES) {
+        return choose(c, tap->item, tap->option);
+    }
+    if (tap->kind == SCREEN_TAP_NOTHING ||
+        (tap->kind == SCREEN_TAP_INSTALLS && !install_what_was_shown(c, tap->version))) {
+        return false;
+    }
+    tell_tapped(c, up);
+    c->about_to_sleep = false;  // there is somebody again
+    if (tap->kind == SCREEN_TAP_ASKS_CARD && c->deps.hooks.card != NULL) {
+        c->deps.hooks.card(c->deps.hooks.ctx, tap->work);
+    }
+    return true;
+}
+
 bool app_core_take_input(app_core_t *c)
 {
     if (c->deps.input == NULL) {
@@ -161,25 +215,14 @@ bool app_core_take_input(app_core_t *c)
     input_event_t ev;
     while (c->deps.input->poll(c->deps.input, &ev)) {
         const screen_tap_t tap = screen_controller_input(&c->screens, &c->policy, &ev);
-        if (tap.kind == SCREEN_TAP_CHOOSES) {
-            due = choose(c, tap.item, tap.option) || due;
-        } else if (tap.kind != SCREEN_TAP_NOTHING) {
-            tell_tapped(c, &ev);
-            c->about_to_sleep = false;  // there is somebody again
-            due = true;
-        }
-        if (tap.kind == SCREEN_TAP_ASKS_CARD && c->deps.hooks.card != NULL) {
-            c->deps.hooks.card(c->deps.hooks.ctx, tap.work);
-        }
+        due = answer_tap(c, &tap, &ev) || due;
     }
     return due;
 }
 
 void app_core_firmware_update(app_core_t *c, const firmware_update_progress_t *progress)
 {
-    screen_controller_firmware_update(&c->screens, &c->policy, progress,
-                                      c->deps.clock->now_ms(c->deps.clock));
-    c->update_pending = true;
+    show_update(c, progress);
 }
 
 // --- the redraw ----------------------------------------------------------------
@@ -197,6 +240,8 @@ static screen_inputs_t screen_inputs(const app_core_t *c, uint64_t now_ms)
     in.sensors = c->deps.sensors;
     in.network = (c->deps.reporter != NULL) ? &c->network : NULL;
     in.history = c->deps.history;
+    in.firmware.news = reporter_firmware_news(c->deps.reporter);
+    in.firmware.offer = reporter_offer(c->deps.reporter);
     if (c->deps.hooks.facts != NULL) {
         c->deps.hooks.facts(c->deps.hooks.ctx, &in);
     }
@@ -434,7 +479,9 @@ static void step_supply(app_core_t *c)
         }
     }
     if (c->deps.reporter != NULL) {
-        reporter_set_pace(c->deps.reporter, reports_at(mode), now_ms);
+        // What fetches a firmware wants the network for longer than a report has it.
+        reporter_set_pace(c->deps.reporter, c->installing ? REPORTER_CONTINUOUS : reports_at(mode),
+                          now_ms);
     }
     screen_controller_cell_empty(&c->screens, &c->policy, on_an_empty_cell(c), now_ms);
     duty_cycle_note_t note;
@@ -499,6 +546,9 @@ static uint64_t step_network(app_core_t *c, uint64_t now_ms)
             o->reported(o->ctx, c->deps.reporter, &note, now_ms);
         }
         due = note.report_ended ? show_report_over(c, now_ms) : APP_CORE_NO_DEADLINE;
+        if (note.install && install_firmware(c)) {
+            due = now_ms;  // on a battery the redraw came first
+        }
     }
     reporter_status(c->deps.reporter, &c->network);
     return earlier(due, show_link(c, now_ms));

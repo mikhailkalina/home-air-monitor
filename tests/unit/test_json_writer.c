@@ -35,6 +35,19 @@ static void members_and_nesting_get_their_commas_and_colons(void)
     HAC_CHECK(strcmp(buf, expected) == 0);
 }
 
+static void a_bool_is_a_word_without_quotes(void)
+{
+    char buf[32];
+    json_writer_t w;
+    json_begin(&w, buf, sizeof(buf));
+    json_object_open(&w);
+    json_member_bool(&w, "a", true);
+    json_member_bool(&w, "b", false);
+    json_object_close(&w);
+    HAC_CHECK_EQ_U64(json_end(&w), strlen("{\"a\":true,\"b\":false}"));
+    HAC_CHECK(strcmp(buf, "{\"a\":true,\"b\":false}") == 0);
+}
+
 static void empty_containers_and_a_bare_value_are_documents(void)
 {
     char buf[16];
@@ -216,6 +229,7 @@ static void nesting_stops_at_the_depth_limit(void)
 int main(void)
 {
     HAC_RUN(members_and_nesting_get_their_commas_and_colons);
+    HAC_RUN(a_bool_is_a_word_without_quotes);
     HAC_RUN(empty_containers_and_a_bare_value_are_documents);
     HAC_RUN(strings_are_escaped_as_rfc_8259_asks);
     HAC_RUN(numbers_that_json_cannot_hold_are_null);

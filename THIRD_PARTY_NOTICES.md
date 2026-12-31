@@ -13,7 +13,7 @@ whenever a dependency is added or removed.
 | Espressif's Wi-Fi and PHY libraries (`libnet80211`, `libpp`, `libphy` and their kin, ESP-IDF's `esp_wifi/lib` and `esp_phy/lib`) | ESP-IDF 5.5's (`esp_wifi/lib` at `8a1b7bbc00e895d040c5c9a6fb9d1db2bbfc7958`) | Apache-2.0, as object code | `platform/esp32_t5s3/adp_net.c` (the Wi-Fi station, phase 4e) -- only in an image built with a network | No — part of ESP-IDF; see below |
 | lwIP (inside ESP-IDF's `lwip` component) | 2.2.0, ESP-IDF 5.5's copy | BSD-3-Clause | the same: the station's TCP/IP, through `esp_netif`; since phase 4f also its SNTP client and DNS resolver (`apps/firmware_esp32/main/net_time.c`) | No — part of ESP-IDF; see below |
 | wpa_supplicant (inside ESP-IDF's `wpa_supplicant` component) | ESP-IDF 5.5's copy | BSD-3-Clause | the same: WPA2/WPA3's handshakes | No — part of ESP-IDF; see below |
-| Mbed TLS (inside ESP-IDF's `mbedtls` component) | 3.6.3 | Apache-2.0 OR GPL-2.0-or-later -- **used under Apache-2.0** | the same: the supplicant's cryptography; since phase 4g, in an image with a broker, also its TLS layer and X.509, linked by `esp-tls` and never run (see below) | No — part of ESP-IDF; see below |
+| Mbed TLS (inside ESP-IDF's `mbedtls` component) | 3.6.3 | Apache-2.0 OR GPL-2.0-or-later -- **used under Apache-2.0** | the same: the supplicant's cryptography; since phase 4g, in an image with a broker, also its TLS layer and X.509, linked by `esp-tls` and never run (see below); since ADR 0067 its ECDSA and SHA-256, called by `platform/esp32_t5s3/image_signature.c` and `apps/firmware_esp32/main/fw_update.c` | No — part of ESP-IDF; see below |
 | esp-mqtt (ESP-IDF's `mqtt` component, `components/mqtt/esp-mqtt` at `cac1552e62b0474c162547b7cce345d7cd1aecfe`) | ESP-IDF 5.5's copy | Apache-2.0 | `platform/esp32_t5s3/adp_mqtt.c` (the MQTT client, phase 4g) -- only in an image built with a broker | No — part of ESP-IDF; see below |
 | http_parser (inside ESP-IDF's `http_parser` component, linked by esp-mqtt for broker URIs) | 2.7.0, ESP-IDF 5.5's copy | MIT (Joyent, Inc. and other Node contributors; based on NGINX's parser, Igor Sysoev) | the same | No — part of ESP-IDF; see below |
 | TinyUSB (`espressif/tinyusb` 0.21.0~2 from Espressif's component registry: `hathach/tinyusb` as packaged by Espressif, `espressif/tinyusb` at `894ea01409e0407a7dbe0ee29b2d58a4691f9046`) | 0.21.0~2 | MIT (Copyright (c) 2012-2026, hathach, tinyusb.org) | `platform/esp32_t5s3/usb_disk.c` (the card as a USB disk, ADR 0036) -- linked into the firmware only | No — fetched as a managed component; see below |
@@ -167,6 +167,8 @@ into the firmware: into every image of it since 2026-12-30, as with Wi-Fi
   same terms as ESP-IDF.
 - **tcp_transport** and **esp-tls**, through which esp-mqtt's plain TCP
   transport connects: ESP-IDF's own, `SPDX-License-Identifier: Apache-2.0`.
+  So is **esp_http_client**, which fetches a firmware by the same two since
+  2026-12-31 (`docs/adr/0067-firmware-over-the-network.md`), over http_parser too.
   Their plain-TCP path tears a connection down through esp-tls, which
   references Mbed TLS's TLS layer and X.509 code: about 54 KB of it is linked
   and never run, since TLS is left out (`CONFIG_MQTT_TRANSPORT_SSL` off; the

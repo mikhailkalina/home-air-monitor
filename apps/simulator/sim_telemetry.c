@@ -92,19 +92,21 @@ static void telemetry_woken(void *ctx)
 }
 
 // The board's names, the simulator's model.
-static ha_discovery_t sim_discovery(sensor_caps_t caps, bool has_power)
+static ha_discovery_t sim_discovery(sensor_caps_t caps, bool has_power, const char *running)
 {
     ha_discovery_t d;
     memset(&d, 0, sizeof(d));
     d.device.name = "Home Air Monitor (simulator)";
     d.device.manufacturer = "home-air-monitor";
     d.device.model = "simulator";
+    d.device.sw_version = running;
     d.origin.name = "home-air-monitor";
     d.origin.support_url = "https://github.com/mikhailkalina/home-air-monitor";
     d.caps = caps;
     d.has_rssi = true;
     d.has_battery = has_power;
     d.has_power_source = has_power;
+    d.takes_firmware = true;
     return d;
 }
 
@@ -176,7 +178,7 @@ static bool set_up_reporter(sim_telemetry_t *t, const port_log_t *log)
         .net = adp_net_sim_port(&t->net),
         .log = log,
         .topics = &t->topics,
-        .discovery = sim_discovery(t->caps, t->has_power),
+        .discovery = sim_discovery(t->caps, t->has_power, t->running),
     };
     const reporter_config_t cfg = reporter_config_default();
     return reporter_init(&t->reporter, &deps, &cfg) == HAL_OK;
@@ -204,7 +206,7 @@ void sim_telemetry_reboot(sim_telemetry_t *t, const port_log_t *log)
 }
 
 bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps_t caps,
-                         const port_clock_t *clock, const port_log_t *log)
+                         const char *running, const port_clock_t *clock, const port_log_t *log)
 {
     memset(t, 0, sizeof(*t));
     atomic_init(&t->woken, false);
@@ -212,6 +214,7 @@ bool sim_telemetry_start(sim_telemetry_t *t, const sim_args_t *args, sensor_caps
     t->broker_host = args->broker_url.host;
     t->caps = caps;
     t->has_power = args->power != NULL;
+    t->running = running;
     if (mqtt_topics_init(&t->topics, SIM_MQTT_PREFIX, args->device_id,
                          MQTT_DISCOVERY_PREFIX_DEFAULT) != HAL_OK) {
         fprintf(stderr, "--device-id: \"%s\" is not 1 to %u characters of [A-Za-z0-9_-]\n",

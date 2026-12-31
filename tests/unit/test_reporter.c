@@ -4,8 +4,9 @@
 // model and the simulated network: the first connection, a network outage and
 // the reconnection, a session dropped with the network up, soon and late, two
 // clients with one id, Home Assistant restarting, a refused publish, refused
-// and unanswered attempts, the heartbeat, a day's count of state messages, and a
-// session per report on a battery (docs/adr/0052-the-battery-policy.md).
+// and unanswered attempts, the heartbeat, a day's count of state messages, a
+// session per report on a battery (docs/adr/0052-the-battery-policy.md), and what is
+// heard and said of a newer firmware in either (docs/adr/0067-firmware-over-the-network.md).
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -76,7 +77,7 @@ static void tap(void *ctx, loopback_event_t event, const char *client, const loo
 {
     (void)ctx;
     if (event == LOOPBACK_EVENT_MESSAGE && strcmp(client, "test-device") == 0) {
-        if (ends_with(m->topic, "/state")) {
+        if (strcmp(m->topic, g.topics.state) == 0) {
             g.states++;
             const size_t n = (m->len < sizeof(g.last_state)) ? m->len : sizeof(g.last_state) - 1u;
             memcpy(g.last_state, m->payload, n);
@@ -271,13 +272,15 @@ static void the_first_session_sends_online_every_config_and_the_state(void)
               strcmp(g.seen[1].payload, "online") == 0 && g.seen[1].retain);
     for (unsigned e = 0u; e < (unsigned)HA_ENTITY_COUNT; ++e) {
         char topic[MQTT_TOPIC_MAX];
-        snprintf(topic, sizeof(topic), "homeassistant/sensor/test-device/%s/config",
+        snprintf(topic, sizeof(topic), "homeassistant/%s/test-device/%s/config",
+                 (e == HA_ENTITY_FIRMWARE) ? "update" : "sensor",
                  ha_entity_object_id((ha_entity_t)e));
         const seen_t *s = &g.seen[2u + e];
         hac_test_check(strcmp(s->topic, topic) == 0 && s->retain, topic, __FILE__, __LINE__);
         // No BSEC in this build: IAQ and its accuracy get the empty config
-        // that removes them.
-        const bool empty = (e == HA_ENTITY_IAQ || e == HA_ENTITY_IAQ_ACCURACY);
+        // that removes them. Nor does this device take firmware.
+        const bool empty =
+            (e == HA_ENTITY_IAQ || e == HA_ENTITY_IAQ_ACCURACY || e == HA_ENTITY_FIRMWARE);
         hac_test_check(empty == (s->len == 0u), topic, __FILE__, __LINE__);
     }
     const seen_t *state = &g.seen[2u + HA_ENTITY_COUNT];
@@ -285,11 +288,11 @@ static void the_first_session_sends_online_every_config_and_the_state(void)
     HAC_CHECK(strstr(state->payload, "\"co2\":800,") != NULL);
     HAC_CHECK(strstr(state->payload, "\"rssi\":-61,") != NULL);
 
-    // The broker keeps the status, the state and the seven configs.
+    // The broker keeps the status, the state and every config but the empty ones.
     const loopback_message_t *status =
         loopback_broker_retained(&g.broker, "homeair/test-device/status");
     HAC_CHECK(status != NULL && status->len == 6u && memcmp(status->payload, "online", 6u) == 0);
-    HAC_CHECK_EQ_INT((int)g.broker.retained_count, 2 + HA_ENTITY_COUNT - 2);
+    HAC_CHECK_EQ_INT((int)g.broker.retained_count, 2 + HA_ENTITY_COUNT - 3);
     // The session's last will is "offline" on the status topic, retained.
     HAC_CHECK(g.device.has_will && strcmp(g.device.will.topic, "homeair/test-device/status") == 0 &&
               g.device.will.len == 7u && g.device.will.retain);
@@ -1519,6 +1522,469 @@ static void its_waits_go_on_growing_through_a_sleep(void)
     HAC_CHECK_EQ_INT((int)g.rep.report_retry_ms, 2 * REPORT_BATTERY_RETRY_FIRST_MS);
 }
 
+// --- a newer firmware (ADR 0067) ----------------------------------------------------------
+
+#define OFFER_TOPIC "homeair/test-device/firmware/offer"
+#define INSTALL_TOPIC "homeair/test-device/firmware/install"
+#define FIRMWARE_TOPIC "homeair/test-device/firmware/state"
+#define HEX64 "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+#define OFFER_OF(version) version " 1748336 " HEX64 " " HEX64 HEX64 " http://pi/" version ".bin"
+#define SAID(installed, latest, installing)                                 \
+    "{\"installed_version\":\"" installed "\",\"latest_version\":\"" latest \
+    "\",\"in_progress\":" installing "}"
+
+static void take_firmware(void)
+{
+    reporter_deps_t deps = deps_for(true);
+    deps.discovery.takes_firmware = true;
+    deps.discovery.device.sw_version = "v0.6.1";
+    const reporter_config_t cfg = reporter_config_default();
+    HAC_CHECK_EQ_INT(reporter_init(&g.rep, &deps, &cfg), HAL_OK);
+}
+
+static void kept_by_the_broker(const char *topic, const char *payload)
+{
+    ha_publishes(topic, payload, true);
+}
+
+static bool broker_has(const char *topic, const char *payload)
+{
+    const loopback_message_t *m = loopback_broker_retained(&g.broker, topic);
+    return (payload == NULL)
+               ? m == NULL
+               : m != NULL && m->len == strlen(payload) && memcmp(m->payload, payload, m->len) == 0;
+}
+
+// How often the device has published to `topic`, and where in what the broker saw it last did.
+static unsigned times_said(const char *topic, size_t *last)
+{
+    unsigned n = 0u;
+    for (size_t i = 0u; i < g.n_seen; ++i) {
+        if (g.seen[i].event == LOOPBACK_EVENT_MESSAGE &&
+            strcmp(g.seen[i].client, "test-device") == 0 && strcmp(g.seen[i].topic, topic) == 0) {
+            ++n;
+            *last = i;
+        }
+    }
+    return n;
+}
+
+static unsigned firmware_said(void)
+{
+    size_t last = 0u;
+    return times_said(FIRMWARE_TOPIC, &last);
+}
+
+// A step for whatever is owed; whether it brought a command.
+static bool asked_to_install(const air_sample_t *r)
+{
+    reporter_note_t note;
+    (void)step(r, &note);
+    return note.install;
+}
+
+// Said once, when all that the broker had kept has been heard: an offer among it does not go and
+// come again in Home Assistant at every session.
+static void a_session_says_what_runs_and_what_is_offered(void)
+{
+    rig_up(true);
+    take_firmware();
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_UNKNOWN);
+    HAC_CHECK(reporter_offer(&g.rep) == NULL);
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    drive(now() + 1000u, NULL, &r);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_OFFER);
+    HAC_CHECK(strcmp(reporter_offer(&g.rep)->version, "v0.6.2") == 0);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 1);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.2", "false")));
+    HAC_CHECK(loopback_broker_retained(&g.broker,
+                                       "homeassistant/update/test-device/firmware/config") != NULL);
+    HAC_CHECK_EQ_INT((int)g.states, 1);
+
+    // The next session says it anew, and once again.
+    drive(now() + REPORT_SESSION_WORKED_MS, NULL, &r);
+    drop_the_session();
+    drive(now() + 1000u, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, 2);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 2);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.2", "false")));
+}
+
+// The broker's answer comes in its own time: until then nothing is said, least of all that there
+// is no offer, and the loop looks again by itself.
+static void nothing_is_said_of_it_before_the_broker_has_been_heard_out(void)
+{
+    rig_up(true);
+    take_firmware();
+    const air_sample_t r = reading(800.0f);
+    loopback_broker_stall(&g.broker, true);
+    connect_now(&r);
+    reporter_note_t note;
+    for (unsigned i = 0u; i < 5u; ++i) {
+        HAC_CHECK_EQ_U64(step(&r, &note), now() + REPORT_SETTLE_POLL_MS);
+        fake_clock_advance(&g.clock, REPORT_SETTLE_POLL_MS);
+    }
+    HAC_CHECK_EQ_INT((int)firmware_said(), 0);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_UNKNOWN);
+    loopback_broker_stall(&g.broker, false);
+    HAC_CHECK(step(&r, &note) > now() + REPORT_SETTLE_POLL_MS);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 1);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_NONE);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.1", "false")));
+}
+
+static void an_offer_comes_changes_and_goes_within_a_session(void)
+{
+    rig_up(true);
+    take_firmware();
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_NONE);
+
+    static const struct {
+        const char *offer;
+        const char *said;
+        firmware_news_t news;
+    } CASES[] = {
+        {OFFER_OF("v0.6.2"), SAID("v0.6.1", "v0.6.2", "false"), FIRMWARE_NEWS_OFFER},
+        {OFFER_OF("v0.7.0"), SAID("v0.6.1", "v0.7.0", "false"), FIRMWARE_NEWS_OFFER},
+        {OFFER_OF("v0.6.0"), SAID("v0.6.1", "v0.6.1", "false"), FIRMWARE_NEWS_NONE},
+        {OFFER_OF("v0.6.3"), SAID("v0.6.1", "v0.6.3", "false"), FIRMWARE_NEWS_OFFER},
+        {"", SAID("v0.6.1", "v0.6.1", "false"), FIRMWARE_NEWS_NONE},
+        {OFFER_OF("v0.6.4"), SAID("v0.6.1", "v0.6.4", "false"), FIRMWARE_NEWS_OFFER},
+        {"v0.6.5 is out", SAID("v0.6.1", "v0.6.1", "false"), FIRMWARE_NEWS_NONE},
+    };
+    for (size_t i = 0u; i < sizeof(CASES) / sizeof(CASES[0]); ++i) {
+        kept_by_the_broker(OFFER_TOPIC, CASES[i].offer);
+        (void)step(&r, NULL);
+        hac_test_check(broker_has(FIRMWARE_TOPIC, CASES[i].said), CASES[i].said, __FILE__, (int)i);
+        HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), CASES[i].news);
+        HAC_CHECK((reporter_offer(&g.rep) != NULL) == (CASES[i].news == FIRMWARE_NEWS_OFFER));
+    }
+    const unsigned said = firmware_said();
+    kept_by_the_broker(OFFER_TOPIC, "");
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT((int)firmware_said(), (int)said);
+}
+
+static void an_offer_taken_back_in_an_outage_is_gone_after_it(void)
+{
+    rig_up(true);
+    take_firmware();
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    drive(now() + REPORT_SESSION_WORKED_MS, NULL, &r);
+    adp_telemetry_loopback_set_link(&g.device, false, now());
+    kept_by_the_broker(OFFER_TOPIC, "");
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_OFFER);  // not known yet
+    adp_telemetry_loopback_set_link(&g.device, true, now());
+    drive(now() + 2u * REPORT_BACKOFF_MAX_MS, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, 2);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_NONE);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.1", "false")));
+}
+
+// The command is off the broker before anybody acts on it, and is passed on once.
+static void a_command_is_cleared_and_passed_on_once(void)
+{
+    rig_up(true);
+    take_firmware();
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    (void)step(&r, NULL);
+    kept_by_the_broker(INSTALL_TOPIC, "install");
+    HAC_CHECK(asked_to_install(&r));
+    HAC_CHECK(broker_has(INSTALL_TOPIC, NULL));
+    for (unsigned i = 0u; i < 3u; ++i) {
+        fake_clock_advance(&g.clock, 1000u);
+        HAC_CHECK(!asked_to_install(&r));
+    }
+    size_t last = 0u;
+    HAC_CHECK_EQ_INT((int)times_said(INSTALL_TOPIC, &last), 1);
+
+    // It is being installed: Home Assistant shows so, and that it ended.
+    reporter_set_installing(&g.rep, true);
+    (void)step(&r, NULL);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.2", "true")));
+    const unsigned said = firmware_said();
+    reporter_set_installing(&g.rep, true);
+    (void)step(&r, NULL);
+    HAC_CHECK_EQ_INT((int)firmware_said(), (int)said);
+    reporter_set_installing(&g.rep, false);
+    (void)step(&r, NULL);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.2", "false")));
+}
+
+static void a_command_that_is_none_or_has_nothing_to_install_is_cleared_alone(void)
+{
+    rig_up(true);
+    take_firmware();
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    (void)step(&r, NULL);
+    kept_by_the_broker(INSTALL_TOPIC, "install");  // and nothing is offered
+    HAC_CHECK(!asked_to_install(&r));
+    HAC_CHECK(broker_has(INSTALL_TOPIC, NULL));
+    // Nor is it kept for an offer that comes later.
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    HAC_CHECK(!asked_to_install(&r));
+
+    kept_by_the_broker(INSTALL_TOPIC, "INSTALL");
+    HAC_CHECK(!asked_to_install(&r));
+    HAC_CHECK(broker_has(INSTALL_TOPIC, NULL));
+}
+
+// The broker sends what it kept in an order of its own: a command before the offer it is for is a
+// command for it all the same.
+static void a_command_kept_from_before_the_session_waits_for_the_offer(void)
+{
+    rig_up(true);
+    take_firmware();
+    kept_by_the_broker(INSTALL_TOPIC, "install");
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    const air_sample_t r = reading(800.0f);
+    port_net_t *net = adp_net_sim_port(&g.net);
+    (void)net->up(net);
+    fake_clock_advance(&g.clock, ADP_NET_SIM_CONNECT_MS);
+    HAC_CHECK(!asked_to_install(&r));  // what has been heard may not be all there is
+    HAC_CHECK(asked_to_install(&r));
+    HAC_CHECK(broker_has(INSTALL_TOPIC, NULL));
+}
+
+// ... in a session where the offer comes later than the first answer of the broker.
+static void a_command_heard_before_the_broker_is_heard_out_waits(void)
+{
+    rig_up(true);
+    take_firmware();
+    kept_by_the_broker(INSTALL_TOPIC, "install");
+    const air_sample_t r = reading(800.0f);
+    loopback_broker_stall(&g.broker, true);
+    connect_now(&r);
+    HAC_CHECK(!asked_to_install(&r));
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    HAC_CHECK(!asked_to_install(&r));
+    loopback_broker_stall(&g.broker, false);
+    HAC_CHECK(asked_to_install(&r));
+}
+
+// The device's telemetry with one call of it replaced.
+static void through_a_port_of_its_own(void)
+{
+    g_inner = *adp_telemetry_loopback_port(&g.device);
+    reporter_deps_t deps = deps_for(true);
+    deps.telemetry = &g_inner;
+    deps.discovery.takes_firmware = true;
+    deps.discovery.device.sw_version = "v0.6.1";
+    const reporter_config_t cfg = reporter_config_default();
+    HAC_CHECK_EQ_INT(reporter_init(&g.rep, &deps, &cfg), HAL_OK);
+}
+
+static bool an_offer_comes_as_it_settles(const port_telemetry_t *self)
+{
+    const port_telemetry_t *device = adp_telemetry_loopback_port(&g.device);
+    (void)self;
+    if (loopback_broker_retained(&g.broker, OFFER_TOPIC) == NULL) {
+        kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    }
+    return device->settled(device);
+}
+
+// On the board another task takes what arrives: a message may be there with the answer that
+// nothing is on its way, and after the step has looked.
+static void what_arrives_with_the_last_answer_is_heard(void)
+{
+    rig_up(true);
+    through_a_port_of_its_own();
+    g_inner.settled = an_offer_comes_as_it_settles;
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 1);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.2", "false")));
+}
+
+static hal_status_t no_room_for_the_clearing(port_telemetry_t *self, const char *topic,
+                                             const uint8_t *payload, size_t len, uint8_t qos,
+                                             bool retain)
+{
+    port_telemetry_t *device = adp_telemetry_loopback_port(&g.device);
+    (void)self;
+    return (strcmp(topic, INSTALL_TOPIC) == 0)
+               ? HAL_ERR_NO_MEM
+               : device->publish(device, topic, payload, len, qos, retain);
+}
+
+// Carried out while the broker still had it, it would be carried out again after the restart.
+static void a_command_that_cannot_be_cleared_yet_waits(void)
+{
+    rig_up(true);
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    through_a_port_of_its_own();
+    g_inner.publish = no_room_for_the_clearing;
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    (void)step(&r, NULL);
+    kept_by_the_broker(INSTALL_TOPIC, "install");
+    for (unsigned i = 0u; i < 3u; ++i) {
+        HAC_CHECK(!asked_to_install(&r));
+        fake_clock_advance(&g.clock, g.rep.cfg.retry_ms);
+    }
+    g_inner.publish = adp_telemetry_loopback_port(&g.device)->publish;
+    HAC_CHECK(asked_to_install(&r));
+    HAC_CHECK(broker_has(INSTALL_TOPIC, NULL));
+}
+
+static void a_command_taken_back_in_an_outage_is_none(void)
+{
+    rig_up(true);
+    take_firmware();
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    kept_by_the_broker(INSTALL_TOPIC, "install");
+    const air_sample_t r = reading(800.0f);
+    loopback_broker_stall(&g.broker, true);
+    connect_now(&r);
+    HAC_CHECK(!asked_to_install(&r));  // heard, and the broker not heard out
+    adp_telemetry_loopback_set_link(&g.device, false, now());
+    loopback_broker_stall(&g.broker, false);
+    kept_by_the_broker(INSTALL_TOPIC, "");
+    adp_telemetry_loopback_set_link(&g.device, true, now());
+    bool asked = false;
+    for (unsigned i = 0u; i < 2u * REPORT_BACKOFF_MAX_MS / 1000u; ++i) {
+        asked = asked_to_install(&r) || asked;
+        fake_clock_advance(&g.clock, 1000u);
+    }
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, 2);
+    HAC_CHECK(!asked);
+}
+
+// A battery's session, which ends when all is said, and listens first.
+static void a_report_hears_what_the_broker_kept_before_its_goodbye(void)
+{
+    rig_up(true);
+    take_firmware();
+    reporter_set_pace(&g.rep, REPORTER_ON_CHANGE, now());
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_NONE);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 1);
+    HAC_CHECK_EQ_INT(g.seen[g.n_seen - 1u].event, LOOPBACK_EVENT_DISCONNECTED);
+
+    // Nothing new: nothing is said of it, nor is discovery.
+    drive(now() + HOUR_MS, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, 2);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 1);
+
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    drive(now() + HOUR_MS, NULL, &r);
+    HAC_CHECK_EQ_INT((int)g.rep.sessions, 3);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 2);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.2", "false")));
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_OFFER);
+    HAC_CHECK_EQ_INT((int)g.configs, HA_ENTITY_COUNT);  // discovery still once
+}
+
+// The next report hears nothing new, and Home Assistant has still to be told.
+static void an_offer_heard_in_a_report_that_failed_is_said_in_the_next(void)
+{
+    rig_up(true);
+    take_firmware();
+    reporter_set_pace(&g.rep, REPORTER_ON_CHANGE, now());
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 1);
+
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    loopback_broker_stall(&g.broker, true);
+    drive(now() + HOUR_MS, NULL, &r);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_FAILED);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_OFFER);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 1);
+    loopback_broker_stall(&g.broker, false);
+    drive(now() + HOUR_MS, NULL, &r);
+    HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 2);
+    HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.2", "false")));
+}
+
+// The network is needed for what was asked: the session goes on into the pace of a device that is
+// installing. One that does not install after all says goodbye.
+static void a_report_with_a_command_in_it_does_not_end(void)
+{
+    for (unsigned installs = 0u; installs < 2u; ++installs) {
+        rig_up(true);
+        take_firmware();
+        reporter_set_pace(&g.rep, REPORTER_ON_CHANGE, now());
+        kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+        kept_by_the_broker(INSTALL_TOPIC, "install");
+        const air_sample_t r = reading(800.0f);
+        (void)step(&r, NULL);
+        const uint64_t until_ms = now() + 10000u;
+        bool asked = false;
+        while (!asked && now() < until_ms) {
+            fake_clock_advance(&g.clock, 50u);
+            asked = asked_to_install(&r);
+        }
+        HAC_CHECK(asked && reporter_busy(&g.rep));
+        HAC_CHECK_EQ_INT(g.rep.state, REPORTER_ONLINE);
+        if (installs == 0u) {
+            (void)finish_the_report(&r);
+            HAC_CHECK_EQ_INT(reporter_link(&g.rep), LINK_SENT);
+            continue;
+        }
+        reporter_set_pace(&g.rep, REPORTER_CONTINUOUS, now());
+        reporter_set_installing(&g.rep, true);
+        drive(now() + 5000u, NULL, &r);
+        HAC_CHECK(network_wanted());
+        HAC_CHECK_EQ_INT((int)g.rep.sessions, 1);
+        HAC_CHECK_EQ_INT(g.rep.state, REPORTER_ONLINE);
+        HAC_CHECK(broker_has(FIRMWARE_TOPIC, SAID("v0.6.1", "v0.6.2", "true")));
+        size_t last = 0u;
+        HAC_CHECK_EQ_INT((int)times_said(INSTALL_TOPIC, &last), 1);
+    }
+}
+
+static void an_offer_is_kept_through_a_sleep(void)
+{
+    rig_up(true);
+    take_firmware();
+    reporter_set_pace(&g.rep, REPORTER_ON_CHANGE, now());
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    const air_sample_t r = reading(800.0f);
+    (void)step(&r, NULL);
+    (void)finish_the_report(&r);
+    reporter_kept_t kept;
+    reporter_keep(&g.rep, &kept);
+    memset(&g.rep, 0xA5, sizeof(g.rep));
+    take_firmware();
+    reporter_resume(&g.rep, &kept);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_OFFER);
+    HAC_CHECK(strcmp(reporter_offer(&g.rep)->url, "http://pi/v0.6.2.bin") == 0);
+}
+
+static void a_device_that_takes_no_firmware_neither_asks_nor_says(void)
+{
+    rig_up(true);
+    kept_by_the_broker(OFFER_TOPIC, OFFER_OF("v0.6.2"));
+    const air_sample_t r = reading(800.0f);
+    connect_now(&r);
+    HAC_CHECK_EQ_INT((int)g.device.sub_count, 1);
+    reporter_set_installing(&g.rep, true);
+    drive(now() + 1000u, NULL, &r);
+    HAC_CHECK_EQ_INT((int)firmware_said(), 0);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(&g.rep), FIRMWARE_NEWS_UNKNOWN);
+    HAC_CHECK(reporter_offer(&g.rep) == NULL);
+    HAC_CHECK_EQ_INT(reporter_firmware_news(NULL), FIRMWARE_NEWS_UNKNOWN);
+    HAC_CHECK(reporter_offer(NULL) == NULL);
+}
+
 static void init_refuses_what_could_never_be_published(void)
 {
     rig_up(true);
@@ -1541,6 +2007,9 @@ static void init_refuses_what_could_never_be_published(void)
     HAC_CHECK_EQ_INT(reporter_init(&r, &deps, &cfg), HAL_ERR_INVALID_ARG);
     deps = deps_for(true);
     deps.telemetry = NULL;
+    HAC_CHECK_EQ_INT(reporter_init(&r, &deps, &cfg), HAL_ERR_INVALID_ARG);
+    deps = deps_for(true);
+    deps.discovery.takes_firmware = true;  // and no word of which one runs
     HAC_CHECK_EQ_INT(reporter_init(&r, &deps, &cfg), HAL_ERR_INVALID_ARG);
 
     // A reporter that refused to start does nothing at all.
@@ -1620,6 +2089,22 @@ int main(void)
     HAC_RUN(plugged_in_during_a_report_its_session_is_the_one_kept);
     HAC_RUN(a_reporter_set_up_again_goes_on_with_what_was_kept);
     HAC_RUN(its_waits_go_on_growing_through_a_sleep);
+    HAC_RUN(a_session_says_what_runs_and_what_is_offered);
+    HAC_RUN(nothing_is_said_of_it_before_the_broker_has_been_heard_out);
+    HAC_RUN(an_offer_comes_changes_and_goes_within_a_session);
+    HAC_RUN(an_offer_taken_back_in_an_outage_is_gone_after_it);
+    HAC_RUN(a_command_is_cleared_and_passed_on_once);
+    HAC_RUN(a_command_that_is_none_or_has_nothing_to_install_is_cleared_alone);
+    HAC_RUN(a_command_kept_from_before_the_session_waits_for_the_offer);
+    HAC_RUN(a_command_heard_before_the_broker_is_heard_out_waits);
+    HAC_RUN(what_arrives_with_the_last_answer_is_heard);
+    HAC_RUN(a_command_that_cannot_be_cleared_yet_waits);
+    HAC_RUN(a_command_taken_back_in_an_outage_is_none);
+    HAC_RUN(a_report_hears_what_the_broker_kept_before_its_goodbye);
+    HAC_RUN(an_offer_heard_in_a_report_that_failed_is_said_in_the_next);
+    HAC_RUN(a_report_with_a_command_in_it_does_not_end);
+    HAC_RUN(an_offer_is_kept_through_a_sleep);
+    HAC_RUN(a_device_that_takes_no_firmware_neither_asks_nor_says);
     HAC_RUN(init_refuses_what_could_never_be_published);
     return hac_test_summary();
 }

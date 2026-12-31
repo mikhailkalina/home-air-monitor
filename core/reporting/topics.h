@@ -8,13 +8,27 @@
 //   <prefix>/<device id>/state     the readings (mqtt_payload.h)   QoS 1, retained
 //   <prefix>/<device id>/status    "online" / "offline", and the   QoS 1, retained
 //                                  last will's "offline"
-//   <discovery prefix>/sensor/<device id>/<entity>/config
+//   <prefix>/<device id>/firmware/state
+//                                  which firmware runs, and a     QoS 1, retained
+//                                  newer one if there is
+//   <discovery prefix>/<component>/<device id>/<entity>/config
 //                                  Home Assistant's discovery      QoS 1, retained
 //                                  (ha_discovery.h)
 //
 // and subscribes to:
 //
 //   <discovery prefix>/status      Home Assistant's own birth and last will
+//   <prefix>/<device id>/firmware/offer
+//                                  a newer firmware, from its      retained by whoever
+//                                  owner (firmware_offers.h)       offers it
+//   <prefix>/<device id>/firmware/install
+//                                  "install", from Home            retained by Home
+//                                  Assistant; an empty message     Assistant, and cleared
+//                                  is the device's own, once it    by the device
+//                                  has read that
+//
+// A command that is kept waits for a device on a battery until its next report
+// (docs/adr/0067-firmware-over-the-network.md).
 //
 // Every level is checked once, here, at init: one or more characters of
 // [A-Za-z0-9_-] -- Home Assistant's rule for the node id and object id of a
@@ -48,13 +62,21 @@ extern "C" {
 // discovery topic, 32 + "/sensor/" + 32 + "/" + 32 + "/config" = 112.
 #define MQTT_TOPIC_MAX 128u
 
-// The last levels of the device's two topics.
+// What follows the device's base in its topics.
 #define MQTT_TOPIC_STATE "state"
 #define MQTT_TOPIC_STATUS "status"
+#define MQTT_TOPIC_FIRMWARE_STATE "firmware/state"
+#define MQTT_TOPIC_FIRMWARE_OFFER "firmware/offer"
+#define MQTT_TOPIC_FIRMWARE_INSTALL "firmware/install"
 
-// Home Assistant's default discovery prefix, and its component for sensors.
+// Home Assistant's default discovery prefix, and its components for sensors and for a firmware
+// that can be updated.
 #define MQTT_DISCOVERY_PREFIX_DEFAULT "homeassistant"
 #define MQTT_DISCOVERY_COMPONENT_SENSOR "sensor"
+#define MQTT_DISCOVERY_COMPONENT_UPDATE "update"
+
+// The one command there is.
+#define MQTT_FIRMWARE_INSTALL_WORD "install"
 
 // The status topic's payloads: Home Assistant's defaults for
 // payload_available and payload_not_available, so discovery leaves both out.
@@ -71,6 +93,8 @@ extern "C" {
 #define MQTT_STATUS_RETAIN true
 #define MQTT_DISCOVERY_QOS 1u
 #define MQTT_DISCOVERY_RETAIN true
+#define MQTT_FIRMWARE_QOS 1u
+#define MQTT_FIRMWARE_RETAIN true
 
 typedef struct {
     char device_id[MQTT_DEVICE_ID_MAX + 1u];
@@ -92,6 +116,10 @@ bool mqtt_topic_prefix_valid(const char *prefix, size_t max);
 // mqtt_topic_*_valid() say which.
 hal_status_t mqtt_topics_init(mqtt_topics_t *out, const char *prefix, const char *device_id,
                               const char *discovery_prefix);
+
+// <prefix>/<device id>/<member>, for a MQTT_TOPIC_* of the above; its length (text_append.h's
+// conventions), 0 when it does not fit.
+size_t mqtt_topics_member(const mqtt_topics_t *t, const char *member, char *dst, size_t cap);
 
 // <discovery prefix>/<component>/<device id>/<object id>/config, its length
 // (text_append.h's conventions); 0 when the component or the object id is

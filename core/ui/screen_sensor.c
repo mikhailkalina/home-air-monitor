@@ -54,8 +54,7 @@ void screen_sensor_render(framebuffer_t *fb, const look_t *look, quantity_t quan
     const menu_header_t header = header_of(look, &of);
     const menu_line_t history = {.icon = &home_icons.history,
                                  .name = language->words[WORD_HISTORY],
-                                 .value = language->words[WORD_HISTORY_HOLDS],
-                                 .leads_on = true};
+                                 .value = language->words[WORD_HISTORY_HOLDS]};
     menu_draw_page(fb, &header);
     menu_draw_lines(fb, &history, 1, MENU_LINE_H,
                     MENU_VALUE_X);  // in line with the options under it

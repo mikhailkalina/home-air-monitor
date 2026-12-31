@@ -3,8 +3,8 @@
 // Where a finger goes on the screens, for the tests that tap their way through them. That a
 // tap there means what the screen draws there is the test's of each: unit/test_menu_header.c,
 // unit/test_screen_menu.c, unit/test_screen_look.c, unit/test_screen_sensors.c,
-// unit/test_screen_history.c, unit/test_screen_languages.c, unit/test_screen_card.c and
-// unit/test_screen_network.c.
+// unit/test_screen_history.c, unit/test_screen_languages.c, unit/test_screen_card.c,
+// unit/test_screen_network.c and unit/test_screen_firmware.c.
 
 #ifndef HAC_TESTS_FINGERS_H
 #define HAC_TESTS_FINGERS_H
@@ -99,6 +99,11 @@ static inline finger_at_t on_diagnostics(void)
     return in_line_of_the_menu(SCREEN_MENU_DIAGNOSTICS, 600u);
 }
 
+static inline finger_at_t on_the_firmware(void)
+{
+    return in_line_of_the_menu(SCREEN_MENU_FIRMWARE, 600u);
+}
+
 // The options of a choice by their numbers: on the look's page a line for each of its two, in
 // look_item_t's order, and on a sensor's page its units.
 static inline finger_at_t on_option(look_item_t item, unsigned option)
@@ -143,8 +148,9 @@ static inline finger_at_t on_the_step_forth(void)
     return (finger_at_t){SCREEN_HISTORY_LATER_X + 32u, 36u};
 }
 
-// The one button at the foot of the card's page, of the network's and of its setup; and on the page
-// that asks before the card is given up, the way back out of it and the one that means it.
+// The one button at the foot of the card's page, of the network's, of its setup and of the
+// firmware's; and on the page that asks before the card is given up, the way back out of it and the
+// one that means it.
 static inline finger_at_t on_the_foot(void)
 {
     return (finger_at_t){480u, MENU_FOOT_Y + MENU_FOOT_H / 2u};

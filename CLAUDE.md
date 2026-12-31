@@ -193,6 +193,13 @@ HAC_TEST_VERBOSE=1 ./build/host-bsec/tests/test_bme68x_bsec_source   # what BSEC
     --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
     --taps "60:60,30;65:600,370;70:480,480;100:480,480"
 
+# A newer firmware offered and installed (ADR 0067): the script plays its owner and Home Assistant: offer, withdraw,
+# install, broken, mended; each change a [firmware] line, nothing is fetched, and the run ends where the board would
+# restart. The taps: the menu, its Firmware, "Install"
+./build/host-debug/apps/simulator/simulator --headless --duration 300 --telemetry loopback \
+    --scenario-co2 scenarios/co2_spike_meeting.csv --scenario-env scenarios/normal_day.csv \
+    --firmware-script "40:offer" --taps "60:60,30;65:600,502;70:480,480"
+
 # Every MQTT message, as Home Assistant would receive it (ADR 0029)
 ./build/host-debug/tests/mqtt_messages_dump
 
@@ -226,6 +233,13 @@ cd apps/firmware_esp32 && idf.py build
 printf '%s\n' 'send wifi_set "<network>"' 'expect --timeout 5 the password of' 'send $HAC_SECRET' \
     'expect --timeout 20 WIFI_SET kept' 'send restart' 'expect --timeout 40 console ready' |
     HAC_SECRET="$password" scripts/board.sh monitor --no-reset --log wifi
+
+# A release to the boards over the network (ADR 0067): tag first, build then, with BSEC. The board takes only what the
+# owner's key has signed, ~/.config/home-air-monitor/firmware_key.pem, which is never committed, printed or copied; its
+# public half, fw_key.h, is. The password as above, in HAC_MQTT_PASSWORD. The image first, onto a web server at home: this PC's
+# firewall lets no board in, or --serve would do in place of --url
+HAC_MQTT_PASSWORD="$password" scripts/offer_firmware.py offer --url http://<server>:8070/v0.6.2.bin \
+    --broker mqtt://<host>:1883 --user hac-release apps/firmware_esp32/build-bsec/home_air_monitor.bin
 
 # Firmware with BSEC2 IAQ, in its own build dir and sdkconfig (ADR 0020); then grep
 # CONFIG_HAC_BSEC out of build-bsec/sdkconfig and bme680_iaq_33v_300s_4d out of the .bin
@@ -296,7 +310,8 @@ the phase landed (the old files kept as `sdkconfig.old`); any other one needs th
   whose NVS partition has the same today.
 - A crash's dump, from the card's `crash/` or the flash, and what was decoded from one: it holds every
   task's stack, and perhaps the passwords (ADR 0063). Never attach one to an issue or a pull request.
-- Any credentials, tokens, certificates or keys. Provide `credentials.h.example` instead.
+- Any credentials, tokens, certificates or keys. Provide `credentials.h.example` instead. The one key that is here,
+  `fw_key.h`, is a public one (ADR 0067).
 - Anything from Bosch's BSEC/BSEC2 archive: the binary (`libalgobsec.a`) ships under a
   proprietary Bosch agreement, and the headers, configurations (`bsec_iaq.c`/`.config`) and
   examples are marked "Confidential" with no redistribution of their source. Not a header,
@@ -426,10 +441,10 @@ speaker has read them (ADR 0061), the history of the readings in flash of its ow
 each (ADR 0062), whose partition table a board gets over USB alone, a crash's report on the card
 (ADR 0063), that card's state, room and ejection on the screen (ADR 0064), the network and the broker
 kept on the board and given at its console (ADR 0065), or from a phone, on a page of the board's own access
-point (ADR 0066).
+point (ADR 0066), a newer firmware signed by its owner and fetched over the network (ADR 0067).
 
-Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan": first firmware
-over the network. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
+Next: the rest of phase 6, which its plan lists under "What the phase was to have before this plan": first the
+SCD41's calibration. Beside it, what phase 5 left: what its plan leaves to build of 5e; 5f's
 runs on the board, an empty cell and the next USB plug; 5g. What the board still owes is in the open
 items of `docs/hardware/board_notes.md`: above all Home Assistant's long-term statistics over
 unattended days, which are the acceptance of requirements 16, "Phase 3", and the sensors'

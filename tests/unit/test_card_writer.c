@@ -334,6 +334,7 @@ static void usb_disk_changed(void)
 static bool g_button;
 static power_source_t g_source;
 static fw_update_result_t g_update;
+static bool g_installing;     // over the network
 static uint32_t g_update_ms;  // how long the look for one takes
 
 hal_status_t usb_disk_start(adp_sd_t *sd, uint64_t now_ms)
@@ -393,6 +394,11 @@ static power_source_t source(const port_power_t *self)
 }
 
 static const port_power_t g_power = {.source = source};
+
+bool fw_update_claimed(void)
+{
+    return g_installing;
+}
 
 fw_update_result_t fw_update_from_card(const char *mount_point, fw_update_progress_fn progress,
                                        void *progress_ctx)
@@ -1095,6 +1101,30 @@ static void the_button_held_lends_the_card_and_a_press_ends_it(void)
     fake_rtos_stop();
 }
 
+// The restart at its end would pull the disk out.
+static void while_a_firmware_comes_over_the_network_the_card_is_lent_to_nobody(void)
+{
+    boot(true, true);
+    start();
+    g_installing = true;
+    after(SECOND_MS);
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_LEND), HAL_OK);
+    HAC_CHECK_EQ_INT(g_status.result, HAL_ERR_BUSY);
+    g_button = true;
+    after(USB_DISK_BUTTON_HOLD_MS + SECOND_MS);
+    HAC_CHECK_EQ_INT(g_sd.state, ADP_SD_MOUNTED);
+    HAC_CHECK(!card_writer_busy());
+
+    // And it goes on recording.
+    post_reading(703.0f);
+    after(RECORD_FLUSH_INTERVAL_MS + SECOND_MS);
+    HAC_CHECK(strstr(on_card("data/2026-12-22_scd4x.csv"), ",703,") != NULL);
+    g_installing = false;
+    HAC_CHECK_EQ_INT(ask(CARD_WRITER_LEND), HAL_OK);
+    HAC_CHECK_EQ_INT(g_status.result, HAL_OK);
+    fake_rtos_stop();
+}
+
 // Nobody is at the other end of the cable, and the card would be away for the half minute
 // that a host is waited for, the board awake with it.
 static void on_a_battery_the_button_held_lends_the_card_to_nobody(void)
@@ -1531,6 +1561,7 @@ int main(void)
     HAC_RUN(a_late_answer_is_not_taken_for_the_next_requests);
     HAC_RUN(a_card_lent_to_usb_comes_back);
     HAC_RUN(the_button_held_lends_the_card_and_a_press_ends_it);
+    HAC_RUN(while_a_firmware_comes_over_the_network_the_card_is_lent_to_nobody);
     HAC_RUN(on_a_battery_the_button_held_lends_the_card_to_nobody);
     HAC_RUN(an_installed_update_leaves_its_lines_on_the_card_and_restarts);
     HAC_RUN(a_card_is_looked_at_for_firmware_and_then_for_a_crashs_report);

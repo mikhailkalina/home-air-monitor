@@ -177,6 +177,16 @@ static bool wait_settled(port_telemetry_t *t, const port_telemetry_contract_env_
     return t->settled(t);
 }
 
+// ... and returns the moment it is.
+static bool settles_soon(port_telemetry_t *t, const port_telemetry_contract_env_t *env)
+{
+    for (uint64_t waited = 0u; waited < PORT_TELEMETRY_CONTRACT_DELIVERY_MS && !t->settled(t);
+         waited += QUICK_STEP_MS) {
+        env->advance(env->ctx, QUICK_STEP_MS);
+    }
+    return t->settled(t);
+}
+
 // Messages published each as soon as the one before it is settled, and whether each came
 // once. It is the pace at which a client that counts its patience from when a message was
 // queued runs out of it: esp-mqtt may keep such a message a second before it sends it
@@ -188,16 +198,25 @@ static bool one_at_a_time(port_telemetry_t *t, const port_telemetry_contract_env
     bool as_sent = true;
     for (size_t i = 0u; i < sent; ++i) {
         as_sent = pub(t, s_topics.live, texts[i], false) == HAL_OK && as_sent;
-        for (uint64_t waited = 0u; waited < PORT_TELEMETRY_CONTRACT_DELIVERY_MS && !t->settled(t);
-             waited += QUICK_STEP_MS) {
-            env->advance(env->ctx, QUICK_STEP_MS);
-        }
+        (void)settles_soon(t, env);
     }
     const size_t n = collect(t, env, sent);
     for (size_t i = 0u; i < sent; ++i) {
         as_sent = i < n && is(&s_rx[i], s_topics.live, texts[i]) && as_sent;
     }
     return as_sent && n == sent;
+}
+
+// Whether a kept message is there to poll the moment that one published after the
+// subscription is acknowledged. The caller has "kept" retained under keep/.
+static bool kept_comes_before_what_follows_is_settled(port_telemetry_t *t,
+                                                      const port_telemetry_contract_env_t *env)
+{
+    if (t->subscribe(t, s_topics.keep_filter, 1u) != HAL_OK ||
+        pub(t, s_topics.w_other, "after", false) != HAL_OK || !settles_soon(t, env)) {
+        return false;
+    }
+    return drain(t) == 1u && is(&s_rx[0], s_topics.keep, "kept") && s_rx[0].retained;
 }
 
 static telemetry_session_t session_of(const port_telemetry_contract_env_t *env)
@@ -354,6 +373,9 @@ static void retained(port_telemetry_t *t, const port_telemetry_contract_env_t *e
     n = collect(t, env, 1u);
     check(report, ctx, failures, "the same filter again: what is kept comes again",
           n == 1u && is(&s_rx[0], s_topics.keep, "kept") && s_rx[0].retained);
+
+    check(report, ctx, failures, "settled(): what was kept for a subscription has come",
+          kept_comes_before_what_follows_is_settled(t, env));
 
     (void)t->publish(t, s_topics.keep, NULL, 0u, 1u, true);
     n = collect(t, env, 1u);
