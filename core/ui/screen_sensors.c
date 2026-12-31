@@ -32,10 +32,10 @@ void screen_sensors_render(framebuffer_t *fb, const look_t *look)
         const quantity_t quantity = screen_sensors_lines[i];
         const vm_quantity_t of = view_model_describe(quantity, look);
         const bool units = of.chosen_by != LOOK_ITEM_COUNT;
-        lines[i] = (menu_line_t){.icon = &home_icons.symbol_34[quantity],
-                                 .name = of.name,
-                                 .value = language->words[units ? WORD_SENSORS_HOLD : WORD_HISTORY],
-                                 .leads_on = true};
+        lines[i] =
+            (menu_line_t){.icon = &home_icons.symbol_34[quantity],
+                          .name = of.name,
+                          .value = language->words[units ? WORD_SENSORS_HOLD : WORD_HISTORY]};
     }
     menu_draw_page(fb, &header);
     menu_draw_lines(fb, lines, SCREEN_SENSORS_LINE_COUNT, MENU_LINE_H, MENU_WAY_ON_X);

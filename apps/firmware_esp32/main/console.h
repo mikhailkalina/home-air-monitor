@@ -48,7 +48,7 @@
 //   fw           (docs/adr/0037-firmware-from-the-card.md) the firmware in
 //                each OTA slot -- project, version, build date, state -- which
 //                runs and which boots next, an update rolled back, and the
-//                last attempt to install home_air_monitor.bin from the card
+//                last attempt to install one, from the card or the network
 //   rec          recording on or off, the file each source is written to,
 //                rows and bytes since boot and what was dropped, the log
 //                file's, and what the card costs the event loop

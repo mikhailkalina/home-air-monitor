@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Firmware from the card, apps/firmware_esp32/main/fw_update.c
-// (docs/adr/0037-firmware-from-the-card.md), on the card's task of a fake
-// FreeRTOS: the card is a directory here, ESP-IDF's OTA slots are in memory
-// (tests/support/fake_rtos/esp_ota_ops.h). What each outcome leaves behind --
-// the file, the other slot, the boot slot -- is what is checked: a mistake
-// there costs a board that installs the same image at every boot, or none.
+// A firmware into the other slot, apps/firmware_esp32/main/fw_update.c, on a
+// task of a fake FreeRTOS: from the card, which is a directory here
+// (docs/adr/0037-firmware-from-the-card.md), and from a source that says what
+// the image must come to, as the network's does
+// (docs/adr/0067-firmware-over-the-network.md). ESP-IDF's OTA slots are in
+// memory (tests/support/fake_rtos/esp_ota_ops.h). What each outcome leaves
+// behind -- the file, the other slot, the boot slot -- is what is checked: a
+// mistake there costs a board that installs the same image at every boot, or
+// none.
 
 // mkdir(), rmdir() and the like, which strict C11 hides.
 #define _POSIX_C_SOURCE 200809L
@@ -27,6 +30,7 @@
 #include "freertos/task.h"
 #include "fw_image.h"
 #include "hac_test.h"
+#include "mbedtls/sha256.h"
 #include "sdkconfig.h"
 
 #define CARD "test_fw_update_card"
@@ -222,7 +226,7 @@ static void put_u16(uint8_t *at, uint16_t v)
     at[1] = (uint8_t)(v >> 8);
 }
 
-static void image_on_the_card(const char *path, const char *project, size_t bytes)
+static void make_image(const char *project)
 {
     for (size_t i = 0u; i < IMAGE_BYTES; ++i) {
         g_image[i] = (uint8_t)(i * 7u + i / 251u);
@@ -235,7 +239,11 @@ static void image_on_the_card(const char *path, const char *project, size_t byte
     put_u16(desc + 2, (uint16_t)(FW_APP_DESC_MAGIC >> 16));
     memcpy(desc + FW_APP_DESC_VERSION_OFFSET, "new", 4u);
     memcpy(desc + FW_APP_DESC_PROJECT_OFFSET, project, strlen(project) + 1u);
+}
 
+static void image_on_the_card(const char *path, const char *project, size_t bytes)
+{
+    make_image(project);
     FILE *f = fopen(path, "wb");
     HAC_CHECK(f != NULL);
     HAC_CHECK_EQ_U64(fwrite(g_image, 1u, bytes, f), bytes);
@@ -294,6 +302,7 @@ static firmware_update_stage_t last_stage(void)
 
 static void fresh_board(void)
 {
+    fw_update_release();  // a restart does
     memset(&g_flash, 0, sizeof(g_flash));
     g_flash.running.size = SLOT_BYTES;
     g_flash.other.size = SLOT_BYTES;
@@ -393,10 +402,11 @@ static void an_image_is_installed_deleted_and_made_the_one_to_boot(void)
         HAC_CHECK(g_screen.seen[i].written_bytes >= g_screen.seen[i - 1u].written_bytes);
         HAC_CHECK_EQ_U64(g_screen.seen[i].total_bytes, IMAGE_BYTES);
     }
-    HAC_CHECK(said("firmware from the card installed"));
+    HAC_CHECK(said("firmware installed"));
     const fw_update_attempt_t a = last_attempt();
     HAC_CHECK(strcmp(a.image.version, "new") == 0);
     HAC_CHECK(strcmp(a.slot, "ota_1") == 0);
+    HAC_CHECK(strcmp(a.source, "card") == 0);
 }
 
 static void a_file_that_is_not_for_this_board_is_renamed_and_tried_once(void)
@@ -450,7 +460,7 @@ static void check_failed(const char *step, int32_t err)
     HAC_CHECK(there(IMAGE_PATH));
     HAC_CHECK(!there(REJECTED_PATH));
     HAC_CHECK(g_flash.boot == NULL);
-    HAC_CHECK(said("firmware on the card not installed"));
+    HAC_CHECK(said("firmware not installed"));
 }
 
 static void a_step_that_fails_leaves_the_file_and_the_old_firmware(void)
@@ -479,7 +489,209 @@ static void a_step_that_fails_leaves_the_file_and_the_old_firmware(void)
     // Not deletable: installed, it would install again at every boot.
     fresh_board();
     g_card.cannot_delete = true;
-    check_failed("delete", EROFS);
+    check_failed("spent", EROFS);
+}
+
+// --- from anywhere else ---------------------------------------------------------------
+
+// A source that gives its image in pieces of whatever size, as a network does.
+static struct {
+    fw_source_t source;
+    uint8_t sha256[32];
+    fw_update_verdict_t verdict;  // what allowed() says
+    esp_err_t open_err;
+    size_t at;
+    size_t breaks_at;  // a read there fails; 0 for none
+    uint32_t opened;
+    uint32_t closed;
+} g_source;
+
+static fw_update_verdict_t source_allowed(void *ctx)
+{
+    HAC_CHECK(ctx == &g_source);
+    HAC_CHECK_EQ_U64(g_source.opened, 0u);
+    return g_source.verdict;
+}
+
+static esp_err_t source_open(void *ctx)
+{
+    HAC_CHECK(ctx == &g_source);
+    g_source.opened++;
+    return g_source.open_err;
+}
+
+static int source_read(void *ctx, uint8_t *dst, size_t cap, esp_err_t *err)
+{
+    HAC_CHECK(ctx == &g_source);
+    HAC_CHECK(g_source.opened == 1u && g_source.closed == 0u);
+    if (g_source.breaks_at > 0u && g_source.at >= g_source.breaks_at) {
+        *err = ESP_ERR_TIMEOUT;
+        return -1;
+    }
+    const size_t left = IMAGE_BYTES - g_source.at;
+    size_t n = 1u + g_source.at % 1459u;
+    n = (n < cap) ? n : cap;
+    n = (n < left) ? n : left;
+    memcpy(dst, g_image + g_source.at, n);
+    g_source.at += n;
+    return (int)n;
+}
+
+static void source_close(void *ctx)
+{
+    HAC_CHECK(ctx == &g_source);
+    g_source.closed++;
+}
+
+static void source_task(void *arg)
+{
+    (void)arg;
+    HAC_CHECK(fw_update_claim());
+    g_result = fw_update_install(&g_source.source, show, &g_screen);
+    fw_update_release();
+    for (;;) {
+        vTaskDelay(portMAX_DELAY);
+    }
+}
+
+static void fresh_source(void)
+{
+    fresh_board();
+    boot();
+    make_image(PROJECT);
+    memset(&g_source, 0, sizeof(g_source));
+    mbedtls_sha256_context hash;
+    mbedtls_sha256_init(&hash);
+    HAC_CHECK_EQ_INT(mbedtls_sha256_starts(&hash, 0), 0);
+    HAC_CHECK_EQ_INT(mbedtls_sha256_update(&hash, g_image, IMAGE_BYTES), 0);
+    HAC_CHECK_EQ_INT(mbedtls_sha256_finish(&hash, g_source.sha256), 0);
+    g_source.source = (fw_source_t){
+        .name = "test",
+        .bytes = IMAGE_BYTES,
+        .sha256 = g_source.sha256,
+        .ctx = &g_source,
+        .allowed = source_allowed,
+        .open = source_open,
+        .read = source_read,
+        .close = source_close,
+    };
+}
+
+static fw_update_attempt_t install_from_source(fw_update_result_t expected)
+{
+    fake_clock_t clock;
+    fake_clock_init(&clock);
+    fake_rtos_start(&clock);
+    HAC_CHECK(xTaskCreatePinnedToCore(source_task, "source", 6144u, NULL, 3u, NULL, 0) == pdPASS);
+    fake_rtos_run_until(60000u);
+    fake_rtos_stop();
+    HAC_CHECK_EQ_INT(g_result, expected);
+    HAC_CHECK_EQ_U64(g_flash.begun, g_flash.closed);
+    HAC_CHECK_EQ_U64(g_source.opened, g_source.closed);
+    HAC_CHECK((g_flash.boot == NULL) == (expected != FW_UPDATE_RESULT_INSTALLED));
+    const fw_update_attempt_t a = last_attempt();
+    HAC_CHECK(strcmp(a.source, "test") == 0);
+    return a;
+}
+
+static void what_comes_in_pieces_is_put_together(void)
+{
+    fresh_source();
+    const fw_update_attempt_t a = install_from_source(FW_UPDATE_RESULT_INSTALLED);
+    HAC_CHECK_EQ_U64(g_flash.written, IMAGE_BYTES);
+    HAC_CHECK(memcmp(g_flash.slot, g_image, IMAGE_BYTES) == 0);
+    HAC_CHECK(strcmp(a.image.version, "new") == 0);
+    HAC_CHECK_EQ_INT(last_stage(), FIRMWARE_UPDATE_RESTARTING);
+}
+
+static void what_nobody_may_offer_is_not_even_opened(void)
+{
+    fresh_source();
+    g_source.verdict = FW_UPDATE_REFUSE_SIGNATURE;
+    const fw_update_attempt_t a = install_from_source(FW_UPDATE_RESULT_REFUSED);
+    HAC_CHECK_EQ_INT(a.verdict, FW_UPDATE_REFUSE_SIGNATURE);
+    HAC_CHECK(strcmp(a.step, "allowed") == 0);
+    HAC_CHECK_EQ_U64(g_source.opened, 0u);
+    HAC_CHECK_EQ_U64(g_flash.begun, 0u);
+    HAC_CHECK_EQ_INT(last_stage(), FIRMWARE_UPDATE_REFUSED);
+}
+
+// One byte that is not what was signed, in the middle of an image that is sound to ESP-IDF.
+static void an_image_that_is_not_the_signed_one_is_not_booted(void)
+{
+    fresh_source();
+    g_image[IMAGE_BYTES / 2u] ^= 1u;
+    const fw_update_attempt_t a = install_from_source(FW_UPDATE_RESULT_REFUSED);
+    HAC_CHECK_EQ_INT(a.verdict, FW_UPDATE_REFUSE_HASH);
+    HAC_CHECK(strcmp(a.step, "hash") == 0);
+    HAC_CHECK(g_flash.aborted);
+}
+
+static void a_source_that_breaks_off_is_a_failure(void)
+{
+    fresh_source();
+    g_source.open_err = ESP_ERR_TIMEOUT;
+    fw_update_attempt_t a = install_from_source(FW_UPDATE_RESULT_FAILED);
+    HAC_CHECK(strcmp(a.step, "open") == 0 && a.err == ESP_ERR_TIMEOUT);
+    HAC_CHECK_EQ_U64(g_flash.begun, 0u);
+
+    fresh_source();
+    g_source.breaks_at = IMAGE_BYTES / 2u;
+    a = install_from_source(FW_UPDATE_RESULT_FAILED);
+    HAC_CHECK(strcmp(a.step, "read") == 0 && a.err == ESP_ERR_TIMEOUT);
+    HAC_CHECK(g_flash.aborted);
+    HAC_CHECK_EQ_INT(last_stage(), FIRMWARE_UPDATE_FAILED);
+
+    // Before there is anything to judge.
+    fresh_source();
+    g_source.breaks_at = 100u;
+    a = install_from_source(FW_UPDATE_RESULT_FAILED);
+    HAC_CHECK(strcmp(a.step, "read") == 0);
+    HAC_CHECK_EQ_U64(g_flash.begun, 0u);
+}
+
+static void one_installs_at_a_time(void)
+{
+    fresh_board();
+    boot();
+    image_on_the_card(IMAGE_PATH, PROJECT, IMAGE_BYTES);
+    HAC_CHECK(!fw_update_claimed());
+    HAC_CHECK(fw_update_claim());
+    HAC_CHECK(fw_update_claimed());
+    HAC_CHECK(!fw_update_claim());
+    HAC_CHECK_EQ_INT(mount(), FW_UPDATE_RESULT_NONE);
+    HAC_CHECK(there(IMAGE_PATH));
+    HAC_CHECK_EQ_U64(g_screen.count, 0u);
+    HAC_CHECK(fw_update_claimed());
+    fw_update_release();
+
+    // At the next mount; and a card's failure holds nobody up.
+    g_flash.begin_err = ESP_FAIL;
+    HAC_CHECK_EQ_INT(mount(), FW_UPDATE_RESULT_FAILED);
+    HAC_CHECK(!fw_update_claimed());
+    // Installed, it is the restart's to give back.
+    g_flash.begin_err = ESP_OK;
+    HAC_CHECK_EQ_INT(mount(), FW_UPDATE_RESULT_INSTALLED);
+    HAC_CHECK(fw_update_claimed());
+}
+
+// The fake's own: FIPS 180-4's example, and one that ends in a block of its own.
+static void the_hash_is_sha256(void)
+{
+    static const uint8_t k_abc[4] = {0xba, 0x78, 0x16, 0xbf};
+    static const uint8_t k_long[4] = {0x24, 0x8d, 0x6a, 0x61};
+    static const char k_text[] = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    uint8_t hash[32];
+    mbedtls_sha256_context c;
+    mbedtls_sha256_init(&c);
+    (void)mbedtls_sha256_starts(&c, 0);
+    (void)mbedtls_sha256_update(&c, (const uint8_t *)"abc", 3u);
+    (void)mbedtls_sha256_finish(&c, hash);
+    HAC_CHECK(memcmp(hash, k_abc, sizeof(k_abc)) == 0);
+    (void)mbedtls_sha256_starts(&c, 0);
+    (void)mbedtls_sha256_update(&c, (const uint8_t *)k_text, sizeof(k_text) - 1u);
+    (void)mbedtls_sha256_finish(&c, hash);
+    HAC_CHECK(memcmp(hash, k_long, sizeof(k_long)) == 0);
 }
 
 static void only_an_update_on_its_first_run_is_confirmed(void)
@@ -516,6 +728,12 @@ int main(void)
     HAC_RUN(a_file_that_is_not_for_this_board_is_renamed_and_tried_once);
     HAC_RUN(an_image_that_fails_verification_is_not_booted);
     HAC_RUN(a_step_that_fails_leaves_the_file_and_the_old_firmware);
+    HAC_RUN(what_comes_in_pieces_is_put_together);
+    HAC_RUN(what_nobody_may_offer_is_not_even_opened);
+    HAC_RUN(an_image_that_is_not_the_signed_one_is_not_booted);
+    HAC_RUN(a_source_that_breaks_off_is_a_failure);
+    HAC_RUN(one_installs_at_a_time);
+    HAC_RUN(the_hash_is_sha256);
     HAC_RUN(only_an_update_on_its_first_run_is_confirmed);
     HAC_RUN(a_boot_says_when_the_last_update_was_rolled_back);
     return hac_test_summary();

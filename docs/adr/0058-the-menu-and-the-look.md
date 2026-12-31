@@ -100,6 +100,8 @@ each image that day:
   "Home · Connected". It is redrawn by itself as the card's is.
 - **The menu's lines are 66 px high**, 7.2 mm, for there are seven and six of 77 px filled the panel. Its pages keep the 77. There is no room for
   an eighth: what comes next goes on one of the pages, as firmware over the network would on one of the line "Firmware".
+- **The firmware's line has a page**, the same day (ADR 0067): it opens and has its button as the others do, and the page has the version that runs, a newer
+  one if somebody offers it, and a button that installs that. Beside the line's name stands the newer one, "v0.6.2 available", where there is one.
 
 ## Context
 

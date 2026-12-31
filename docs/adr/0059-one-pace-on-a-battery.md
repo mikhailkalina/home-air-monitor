@@ -80,4 +80,5 @@ The layout and the units (ADR 0058) are another matter and stay: they are chosen
 - **Home Assistant keeps the two old entities** until their configs are taken off the broker, once for each device: an
   empty retained message to `homeassistant/number/<device id>/interval/config` and to
   `homeassistant/switch/<device id>/dynamic/config`. The firmware does not do it: it would be code for one evening.
-- The mosquitto ACL's `homeassistant/+/%c/#` could be `homeassistant/sensor/%c/#` again. It does no harm.
+- The mosquitto ACL's `homeassistant/+/%c/#` could be `homeassistant/sensor/%c/#` again. It does no harm. *Since 2026-12-31 it is
+  needed again*: the firmware's entity is an `update` (ADR 0067).

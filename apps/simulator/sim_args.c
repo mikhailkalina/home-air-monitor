@@ -65,6 +65,9 @@ void sim_usage(const char *argv0)
         "                         broker need two: with one id they take each other's\n"
         "                         session over\n"
         "  --net-script <list>    the network cut and restored, \"<seconds>:down;<seconds>:up\"\n"
+        "  --firmware-script <list> a newer firmware, \"<seconds>:<word>;...\": offer, withdraw,\n"
+        "                         install (Home Assistant's command), broken (its server breaks\n"
+        "                         off half way), mended; nothing is fetched\n"
         "  --broker <url>         publish to a real MQTT broker, mqtt://<host>[:<port>] -- a\n"
         "                         Home Assistant's -- in real time: --time-scale 1 to 60%s\n"
         "  --mqtt-user <name>     the user to log in to --broker as; the password comes from\n"
@@ -207,6 +210,7 @@ static const option_t k_options[] = {
     TEXT_OPTION("--taps", taps),
     TEXT_OPTION("--device-id", device_id),
     TEXT_OPTION("--net-script", net_script),
+    TEXT_OPTION("--firmware-script", firmware_script),
     TEXT_OPTION("--broker", broker),
     TEXT_OPTION("--mqtt-user", mqtt_user),
     TEXT_OPTION("--power", power),
@@ -286,6 +290,12 @@ static bool check_telemetry(sim_args_t *out)
     if (out->telemetry == SIM_TELEMETRY_OFF &&
         (out->device_id != NULL || out->net_script != NULL)) {
         fprintf(stderr, "--device-id and --net-script need --telemetry or --broker\n");
+        return false;
+    }
+    if (out->firmware_script != NULL &&
+        (out->telemetry == SIM_TELEMETRY_OFF || out->telemetry == SIM_TELEMETRY_BROKER)) {
+        fprintf(stderr, "--firmware-script needs --telemetry: to a real broker "
+                        "scripts/offer_firmware.py offers a firmware\n");
         return false;
     }
     if (out->device_id == NULL) {

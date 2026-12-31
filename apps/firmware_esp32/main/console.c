@@ -976,7 +976,7 @@ static int cmd_i2c_recover(int argc, char **argv)
     return status == HAL_OK ? 0 : 1;
 }
 
-// --- firmware (docs/adr/0037) ----------------------------------------------------------
+// --- firmware (docs/adr/0037, 0067) ----------------------------------------------------------
 
 static void print_slot(const char *role, const esp_partition_t *part)
 {
@@ -1012,14 +1012,15 @@ static int cmd_fw(int argc, char **argv)
     }
     fw_update_attempt_t a;
     if (!fw_update_last_attempt(&a)) {
-        printf("FW no update from the card since boot; put %s in the card's root\n",
-               FW_UPDATE_FILE_NAME);
+        printf(
+            "FW no update since boot; put %s in the card's root, or offer one over the network\n",
+            FW_UPDATE_FILE_NAME);
         return 0;
     }
-    printf("FW last from the card: %s (%s) at step \"%s\" err=%ld, %s %s, %llu bytes into %s, "
+    printf("FW last from the %s: %s (%s) at step \"%s\" err=%ld, %s %s, %llu bytes into %s, "
            "%lu ms\n",
-           fw_update_result_name(a.result), fw_update_verdict_name(a.verdict), a.step, (long)a.err,
-           a.image.project, a.image.version, (unsigned long long)a.file_bytes, a.slot,
+           a.source, fw_update_result_name(a.result), fw_update_verdict_name(a.verdict), a.step,
+           (long)a.err, a.image.project, a.image.version, (unsigned long long)a.bytes, a.slot,
            (unsigned long)a.took_ms);
     return 0;
 }
@@ -1132,7 +1133,7 @@ static const esp_console_cmd_t COMMANDS[] = {
     },
     {
         .command = "fw",
-        .help = "The firmware in each OTA slot, which runs, and the last update from the card",
+        .help = "The firmware in each OTA slot, which runs, and the last update",
         .func = cmd_fw,
     },
     {

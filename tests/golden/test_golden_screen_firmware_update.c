@@ -43,6 +43,7 @@ static void in_the_language_that_is_chosen(void)
 {
     render_in(LANGUAGE_BELARUSIAN, FIRMWARE_UPDATE_WRITING, 725128u,
               "screen_update_writing_belarusian");
+    render_in(LANGUAGE_RUSSIAN, FIRMWARE_UPDATE_FETCHING, 0u, "screen_update_fetching_russian");
 }
 
 int main(void)

@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Home Assistant's MQTT discovery: one retained config message per entity,
-// on <discovery prefix>/sensor/<device id>/<entity>/config (topics.h), each
+// on <discovery prefix>/<component>/<device id>/<entity>/config (topics.h), each
 // describing one value of the state message (mqtt_payload.h)
-// (docs/adr/0029-mqtt-topics-payload-and-discovery.md).
+// (docs/adr/0029-mqtt-topics-payload-and-discovery.md), but for the last.
 //
 //   measurements  temperature, humidity, pressure, co2, and iaq when a source
 //                 provides it (a BSEC build)
 //   diagnostics   gas_resistance, iaq_accuracy, rssi, uptime, and where the
 //                 device has them battery, battery_mv and power_source
+//   firmware      an `update` with a button to install what is offered, over topics of
+//                 its own (docs/adr/0067-firmware-over-the-network.md). Its command is
+//                 kept by the broker, for a device that is asleep; and it does not
+//                 expire, which Home Assistant has no word for: gone is what the
+//                 status topic says
 //
 // An entity this build does not provide gets an empty config, which removes
 // it from Home Assistant: a device moved between a BSEC build and a plain
@@ -67,6 +72,7 @@ typedef enum {
     HA_ENTITY_BATTERY,
     HA_ENTITY_BATTERY_MV,
     HA_ENTITY_POWER_SOURCE,
+    HA_ENTITY_FIRMWARE,
     HA_ENTITY_COUNT,
 } ha_entity_t;
 
@@ -96,11 +102,12 @@ typedef struct {
     bool has_rssi;          // the network reports a signal strength
     bool has_battery;       // the device reads its battery's voltage
     bool has_power_source;  // and can tell USB from it
+    bool takes_firmware;    // and installs one that it is offered
     uint32_t heartbeat_s;   // the longest the device goes between state messages
 } ha_discovery_t;
 
 // The entity's object id: the last level but one of its topic, the suffix
-// of its unique id, and the state message's key it shows. NULL out of range.
+// of its unique id, and the state message's key it shows if it shows one. NULL out of range.
 const char *ha_entity_object_id(ha_entity_t entity);
 
 // True when this build provides `entity`.

@@ -42,9 +42,10 @@ idf_component_register(
         # The battery's sleeps between two steps of the core (docs/adr/0053).
         battery_rest.c
         # Firmware from the card (docs/adr/0037): the update into the other
-        # OTA slot, and the image's header.
+        # OTA slot, and the image's header. And over the network (docs/adr/0067).
         fw_update.c
         fw_image.c
+        fw_fetch.c
         # The task watchdog over the event loop (docs/adr/0045), and what a panic
         # left in flash, onto the card (docs/adr/0063).
         hang_watch.c
@@ -77,6 +78,8 @@ idf_component_register(
              esp_driver_usb_serial_jtag
              # fw_update.c: the OTA slots, the image's header, the partitions.
              app_update bootloader_support esp_partition
+             # ... and the hash of what it writes; fw_fetch.c.
+             mbedtls esp_http_client
              # crash_dump.c: what is in the dump.
              espcoredump
              # bench/power_probe.c: NVS for its run's end, the station's power save,

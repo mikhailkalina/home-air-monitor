@@ -27,6 +27,7 @@ idf_component_register(
         ${HAC_ROOT}/tests/contract/esp32/test_board_button.c
         ${HAC_ROOT}/tests/contract/esp32/test_scd41_asleep.c
         ${HAC_ROOT}/tests/contract/esp32/test_net_point.c
+        ${HAC_ROOT}/tests/contract/esp32/test_image_signature.c
         # The Wi-Fi station the network cases share (ESP-IDF's is one).
         ${HAC_ROOT}/tests/contract/esp32/test_station.c
     PRIV_REQUIRES unity hac_platform hac_contract hac_drivers nvs_flash esp_driver_gpio esp_timer

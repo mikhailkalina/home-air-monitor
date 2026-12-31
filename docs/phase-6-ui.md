@@ -39,8 +39,7 @@ The owner's, 2026-12-26 and 27:
 - **The battery has its charge inside twice**, as a percentage and as how much of it is black, the
   digits white over the black. On USB a bolt takes the digits' place, and the black says about how
   full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
-- **The menu**: the stripes open it, and each of its lines opens a page, but for the firmware's, which only says the
-  version. "Screen" has the layout, the style and the units, a tap for each choice; then the languages, and the diagnostics
+- **The menu**: the stripes open it, and each of its lines opens a page, the firmware's too since 2026-12-31 (ADR 0067). "Screen" has the layout, the style and the units, a tap for each choice; then the languages, and the diagnostics
   screen, which opens from nowhere else; between those two, since 2026-12-30, the card. Every page has one header: a house, which leads home, the way back to the menu,
   and its name in the middle. What leads somewhere has a frame, and nothing else answers (2026-12-29, ADR 0058, amended). What is to come gets a line of its own with what it does: the network,
   the sensors.
@@ -378,7 +377,7 @@ left the rest out. Held against the code on 2026-12-29:
 | A touch menu | Done: ADR 0058 and 0060 |
 | Error screens | Done otherwise: a failed sensor shows in its own place, and the diagnostics screen says which and how often; an update that fails and an empty cell have screens of their own (ADR 0039, 0054). No other is needed |
 | Settings in NVS | Done: the look, what BSEC has learnt, and since 2026-12-30 the network, the broker and their passwords (ADR 0065, 0066) |
-| Firmware updates | In part: from the card, rolled back if the new one does not start (ADR 0037). Not over the network |
+| Firmware updates | Done: from the card, and since 2026-12-31 over the network, rolled back if the new one does not start (ADR 0037, 0067) |
 | The watchdog | Done: ADR 0045 |
 | Contract tests on the device | Done for every port but `port_display`, which has no suite on the host either |
 | Crash diagnostics | Done: the reason of the last reset, and after a hang what stood still, are in the log, and since 2026-12-30 every task's stack is on the card (ADR 0063) |
@@ -390,7 +389,8 @@ So these are left as well, a branch for each, after the languages and the graphs
    menu, for whoever has no cable, *built 2026-12-31, ADR 0066*. No BLE.
 2. **Firmware over the network**, after the storage of the first: until then an image had the passwords in plain text, and
    one offered on the network would have given them to whoever asked. An image with BSEC comes from the owner's own network in
-   any case, never from a public release: the library is Bosch's (`THIRD_PARTY_NOTICES.md`).
+   any case, never from a public release: the library is Bosch's (`THIRD_PARTY_NOTICES.md`). *Built 2026-12-31, ADR 0067*: a script on
+   the PC signs a release and offers it through the broker, and the device fetches it when it is asked to, on its page "Firmware" or in Home Assistant.
 3. **A crash's dump kept in flash**, for the next boot to put on the card. Done, 2026-12-30 (ADR 0063), in the partition that
    came with the history's.
 4. **The SCD41's calibration** (`requirements.md` 13.1, 17.3): a forced one, in outdoor air, and the automatic one

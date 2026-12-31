@@ -21,6 +21,7 @@
 //   simulator --record out/rec --card-script "600:low;1200:out;1800:in" ...
 //   simulator --telemetry loopback --net-script "600:down;1200:up" ...
 //   simulator --telemetry stdout --device-id kitchen ...
+//   simulator --telemetry loopback --firmware-script "60:offer;120:install" ...
 //   simulator --headless --duration 86400 --power battery:3900 ...
 //   simulator --headless --duration 306000 --power profile:scenarios/battery_drain.csv ...
 //   HAC_MQTT_PASSWORD=... simulator --broker mqtt://192.168.1.10:1883 --mqtt-user hac ...
@@ -87,6 +88,12 @@
 // without a DISCONNECT, so the broker publishes the last will: Home Assistant
 // shows the device unavailable, as when the board loses its power.
 //
+// Firmware over the network (docs/adr/0067-firmware-over-the-network.md): with --firmware-script
+// somebody offers a newer one over the broker model, and Home Assistant asks for it, or a tap does
+// on the menu's page; its stages reach the screen as on the board, and the run ends where the board
+// would restart. Nothing is fetched. A real broker's offers, scripts/offer_firmware.py's, are
+// taken the same way.
+//
 // A battery (docs/adr/0052-the-battery-policy.md): with --power, the core paces the
 // sensors and the reports by its supply. Whenever it may sleep, the simulated chip is switched off
 // until the core's next step or until USB comes (docs/adr/0051-what-survives-a-deep-sleep.md): what
@@ -128,6 +135,7 @@
 #include "sensing/sensor_manager.h"
 #include "sim_args.h"
 #include "sim_card.h"
+#include "sim_firmware.h"
 #include "sim_log.h"
 #include "sim_network.h"
 #include "sim_panel.h"
@@ -200,6 +208,7 @@ typedef struct {
     sim_telemetry_t telemetry;
     sim_card_t card;
     sim_network_t network;
+    sim_firmware_t firmware;
 
     sim_log_t core_log;
     uint8_t *glass_pixels;  // the core's second frame, RAM like the rest
@@ -312,7 +321,7 @@ static void facts(void *ctx, screen_inputs_t *in)
     if (s->card.facts.medium == CARD_MEDIUM_LENT) {
         in->usb = USB_LINK_DISK;
     }
-    in->version = "simulator";
+    in->firmware.version = SIM_FIRMWARE_VERSION;
     in->given = sim_network_facts(&s->network, telemetry_of(s));
 }
 
@@ -326,6 +335,12 @@ static void set_the_network_up(void *ctx, bool open)
 {
     sim_t *s = ctx;
     sim_network_set_up(&s->network, telemetry_of(s), open, s->clock->now_ms(s->clock));
+}
+
+static bool install_firmware(void *ctx, const firmware_offer_t *offer)
+{
+    sim_t *s = ctx;
+    return sim_firmware_install(&s->firmware, offer, s->clock->now_ms(s->clock));
 }
 
 // Set up by a power-on and by every boot after a deep sleep alike.
@@ -350,7 +365,8 @@ static bool set_up_core(sim_t *s)
                   .on_reading = on_reading,
                   .facts = facts,
                   .card = ask_of_the_card,
-                  .network_setup = set_the_network_up},
+                  .network_setup = set_the_network_up,
+                  .firmware_install = install_firmware},
     };
     const app_core_config_t cfg = app_core_config_default();
     return app_core_init(&s->ram.core, &deps, &cfg) == HAL_OK;
@@ -403,7 +419,10 @@ static int compose(sim_t *s)
         sim_power_set_up(&s->power, &s->ram.power);
     }
     if (has_telemetry(s) && !sim_telemetry_start(&s->telemetry, &s->args, sim_sensors_caps(&s->rig),
-                                                 s->clock, s->log)) {
+                                                 SIM_FIRMWARE_VERSION, s->clock, s->log)) {
+        return 2;
+    }
+    if (!sim_firmware_start(&s->firmware, &s->args, telemetry_of(s))) {
         return 2;
     }
     return start_core(s) ? 0 : 1;
@@ -438,11 +457,12 @@ static void pass(sim_t *s, uint64_t ms)
 
 // Nothing to watch, so the clock jumps straight to what comes next: the core's
 // deadline, a scripted tap, the network's script or the broker's own business, the card's, the
-// network's setup.
+// network's setup, a firmware's script and its installation.
 static void jump(sim_t *s, uint64_t next_step_ms, uint64_t next_network_ms)
 {
     const uint64_t next_card_ms = s->sleep.asleep ? UINT64_MAX : sim_card_next_ms(&s->card);
     const uint64_t next_setup_ms = sim_network_next_ms(&s->network);
+    const uint64_t next_firmware_ms = sim_firmware_next_ms(&s->firmware);
     const uint64_t now = s->clock->now_ms(s->clock);
     const uint64_t next_touch_ms = sim_panel_next_touch_ms(&s->panel);
     uint64_t target = next_step_ms;
@@ -450,6 +470,7 @@ static void jump(sim_t *s, uint64_t next_step_ms, uint64_t next_network_ms)
     target = (next_network_ms < target) ? next_network_ms : target;
     target = (next_card_ms < target) ? next_card_ms : target;
     target = (next_setup_ms < target) ? next_setup_ms : target;
+    target = (next_firmware_ms < target) ? next_firmware_ms : target;
     if (target == APP_CORE_NO_DEADLINE) {
         target = now + SIM_HEADLESS_STEP_MS;
     }
@@ -548,6 +569,7 @@ static uint64_t step(sim_t *s)
     }
     sim_card_at(&s->card, &s->ram.recorder, before_ms);
     sim_network_at(&s->network, before_ms);
+    sim_firmware_at(&s->firmware, &s->ram.core, before_ms);
     uint64_t next = app_core_step(&s->ram.core);
     sim_card_say(&s->card, &s->ram.recorder, before_ms);
     if (has_power(s)) {
@@ -583,6 +605,9 @@ static bool run_goes_on(sim_t *s, uint64_t now_ms)
         printf("[sim] stopped by a signal at now_ms=%llu\n", (unsigned long long)now_ms);
         on = false;
     }
+    if (sim_firmware_restarts(&s->firmware)) {
+        on = false;
+    }
     return on;
 }
 
@@ -601,14 +626,16 @@ static void run(sim_t *s)
             jump(s, next_step_ms, next_network_ms);
         }
         const uint64_t now_ms = s->clock->now_ms(s->clock);
+        sim_firmware_script(&s->firmware, now_ms);
 
         // Asleep it hears nothing of the network's.
         const bool network =
             has_telemetry(s) && sim_telemetry_wakes(&s->telemetry, now_ms) && !s->sleep.asleep;
         const bool card = !s->sleep.asleep && now_ms >= sim_card_next_ms(&s->card);
         const bool setup = now_ms >= sim_network_next_ms(&s->network);
+        const bool firmware = now_ms >= sim_firmware_next_stage_ms(&s->firmware);
         const bool tapped = take_touch(s);
-        if (network || card || setup || tapped || now_ms >= next_step_ms) {
+        if (network || card || setup || firmware || tapped || now_ms >= next_step_ms) {
             next_step_ms = step(s);
         }
         if (!run_goes_on(s, now_ms)) {

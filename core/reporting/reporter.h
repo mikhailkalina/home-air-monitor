@@ -12,10 +12,11 @@
 //     not connected within connect_timeout_ms is given up. The session's last
 //     will is "offline", retained, on the status topic
 //     (core/reporting/topics.h).
-//   * what every session starts with: the subscription to Home Assistant's
-//     status, then "online", then every discovery config (ha_discovery.h) --
-//     the empty ones too, which remove what this build does not provide --
-//     then the state, at once.
+//   * what every session starts with: the subscriptions -- to Home Assistant's
+//     status, and on a device that takes firmware over the network to its offers and to
+//     the command to install one -- then "online", then every discovery config
+//     (ha_discovery.h) -- the empty ones too, which remove what this build does not
+//     provide -- then the state, at once.
 //   * Home Assistant restarting: its birth message ("online" on
 //     <discovery prefix>/status, sent live, not from the broker's store)
 //     makes every discovery config due again.
@@ -38,6 +39,15 @@
 // that ends so, and Home Assistant's expire_after follows the heartbeat. Nobody listens
 // between two reports, so Home Assistant's birth is not subscribed to: the broker keeps the
 // discovery for it.
+//
+// A device that takes firmware (docs/adr/0067-firmware-over-the-network.md) hears in every
+// session what the broker kept for it: the offer of a newer one (firmware_offers.h), which
+// stands from then on, and the command to install it. Home Assistant is told which one runs
+// and which is offered once all of it has been heard, and at every change. A command is
+// cleared from the broker before it is passed on (reporter_note_t's `install`), whatever
+// comes of it: it is not to be carried out twice, nor after somebody has changed the offer.
+// On a battery the session ends only after a last look at what the broker had kept; and one
+// with a command in it does not end, for there is a firmware to be fetched.
 //
 // The state message carries the air the screen shows and the supply, and what the
 // reporter adds of the device: the network's signal strength, from port_net, and the
@@ -70,6 +80,7 @@
 #include "port_log.h"
 #include "port_net.h"
 #include "port_telemetry.h"
+#include "reporting/firmware_offers.h"
 #include "reporting/ha_discovery.h"
 #include "reporting/mqtt_payload.h"
 #include "reporting/publish_policy.h"
@@ -124,7 +135,8 @@ typedef struct {
     const mqtt_topics_t *topics;  // required, from mqtt_topics_init()
     // The discovery's device, origin, capabilities and what it has. Its topics
     // and its heartbeat are set by reporter_init() -- the topics above, the
-    // policy's heartbeat -- so the configs and the messages agree. The
+    // policy's heartbeat -- so the configs and the messages agree. Whether it takes
+    // firmware is said there too, and then the device's version is the one that runs. The
     // strings it points to must outlive the reporter.
     ha_discovery_t discovery;
 } reporter_deps_t;
@@ -147,6 +159,7 @@ typedef struct {
     bool report_began;        // a session per report: one is under way from now
     bool report_ended;        // ... and over
     link_status_t outcome;    // ... having got as far as this: LINK_SENT if all of it
+    bool install;             // reporter_offer() is to be installed: the broker's command
 } reporter_note_t;
 
 // What the reporter and its network say now, as plain data for the
@@ -169,7 +182,7 @@ typedef struct {
 typedef struct {
     reporter_pace_t pace;
     publish_policy_kept_t policy;
-    uint32_t owed_discovery;  // a bit per ha_entity_t
+    uint32_t owed_discovery;  // as reporter_t's
     uint64_t discovery_at_ms;
     link_status_t outcome;  // the last report's; LINK_UNKNOWN before any
     uint64_t not_before_ms;
@@ -180,6 +193,8 @@ typedef struct {
     bool published;
     uint64_t last_published_ms;
     int8_t last_rssi_dbm;
+    bool offers_known;
+    firmware_offer_t offer;
 } reporter_kept_t;
 
 typedef struct {
@@ -190,6 +205,8 @@ typedef struct {
     ha_discovery_t discovery;
     reporter_config_t cfg;
     publish_policy_t policy;
+    firmware_offers_t offers;
+    bool installing;  // reporter_set_installing()
 
     reporter_state_t state;
     uint64_t retry_at_ms;          // OFFLINE: the next attempt, no sooner
@@ -206,17 +223,21 @@ typedef struct {
     uint64_t report_until_ms;  // ... given up at
     bool state_sent;           // ... its state accepted by the adapter
     bool saying_goodbye;       // ... its session ended, the broker being told
-    uint32_t owed_discovery;   // not known to have reached the broker
-    uint64_t discovery_at_ms;  // when it last did
+    uint32_t owed_discovery;   // not known to have reached the broker, as need_discovery
+    uint64_t discovery_at_ms;  // when all of it last did
     link_status_t outcome;     // the last report's
     uint64_t not_before_ms;    // the next report, after one that failed
     uint32_t report_retry_ms;  // the last wait after a failure; 0 before any
     uint64_t wait_until_ms;    // reporter_wait_until()
 
     // Owed in this session, in this order.
-    bool need_subscribe;
+    bool need_ha_status;  // the subscription to it
+    bool need_offers;     // ... and to the offers and the command
     bool need_online;
-    uint32_t need_discovery;       // a bit per ha_entity_t
+    uint32_t need_discovery;       // a bit per ha_entity_t, and one for the firmware's message
+    bool need_clear;               // the command, read, and still the broker's
+    bool heard_out;                // what the broker had kept for the subscriptions has come
+    bool install_asked;            // the command is to be passed on
     uint64_t retry_publish_at_ms;  // after a refusal, nothing is tried before this
     bool refusal_logged;
 
@@ -270,6 +291,16 @@ bool reporter_sends(const reporter_t *r, const air_sample_t *air, uint64_t now_m
 
 // What the last state message carried, NULL before any and after a report that failed.
 const air_sample_t *reporter_last_sent(const reporter_t *r);
+
+// What is known of a newer firmware: nothing by a device that takes none, or by a NULL reporter.
+firmware_news_t reporter_firmware_news(const reporter_t *r);
+
+// The offer that stands, or NULL. Valid until the next step.
+const firmware_offer_t *reporter_offer(const reporter_t *r);
+
+// Whether the device is installing one now, for Home Assistant. No session ends by itself and none
+// is kept for it: that is the pace's (REPORTER_CONTINUOUS). NULL is ignored.
+void reporter_set_installing(reporter_t *r, bool installing);
 
 // Whether a report is under way, which a deep sleep would cut short. Never with
 // REPORTER_CONTINUOUS.

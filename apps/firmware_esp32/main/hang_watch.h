@@ -5,7 +5,7 @@
 // to panic, waits for a sign of life from the event loop. The watch begins in
 // app_main(), before the panel, the bus and the sensors, so a boot that never
 // gets as far as the event loop ends the same way. The restart is one like any
-// other: an update from the card that has not confirmed itself is rolled back
+// other: an update that has not confirmed itself is rolled back
 // by it (docs/adr/0037-firmware-from-the-card.md).
 //
 // The idle tasks stay watched, as ESP-IDF sets them up: a task that never

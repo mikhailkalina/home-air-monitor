@@ -108,7 +108,8 @@ home-air-monitor/
 ├── core/                           # ★ ALL BUSINESS LOGIC, in the order of 2.1, rule 6
 │   ├── domain/                     # what is measured, its status and age (4.1); CO2's and
 │   │                               #   IAQ's bands (ADR 0021); date and local time without time.h (ADR 0023);
-│   │                               #   the network as it was given, network.h (ADR 0066)
+│   │                               #   the network as it was given, network.h (ADR 0066); which
+│   │                               #   firmware is newer, firmware.h (ADR 0067)
 │   ├── text/                       # text without stdio; UTF-8, a character at a time
 │   ├── frame/                      # the framebuffer, port_display's too
 │   ├── config/                     # over port_storage: the look, which layout, style, units and
@@ -130,7 +131,8 @@ home-air-monitor/
 │   ├── recording/                  # a source's samples and the log to the card's files (ADR 0024);
 │   │                               #   card_status.c, how that goes in one word (ADR 0064)
 │   ├── reporting/                  # what goes over MQTT and when: reporter.c between port_net and
-│   │                               #   port_telemetry, the messages, the policy (ADR 0029, 0030)
+│   │                               #   port_telemetry, the messages, the policy (ADR 0029, 0030);
+│   │                               #   firmware_offers.c, a newer firmware's offer (ADR 0067)
 │   └── app/                        # app_core.c, the loop without the waiting (6.1), and what it
 │                                   #   decides with: update_policy, screen_controller, tap,
 │                                   #   battery_gauge, power_status, link_hold; for a battery,
@@ -156,6 +158,7 @@ home-air-monitor/
 │   │                               #                    the deep sleep
 │   │                               #   usb_disk.c       the card lent to a PC (ADR 0036)
 │   │                               #   net_settings.c   the network and the broker, kept (ADR 0065)
+│   │                               #   image_signature.c  whether the owner signed it (ADR 0067)
 │   │                               #   epd_white_path.c the partial refresh's waveform (ADR 0035)
 │   └── host/                       # the PC: a window or PNG frames, a virtual clock, files,
 │       │                           #   scripted touches and network, a broker model or a real one;
@@ -169,8 +172,9 @@ home-air-monitor/
 │   │   │                           #   partitions.csv
 │   │   ├── main/                   # main.c, the composition; event_loop.c, the task that steps the
 │   │   │   │                       #   core and waits; card_writer.c, the card's task; the console,
-│   │   │   │                       #   the update from the card, the clock from the network, a
-│   │   │   │                       #   crash's report on its way to the card (ADR 0063); setup_*.c,
+│   │   │   │                       #   the update, fw_update.c, from the card or by fw_fetch.c over
+│   │   │   │                       #   the network (ADR 0067); the clock from the network, a crash's
+│   │   │   │                       #   report on its way to the card (ADR 0063); setup_*.c,
 │   │   │   │                       #   the network set up from a phone (ADR 0066)
 │   │   │   └── bench/              # what measures the board, behind Kconfig symbols of its own
 │   │   ├── components/             # hac_core, hac_drivers, hac_platform, hac_contract: thin
@@ -194,7 +198,8 @@ home-air-monitor/
 │
 ├── scenarios/                      # ★ data for the simulator
 ├── scripts/                        # check_sources.sh, the layers' guard; board.sh, the board
-│                                   #   flashed and talked to from WSL; their tests
+│                                   #   flashed and talked to from WSL; their tests;
+│                                   #   offer_firmware.py, a release signed and offered (ADR 0067)
 └── docs/                           # this document; adr/, the decisions; hardware/board_notes.md,
                                     #   the board as it is, and board_log.md, its runs; history.md,
                                     #   what each branch did
@@ -204,7 +209,7 @@ Planned, with the phase of section 10 that brings it:
 
 | What | When |
 |---|---|
-| What else phase 6 was to have -- firmware over the network, the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
+| What else phase 6 was to have -- the SCD41's calibration, `port_display`'s contract: `docs/phase-6-ui.md` | 6 |
 | A Matter reporter beside MQTT's | 7 |
 | `platform/host/sim_gui/` in C++17, the simulator's control panel (7.2) | when it is needed |
 
@@ -599,7 +604,14 @@ No medium is `HAL_ERR_NOT_READY`, a full one `HAL_ERR_NO_MEM`. There is no `read
 
 **The card itself has no port either** (ADR 0064). What a screen says of it comes with the composition's other facts (`app_hooks_t::facts`, a `card_facts_t`), and what somebody at the screen asks of it goes out by a hook, `app_hooks_t::card`, which does not wait: the facts say how far it is. On the board the card's task is behind both, in the simulator `apps/simulator/sim_card.c`.
 
-**Firmware updates have a modal screen** (ADR 0039). The card's updater reports
+**A firmware comes from the card or over the network** (ADR 0037, 0067), by the same code, `fw_update.c`, which is
+given a source to read from. Over the network the reporter hears of an offer
+(`core/reporting/firmware_offers.h`) and of Home Assistant's command, the menu's page "Firmware" has a button, and either calls
+`app_hooks_t::firmware_install`. On the board that is `fw_fetch.c`: a task for as long as it takes, which checks the owner's signature
+(`platform/esp32_t5s3/image_signature.c`), fetches the image over plain HTTP and restarts into it. No port: the
+simulator plays its stages (`apps/simulator/sim_firmware.c`). What offers one is `scripts/offer_firmware.py`.
+
+**Firmware updates have a modal screen** (ADR 0039). Whoever installs reports
 stages and written bytes through a one-entry queue and waits for the pump to
 acknowledge each display attempt -- for 15 s at most, and it goes on whether or not
 the milestone was shown (ADR 0045). Only the pump renders or flushes. It starts
@@ -610,7 +622,7 @@ its content refreshes are paced by update milestones rather than sensors.
 
 **A firmware that hangs restarts** (ADR 0045). The board's event loop gives ESP-IDF's
 task watchdog a sign of life at every pass (`hang_watch.c`); after 30 s without one the
-board restarts, and an update from the card that has not confirmed itself is rolled back.
+board restarts, and an update that has not confirmed itself is rolled back.
 
 **What a crash leaves reaches the card** (ADR 0063). ESP-IDF's panic handler, the watchdog's too,
 writes every task's stack to the partition `coredump`. At the next mount the card's task copies that

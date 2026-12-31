@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # The simulator's scripted taps (docs/adr/0025-touch-input-gt911.md): a
-# headless run taps on the title, which does nothing, opens the menu by the stripes, where neither a
-# line's name nor the firmware's line does anything, and its page of the look, chooses a layout and
+# headless run taps on the title, which does nothing, opens the menu by the stripes, where a line's
+# name does nothing, and its page of the look, chooses a layout and
 # goes back, opens the page of the languages, chooses one and goes back, to the menu and home, then
 # through the menu to the diagnostics, where neither a reading nor the title does anything, home
 # from there by the house and in again, and home by that screen's own timeout -- and says, for each
@@ -43,7 +43,7 @@ execute_process(
     COMMAND ${SIMULATOR} --headless --duration 420 --wall-time 2026-10-16T12:00:00Z
             --scenario-co2 ${SCENARIOS}/co2_spike_meeting.csv
             --scenario-env ${SCENARIOS}/normal_day.csv
-            --taps "20:480,30;22:150,36;30:60,30;32:60,111;34:600,496;36:600,106;40:531,111;43:200,36;46:600,238;50:712,179;55:200,36;60:60,30;80:60,30;85:600,436;90:480,270;92:480,30;95:60,30;98:60,30;102:600,436"
+            --taps "20:480,30;22:150,36;30:60,30;32:60,111;34:60,502;36:600,106;40:531,111;43:200,36;46:600,238;50:712,179;55:200,36;60:60,30;80:60,30;85:600,436;90:480,270;92:480,30;95:60,30;98:60,30;102:600,436"
     RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "the run with taps failed (${result}):\n${out}")
@@ -91,9 +91,9 @@ set(expected
     "\\[screen\\] home \\(timeout\\)")
 expect_in_order("${out}" ${expected})
 
-# A reading is no way into anything on the diagnostics, nor is a line's name, the firmware's line,
-# or the title of any screen.
-if(out MATCHES "tap at (480,270|150,36|60,111|600,496|480,30)")
+# A reading is no way into anything on the diagnostics, nor is a line's name, or the title of any
+# screen.
+if(out MATCHES "tap at (480,270|150,36|60,111|60,502|480,30)")
     message(FATAL_ERROR "a tap on nothing changed the screen:\n${out}")
 endif()
 

@@ -203,10 +203,10 @@ typedef struct {
 hal_status_t card_writer_request(card_writer_cmd_t cmd, card_writer_status_t *out,
                                  uint32_t timeout_ms);
 
-// From the event loop, before a deep sleep and nowhere else: the card put away, the task
-// done for this boot. Waits CARD_WRITER_PUT_AWAY_MS at most, and then the boot after the
-// sleep starts new files. False if it was not done by then, or there is no task. Not
-// beside a request of the console's, whom a battery has none.
+// From the event loop before a deep sleep, and from whoever is about to restart the board: the
+// card put away, the task done for this boot. Waits CARD_WRITER_PUT_AWAY_MS at most, and then the
+// boot after it starts new files. False if it was not done by then, or there is no task. Beside a
+// request of the console's one of the two may wait in vain, to its end.
 bool card_writer_put_away(void);
 
 // From the event loop: what somebody at the screen asks of the card, one thing at a time. Never

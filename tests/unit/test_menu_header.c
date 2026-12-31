@@ -26,6 +26,7 @@
 #include "ui/language.h"
 #include "ui/menu_parts.h"
 #include "ui/screen_diagnostics.h"
+#include "ui/screen_firmware.h"
 #include "ui/screen_history.h"
 #include "ui/screen_languages.h"
 #include "ui/screen_look.h"
@@ -91,6 +92,19 @@ static void draw_network(const look_t *look)
     screen_network_render(&g_fb, look, &view);
 }
 
+static void draw_firmware(const look_t *look)
+{
+    const firmware_facts_t facts = {.version = "f47154f"};
+    firmware_view_t view;
+    firmware_view_build(&view, &facts, language_of(look));
+    screen_firmware_render(&g_fb, look, &view);
+}
+
+static menu_answer_t firmware_answer(const look_t *look, uint16_t x, uint16_t y)
+{
+    return screen_firmware_answer(look, true, x, y);
+}
+
 static void draw_sensors(const look_t *look)
 {
     screen_sensors_render(&g_fb, look);
@@ -133,6 +147,7 @@ static const page_t k_pages[] = {
     {draw_languages, screen_languages_answer, WORD_LANGUAGE},
     {draw_network, screen_network_answer, WORD_NETWORK},
     {draw_diagnostics, diagnostics_answer, WORD_DIAGNOSTICS},
+    {draw_firmware, firmware_answer, WORD_FIRMWARE},
 };
 static const page_t k_pages_of_a_sensor[] = {
     {draw_sensor, sensor_answer, WORD_COUNT},

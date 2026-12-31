@@ -20,6 +20,7 @@ set(HAC_UNIT_TESTS
     test_measurement
     test_air_quality
     test_civil_time
+    test_firmware
     test_framebuffer
     test_gfx
     test_update_policy
@@ -61,6 +62,8 @@ set(HAC_UNIT_TESTS
     test_screen_card
     test_network_view
     test_screen_network
+    test_firmware_view
+    test_screen_firmware
     test_qr_code
     test_setup_form
     test_screen_texts
@@ -77,6 +80,7 @@ set(HAC_UNIT_TESTS
     test_mqtt_topics
     test_mqtt_payload
     test_ha_discovery
+    test_firmware_offers
     test_publish_policy
 )
 
@@ -334,11 +338,13 @@ target_include_directories(test_measuring_since PRIVATE
     ${HAC_ROOT}/apps/firmware_esp32/main
 )
 
-# An update from the card: real files in a directory, the flash in memory. Two
-# calls of libc's are the test's to fail: a card's read and its delete.
+# An update from the card and from any other source: real files in a directory,
+# the flash in memory. Two calls of libc's are the test's to fail: a card's read
+# and its delete.
 add_executable(test_fw_update
     unit/test_fw_update.c
     support/fake_rtos/fake_rtos.c
+    support/fake_rtos/fake_sha256.c
     ${HAC_ROOT}/apps/firmware_esp32/main/fw_image.c
     ${HAC_ROOT}/apps/firmware_esp32/main/fw_update.c
 )
@@ -347,6 +353,19 @@ target_include_directories(test_fw_update PRIVATE
     ${HAC_ROOT}/apps/firmware_esp32/main
 )
 target_link_options(test_fw_update PRIVATE -Wl,--wrap=fread -Wl,--wrap=unlink)
+
+# An update over the network, up to what installs it: the server, the signature's
+# check and the installer are the test's (docs/adr/0067-firmware-over-the-network.md).
+add_executable(test_fw_fetch
+    unit/test_fw_fetch.c
+    support/fake_rtos/fake_rtos.c
+    ${HAC_ROOT}/apps/firmware_esp32/main/fw_fetch.c
+)
+target_include_directories(test_fw_fetch PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/support/fake_rtos
+    ${HAC_ROOT}/apps/firmware_esp32/main
+    ${HAC_ROOT}/platform/esp32_t5s3
+)
 
 # Time from the network: ESP-IDF's part played by the test, the RTC its model,
 # the lines those of the board's port_log. The system time is the test's too:
@@ -397,7 +416,7 @@ target_include_directories(test_adp_i2c PRIVATE
 
 foreach(test IN ITEMS
         test_adp_i2c test_loop_log test_log_tee test_adp_log test_card_writer test_hang_watch
-        test_crash_report test_measuring_since test_fw_update test_net_time test_adp_storage
+        test_crash_report test_measuring_since test_fw_update test_fw_fetch test_net_time test_adp_storage
         test_net_settings_writer)
     target_link_libraries(${test} PRIVATE hac_test_support Threads::Threads)
     hac_apply_warnings(${test})
@@ -585,6 +604,13 @@ add_test(NAME simulator_network
     COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
             -DSCENARIOS=${HAC_ROOT}/scenarios
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_network.cmake)
+
+# A newer firmware offered over the broker model, and installed from Home Assistant, from the menu
+# and on a battery (tests/cli/simulator_firmware.cmake, docs/adr/0067-firmware-over-the-network.md).
+add_test(NAME simulator_firmware
+    COMMAND ${CMAKE_COMMAND} -DSIMULATOR=$<TARGET_FILE:simulator>
+            -DSCENARIOS=${HAC_ROOT}/scenarios
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cli/simulator_firmware.cmake)
 
 # The simulated board on a battery: its sleeps, reports and its cell's end
 # (tests/cli/simulator_battery.cmake, docs/adr/0052-the-battery-policy.md).
@@ -918,6 +944,15 @@ if(Python3_Interpreter_FOUND)
                 --simulator $<TARGET_FILE:simulator> --scenarios ${HAC_ROOT}/scenarios
                 --work ${CMAKE_CURRENT_BINARY_DIR}/simulator_broker ${broker_args})
     set_tests_properties(simulator_broker PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+
+    # scripts/offer_firmware.py, which offers the boards at home a firmware over that
+    # broker, the simulator for a board (docs/adr/0067-firmware-over-the-network.md).
+    add_test(NAME offer_firmware
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/cli/offer_firmware.py
+                --script ${HAC_ROOT}/scripts/offer_firmware.py
+                --simulator $<TARGET_FILE:simulator> --scenarios ${HAC_ROOT}/scenarios
+                --work ${CMAKE_CURRENT_BINARY_DIR}/offer_firmware ${broker_args})
+    set_tests_properties(offer_firmware PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 endif()
 
 add_subdirectory(golden)

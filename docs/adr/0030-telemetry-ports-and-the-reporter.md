@@ -26,6 +26,11 @@ them; what they ask for is carried out and answered in the state; and `settled()
 says that what the broker kept for a subscription has come. *Undone 2026-12-28 by ADR 0059*:
 there are no settings, and `settled()` promises what it did before.
 
+**Amended 2026-12-31 by ADR 0067** (phase 6, firmware over the network): a session starts with three subscriptions again on a
+device that takes firmware, to the offers and to the command to install one. What the broker had kept for them has come once
+what was published after them is acknowledged, which `settled()` says: mosquitto sends it first. A battery's session ends only then, and not at all while a
+firmware is being installed.
+
 **Amended 2026-10-20, phase 4c** (branch `phase-4c-simulator-mqtt`; "Amendment
 (phase 4c): the simulator on a real broker", at the end): the simulator
 reaches a real broker over libmosquitto, verified against mosquitto on the

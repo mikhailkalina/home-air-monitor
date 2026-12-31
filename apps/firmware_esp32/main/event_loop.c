@@ -13,7 +13,7 @@
 
 #define EVENT_LOOP_QUEUE_DEPTH 8u
 
-// CHOICE: how long the card's task waits for a milestone of an update to be
+// CHOICE: how long the task that installs waits for a milestone of an update to be
 // drawn. A full refresh under way when it is posted and the milestone's own,
 // 3.9 s each at their longest during an update (2026-10-23), fit in twice over.
 #define EVENT_LOOP_MILESTONE_WAIT_MS 15000u
@@ -34,9 +34,9 @@ typedef enum {
 typedef struct {
     event_loop_deps_t deps;
     QueueHandle_t queue;
-    QueueHandle_t update_queue;  // one producer: the card's task
+    QueueHandle_t update_queue;  // one producer: whoever installs
     SemaphoreHandle_t update_done;
-    bool update_unanswered;  // the card's task's: the last milestone was given up on
+    bool update_unanswered;  // the producer's: the last milestone was given up on
 
     // The least free stack this task has had, in bytes, as last logged.
     uint32_t stack_free_min_bytes;
@@ -204,7 +204,7 @@ void event_loop_post_settings(void)
     post(PUMP_EVENT_SETTINGS);
 }
 
-// The card's task is the only caller. The queue holds one milestone, and a
+// One caller at a time. The queue holds one milestone, and a
 // newer one takes the place of one the pump has not come for.
 void event_loop_firmware_update(const firmware_update_progress_t *progress)
 {

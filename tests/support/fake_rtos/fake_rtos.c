@@ -46,6 +46,7 @@ static struct {
 
     pthread_t thread;
     bool created;
+    bool ended;  // by itself, its thread still to be joined
     bool stopping;
     TaskFunction_t entry;
     void *arg;
@@ -153,6 +154,10 @@ static void resume_task(void)
     }
     set_turn(TURN_TASK);
     wait_for_turn(TURN_TEST);
+    if (s.ended) {
+        (void)pthread_join(s.thread, NULL);
+        s.created = false;
+    }
 }
 
 static bool has_item(const struct fake_queue *q)
@@ -195,7 +200,7 @@ void fake_rtos_start(fake_clock_t *clock)
 
 void fake_rtos_run_until(uint64_t until_ms)
 {
-    while (task_ready() || s.wake_ms <= until_ms) {
+    while (!s.ended && (task_ready() || s.wake_ms <= until_ms)) {
         resume_task();
     }
     if (s.clock->now_ms < until_ms) {
@@ -221,6 +226,11 @@ void fake_rtos_stop(void)
 uint32_t fake_rtos_waits(void)
 {
     return s.waits;
+}
+
+bool fake_rtos_has_task(void)
+{
+    return s.created;
 }
 
 bool fake_rtos_restarted(void)
@@ -370,6 +380,8 @@ BaseType_t xTaskCreatePinnedToCore(TaskFunction_t entry, const char *name, uint3
     }
     s.entry = entry;
     s.arg = arg;
+    s.ended = false;
+    s.waiting_on = NULL;
     if (pthread_create(&s.thread, NULL, task_thread, NULL) != 0) {
         return pdFALSE;
     }
@@ -381,6 +393,16 @@ UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t task)
 {
     (void)task;
     return STACK_FREE_BYTES;
+}
+
+void vTaskDelete(TaskHandle_t task)
+{
+    if (!t_is_task || task != NULL) {
+        die("a task ends itself alone");
+    }
+    s.ended = true;
+    set_turn(TURN_TEST);
+    pthread_exit(NULL);
 }
 
 void vTaskDelay(TickType_t ticks)
@@ -437,6 +459,11 @@ size_t heap_caps_get_free_size(uint32_t caps)
 {
     (void)caps;
     return HEAP_FREE_BYTES;
+}
+
+size_t heap_caps_get_minimum_free_size(uint32_t caps)
+{
+    return heap_caps_get_free_size(caps);
 }
 
 int64_t esp_timer_get_time(void)

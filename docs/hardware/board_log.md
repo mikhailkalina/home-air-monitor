@@ -5297,3 +5297,67 @@ wait long enough ("The history of the readings"). The run of an hour before, wit
   it. No error in the log but esp-mqtt's three.
 
 *Not seen yet*: an iPhone, a phone without WPA3, a second phone beside the first, the set-up on a battery, and a board that has no network at all.
+
+**`v0.6.1` from the card**, 2026-12-30, 23:42 to 23:45 UTC: the tagged build, `0109d1d3d`, over `59967568a`, copied to the lent card and ejected.
+- It installed at the mount, restarted and confirmed itself at its first frame. The network, the broker and both passwords are the ones of before, and nobody gave them again.
+- *The station found the access point at its third attempt*, 14.7 s after the radio's start (`failed_attempts=2`), -68 dBm. The same came between 27 and 30 December, before the
+  driver had its fewest buffers, so it is none of theirs. The session was up 0.2 s after the address.
+- *That session*: fourteen messages, all acknowledged, none refused by the queue.
+
+## Firmware over the network (phase 6, ADR 0067)
+
+The question: whether the board checks the owner's signature, fetches an image over HTTP into the slot not running and restarts into it, and what that
+takes of its memory.
+
+**The test app**, 2026-12-31, 09:45 to 09:50 UTC, without BSEC: 19 of 20 passed. The one that failed is `port_sensor`'s for the SCD41's periodic mode, the sensor being found
+measuring right after the firmware ("The history of the readings").
+- *New in it, the signature's check*: 306 ms for a good one. Those of OpenSSL's were taken, one with a number that begins with a zero among them; another text, a shorter one, another key, a changed
+  signature, one of zeroes and a key that is no point of the curve were not.
+
+**The firmware with it**, 09:52 UTC, `cacb258f7` (1,775,392 bytes, BSEC): the branch's code, called v0.6.90 for the trial, with a command at the console that hands an offer over as the core does.
+- A session began with 16 messages and three subscriptions, all acknowledged, nothing refused by the queue: the ACL's `homeassistant/+/%c/#` covers the new entity. 0.2 s later the reporter said that no newer firmware
+  is offered, which is what an empty topic is to say.
+- *Memory*: 33,823 bytes of internal RAM free with the session, 29,955 at the least, where the build of the morning had 35,263 and 31,279.
+- *An offer with one bit of its signature changed*: refused 2.0 s after it was asked for, the screen's first frame and the check in it, and not one request reached the server. The home screen came back by itself.
+- *A good offer whose server does not answer*: given up after 10.9 s, `step=open`, twice, and the second try began as the first had. The readings went on, and so did the session.
+- *The task's stack*: 2,740 of 6,144 bytes left so far, the signature and the log's lines in it, and no byte written to the flash yet.
+- **Nothing was fetched.** The server ran in WSL, and Windows' firewall lets nobody in from the home's network (`DefaultInboundAction: Block`). `scripts/offer_firmware.py` has the rule that opens its
+  one port, which an administrator has to give.
+
+**The rule was given, and changes nothing**, 13:17 UTC: `LocalRulesDisallowed` is its state, for the PC's policy allows no firewall rules but its own, and the board gave up after 12.0 s as before (`step=open err=28674`). So nothing
+is served from this PC: the image goes to the Pi.
+
+**From the Pi, and written as it came**, 13:21 UTC, the server a small script on the broker's machine, the trial's command at the console for the button:
+
+- *Broken off half way*: 887,696 bytes took 45 s, and then `step=read err=260`, the page of the failure and home again.
+- *A whole one*: given up after 222.9 s, `step=read err=263`, ten seconds without a byte. The radio lost one ping in five that afternoon, at -66 to -69 dBm. No reading was on the glass for the 3 min 43 s.
+
+**What it was**: the same image, fetched by the same client and task, into nothing, into PSRAM and into the slot, 18 s at the most each:
+
+| Into | Modem sleep | KB/s | The longest silence |
+|---|---|---|---|
+| nothing | on | 357 | 27 ms |
+| nothing | off | 366 | 21 ms |
+| PSRAM | on | 331 | 311 ms |
+| the slot | on | 22.1 | 3,146 ms |
+| the slot | on | 17.9 | 4,953 ms |
+| the slot | off | 6.5 | 7,705 ms |
+
+A sector takes 58 ms to erase and write, and no packet is taken off the radio meanwhile. The radio's sleep has no part in it. It was the owner who asked, during the first try, whether it was wise to fetch and to write at once.
+
+**Whole into PSRAM, then installed**, 13:34 UTC:
+
+- *A whole one*: fetched in 6.0 s, written and read back in 29.8, 38 s from the command to the restart, and confirmed at its first frame. The least internal RAM free 9,811 bytes, the task's stack 2,740.
+- *Broken off half way*: found after 4.3 s, `step=open err=260`, and the slot not touched. The stack 2,668.
+- *With another hash, signed*: fetched, written, and refused, `step=hash`, after 37.3 s.
+- The build that stays: ELF `5969bf896`, the branch's own, with 34,311 bytes free with a session and 30,139 at the least.
+
+**The owner's finger**, 14:07 UTC, the branch's build on the board and the offer from `scripts/offer_firmware.py` over the broker, with `--url`: heard at once, the page with its button, and 39 s from the tap to the restart, 6.0 of them fetching and 30.4
+writing. Confirmed at its first frame; 10,179 bytes of internal RAM free at the least.
+
+**Home Assistant's button**, 14:10 UTC, the same build and offer: the command heard at once (`understood=true kept=false`), fetched in 7.4 s, 41 s from the command to the restart, confirmed, and in the next session `no newer firmware is offered`. 8,731 bytes
+of internal RAM free at the least, the task's stack 2,696. So the ACL lets Home Assistant's user write the command.
+
+**The build that stays**, 14:15 UTC: `74e99d2ae` (1,776,064 bytes), with that stage and one line less in the log. 34,307 bytes free with a session, 28,599 at the least.
+
+*Not seen yet*: an update on a battery; the stage "Downloading firmware", which came after the runs.

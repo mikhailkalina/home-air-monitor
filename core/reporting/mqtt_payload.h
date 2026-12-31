@@ -43,6 +43,15 @@
 // is told which entities exist by discovery (ha_discovery.h), not by the
 // state. The VOC index, which no source provides, is not in it yet; adding a
 // key later breaks no reader.
+//
+// And the firmware's message, on a topic of its own
+// (docs/adr/0067-firmware-over-the-network.md), in the words that Home Assistant's `update` reads
+// without a template:
+//
+//   {"installed_version":"v0.6.1","latest_version":"v0.6.2","in_progress":false}
+//
+// Where nothing newer is offered the latest is the one that runs: without one Home Assistant
+// would not know whether there is.
 
 #ifndef HAC_CORE_REPORTING_MQTT_PAYLOAD_H
 #define HAC_CORE_REPORTING_MQTT_PAYLOAD_H
@@ -74,6 +83,10 @@ typedef struct {
     uint32_t uptime_s;  // since the device started
 } mqtt_state_t;
 
+// Room for any firmware's message, terminator included: the version that runs has 32 characters
+// at the most, by the image's own description, and each could need two.
+#define MQTT_PAYLOAD_FIRMWARE_MAX 192u
+
 // The keys that are not a quantity's.
 #define MQTT_PAYLOAD_IAQ_ACCURACY_KEY "iaq_accuracy"
 #define MQTT_PAYLOAD_BATTERY_KEY "battery"
@@ -92,6 +105,11 @@ const char *mqtt_payload_status_key(quantity_t quantity);
 // The message for `state` into `dst`, terminated; its length, or 0 when it
 // does not fit `cap` (nothing usable is left in `dst` then).
 size_t mqtt_payload_state(char *dst, size_t cap, const mqtt_state_t *state);
+
+// The firmware's: the version that runs, the one that is offered or NULL, and whether it is being
+// installed. As mqtt_payload_state().
+size_t mqtt_payload_firmware(char *dst, size_t cap, const char *running, const char *offered,
+                             bool installing);
 
 #ifdef __cplusplus
 }

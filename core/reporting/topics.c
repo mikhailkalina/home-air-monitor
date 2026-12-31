@@ -85,6 +85,11 @@ hal_status_t mqtt_topics_init(mqtt_topics_t *out, const char *prefix, const char
     return HAL_OK;
 }
 
+size_t mqtt_topics_member(const mqtt_topics_t *t, const char *member, char *dst, size_t cap)
+{
+    return join(dst, cap, t->base, member) ? strlen(dst) : 0u;
+}
+
 size_t mqtt_topics_discovery(const mqtt_topics_t *t, const char *component, const char *object_id,
                              char *dst, size_t cap)
 {

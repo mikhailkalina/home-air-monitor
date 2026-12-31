@@ -5,7 +5,8 @@
 // languages (core/ui/screen_languages.h) at the panel's real 960x540, byte-compared against
 // tests/golden/screen_menu*.bin, screen_look*.bin, screen_sensor*.bin and screen_languages*.bin:
 // with the default look, with another option chosen on each line, and in another language. The
-// card's page is test_golden_screen_card.c's, the network's test_golden_screen_network.c's.
+// card's page is test_golden_screen_card.c's, the network's test_golden_screen_network.c's, the
+// firmware's test_golden_screen_firmware.c's.
 
 #include <stdint.h>
 
@@ -26,7 +27,7 @@
 #define PANEL_HEIGHT 540u
 static uint8_t g_pixels[PANEL_WIDTH / 2u * PANEL_HEIGHT];
 
-// With a card that is written to, and the version as the board has it from git.
+// With a card that is written to, and a version between two tags.
 static void draw_menu(framebuffer_t *fb, const look_t *look)
 {
     const card_facts_t facts = {.medium = CARD_MEDIUM_THERE,
@@ -39,7 +40,7 @@ static void draw_menu(framebuffer_t *fb, const look_t *look)
     const network_facts_t given = {.ssid = "Home", .wifi = NETWORK_WIFI_CONNECTED, .rssi_dbm = -60};
     network_view_t network;
     network_view_build(&network, &given, LINK_ONLINE, language_of(look));
-    screen_menu_render(fb, look, card.summary, network.summary, "f47154f-dirty");
+    screen_menu_render(fb, look, card.summary, network.summary, "v0.6.1-2-g47154f0");
 }
 
 static void draw_look(framebuffer_t *fb, const look_t *look)

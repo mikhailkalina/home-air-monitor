@@ -134,6 +134,28 @@ static void a_discovery_topic_refuses_a_bad_level_or_a_short_buffer(void)
     HAC_CHECK_EQ_U64(mqtt_topics_discovery(&empty, "sensor", "co2", topic, sizeof(topic)), 0u);
 }
 
+static void the_firmwares_topics_are_the_devices(void)
+{
+    mqtt_topics_t t;
+    HAC_CHECK_EQ_INT(mqtt_topics_init(&t, "homeair", "hac-a1b2c3d4e5f6", "homeassistant"), HAL_OK);
+    char topic[MQTT_TOPIC_MAX];
+    const char *offer = "homeair/hac-a1b2c3d4e5f6/firmware/offer";
+    HAC_CHECK_EQ_U64(mqtt_topics_member(&t, MQTT_TOPIC_FIRMWARE_OFFER, topic, sizeof(topic)),
+                     strlen(offer));
+    HAC_CHECK(strcmp(topic, offer) == 0);
+    HAC_CHECK(mqtt_topics_member(&t, MQTT_TOPIC_FIRMWARE_INSTALL, topic, sizeof(topic)) > 0u);
+    HAC_CHECK(strcmp(topic, "homeair/hac-a1b2c3d4e5f6/firmware/install") == 0);
+    HAC_CHECK(mqtt_topics_member(&t, MQTT_TOPIC_FIRMWARE_STATE, topic, sizeof(topic)) > 0u);
+    HAC_CHECK(strcmp(topic, "homeair/hac-a1b2c3d4e5f6/firmware/state") == 0);
+    HAC_CHECK_EQ_U64(mqtt_topics_member(&t, MQTT_TOPIC_FIRMWARE_OFFER, topic, strlen(offer)), 0u);
+
+    // The longest there can be fit.
+    HAC_CHECK_EQ_INT(mqtt_topics_init(&t, "abcdefghij/abcdefghij/abcdefghij/abcdefghij/abcd",
+                                      "0123456789abcdef0123456789ABCDEF", "homeassistant"),
+                     HAL_OK);
+    HAC_CHECK(mqtt_topics_member(&t, MQTT_TOPIC_FIRMWARE_INSTALL, topic, sizeof(topic)) > 0u);
+}
+
 static void the_boards_id_is_its_mac_and_is_recognised(void)
 {
     static const uint8_t mac[MQTT_DEVICE_ID_MAC_BYTES] = {0xA1, 0xB2, 0xC3, 0x04, 0xE5, 0xF0};
@@ -170,6 +192,7 @@ int main(void)
     HAC_RUN(an_illegal_or_over_long_part_is_refused_and_leaves_nothing);
     HAC_RUN(the_longest_parts_fit_every_topic);
     HAC_RUN(a_discovery_topic_refuses_a_bad_level_or_a_short_buffer);
+    HAC_RUN(the_firmwares_topics_are_the_devices);
     HAC_RUN(the_boards_id_is_its_mac_and_is_recognised);
     return hac_test_summary();
 }

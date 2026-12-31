@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // A JSON text built into the caller's buffer: objects, arrays, strings,
-// numbers and null, with the commas and colons where they belong,
+// numbers, booleans and null, with the commas and colons where they belong,
 // no whitespace, and nothing allocated. Built on core/text/text_append.h,
 // with its convention: once something does not fit, everything after it is
 // dropped, and json_end() says so -- a message is whole or not written.
@@ -68,6 +68,7 @@ void json_member_fixed(json_writer_t *w, const char *key, double value, unsigned
 void json_member_i64(json_writer_t *w, const char *key, int64_t value);
 void json_member_u64(json_writer_t *w, const char *key, uint64_t value);
 void json_member_null(json_writer_t *w, const char *key);
+void json_member_bool(json_writer_t *w, const char *key, bool value);
 
 // The caller could not build what it meant to write: the message is
 // refused, as if it had not fit.

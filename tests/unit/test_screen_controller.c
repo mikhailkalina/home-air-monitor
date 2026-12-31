@@ -6,10 +6,10 @@
 // caller's to carry out and a partial one; the diagnostics screen redraws only
 // when what it says changes, and then at once, is looked at every second
 // while it is up, and so is what is said of the card, whose page asks for one or gives it up, and
-// of the network, whose setup is up for as long as its page is on the glass; a history redraws for
-// another period and for a new record; all of them go home after their timeouts -- kept up by any
-// touch -- and a redraw that carried a tap reports the latency from the finger's lift to the end of
-// the flush.
+// of the network, whose setup is up for as long as its page is on the glass, and of a newer
+// firmware, whose page hands back the version that it offers; a history redraws for another period
+// and for a new record; all of them go home after their timeouts -- kept up by any touch -- and a
+// redraw that carried a tap reports the latency from the finger's lift to the end of the flush.
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -43,6 +43,7 @@ static sensor_source_t g_src = {.name = "scd4x", .id = 1u};
 static card_facts_t g_card;
 static network_facts_t g_given;
 static reporter_status_t g_reporter;
+static firmware_facts_t g_firmware;
 static time_zone_t g_zone;
 static uint8_t g_pixels[PANEL_W / 2u * PANEL_H];
 static framebuffer_t g_fb;
@@ -66,6 +67,7 @@ static screen_inputs_t inputs(void)
     in.card = g_card;
     in.given = g_given;
     in.network = &g_reporter;
+    in.firmware = g_firmware;
     return in;
 }
 
@@ -85,6 +87,7 @@ static void setup(void)
     memset(&g_card, 0, sizeof(g_card));
     memset(&g_given, 0, sizeof(g_given));
     memset(&g_reporter, 0, sizeof(g_reporter));
+    memset(&g_firmware, 0, sizeof(g_firmware));
     memset(&g_mgr, 0, sizeof(g_mgr));
     g_mgr.count = 1u;
     g_mgr.slots[0].source = &g_src;
@@ -571,8 +574,7 @@ static bool the_menu_is_drawn_in_the_look(void)
     static uint8_t menu[PANEL_W / 2u * PANEL_H];
     memcpy(menu, g_pixels, sizeof(menu));
     const char *const *words = language_of(&g_look)->words;
-    screen_menu_render(&g_fb, &g_look, words[WORD_CARD_SEARCHING], words[WORD_NOT_SET_UP],
-                       inputs().version);
+    screen_menu_render(&g_fb, &g_look, words[WORD_CARD_SEARCHING], words[WORD_NOT_SET_UP], "");
     return memcmp(menu, g_pixels, sizeof(menu)) == 0;
 }
 
@@ -634,11 +636,9 @@ static void nothing_but_the_page_itself_redraws_it_and_the_house_leads_home(void
     const struct {
         screen_id_t screen;
         finger_at_t line;
-    } pages[] = {{SCREEN_MENU, on_a_reading()},
-                 {SCREEN_LOOK, on_the_look()},
-                 {SCREEN_SENSORS, on_the_sensors()},
-                 {SCREEN_LANGUAGES, on_the_languages()},
-                 {SCREEN_DIAGNOSTICS, on_diagnostics()}};
+    } pages[] = {{SCREEN_MENU, on_a_reading()},          {SCREEN_LOOK, on_the_look()},
+                 {SCREEN_SENSORS, on_the_sensors()},     {SCREEN_LANGUAGES, on_the_languages()},
+                 {SCREEN_DIAGNOSTICS, on_diagnostics()}, {SCREEN_FIRMWARE, on_the_firmware()}};
     for (size_t i = 0u; i < sizeof(pages) / sizeof(pages[0]); ++i) {
         open_the_menu();
         screen_redraw_note_t note;
@@ -774,6 +774,7 @@ static void the_pages_of_the_menu_go_home_by_themselves(void)
                  {on_the_languages(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_the_card(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_the_network(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
+                 {on_the_firmware(), SCREEN_CONTROLLER_DEFAULT_MENU_TIMEOUT_MS},
                  {on_diagnostics(), SCREEN_CONTROLLER_DEFAULT_DIAGNOSTICS_TIMEOUT_MS}};
     for (size_t i = 0u; i < sizeof(pages) / sizeof(pages[0]); ++i) {
         open_the_menu();
@@ -789,8 +790,8 @@ static void the_pages_of_the_menu_go_home_by_themselves(void)
     }
 }
 
-// The menu alone says which firmware runs, and nothing where nobody has said.
-static void the_menu_alone_says_the_version_it_is_given(void)
+// The menu and the firmware's page say which one runs, and nothing where nobody has said.
+static void the_menu_and_the_firmwares_page_say_which_one_runs(void)
 {
     static uint8_t without[PANEL_W / 2u * PANEL_H];
     for (int screen = (int)SCREEN_HOME; screen <= (int)SCREEN_BATTERY_EMPTY; ++screen) {
@@ -799,10 +800,10 @@ static void the_menu_alone_says_the_version_it_is_given(void)
         screen_inputs_t in = inputs();
         screen_controller_render(&g_sc, &g_fb, &in);
         memcpy(without, g_pixels, sizeof(without));
-        in.version = "f47154f";
+        in.firmware.version = "f47154f";
         screen_controller_render(&g_sc, &g_fb, &in);
         const bool another = memcmp(without, g_pixels, sizeof(without)) != 0;
-        HAC_CHECK(another == (screen == (int)SCREEN_MENU));
+        HAC_CHECK(another == (screen == (int)SCREEN_MENU || screen == (int)SCREEN_FIRMWARE));
     }
 }
 
@@ -1148,6 +1149,105 @@ static void a_history_goes_home_two_minutes_after_the_last_touch(void)
     HAC_CHECK_EQ_INT(pass(FULL_MS, &note).action, UPDATE_FULL);
     HAC_CHECK_EQ_INT(note.screen, SCREEN_HOME);
     HAC_CHECK_EQ_INT(note.by, SCREEN_BY_TIMEOUT);
+}
+
+// --- the firmware --------------------------------------------------------------------------
+
+static const firmware_offer_t k_offer = {.version = "v0.6.2", .bytes = 1748336u};
+static const firmware_offer_t k_next = {.version = "v0.6.3", .bytes = 1748336u};
+
+static void one_is_offered(const firmware_offer_t *offer)
+{
+    g_firmware =
+        (firmware_facts_t){.version = "v0.6.1", .news = FIRMWARE_NEWS_OFFER, .offer = offer};
+}
+
+static void open_the_firmware(void)
+{
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    one_tap_leads_to(on_the_corner(), SCREEN_MENU);
+    one_tap_leads_to(on_the_firmware(), SCREEN_FIRMWARE);
+}
+
+// A partial refresh at once, and nothing more to draw then.
+static void check_a_partial_redraw(void)
+{
+    screen_redraw_note_t note;
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_PARTIAL);
+    HAC_CHECK(!note.screen_changed);
+    HAC_CHECK_EQ_INT(pass(500u, &note).action, UPDATE_NONE);
+}
+
+// What comes of the tap is the caller's: the page stays until its first progress is reported.
+static void the_button_hands_back_the_version_on_the_glass(void)
+{
+    setup();
+    one_is_offered(&k_offer);
+    open_the_firmware();
+    one_is_offered(&k_next);  // not on the glass yet
+    const screen_tap_t t = tap(on_the_foot());
+    HAC_CHECK_EQ_INT(t.kind, SCREEN_TAP_INSTALLS);
+    HAC_CHECK(strcmp(t.version, "v0.6.2") == 0);
+    HAC_CHECK_EQ_INT(screen_controller_screen(&g_sc), SCREEN_FIRMWARE);
+    HAC_CHECK(!screen_controller_updating(&g_sc));
+    check_a_partial_redraw();
+    HAC_CHECK(strcmp(tap(on_the_foot()).version, "v0.6.3") == 0);
+
+    const firmware_update_progress_t begun = {.stage = FIRMWARE_UPDATE_CHECKING};
+    screen_controller_firmware_update(&g_sc, &g_policy, &begun, g_clock.now_ms);
+    HAC_CHECK(screen_controller_updating(&g_sc));
+    const firmware_update_progress_t failed = {.stage = FIRMWARE_UPDATE_FAILED};
+    screen_controller_firmware_update(&g_sc, &g_policy, &failed, g_clock.now_ms);
+    HAC_CHECK(!screen_controller_updating(&g_sc));
+}
+
+static void without_an_offer_there_is_no_button(void)
+{
+    setup();
+    open_the_firmware();
+    HAC_CHECK_EQ_INT(tap(on_the_foot()).kind, SCREEN_TAP_NOTHING);
+    one_tap_leads_to(on_back(), SCREEN_MENU);
+}
+
+// Nobody taps for it to come: the loop looks every second.
+static void an_offer_that_comes_or_goes_is_shown_where_it_is_said(void)
+{
+    static const finger_at_t k_nowhere = {940u, 30u};
+    for (int page = 0; page <= 1; ++page) {
+        setup();
+        open_the_firmware();
+        if (page == 0) {
+            one_tap_leads_to(on_back(), SCREEN_MENU);
+        }
+        screen_redraw_note_t note;
+        HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
+        HAC_CHECK_EQ_U64(screen_controller_tick(&g_sc, &g_policy, g_clock.now_ms),
+                         g_clock.now_ms + SCREEN_CONTROLLER_LOOK_MS);
+        one_is_offered(&k_offer);
+        g_firmware.version = NULL;  // the line of the menu says what is offered, or this
+        check_a_partial_redraw();
+        one_is_offered(&k_next);
+        g_firmware.version = NULL;
+        check_a_partial_redraw();
+        g_firmware = (firmware_facts_t){.news = FIRMWARE_NEWS_NONE};
+        check_a_partial_redraw();
+        HAC_CHECK_EQ_INT(tap(k_nowhere).kind, SCREEN_TAP_NOTHING);
+    }
+    // On the page, that there is none is news too.
+    setup();
+    open_the_firmware();
+    g_firmware.news = FIRMWARE_NEWS_NONE;
+    check_a_partial_redraw();
+}
+
+static void the_home_screen_says_nothing_of_an_offer(void)
+{
+    setup();
+    screen_redraw_note_t note;
+    (void)pass(FULL_MS, &note);
+    one_is_offered(&k_offer);
+    HAC_CHECK_EQ_INT(pass(0u, &note).action, UPDATE_NONE);
 }
 
 // --- the card ------------------------------------------------------------------------------
@@ -1496,7 +1596,7 @@ int main(void)
     HAC_RUN(the_languages_are_a_page_of_the_menu);
     HAC_RUN(the_diagnostics_lead_back_to_the_menu_and_by_their_header_alone);
     HAC_RUN(the_pages_of_the_menu_go_home_by_themselves);
-    HAC_RUN(the_menu_alone_says_the_version_it_is_given);
+    HAC_RUN(the_menu_and_the_firmwares_page_say_which_one_runs);
     HAC_RUN(nothing_but_the_page_itself_redraws_it_and_the_house_leads_home);
     HAC_RUN(the_screens_speak_the_language_that_is_chosen);
     HAC_RUN(the_look_goes_home_a_minute_after_the_last_touch);
@@ -1523,5 +1623,9 @@ int main(void)
     HAC_RUN(the_setups_page_says_how_far_it_is);
     HAC_RUN(the_setup_goes_home_ten_minutes_after_the_last_touch);
     HAC_RUN(every_screen_has_a_name);
+    HAC_RUN(the_button_hands_back_the_version_on_the_glass);
+    HAC_RUN(without_an_offer_there_is_no_button);
+    HAC_RUN(an_offer_that_comes_or_goes_is_shown_where_it_is_said);
+    HAC_RUN(the_home_screen_says_nothing_of_an_offer);
     return hac_test_summary();
 }

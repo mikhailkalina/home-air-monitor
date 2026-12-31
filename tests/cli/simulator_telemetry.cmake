@@ -191,7 +191,7 @@ set(expected
     "\\[broker\\] last will of simulator: homeair/simulator/status offline now_ms=${will_at}"
     "\\[net\\] up now_ms=1203000"
     "\\[broker\\] simulator connected now_ms=1203000"
-    "\\[publish\\] online, 12 discovery configs session=2 now_ms=1203000"
+    "\\[publish\\] online, 13 discovery configs session=2 now_ms=1203000"
     "\\[publish\\] state reason=session session=2 now_ms=1203000")
 set(rest "${out}")
 foreach(line IN LISTS expected)
@@ -217,9 +217,11 @@ endforeach()
 # Two sessions, each with every config; the status back to online.
 foreach(line
         "\\[sim\\] telemetry: 2 sessions, 1 lost, 2 attempts \\(0 failed\\)"
-        "24 discovery configs"
+        "26 discovery configs"
         "\\[broker\\] homeair/simulator/status: 2 messages, kept: online"
         "\\[broker\\] homeassistant/sensor/simulator/co2/config: 2 messages"
+        "\\[broker\\] homeassistant/update/simulator/firmware/config: 2 messages"
+        "\\[broker\\] homeair/simulator/firmware/state: 2 messages, kept: "
         "\\[broker\\] 1 wills published")
     if(NOT out MATCHES "${line}")
         message(FATAL_ERROR "expected \"${line}\" in:\n${out}")

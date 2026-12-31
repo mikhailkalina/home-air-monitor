@@ -32,6 +32,7 @@ typedef enum {
     NEEDS_RSSI,
     NEEDS_BATTERY,
     NEEDS_POWER_SOURCE,
+    NEEDS_TO_TAKE_FIRMWARE,
 } needs_t;
 
 // The words of an enum.
@@ -163,6 +164,11 @@ static const entity_info_t ENTITIES[HA_ENTITY_COUNT] = {
                                 .diagnostic = true,
                                 .options = OPTIONS_POWER_SOURCE,
                                 .needs = NEEDS_POWER_SOURCE},
+    [HA_ENTITY_FIRMWARE] = {.quantity = QUANTITY_COUNT,
+                            .key = "firmware",
+                            .name = "Firmware",
+                            .device_class = "firmware",
+                            .needs = NEEDS_TO_TAKE_FIRMWARE},
 };
 
 static bool in_range(ha_entity_t entity)
@@ -195,6 +201,8 @@ static bool has(const ha_discovery_t *d, needs_t needs)
             return d->has_battery;
         case NEEDS_POWER_SOURCE:
             return d->has_power_source;
+        case NEEDS_TO_TAKE_FIRMWARE:
+            return d->takes_firmware;
         case NEEDS_NOTHING:
             break;
     }
@@ -221,8 +229,9 @@ size_t ha_discovery_topic(char *dst, size_t cap, const ha_discovery_t *d, ha_ent
         }
         return 0u;
     }
-    return mqtt_topics_discovery(d->topics, MQTT_DISCOVERY_COMPONENT_SENSOR,
-                                 ha_entity_object_id(entity), dst, cap);
+    const char *component = (entity == HA_ENTITY_FIRMWARE) ? MQTT_DISCOVERY_COMPONENT_UPDATE
+                                                           : MQTT_DISCOVERY_COMPONENT_SENSOR;
+    return mqtt_topics_discovery(d->topics, component, ha_entity_object_id(entity), dst, cap);
 }
 
 // "~/<last level>": a topic of the device's, relative to the base topic.
@@ -327,6 +336,41 @@ static void put_device(json_writer_t *w, const ha_discovery_t *d)
     }
 }
 
+// What a value of the state message is, and where.
+static void put_sensor(json_writer_t *w, const ha_discovery_t *d, const entity_info_t *e,
+                       const char *key)
+{
+    member_topic(w, "state_topic", MQTT_TOPIC_STATE);
+    member_value_template(w, key);
+    if (e->attributes != ATTRIBUTES_NONE) {
+        member_attributes(w, e);
+    }
+    member_topic(w, "availability_topic", MQTT_TOPIC_STATUS);
+    json_member_u64(w, "expire_after", (uint64_t)d->heartbeat_s * HA_DISCOVERY_EXPIRE_HEARTBEATS);
+    member_optional(w, "device_class", e->device_class);
+    member_optional(w, "unit_of_measurement", e->unit);
+    member_optional(w, "state_class", e->state_class);
+    if (e->has_precision) {
+        json_member_u64(w, "suggested_display_precision", e->precision);
+    }
+    member_options(w, e->options);
+    if (e->diagnostic) {
+        json_member_string(w, "entity_category", "diagnostic");
+    }
+}
+
+static void put_update(json_writer_t *w, const entity_info_t *e)
+{
+    member_topic(w, "state_topic", MQTT_TOPIC_FIRMWARE_STATE);
+    member_topic(w, "command_topic", MQTT_TOPIC_FIRMWARE_INSTALL);
+    json_member_string(w, "payload_install", MQTT_FIRMWARE_INSTALL_WORD);
+    json_member_bool(w, "retain", MQTT_FIRMWARE_RETAIN);
+    json_member_u64(w, "qos", MQTT_FIRMWARE_QOS);
+    member_topic(w, "availability_topic", MQTT_TOPIC_STATUS);
+    member_optional(w, "device_class", e->device_class);
+    json_member_string(w, "entity_category", "config");
+}
+
 bool ha_discovery_config(char *dst, size_t cap, const ha_discovery_t *d, ha_entity_t entity,
                          size_t *out_len)
 {
@@ -358,22 +402,10 @@ bool ha_discovery_config(char *dst, size_t cap, const ha_discovery_t *d, ha_enti
     json_member_string(&w, "~", d->topics->base);
     json_member_string(&w, "name", e->name);
     json_member_string(&w, "unique_id", unique_id);
-    member_topic(&w, "state_topic", MQTT_TOPIC_STATE);
-    member_value_template(&w, object_id);
-    if (e->attributes != ATTRIBUTES_NONE) {
-        member_attributes(&w, e);
-    }
-    member_topic(&w, "availability_topic", MQTT_TOPIC_STATUS);
-    json_member_u64(&w, "expire_after", (uint64_t)d->heartbeat_s * HA_DISCOVERY_EXPIRE_HEARTBEATS);
-    member_optional(&w, "device_class", e->device_class);
-    member_optional(&w, "unit_of_measurement", e->unit);
-    member_optional(&w, "state_class", e->state_class);
-    if (e->has_precision) {
-        json_member_u64(&w, "suggested_display_precision", e->precision);
-    }
-    member_options(&w, e->options);
-    if (e->diagnostic) {
-        json_member_string(&w, "entity_category", "diagnostic");
+    if (entity == HA_ENTITY_FIRMWARE) {
+        put_update(&w, e);
+    } else {
+        put_sensor(&w, d, e, object_id);
     }
     put_device(&w, d);
     json_object_close(&w);

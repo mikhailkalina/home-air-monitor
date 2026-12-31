@@ -24,6 +24,11 @@ failed, so an image that could not draw was confirmed too.
 back too. The watchdog restarts it, where before it stood still for ever and
 only a reset by hand brought the old one back.
 
+**Amended by ADR 0067** (2026-12-31): the network is a second place that an image comes from. The steps
+from the first byte to the restart are the same code for both, `fw_update_install()` over a `fw_source_t`,
+and one installs at a time: a card's file that finds an update under way waits for the next mount. The rule for
+versions that is named below is in `core/domain/firmware.h`.
+
 ## Context
 
 Since ADR 0036 the card is a USB disk a PC can write. The partition table has

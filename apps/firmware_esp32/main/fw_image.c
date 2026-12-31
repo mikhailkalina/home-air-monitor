@@ -87,6 +87,10 @@ const char *fw_update_verdict_name(fw_update_verdict_t verdict)
             return "too_big";
         case FW_UPDATE_REFUSE_INVALID:
             return "invalid";
+        case FW_UPDATE_REFUSE_SIGNATURE:
+            return "signature";
+        case FW_UPDATE_REFUSE_HASH:
+            return "hash";
         default:
             return "?";
     }

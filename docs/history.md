@@ -1763,3 +1763,26 @@ run, the SCD41's contract right after the firmware, an open item since the histo
 The image is 122 KB larger with BSEC, 1.75 MB.
 
 *Not seen*: an iPhone, a phone without WPA3, two at once, and the set-up on a battery.
+
+## Phase 6, step 12: firmware over the network
+
+Branch `phase-6-firmware-over-network`, 2026-12-31 (ADR 0067; ADR 0029, 0030, 0033, 0037, 0039, 0058 and 0059, noted there). A script signs a release on the PC and offers it through the
+broker; the board shows it on a page of its own behind the menu's last line, and Home Assistant as an `update` with its button; whoever asks for it at either has it fetched, checked and started.
+
+**What is new in the core** is knowing an offer: which version is newer, the line that says it, and in the reporter two more subscriptions and a message of the firmware's own. The page is the
+menu's seventh. Nine words more in ten languages, drafts as the others are.
+
+**What is new on the board** is one task that lives as long as an update, and one that is not there: the installer was the card's, and is now given its source from outside, so that the network's
+part is a hundred lines of waiting and asking. The signature's check is not the event loop's, which has 3 KB of its stack to spare.
+
+**The order of clearing and doing** took more thought than the rest. Home Assistant's command is kept by the broker for a board that sleeps, and a command that is kept is given again at every session: it is therefore cleared
+first, whatever comes of it, and carried out in the session that has seen it cleared.
+
+**The first version did not work on the board**, though every test of it passed: it wrote the image as it came, and a flash that is being erased keeps the radio from receiving. The owner asked whether that was wise while it was failing. A whole image
+is now fetched into PSRAM in six seconds and installed from there as the card's is. No model on the host has this in it: what a peripheral does to another is the board's to tell.
+
+**Seventy-six faults put in on purpose** in what decides: seventy were found at once. The six others were cases that no test had, and have one now: a command heard before its offer, one that
+cannot be cleared yet, one taken back while the session was away, an offer that comes with the broker's last answer, one heard in a report that failed, which the next report has to say, and an offer
+cut short, read past its end, which the address sanitizer alone finds.
+
+The image is 27 KB larger with BSEC, 1.78 MB, and takes 1.4 KB more of the internal RAM.

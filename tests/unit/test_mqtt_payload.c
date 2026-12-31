@@ -314,6 +314,31 @@ static void the_quantities_in_the_message(void)
               0);
 }
 
+// What Home Assistant's `update` reads: with nothing newer the latest is the one that runs, or
+// it would not know whether there is.
+static void the_firmwares_message(void)
+{
+    char buf[MQTT_PAYLOAD_FIRMWARE_MAX];
+    const char *none = "{\"installed_version\":\"v0.6.1\",\"latest_version\":\"v0.6.1\","
+                       "\"in_progress\":false}";
+    HAC_CHECK_EQ_U64(mqtt_payload_firmware(buf, sizeof(buf), "v0.6.1", NULL, false), strlen(none));
+    HAC_CHECK(strcmp(buf, none) == 0);
+    const char *one = "{\"installed_version\":\"v0.6.1\",\"latest_version\":\"v0.6.2\","
+                      "\"in_progress\":true}";
+    HAC_CHECK_EQ_U64(mqtt_payload_firmware(buf, sizeof(buf), "v0.6.1", "v0.6.2", true),
+                     strlen(one));
+    HAC_CHECK(strcmp(buf, one) == 0);
+
+    // One byte short is refused and leaves nothing.
+    HAC_CHECK_EQ_U64(mqtt_payload_firmware(buf, strlen(one), "v0.6.1", "v0.6.2", true), 0u);
+    HAC_CHECK(buf[0] == '\0');
+    // The longest that an image's description holds, each of its characters escaped.
+    char longest[32];
+    memset(longest, '"', sizeof(longest) - 1u);
+    longest[sizeof(longest) - 1u] = '\0';
+    HAC_CHECK(mqtt_payload_firmware(buf, sizeof(buf), longest, NULL, false) > 0u);
+}
+
 int main(void)
 {
     HAC_RUN(a_full_reading_is_every_key_in_order);
@@ -327,5 +352,6 @@ int main(void)
     HAC_RUN(a_buffer_exactly_large_enough_and_one_byte_short);
     HAC_RUN(the_longest_message_fits);
     HAC_RUN(the_quantities_in_the_message);
+    HAC_RUN(the_firmwares_message);
     return hac_test_summary();
 }

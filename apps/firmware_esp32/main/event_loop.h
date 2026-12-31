@@ -63,13 +63,14 @@ typedef struct {
 bool event_loop_start(const event_loop_deps_t *deps, uint32_t stack_bytes, int priority,
                       int core_id);
 
-// The card's task reports a milestone of an update, and waits until the pump,
+// Whoever installs a firmware, one task at a time (fw_update_claim()), reports
+// a milestone of it, and waits until the pump,
 // which alone owns the framebuffer and the panel, has tried to show it: flash
 // written while the panel is driven spoils the picture. Whether it is shown
 // does not matter to the update (docs/adr/0045-a-hung-firmware-restarts.md),
 // nor does a pump that does not answer: it is waited for once, for 15 s, and
 // after that every milestone is only left for it, until it answers again.
-// Never from the pump itself; the card is started after event_loop_start().
+// Never from the pump itself, nor before event_loop_start().
 void event_loop_firmware_update(const firmware_update_progress_t *progress);
 
 // From another task: input is waiting -- the pump looks now rather than at

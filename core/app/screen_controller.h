@@ -9,19 +9,21 @@
 // pages -- the look (core/ui/screen_look.h), the sensors (core/ui/screen_sensors.h), the languages
 // (core/ui/screen_languages.h), the recordings' card (core/ui/screen_card.h), which has one more
 // that asks before the card is given up, the network (core/ui/screen_network.h), which has one
-// more too, and the diagnostics (core/ui/screen_diagnostics.h) -- and under the sensors' page one
-// of them (core/ui/screen_sensor.h) and its history (core/ui/screen_history.h). A tap
-// (core/app/tap.h) on the stripes in the home screen's corner opens the menu, whose lines open the
-// pages, and one on a reading there its history. A page's header has a button one level up, the
-// same however it was come to, and the house in the corner leads home from each. A tap on nothing
-// does nothing. All of them go home on their own once nothing has touched the panel for a while --
-// a screen left up would otherwise hide the readings the device exists to show
+// more too, the diagnostics (core/ui/screen_diagnostics.h) and the firmware
+// (core/ui/screen_firmware.h) -- and under the sensors' page one of them (core/ui/screen_sensor.h)
+// and its history (core/ui/screen_history.h). A tap (core/app/tap.h) on the stripes in the home
+// screen's corner opens the menu, whose lines open the pages, and one on a reading there its
+// history. A page's header has a button one level up, the same however it was come to, and the
+// house in the corner leads home from each. A tap on nothing does nothing. All of them go home on
+// their own once nothing has touched the panel for a while -- a screen left up would otherwise hide
+// the readings the device exists to show
 // (docs/adr/0058-the-menu-and-the-look.md, docs/adr/0062-the-history-of-the-readings.md).
 //
 // A choice on a page is the caller's to carry out:
 // screen_controller_input() says which, and the look that is then in force comes back with
 // screen_inputs_t; and so is what is asked of the card, and how far it is. The page shows it with a
-// partial refresh, the home screen, drawn anew, with its full one.
+// partial refresh, the home screen, drawn anew, with its full one. A firmware that is to be
+// installed is the caller's too: how far that is comes as screen_controller_firmware_update().
 //
 // A tap counts for the screen that was on the glass under it: one made before a new screen
 // has come is for neither.
@@ -39,8 +41,8 @@
 // the home screen's is update_policy_evaluate() over the reading; the
 // diagnostics screen compares the view it would draw with the one it drew
 // (diag_view_equal()), the menu and the card's page what they say of the card too
-// (card_view_equal()), and the menu and the network's pages how it goes with that; all but the
-// diagnostics the look, and a history
+// (card_view_equal()), the menu and the network's pages how it goes with that, and the menu and
+// the firmware's page whether there is a newer one; all but the diagnostics the look, and a history
 // its stretch of time too, and how many records there are if that one ends now; and each asks
 // update_policy_evaluate_partial_content().
 //
@@ -65,6 +67,7 @@
 #include "config/look.h"
 #include "domain/card.h"
 #include "domain/civil_time.h"
+#include "domain/firmware.h"
 #include "domain/measurement.h"
 #include "domain/network.h"
 #include "frame/framebuffer.h"
@@ -75,6 +78,7 @@
 #include "sensing/sensor_manager.h"
 #include "ui/card_view.h"
 #include "ui/diagnostics_view.h"
+#include "ui/firmware_view.h"
 #include "ui/graph_stretch.h"
 #include "ui/screen_firmware_update.h"
 
@@ -104,8 +108,8 @@ extern "C" {
 // asks for, and until then the device is off its network, and awake.
 #define SCREEN_CONTROLLER_DEFAULT_SETUP_TIMEOUT_MS 600000u
 
-// CHOICE: while the diagnostics screen is up, or one that says how the card or the network is, the
-// loop looks at
+// CHOICE: while the diagnostics screen is up, or one that says how it is with the card, the network
+// or the firmware, the loop looks at
 // what it would say at least this often, so a change no event announces -- the signal the
 // network adapter reads on its own task, the card's state, the RTC written at
 // the console -- is on the glass within a second and a partial refresh,
@@ -131,6 +135,7 @@ typedef enum {
     SCREEN_NETWORK,
     SCREEN_NETWORK_SETUP,
     SCREEN_DIAGNOSTICS,
+    SCREEN_FIRMWARE,
     SCREEN_FIRMWARE_UPDATE,
     SCREEN_BATTERY_EMPTY,
 } screen_id_t;
@@ -158,6 +163,7 @@ typedef enum {
     SCREEN_TAP_CHANGES,      // another screen, or another graph on this one: to be redrawn
     SCREEN_TAP_CHOOSES,      // `item` is to be `option`, which may be what it is
     SCREEN_TAP_ASKS_CARD,    // `work` is to be done on the card: something to be redrawn too
+    SCREEN_TAP_INSTALLS,     // the firmware `version` is to be installed
 } screen_tap_kind_t;
 
 typedef struct {
@@ -165,6 +171,7 @@ typedef struct {
     look_item_t item;
     uint8_t option;
     card_work_t work;
+    const char *version;  // as the glass offers it; valid until the next redraw
 } screen_tap_t;
 
 // What the recorder says, if there is one: on the board the card's task
@@ -195,7 +202,7 @@ typedef struct {
     diag_rtc_t rtc;
     usb_link_t usb;            // as it is now; what the bar shows is the reading's
     const char *clock_source;  // may be NULL (diagnostics_view.h)
-    const char *version;       // the firmware's; may be NULL
+    firmware_facts_t firmware;
 } screen_inputs_t;
 
 // What a redraw that reached the panel carried.
@@ -222,6 +229,12 @@ typedef struct {
     link_status_t link;
     network_setup_state_t setup;
 } screen_network_state_t;
+
+// What changes of the firmware while a screen that says so is up.
+typedef struct {
+    firmware_news_t news;
+    char version[FIRMWARE_VERSION_MAX];  // that is offered; "" for none
+} screen_firmware_state_t;
 
 typedef struct {
     screen_controller_config_t cfg;
@@ -250,6 +263,10 @@ typedef struct {
     // How it goes with the network, on the glass and in the frame being drawn now.
     screen_network_state_t shown_network;
     screen_network_state_t pending_network;
+
+    // What is said of a newer firmware, likewise.
+    screen_firmware_state_t shown_firmware;
+    screen_firmware_state_t pending_firmware;
 
     // The look that the screen on the glass is drawn in, and that of the one being drawn now.
     look_t shown_look;
@@ -323,6 +340,9 @@ void screen_controller_committed(screen_controller_t *sc, uint64_t now_ms,
 
 screen_id_t screen_controller_screen(const screen_controller_t *sc);
 
+// Whether a firmware update is under way, by what was last reported of it.
+bool screen_controller_updating(const screen_controller_t *sc);
+
 // Whether the page of the network's setup is the one to show, and stands on the glass: from then
 // on, and until it is not, the device is to be a network of its own.
 bool screen_controller_setup_shown(const screen_controller_t *sc);
@@ -332,7 +352,8 @@ bool screen_controller_setup_shown(const screen_controller_t *sc);
 bool screen_controller_at_rest(const screen_controller_t *sc);
 
 // "home", "menu", "look", "sensors", "sensor", "history", "languages", "card", "card_eject",
-// "network", "network_setup", "diagnostics", "firmware_update", "battery_empty"; never NULL.
+// "network", "network_setup", "diagnostics", "firmware", "firmware_update", "battery_empty"; never
+// NULL.
 const char *screen_controller_screen_name(screen_id_t screen);
 
 // "tap", "timeout", "firmware", "supply", "card"; never NULL.

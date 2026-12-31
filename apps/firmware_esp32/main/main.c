@@ -16,8 +16,8 @@
 //      radio still off, time from the network, the sensors, MQTT and the reporter,
 //      the battery (open_storage() to start_battery());
 //   5. the core over all of it, and the task that steps it (start_loop());
-//   6. the card, after the loop so that an update found at the boot's mount can
-//      show its progress, and the console last (start_console() says why).
+//   6. firmware over the network and the card, after the loop so that an update found at the
+//      boot's mount can show its progress, and the console last (start_console() says why).
 //
 // The radio starts once the first redraw is over (first_redraw_over()).
 //
@@ -108,6 +108,8 @@
 #include "console.h"
 #include "crash_report.h"
 #include "event_loop.h"
+#include "fw_fetch.h"
+#include "fw_key.h"
 #include "fw_update.h"
 #include "hang_watch.h"
 #include "log_tee.h"
@@ -215,9 +217,17 @@ _Static_assert(2u * EVENT_LOOP_LONGEST_WAIT_MS < HANG_WATCH_TIMEOUT_MS,
 #define MQTT_TASK_PRIORITY 4
 #define MQTT_TASK_CORE 0
 
-// The reporter hands a session's start over in one step: a subscription, "online", a config
-// for each entity, and the state.
-_Static_assert((unsigned)HA_ENTITY_COUNT + 3u <= ADP_MQTT_OUT_SLOTS,
+// The task that fetches a firmware (fw_fetch.c), which there is only meanwhile: ESP-IDF's HTTP
+// client, or mbed TLS's arithmetic for the signature, or a flash write, each with log lines.
+// MEASURED, 2026-12-31: 2,668 bytes left at the least. Where the card's is, and for the same
+// reasons.
+#define FETCH_TASK_STACK_BYTES 6144u
+#define FETCH_TASK_PRIORITY 3
+#define FETCH_TASK_CORE 0
+
+// The reporter hands a session's start over in one step: three subscriptions, "online", a config
+// for each entity, the state, and the firmware's.
+_Static_assert((unsigned)HA_ENTITY_COUNT + 6u <= ADP_MQTT_OUT_SLOTS,
                "a session's start does not fit the MQTT adapter's slots");
 
 // The sources' ids, which every measurement carries as its source_id and the
@@ -801,6 +811,7 @@ static reporter_t *start_telemetry(board_t *b)
     deps.discovery.has_rssi = true;
     deps.discovery.has_battery = true;
     deps.discovery.has_power_source = BOARD_USB_SENSE_FITTED != 0;
+    deps.discovery.takes_firmware = true;
     const reporter_config_t rcfg = reporter_config_default();
     if (reporter_init(&s_reporter, &deps, &rcfg) != HAL_OK) {
         port_log_write(b->log, LOG_LEVEL_ERROR, "main",
@@ -968,7 +979,7 @@ static void facts(void *ctx, screen_inputs_t *in)
     }
     in->rtc = screen_facts_rtc(&b->rtc_health, measured ? &net_time : NULL);
     in->given = given_facts(b);
-    in->version = esp_app_get_description()->version;
+    in->firmware.version = esp_app_get_description()->version;
 }
 
 // What somebody at the card's page asks for goes to the card's task, which says how far it is.
@@ -976,6 +987,14 @@ static void ask_of_the_card(void *ctx, card_work_t work)
 {
     (void)ctx;
     (void)card_writer_ask(work);
+}
+
+// Not while the card is lent to a PC, whose disk the restart would pull out, or while the card's
+// task looks for an update of its own.
+static bool install_from_the_network(void *ctx, const firmware_offer_t *offer)
+{
+    (void)ctx;
+    return !card_writer_busy() && fw_fetch_begin(offer);
 }
 
 // The page begins with what is kept now, which the console may have changed since the boot.
@@ -1026,11 +1045,10 @@ static uint64_t loop_work(void *ctx, uint64_t now_ms)
     return (setup < time) ? setup : time;
 }
 
-// An image that got this far after an update from the card is confirmed, so
-// the bootloader keeps it (docs/adr/0037-firmware-from-the-card.md) -- the boot,
-// the rail, the sensors' bring-up and a frame on the glass behind it. One whose
-// frames never get there stays unconfirmed, and the next reset brings the image
-// before it back.
+// An image that got this far after an update is confirmed, so the bootloader
+// keeps it (docs/adr/0037-firmware-from-the-card.md) -- the boot, the rail, the
+// sensors' bring-up and a frame on the glass behind it. One whose frames never
+// get there stays unconfirmed, and the next reset brings the image before it back.
 static void first_frame_shown(void *ctx)
 {
     board_t *b = ctx;
@@ -1172,14 +1190,14 @@ static app_sleep_t prepare_core(void *ctx, uint64_t *wake_ms)
 // back by a reset, which a wake from deep sleep is not. But not for a panel that shows nothing,
 // awake until the cell is empty and beyond: the tries go on between sleeps, and so does the
 // wait for a reset. Nor is the RTC left in the middle of being set (net_time_busy()), or a crash's
-// report on the card and still in the flash.
+// report on the card and still in the flash, or an update on its way from the network.
 static bool kept_awake(void *ctx)
 {
     const board_t *b = ctx;
     const bool first_frame_due = b->unconfirmed && !app_core_panel_given_up(&b->core);
     const bool rtc_busy = b->net_time && net_time_busy();
     return !b->boot_over || first_frame_due || rtc_busy || card_writer_busy() ||
-           crash_report_busy() || setup_session_busy(&b->setup);
+           crash_report_busy() || setup_session_busy(&b->setup) || fw_update_claimed();
 }
 
 static void wait_for_the_radio(board_t *b)
@@ -1223,7 +1241,8 @@ static void deep_sleep(void *ctx, uint64_t ms, bool button_wakes)
 static bool light_sleep(void *ctx, uint32_t ms)
 {
     board_t *b = ctx;
-    return b->boot_over && adp_net_radio_off(&b->net_adapter) && board_sleep_lightly(ms) == HAL_OK;
+    return b->boot_over && !fw_update_claimed() && adp_net_radio_off(&b->net_adapter) &&
+           board_sleep_lightly(ms) == HAL_OK;
 }
 
 // A lean wake cannot become the board that USB wants, so it starts again as one, and the
@@ -1332,6 +1351,7 @@ static app_core_deps_t core_deps(board_t *b)
                 .facts = facts,
                 .card = ask_of_the_card,
                 .network_setup = set_the_network_up,
+                .firmware_install = install_from_the_network,
                 .work = loop_work,
 #if !CONFIG_HAC_DISPLAY_NULL
                 .around_redraw = around_redraw,
@@ -1389,9 +1409,9 @@ static bool start_loop(board_t *b)
                             EVENT_LOOP_TASK_CORE);
 }
 
-// --- 6. the card and the console ----------------------------------------------------
+// --- 6. firmware over the network, the card and the console --------------------------
 
-// fw_update.h's progress hook, on the card's task. An update that gets on is a
+// fw_update.h's progress hook, on the task that installs. An update that gets on is a
 // sign of life too: it may be the cure for the screen that hung the event loop,
 // and must not be cut short by the watchdog.
 static void show_update_progress(void *ctx, const firmware_update_progress_t *progress)
@@ -1399,6 +1419,24 @@ static void show_update_progress(void *ctx, const firmware_update_progress_t *pr
     (void)ctx;
     hang_watch_feed();
     event_loop_firmware_update(progress);
+}
+
+// Nothing runs until the core asks for an offer (docs/adr/0067). Without a network there is none.
+static void set_up_fetching(board_t *b)
+{
+    const fw_fetch_config_t cfg = {
+        .clock = b->clock,
+        .net = b->net,
+        .log = b->log,
+        .owner_key = k_fw_key,
+        .ctx = b,
+        .progress = show_update_progress,
+        .restart = restart,
+        .task_stack_bytes = FETCH_TASK_STACK_BYTES,
+        .task_priority = FETCH_TASK_PRIORITY,
+        .task_core = FETCH_TASK_CORE,
+    };
+    fw_fetch_init(&cfg);
 }
 
 static recorder_t *make_recorder(board_t *b)
@@ -1537,6 +1575,7 @@ void app_main(void)
     compose_sensors(b);
     b->reporter = start_telemetry(b);
     start_battery(b);
+    set_up_fetching(b);
     if (b->lean) {
         start_card(b);  // no update is looked for, and the first sample is 50 ms away
     }

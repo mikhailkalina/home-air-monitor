@@ -13,6 +13,9 @@ confirmation; the new duration remains to be measured.
 **Amended by ADR 0045**: a milestone that cannot be shown no longer stops the
 update, and an event loop that does not answer is waited for once, for 15 s.
 
+**Amended by ADR 0067**: the same screen shows an update over the network. "The card's task" below is whichever
+installs, and the screen is up from the moment that somebody asks for it.
+
 ## Context
 
 An update from the card takes about twenty seconds on the board, but leaves
@@ -68,6 +71,8 @@ and timeout, boot directly into the update screen, immediate progress and
 panels without partial mode. `test_firmware_update_progress` covers empty,
 partial, complete and extreme-size byte counts without overflow. Seven
 golden frames document the stages and both error outcomes at 960x540.
+
+Amended 2026-12-31 (ADR 0067): an update over the network has a stage of its own, the fetching, in the first step's place.
 
 The first installation of this feature still runs the old updater, so it
 cannot show this screen. After installing the new firmware, copy an image

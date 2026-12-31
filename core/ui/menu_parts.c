@@ -202,9 +202,7 @@ void menu_draw_lines(framebuffer_t *fb, const menu_line_t *lines, int32_t count,
     for (int32_t i = 0; i < count; ++i) {
         const int32_t line_y = MENU_FIRST_LINE_Y + i * line_h;
         draw_name(fb, line_y, line_h, lines[i].icon, lines[i].name);
-        if (lines[i].leads_on) {
-            draw_way_on(fb, x, line_y, line_h);
-        }
+        draw_way_on(fb, x, line_y, line_h);
         draw_value(fb, x + WAY_ON_PAD, line_y, line_h, lines[i].value);
     }
 }

@@ -20,6 +20,10 @@ Amended 2026-12-27 (phase 5e, ADR 0055): the state message ends with `interval` 
 a `switch`, and a topic for its command, `<prefix>/<device id>/<setting>/set`. Fourteen configs.
 Undone 2026-12-28 (ADR 0059): twelve again.
 
+Amended 2026-12-31 (phase 6, ADR 0067): a thirteenth entity, `firmware`, is an `update` with topics of its own under
+`<prefix>/<device id>/firmware/`: `state`, retained, `offer` from the device's owner, and `install` from Home Assistant. The
+state message has nothing of it.
+
 ## Context
 
 Phase 4 (`docs/architecture.md` section 10) puts the device into Home

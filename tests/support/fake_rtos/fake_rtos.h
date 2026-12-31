@@ -40,6 +40,9 @@ void fake_rtos_stop(void);
 // How many times the task has blocked since fake_rtos_start().
 uint32_t fake_rtos_waits(void);
 
+// Whether there is a task: one that has ended itself is none.
+bool fake_rtos_has_task(void);
+
 // Whether the task has called esp_restart(): it runs no further then.
 bool fake_rtos_restarted(void);
 

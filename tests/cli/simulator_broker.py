@@ -46,14 +46,16 @@ SKIPPED = 77
 DEVICE = "sim-cli"
 STATUS = f"homeair/{DEVICE}/status"
 STATE = f"homeair/{DEVICE}/state"
-CONFIGS = f"homeassistant/sensor/{DEVICE}/+/config"
+CONFIGS = f"homeassistant/+/{DEVICE}/+/config"
+FIRMWARE_STATE = f"homeair/{DEVICE}/firmware/state"
 HA_STATUS = "homeassistant/status"
 # Every entity ha_discovery.c announces; those a run cannot provide -- the
 # scenarios have no iaq column, and without --power there is no supply -- are
 # announced empty, which removes them.
 ENTITIES = ["temperature", "humidity", "pressure", "co2", "iaq", "gas_resistance",
-            "iaq_accuracy", "rssi", "uptime", "battery", "battery_mv", "power_source"]
-PROVIDED = ["temperature", "humidity", "pressure", "co2", "gas_resistance", "rssi", "uptime"]
+            "iaq_accuracy", "rssi", "uptime", "battery", "battery_mv", "power_source", "firmware"]
+PROVIDED = ["temperature", "humidity", "pressure", "co2", "gas_resistance", "rssi", "uptime",
+            "firmware"]
 PASSWORD = "not-this-one-7f3c"  # what HAC_MQTT_PASSWORD carries in the login check
 
 
@@ -299,18 +301,23 @@ def refused(args, extra, env=None):
 
 # --- the checks ----------------------------------------------------------------------------
 
+def config_of(entity):
+    component = "update" if entity == "firmware" else "sensor"
+    return f"homeassistant/{component}/{DEVICE}/{entity}/config"
+
+
 def appears(port):
     """Everything Home Assistant reads to build the device, retained."""
     kept = wait_for("the simulator announced itself", lambda k: k.get(STATUS) == "online" and
-                    STATE in k and all(f"homeassistant/sensor/{DEVICE}/{e}/config" in k
-                                       for e in PROVIDED),
-                    port, [STATUS, STATE, CONFIGS], within=15)
+                    STATE in k and FIRMWARE_STATE in k and
+                    all(config_of(e) in k for e in PROVIDED),
+                    port, [STATUS, STATE, FIRMWARE_STATE, CONFIGS], within=15)
     for entity in PROVIDED:
-        config = json.loads(kept[f"homeassistant/sensor/{DEVICE}/{entity}/config"])
+        config = json.loads(kept[config_of(entity)])
         if config.get("unique_id") != f"{DEVICE}_{entity}" or config.get("~") != f"homeair/{DEVICE}":
             fail(f"{entity}'s config is not this device's: {config}")
     for entity in set(ENTITIES) - set(PROVIDED):
-        if f"homeassistant/sensor/{DEVICE}/{entity}/config" in kept:
+        if config_of(entity) in kept:
             fail(f"{entity} is announced, but the scenarios do not provide it")
     state = json.loads(kept[STATE])
     if not isinstance(state.get("co2"), (int, float)) or state.get("co2_status") != "ok":
@@ -336,7 +343,7 @@ def home_assistant_restarts(port):
     c.publish(HA_STATUS, "online", retain=False)
     live = {t for t, p, r in c.messages(4.0) if not r}
     c.close()
-    expected = {f"homeassistant/sensor/{DEVICE}/{e}/config" for e in ENTITIES}
+    expected = {config_of(e) for e in ENTITIES}
     if live != expected:
         fail(f"Home Assistant's birth brought {sorted(live)}, not all {len(ENTITIES)} configs")
     note("Home Assistant's birth brought every config again")
@@ -378,7 +385,7 @@ def main():
         sim = Sim(args, port, "sim-first", ["--duration", "0"])
         sims.append(sim)
         appears(port)
-        note("it appears: online, seven configs and the state, retained; the others empty")
+        note(f"it appears: online, {len(PROVIDED)} configs and the state, retained; the others empty")
         the_state_keeps_coming(port)
         home_assistant_restarts(port)
 
