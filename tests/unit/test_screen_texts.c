@@ -52,7 +52,7 @@ static void an_update_can_be_told_in_every_language(void)
     for (uint8_t language = 0u; language < LANGUAGE_COUNT; ++language) {
         for (unsigned stage = FIRMWARE_UPDATE_CHECKING; stage <= FIRMWARE_UPDATE_REFUSED; ++stage) {
             const firmware_update_progress_t p = {.stage = (firmware_update_stage_t)stage,
-                                                  .written_bytes = TOTAL_BYTES,
+                                                  .done_bytes = TOTAL_BYTES,
                                                   .total_bytes = TOTAL_BYTES};
             screen_firmware_update_render(&g_fb, &p, &languages[language]);
             check_the_screen(language);
@@ -82,7 +82,7 @@ static void an_empty_cell_can_be_told_in_every_language(void)
 static void check_the_bar(uint64_t written, uint64_t total, int32_t filled)
 {
     const firmware_update_progress_t p = {
-        .stage = FIRMWARE_UPDATE_WRITING, .written_bytes = written, .total_bytes = total};
+        .stage = FIRMWARE_UPDATE_WRITING, .done_bytes = written, .total_bytes = total};
     screen_firmware_update_render(&g_fb, &p, &languages[LANGUAGE_ENGLISH]);
     const int32_t middle = FILL_Y + FILL_H / 2;
     const int32_t end = FILL_X + filled;

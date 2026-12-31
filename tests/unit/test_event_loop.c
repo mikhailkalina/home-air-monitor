@@ -194,14 +194,14 @@ static void an_update_waits_until_each_milestone_has_been_tried(void)
 
     // 500 of 1.5 million bytes are still 0 % and 0 KiB: the same picture, and
     // nothing left to draw while the updater writes the next portion.
-    p.written_bytes = 500u;
+    p.done_bytes = 500u;
     event_loop_firmware_update(&p);
     const uint32_t frames = g_panel.frames;
     fake_rtos_run_until(g_clock.now_ms + 10u * SECOND_MS);
     HAC_CHECK_EQ_INT(g_panel.frames, frames);
     HAC_CHECK_EQ_INT(g_panel.flushes, 3);
 
-    p.written_bytes = 150000u;
+    p.done_bytes = 150000u;
     g_panel.failures_left = 1u;
     const uint64_t asked_ms = g_clock.now_ms;
     event_loop_firmware_update(&p);
@@ -225,7 +225,7 @@ static void a_loop_that_stands_still_holds_an_update_up_only_once(void)
 
     p.stage = FIRMWARE_UPDATE_WRITING;
     for (uint32_t i = 1u; i < 10u; ++i) {
-        p.written_bytes = i * 150000u;
+        p.done_bytes = i * 150000u;
         event_loop_firmware_update(&p);
     }
     HAC_CHECK_EQ_U64(g_clock.now_ms, stuck_ms + waited_ms);

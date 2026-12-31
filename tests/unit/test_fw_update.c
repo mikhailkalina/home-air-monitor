@@ -399,7 +399,7 @@ static void an_image_is_installed_deleted_and_made_the_one_to_boot(void)
     HAC_CHECK(g_screen.count >= 10u && g_screen.count <= 16u);
     for (size_t i = 1u; i < g_screen.count; ++i) {
         HAC_CHECK(g_screen.seen[i].stage >= g_screen.seen[i - 1u].stage);
-        HAC_CHECK(g_screen.seen[i].written_bytes >= g_screen.seen[i - 1u].written_bytes);
+        HAC_CHECK(g_screen.seen[i].done_bytes >= g_screen.seen[i - 1u].done_bytes);
         HAC_CHECK_EQ_U64(g_screen.seen[i].total_bytes, IMAGE_BYTES);
     }
     HAC_CHECK(said("firmware installed"));

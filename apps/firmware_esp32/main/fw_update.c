@@ -60,9 +60,6 @@ ESP_STATIC_ASSERT(offsetof(esp_app_desc_t, idf_ver) == FW_APP_DESC_IDF_VER_OFFSE
 // seconds; the SD driver and the flash writes block in between anyway.
 #define YIELD_EVERY_BYTES (64u * 1024u)
 
-// CHOICE: at most ten write-progress redraws, plus the actual stage changes.
-#define PROGRESS_STEP_PERCENT 10u
-
 #define PATH_MAX_BYTES 64u
 
 static const port_log_t *s_log;
@@ -353,18 +350,18 @@ static fw_update_result_t judge_image(install_t *in)
 static fw_update_result_t write_chunks(install_t *in)
 {
     size_t since_yield = 0u;
-    uint32_t next_percent = PROGRESS_STEP_PERCENT;
+    uint32_t shown = 0u;  // steps of the progress
     while (in->chunk_len > 0u) {
         (void)mbedtls_sha256_update(&in->hash, in->chunk, in->chunk_len);
         const esp_err_t err = esp_ota_write(in->ota, in->chunk, in->chunk_len);
         if (err != ESP_OK) {
             return failed("write", err);
         }
-        s_ui.written_bytes += in->chunk_len;
-        const uint32_t percent = firmware_update_percent(&s_ui);
-        if (percent >= next_percent) {
+        s_ui.done_bytes += in->chunk_len;
+        const uint32_t steps = firmware_update_percent(&s_ui) / FW_UPDATE_PROGRESS_STEP_PERCENT;
+        if (steps > shown) {
             show_progress(FIRMWARE_UPDATE_WRITING);
-            next_percent = (percent / PROGRESS_STEP_PERCENT + 1u) * PROGRESS_STEP_PERCENT;
+            shown = steps;
         }
         since_yield += in->chunk_len;
         if (since_yield >= YIELD_EVERY_BYTES) {

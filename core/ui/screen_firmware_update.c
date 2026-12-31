@@ -28,7 +28,7 @@ uint8_t firmware_update_percent(const firmware_update_progress_t *progress)
     if (progress->total_bytes == 0u) {
         return 0u;
     }
-    if (progress->written_bytes >= progress->total_bytes) {
+    if (progress->done_bytes >= progress->total_bytes) {
         return 100u;
     }
     // Avoid overflowing even when a caller reports arbitrary uint64_t sizes.
@@ -36,7 +36,7 @@ uint8_t firmware_update_percent(const firmware_update_progress_t *progress)
     for (uint8_t percent = 99u; percent > 0u; --percent) {
         const uint64_t threshold = (progress->total_bytes / 100u) * percent +
                                    ((progress->total_bytes % 100u) * percent + 99u) / 100u;
-        if (progress->written_bytes >= threshold) {
+        if (progress->done_bytes >= threshold) {
             return percent;
         }
     }
@@ -51,23 +51,24 @@ bool firmware_update_active(const firmware_update_progress_t *progress)
 typedef struct {
     const char *step;  // before the word; "" for none
     word_t word;
+    word_t done;  // what the percentage is of
 } stage_t;
 
 static const stage_t k_stages[] = {
-    [FIRMWARE_UPDATE_CHECKING] = {"1 / 4  ", WORD_CHECKING_IMAGE},
-    [FIRMWARE_UPDATE_FETCHING] = {"1 / 4  ", WORD_FETCHING_FIRMWARE},
-    [FIRMWARE_UPDATE_WRITING] = {"2 / 4  ", WORD_WRITING_FIRMWARE},
-    [FIRMWARE_UPDATE_VERIFYING] = {"3 / 4  ", WORD_VERIFYING_IMAGE},
-    [FIRMWARE_UPDATE_FINALIZING] = {"4 / 4  ", WORD_PREPARING_RESTART},
-    [FIRMWARE_UPDATE_RESTARTING] = {"", WORD_RESTARTING},
-    [FIRMWARE_UPDATE_FAILED] = {"", WORD_UPDATE_FAILED},
-    [FIRMWARE_UPDATE_REFUSED] = {"", WORD_IMAGE_REJECTED},
+    [FIRMWARE_UPDATE_CHECKING] = {"1 / 4  ", WORD_CHECKING_IMAGE, WORD_WRITTEN},
+    [FIRMWARE_UPDATE_FETCHING] = {"1 / 4  ", WORD_FETCHING_FIRMWARE, WORD_FETCHED},
+    [FIRMWARE_UPDATE_WRITING] = {"2 / 4  ", WORD_WRITING_FIRMWARE, WORD_WRITTEN},
+    [FIRMWARE_UPDATE_VERIFYING] = {"3 / 4  ", WORD_VERIFYING_IMAGE, WORD_WRITTEN},
+    [FIRMWARE_UPDATE_FINALIZING] = {"4 / 4  ", WORD_PREPARING_RESTART, WORD_WRITTEN},
+    [FIRMWARE_UPDATE_RESTARTING] = {"", WORD_RESTARTING, WORD_WRITTEN},
+    [FIRMWARE_UPDATE_FAILED] = {"", WORD_UPDATE_FAILED, WORD_WRITTEN},
+    [FIRMWARE_UPDATE_REFUSED] = {"", WORD_IMAGE_REJECTED, WORD_WRITTEN},
 };
 
-// While an update runs, how much is written is what one looks for, and once it has stopped, why.
+// While an update runs, how far it is is what one looks for, and once it has stopped, why.
 typedef struct {
     const font_t *stage;
-    const font_t *written;
+    const font_t *done;
 } fonts_t;
 
 static const fonts_t k_running = {&font_roboto_value_30, &font_roboto_written_56};
@@ -102,13 +103,13 @@ void screen_firmware_update_render(framebuffer_t *fb, const firmware_update_prog
 
     char percent[UPDATE_NUMBER_BYTES];
     (void)text_append_u64(percent, sizeof(percent), 0u, firmware_update_percent(progress), 0u);
-    language_fill(text, sizeof(text), words[WORD_WRITTEN], percent);
-    gfx_draw_text_centred(fb, UPDATE_PERCENT_Y, fonts->written, text, primary);
+    language_fill(text, sizeof(text), words[stage->done], percent);
+    gfx_draw_text_centred(fb, UPDATE_PERCENT_Y, fonts->done, text, primary);
 
     draw_bar(fb, firmware_update_percent(progress), primary, background);
 
     if (progress->total_bytes > 0u) {
-        len = text_append_u64(text, sizeof(text), 0u, progress->written_bytes / BYTES_PER_KIB, 0u);
+        len = text_append_u64(text, sizeof(text), 0u, progress->done_bytes / BYTES_PER_KIB, 0u);
         len = text_append_str(text, sizeof(text), len, " / ");
         len = text_append_u64(text, sizeof(text), len, progress->total_bytes / BYTES_PER_KIB, 0u);
         (void)text_append_str(text, sizeof(text), len, " KiB");

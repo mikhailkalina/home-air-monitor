@@ -21,6 +21,14 @@
 
 #define HTTP_OK 200
 
+// CHOICE: how much is asked of the client at a time. It comes back only with all of that, so this
+// is how often the time is looked at, and how far the image is.
+#define READ_BYTES 4096u
+
+// CHOICE: how long the screen is left as it is at the least, for the image waits while it is drawn,
+// some half a second. A fast one shows four or five steps, a slow one all of them.
+#define SHOWN_FOR_MS 1000u
+
 // CHOICE: how often the network is looked at that is not there yet.
 #define NETWORK_LOOK_MS 100u
 
@@ -32,6 +40,8 @@ static struct {
     uint32_t fetched;   // of it, from the server
     uint32_t given;     // and to the installer
     uint64_t until_ms;  // the image is given up on
+    uint32_t shown;     // the steps of it that the screen has said
+    uint64_t shown_ms;  // and since when
 } s_f;
 
 static uint64_t now_ms(void)
@@ -93,18 +103,36 @@ static esp_err_t ask(void)
     return ESP_OK;
 }
 
+// How far the image is, if that is news and the screen has had its time. Nothing is fetched until
+// it is drawn: the PSRAM that the image goes to is left alone while the panel's supply rises
+// (board_config.h, BOARD_SWITCHED_3V3_INRUSH_MS).
+static void show_how_far(void)
+{
+    const firmware_update_progress_t progress = {.stage = FIRMWARE_UPDATE_FETCHING,
+                                                 .done_bytes = s_f.fetched,
+                                                 .total_bytes = s_f.offer.bytes};
+    const uint32_t steps = firmware_update_percent(&progress) / FW_UPDATE_PROGRESS_STEP_PERCENT;
+    if (steps > s_f.shown && now_ms() - s_f.shown_ms >= SHOWN_FOR_MS) {
+        s_f.cfg.progress(s_f.cfg.ctx, &progress);
+        s_f.shown = steps;
+        s_f.shown_ms = now_ms();
+    }
+}
+
 static esp_err_t take_the_answer(void)
 {
     while (s_f.fetched < s_f.offer.bytes) {
         if (now_ms() >= s_f.until_ms) {
             return ESP_ERR_TIMEOUT;
         }
-        const int n = esp_http_client_read(s_f.client, (char *)s_f.image + s_f.fetched,
-                                           (int)(s_f.offer.bytes - s_f.fetched));
-        if (n <= 0) {  // it broke off
+        show_how_far();
+        const uint32_t left = s_f.offer.bytes - s_f.fetched;
+        const int wanted = (int)((left < READ_BYTES) ? left : READ_BYTES);
+        const int n = esp_http_client_read(s_f.client, (char *)s_f.image + s_f.fetched, wanted);
+        s_f.fetched += (n > 0) ? (uint32_t)n : 0u;
+        if (n != wanted) {  // it broke off, or fell silent
             return (n == -ESP_ERR_HTTP_EAGAIN) ? ESP_ERR_TIMEOUT : ESP_ERR_INVALID_SIZE;
         }
-        s_f.fetched += (uint32_t)n;
     }
     return ESP_OK;
 }
@@ -126,6 +154,8 @@ static esp_err_t fetch_image(void)
 {
     const uint64_t began_ms = now_ms();
     s_f.until_ms = began_ms + FW_FETCH_LONGEST_MS;
+    s_f.shown = 0u;
+    s_f.shown_ms = began_ms;
     const esp_http_client_config_t http = {
         .url = s_f.offer.url,
         .timeout_ms = (int)FW_FETCH_SILENCE_MS,

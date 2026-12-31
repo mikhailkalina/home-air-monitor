@@ -5365,4 +5365,9 @@ owner. The board runs it, `valid`, with the build before it in the other slot; i
 - *The screen's stages*, seen by the owner: "Checking image" and "Downloading firmware" were both 1 / 4. Since then the fetching alone is an update's first step over the network, from the first frame on. Not on the board yet.
 - *The offer is still at the broker*, and nothing of it shows: a board that runs `v0.6.2` has no use for it, as v0.6.91's had none in the afternoon's session after its installation.
 
+**The second release**, by 15:53 UTC: `v0.6.3` (ELF `f433b0981`, 1,776,048 bytes, BSEC) runs, `valid`, `v0.6.2` in the other slot; a session at the first attempt, 24 messages acknowledged, none refused.
+
+**The fetching with a bar of its own**, built and not on the board yet: how much longer an image takes beside its redraws, half a second each and some four of them for one that takes six seconds; whether 4 KB
+at a time are as fast as all of it in one call was; and the least internal RAM, the server's next packets waiting in it while the screen is drawn.
+
 *Not seen yet*: an update on a battery.
