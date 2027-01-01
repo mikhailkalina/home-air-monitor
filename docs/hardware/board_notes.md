@@ -906,8 +906,8 @@ its entry.
   on a battery --, its throughput, and a second session in one boot. ("The card
   as a USB disk on the board")
 - **A crash's report** (ADR 0063): a board whose partition table is older, and one that nobody provoked. ("The report of a crash")
-- **Firmware over the network** (ADR 0067): an image fetched, installed and confirmed, 39 s from a tap and 41 from Home Assistant's button, a forged signature, a wrong hash, a server that breaks off and one that does not answer are seen; and so are three releases from
-  the Pi, `v0.6.2` to `v0.6.4`, the last with the fetching's bar; still to be seen is one on a battery, from a lean wake. ("Firmware over the network")
+- **Firmware over the network** (ADR 0067): an image fetched, installed and confirmed, 39 s from a tap and 41 from Home Assistant's button, a forged signature, a wrong hash, a server that breaks off and one that does not answer are seen; and so are four releases from
+  the Pi, `v0.6.2` to `v0.6.5`, the last from the menu's tile; still to be seen is one on a battery, from a lean wake. ("Firmware over the network")
 - **A second board**, the owner's, not assembled yet: the image is built for this unit's two modifications ("Identification"), and `scripts/offer_firmware.py`
   offers it to every board that the broker knows. A board as sold would reset as its switched rail rises and take a floating IO10 for the USB sense. So
   either it gets both modifications before it gets this firmware, or the two facts become the board's own instead of the image's; until then `--board` names who is offered one.
@@ -969,11 +969,11 @@ its entry.
   - quick taps, a second one before the first page stands: it goes by what the glass showed;
   - whether a button that is off is told from one that is not at a glance, a grey frame from a dark one: the arrow at the last page, the stripes at home while touch is asleep;
   - whether the way in the header is taken for one, and "Menu" tapped to go back; whether anybody taps the page's own name, which does nothing;
-  - whether the second page is found; and the firmware's tile with an offer, which nobody sees who does not turn to it. The home screen says nothing of an offer;
+  - whether the second page is found, and with it an offer on the firmware's tile, which looks right, by the owner on 2027-01-01, and which nobody sees who does not turn to it. The home screen says nothing of an offer;
   - the diagnostics' count over days: that it is "No errors" on an ordinary one and not a number that everybody learns to pass over;
   - the six pictures, 156 px wide, and the stroke of the graph's three signs;
   - the first tap after a boot on USB, which counts once the glass has the sign that touch works;
-  - the internal RAM left beside a phone and while an image is fetched.
+  - the internal RAM left beside a phone; while an image is fetched it is 10,995 bytes at the least (2027-01-01).
 - **The date, the seconds and the card** (ADR 0023, 0057 and 0064), on the board since 2026-12-30, the card's page accepted by the owner that day
   ("The card on the screen" in the log); still to be seen:
   - by eye: the open arrow, whose lines are 4 px; the grey seconds at 28 px, which change with every redraw, and what they leave when USB goes; the card's

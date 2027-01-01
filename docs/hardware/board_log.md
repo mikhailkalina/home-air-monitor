@@ -5374,6 +5374,11 @@ owner. The board runs it, `valid`, with the build before it in the other slot; i
 - *Memory*: 10,335 bytes of internal RAM free at the least, where the whole images before it had left 8,731 to 10,179; the task's stack 2,748.
 - Confirmed at its first frame, 2.8 s after the restart, and in the next session `no newer firmware is offered`.
 
+**The fourth release, and the first through the menu in tiles**, 2027-01-01, 16:08 UTC: `v0.6.5` (ELF `8e0dd1eed`, 1,781,904 bytes, BSEC) in place of `2d52637be`, on USB, by the owner.
+- The offer came 4 s before the menu was opened, so its second page was drawn with it. From the menu to the installation it took three taps in 4 s: the arrow, the tile, the button. The tile with the offer looked right to the owner.
+- 8.5 s for the image, 41 s from the tap to the restart, confirmed 2.8 s after it, a session 10 s after it, and `no newer firmware is offered` in that.
+- *Memory*: 10,995 bytes of internal RAM free at the least while it came in, the task's stack 2,748; with the new one's session 32,995, and 28,899 at the least.
+
 *Not seen yet*: an update on a battery.
 
 ## The menu in tiles (phase 6, ADR 0034, 0058 and 0062, amended)
