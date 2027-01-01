@@ -9,12 +9,12 @@
 #define NOW_S 1798554000u  // 2026-12-29T14:20:00Z
 #define HOUR_S 3600u
 
-// Of most quantities eight hours say something, of the pressure a week.
+// Of most quantities eight hours say something, of the pressure a day.
 static void each_quantity_has_a_period_to_begin_with(void)
 {
     for (int i = 0; i < QUANTITY_COUNT; ++i) {
         HAC_CHECK_EQ_INT(graph_period_first((quantity_t)i),
-                         (i == QUANTITY_PRESSURE) ? GRAPH_WEEK : GRAPH_8_HOURS);
+                         (i == QUANTITY_PRESSURE) ? GRAPH_DAY : GRAPH_8_HOURS);
     }
 }
 

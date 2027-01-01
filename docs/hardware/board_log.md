@@ -5402,6 +5402,52 @@ the glass at rest:
 **The firmware's tile leads to its page always**, 21:45 UTC: ELF `2d52637be`, 1,781,904 bytes, flashed over USB in place of the one before it, of the same version's name. 32,847 bytes of internal RAM free with a session, 28,787 at the least.
 The owner opens that page without an offer at once, 0.86 s after the tap, and then the graphs, the sensors and the network: the event loop's stack stays at the 3,324 bytes left that it had before the first of them.
 
-**The owner sees no trace of earlier pages on the glass**, by eye, after those visits, and wants no bound on the number of partial refreshes.
+**What stays on the glass**, by the owner's eye: traces of the pages before. The first answer, that evening, was that there were none, and the next day's corrected it. They show most on the graphs, as stripes from the vertical marks and from the curve
+itself. They do not hinder the reading, so the number of partial refreshes stays without a bound.
 
 *Not seen yet*: the firmware's page with an offer.
+
+## CO2 on a battery, and why it is less smooth (ADR 0052)
+
+2027-01-01, 01:02 to 15:47 UTC, 14 h 45 min on a battery with the menu in tiles (ELF `2d52637be`), from the card's log and recordings. The owner saw in the graphs that the signal is rougher than on USB, and not only further apart.
+
+**The run itself**: nothing failed.
+
+- 543 wakes, 540 of them by the timer and three by the button; 218 measurements of the SCD41 and 177 of the BME680, 338 looks, of which 9 found the room changed; 50 reports, each with its session at the first attempt.
+- 146 partial redraws in wakes and visits together, pages of the menu left out, and 18 full ones. Of the partial, CO2 asked for 69 and IAQ for 37.
+- The cell went from 4.154 to 4.136 V. By the charges of `board_notes.md` the run took some 2.5 mA, an ESTIMATE, three visits of 1 to 4 minutes among it.
+- USB put in at 15:47 woke it with its state kept; a session 7 s later; the RTC 1.2 s behind SNTP after the night and the day.
+
+**Only CO2 is rougher.** How far a reading is from the line between its two neighbours, five minutes apart each, as a standard deviation of one reading:
+
+| | USB, 22:30-01:00 | Battery, 01:30-05:50 | Battery, 10:00-15:45 |
+|---|---|---|---|
+| CO2, ppm | 9 | 28 | 30 |
+| Temperature, C | 0.009 | 0.005 | 0.013 |
+| Humidity, % | 0.10 | 0.03 | 0.11 |
+| Pressure, hPa | 0.03 | 0.05 | 0.04 |
+| IAQ | 3.1 | 3.0 | 4.2 |
+
+The BME680 is measured every 300 s on both, so nothing of it was to be expected. Over all the recordings kept since 2026-12-25 CO2 has 6 ppm in the median quiet hour on USB, 20 of them, and 27 on a battery, 23.
+
+**It is the sensor's single shot, and not the room, the supply's sag or this firmware's arithmetic.**
+
+- The night had it as the day did, with a level that hardly moved; 15 of 51 steps passed 50 ppm and none 100.
+- It goes with nothing that the same shot measured: the correlation with its humidity is 0.04 and with its temperature 0.12. Breath would bring humidity with it. That was the guess of 2026-12-26 ("The battery mode on the board"), and it explains little of this run.
+- On USB two readings 5 s apart differ by 1 ppm, far less than the sensor's repeatability of 10. So the periodic mode gives a smoothed value; its datasheet has 60 s for its response. Shots of 30 ppm each, smoothed over 60 s at one every 5 s, would scatter by some 6, which is what USB has.
+  An inference: Sensirion does not write what the sensor does inside.
+- Sensirion names it itself: "To reduce noise levels, the I2C master can perform several single shot measurements in a row and average" them (datasheet v1.7, 3.11), and fewer measurements have more noise (operation guide, 4.4).
+- Not ruled out by a measurement: a part that the supply has in it. A shot takes its current from a cell here and from a PC there, and single shots on USB have not been recorded.
+
+**What averaging would take**, by a simulation over this run's course of CO2, smoothed, with 30 ppm put on each shot; ESTIMATES:
+
+| Shots in a row at each measurement | Scatter, ppm | Redraws for CO2 in the run | Reports | The shots cost, mA | Left after fewer redraws and reports |
+|---|---|---|---|---|---|
+| 1, as now | 30 | 60 | 21 | | |
+| 2 | 21 | 38 | 17 | 0.19 | some 0.11 |
+| 3 | 17 | 31 | 17 | 0.38 | some 0.28 |
+
+Two shots in a row would also halve the days that the self-calibration counts, so its two periods would have to be doubled (operation guide, 4.2.2), and its EEPROM would be written twice as often.
+
+**Left as it is.** A mean over several measurements five minutes apart was refused by the owner beforehand: a room really changes in that time, and an airing would be seen ten minutes late. Shots in a row would not have that fault, and are what to build if the scatter
+is ever in the way.

@@ -133,11 +133,11 @@ way home becomes a full one.
 
 - **What this ADR was for is not answered by it.** GL16 drives what changes and nothing else, so black that stays
   black keeps its outline, and here it is whole pages that change. The header is the same on all of them and most
-  of each page is white, which is less than the diagnostics over the home screen were. **On the board the owner saw no
-  trace of the pages before**, by eye, in a visit of 85 such refreshes in a row (2026-12-31).
-- **The count within one visit has no bound**, and by that visit it needs none, the owner's decision. The way home clears
-  it: by a tap, or a minute after the last. If residue shows one day, a full one after so many pages is what to
-  add, in `REDRAW_CONTENT`.
+  of each page is white, which is less than the diagnostics over the home screen were. **On the board traces of the pages before do stay**, by the
+  owner's eye (2027-01-01): most of all stripes on the graphs, from the vertical marks and from the curve of the one before.
+- **The count within one visit has no bound all the same**, the owner's decision: what stays does not hinder the reading.
+  The way home clears it: by a tap, or a minute after the last. Should it come to hinder, a full one after so many
+  pages is what to add, in `REDRAW_CONTENT`.
 - **It is quicker**: 1.2 to 1.3 s from the tap on the board, against 1.9 for a full one (`docs/hardware/board_log.md`, "The menu in tiles").
 - **Tests**: `test_update_policy` and `test_screen_controller` have each kind of change, twenty pages one after another,
   a failed flush, and a panel without partial refreshes; `simulator_taps` has the sequence of
