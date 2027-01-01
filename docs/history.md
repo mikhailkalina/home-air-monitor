@@ -1837,3 +1837,5 @@ Branch `phase-6-battery-look`, 2027-01-01 (ADR 0034 and 0062, noted there). The 
 readings are as even as on USB. What was guessed in December, the breath of people nearby, is hardly in it. `board_log.md`, "CO2 on a battery, and why it is less smooth", has the figures and what averaging would cost; nothing was built for it.
 
 **A statement of the step before is taken back**: partial refreshes from page to page do leave traces on the glass. The commit and the pull request of step 13 still say that they do not.
+
+It is `v0.6.5`, and the board has it since the same day, over the network and from the menu's tile.
