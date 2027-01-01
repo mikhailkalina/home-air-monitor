@@ -41,8 +41,8 @@ The owner's, 2026-12-26 and 27:
   full the cell is. It and Wi-Fi have a phone's shapes, the owner's wish of the same evening.
 - **The menu**: the stripes open it, and each of its lines opens a page, the firmware's too since 2026-12-31 (ADR 0067). "Screen" has the layout, the style and the units, a tap for each choice; then the languages, and the diagnostics
   screen, which opens from nowhere else; between those two, since 2026-12-30, the card. Every page has one header: a house, which leads home, the way back to the menu,
-  and its name in the middle. What leads somewhere has a frame, and nothing else answers (2026-12-29, ADR 0058, amended). What is to come gets a line of its own with what it does: the network,
-  the sensors.
+  and its name in the middle. What leads somewhere has a frame, and nothing else answers (2026-12-29, ADR 0058, amended). *Tiles on two pages since 2026-12-31, with the way back in the header
+  and the sensors, with their units, on one page (ADR 0058, amended again).*
 - **The languages have a page of their own** (2026-12-29): ten buttons in two columns,
   English first and the others by the alphabet of their own names ("What the languages ask", at its end).
 - **A tap on a reading opens its graph.** Built 2026-12-30, ADR 0062.
@@ -51,8 +51,8 @@ The owner's, 2026-12-26 and 27:
   pressure so far, and the way to its graph, the same one that a tap on the reading opens. Which part measures it is not said there. In Russian not "Сенсоры": in that language's words "Сенсор" is the touch panel already.
 - **The graph's screen has the last hour, 8 hours, day, week or month**, chosen by buttons on it, and the lowest, the mean and
   the highest of that time in a row of their own (2026-12-30). It is the first of three that were drawn, and what changes on it is redrawn at
-  once and in part, as in the menu. It opens on eight hours, the pressure's on a week, by what the board's own recordings have to show (ADR 0062,
-  amended). Two arrows in its header lead back by as much as it shows, and forth again.
+  once and in part, as in the menu. It opens on eight hours, by what the board's own recordings have to show (ADR 0062,
+  amended), and the pressure's on a day, the owner's choice of 2027-01-01. Two arrows in its header lead back by as much as it shows, and forth again.
 - **The card has a page**, by the owner's plan of 2026-12-30: how the recording goes, what is free and used, and one button, which
   ejects the card after a second question, connects it again, or looks for one (ADR 0064).
 - **Not now, though weighed that day**: a grey band about the curve for how sure it is, the limits of CO2 as lines across its graph, and

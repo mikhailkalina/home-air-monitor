@@ -1824,7 +1824,16 @@ The golden test of the menu had shown a card with "922 MB" free since the card w
 
 The image is 3.4 KB larger with BSEC, 1.78 MB, and 1.0 KB less of the internal RAM is free, most of it for the menu's two views: what the glass has and what it should have.
 
-**On the board the same day** a page takes 1.2 s from a tap, where home and back take 1.9 to 2.0, and the owner's first visit had 85 partial refreshes in a row. They left no trace that the owner
-could see, so their number stays without a bound.
+**On the board the same day** a page takes 1.2 s from a tap, where home and back take 1.9 to 2.0, and the owner's first visit had 85 partial refreshes in a row. They leave traces, stripes on the
+graphs above all, which do not hinder the reading, by the owner's eye: their number stays without a bound.
 
 *Not seen*: an offer on the firmware's tile.
+
+## Phase 6, after step 13: a day of pressure, and CO2 on a battery looked into
+
+Branch `phase-6-battery-look`, 2027-01-01 (ADR 0034 and 0062, noted there). The pressure's graph opens on a day, the owner's choice, where it opened on a week.
+
+**The owner saw that CO2 is rougher on a battery** and asked whether something is wrong. Nothing is: a single shot of the SCD41 scatters by some 30 ppm, where the periodic mode of USB gives a smoothed value with 6 to 9, and the other
+readings are as even as on USB. What was guessed in December, the breath of people nearby, is hardly in it. `board_log.md`, "CO2 on a battery, and why it is less smooth", has the figures and what averaging would cost; nothing was built for it.
+
+**A statement of the step before is taken back**: partial refreshes from page to page do leave traces on the glass. The commit and the pull request of step 13 still say that they do not.

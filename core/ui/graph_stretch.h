@@ -31,7 +31,7 @@ uint32_t graph_period_s(graph_period_t period);
 
 // CHOICE, the owner's: what a graph opens with. MEASURED, over 62 days of recordings: in eight
 // hours the air changes by enough to see, 200 ppm or 1 degree, in 65 to 90 of a hundred, and in one
-// hour in 7 to 20; the pressure by 5 hPa in a week always, and in a day every other time.
+// hour in 7 to 20; the pressure by 5 hPa in a day every other time, and in a week always.
 graph_period_t graph_period_first(quantity_t quantity);
 
 // An end that is now, whenever that is.

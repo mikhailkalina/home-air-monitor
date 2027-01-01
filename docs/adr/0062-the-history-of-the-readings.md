@@ -121,7 +121,7 @@ only an overview, a day being 28 columns of it. The ring has had room for it fro
 first and at every fifth day. Reading it takes 170 sectors, 690 KB, where a week takes 40. The five buttons are 176 px wide, which the
 widest of their words in ten languages, 153 px, leaves 11 px on either side of.
 
-**A graph opens on eight hours, and the pressure's on a week.** The hour it opened on was empty of anything to see four times in five.
+**A graph opens on eight hours, and the pressure's on a week.** *(On a day since 2027-01-01, the owner's choice.)* The hour it opened on was empty of anything to see four times in five.
 It is still the same every time, whatever was looked at before (`graph_period_first()`).
 
 Not taken: a grey band about the curve for how sure the sensor is. Nearly all of what its maker says of a sensor's accuracy moves the

@@ -16,7 +16,7 @@ uint32_t graph_period_s(graph_period_t period)
 
 graph_period_t graph_period_first(quantity_t quantity)
 {
-    return (quantity == QUANTITY_PRESSURE) ? GRAPH_WEEK : GRAPH_8_HOURS;
+    return (quantity == QUANTITY_PRESSURE) ? GRAPH_DAY : GRAPH_8_HOURS;
 }
 
 bool graph_stretch_is_past(const graph_stretch_t *s)

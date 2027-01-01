@@ -551,6 +551,9 @@ its periodic measurement is within 0.3 C and 1 %: its own offset of 4 C stands f
 minutes does not bring about. So its readings of the two modes are never set against each other (ADR
 0049). ("The SCD41's single shots" in the log)
 
+**CO2 is rougher on a battery than on USB**: a single shot scatters by some 30 ppm about the room's course, and the periodic mode, whose value the sensor smooths, by 6 to 9. No other reading is.
+("CO2 on a battery, and why it is less smooth" in the log)
+
 **BSEC's first reading after a start would be wrong too**: 0.5 C low, 2.5 % RH high, IAQ far too
 good, by the burst that conditions the heater 3 s before it. The driver takes temperature and
 humidity from the measurement before the burst, and withholds gas resistance and IAQ until the
@@ -623,8 +626,8 @@ across the data transfer is inverted against this sequence.
   While a full refresh waits for the panel's minimum interval, partial ones go
   on, to 20 at most; the diagnostics screen's own redraws are not counted while
   it is up (ADR 0038).
-- **From page to page of the menu nothing counts them** (ADR 0034, amended): the owner saw no trace of the pages before in 85 partial refreshes in a row, by eye, on
-  2026-12-31. Home clears them with a full one.
+- **From page to page of the menu nothing counts them** (ADR 0034, amended). Traces of the pages before stay, most of all stripes on the graphs, from the vertical marks and the curve; by the
+  owner's eye they do not hinder the reading (2027-01-01), after visits of up to 85 in a row. Home clears them with a full one.
 - **A partial refresh costs by its rows, never by its area**: about 0.24 s and
   1.8 ms a row. A full one takes about 1.8 s: the vendor's clear, 1.21 s, a
   difference pass of 0.11 and a draw from white of 0.43-0.46 (ADR 0035).
@@ -869,9 +872,9 @@ its entry.
 - **A battery's reports with the CO2 of the same wake** (ADR 0052, amended), but the first after USB: 46 of 46 so
   far, two nights among them; over a day with people about, none later than 15 s after a measurement of it. ("The battery
   mode on the board")
-- **CO2's scatter from shot to shot**, some 30 ppm where the periodic mode has 5 to 14: in a quiet night it asked for most of
-  the 41 redraws and for two of the 13 reports. Sensirion says to average several shots where noise matters; whether one
-  shot more, 57 mC each, or a mean of the last ones is worth it is the owner's. ("The battery mode on the board")
+- **Two or three shots in a row where a battery takes one** (Sensirion, datasheet v1.7, 3.11), for a smoother CO2 without a delay: 30 ppm of scatter would be 21 or 17, for some 0.11 or 0.28 mA of 2.5, ESTIMATES,
+  and the self-calibration's periods doubled or tripled. A mean over several wakes is refused, for it would be late. Nothing is wrong without either; whether it is worth it is the
+  owner's. ("CO2 on a battery, and why it is less smooth")
 - **The battery's policy** (ADR 0052):
   - the first week's lowest CO2, which should be fresh air's
     (ADR 0053): 345 ppm once in the first two days, 425 and more in every later airing. Whether its looks count as
